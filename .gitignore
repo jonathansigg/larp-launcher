@@ -2,3 +2,8 @@ target/
 .superpowers/
 launcher.json
 gen/
+*.exe
+*.pdb
+.env
+.vscode/
+.idea/
