@@ -469,6 +469,20 @@ static TEXTS: &[Row] = &[
         "Le dossier {folder} du dossier larp est un lien (jonction ou lien symbolique) – rien n’y est écrit",
         "A pasta {folder} dentro da pasta do larp é um link (junção ou symlink) – nada é gravado através dela",
     ]),
+    ("err.install_commit", [
+        "Die Installation ist erfolgreich, aber die ältere Sicherung konnte nicht beiseitegelegt werden ({e}). Weitere Installationen bleiben gesperrt, bis die Sicherung verworfen oder wiederhergestellt wird.",
+        "The install succeeded, but the older backup could not be set aside ({e}). Further installs stay blocked until the backup is discarded or restored.",
+        "La instalación se completó, pero la copia de seguridad anterior no se pudo apartar ({e}). Las siguientes instalaciones quedan bloqueadas hasta que se descarte o restaure la copia.",
+        "L’installation a réussi, mais l’ancienne sauvegarde n’a pas pu être mise de côté ({e}). Les prochaines installations restent bloquées jusqu’à ce que la sauvegarde soit abandonnée ou restaurée.",
+        "A instalação foi concluída, mas o backup mais antigo não pôde ser posto de lado ({e}). Novas instalações ficam bloqueadas até o backup ser descartado ou restaurado.",
+    ]),
+    ("err.backup_commit", [
+        "Die neue Sicherung ist angelegt, aber die ältere konnte nicht beiseitegelegt werden ({e}). Es wurde nichts geändert; weitere Installationen bleiben gesperrt, bis die Sicherung verworfen oder wiederhergestellt wird.",
+        "The new backup was made, but the older one could not be set aside ({e}). Nothing was changed; further installs stay blocked until the backup is discarded or restored.",
+        "Se creó la nueva copia de seguridad, pero la anterior no se pudo apartar ({e}). No se cambió nada; las siguientes instalaciones quedan bloqueadas hasta que se descarte o restaure la copia.",
+        "La nouvelle sauvegarde a été créée, mais l’ancienne n’a pas pu être mise de côté ({e}). Rien n’a été modifié ; les prochaines installations restent bloquées jusqu’à ce que la sauvegarde soit abandonnée ou restaurée.",
+        "O novo backup foi criado, mas o mais antigo não pôde ser posto de lado ({e}). Nada foi alterado; novas instalações ficam bloqueadas até o backup ser descartado ou restaurado.",
+    ]),
     ("err.restore_pending", [
         "Eine frühere Wiederherstellung ist nicht abgeschlossen – bitte zuerst 'Vorherige Version wiederherstellen'",
         "An earlier restore did not finish – please use 'Restore previous version' first",

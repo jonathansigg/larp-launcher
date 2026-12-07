@@ -76,6 +76,12 @@ pub(crate) mod hooks {
         pub static FAIL_BACKUP: Cell<bool> = const { Cell::new(false) };
         /// Stop before this move without restoring, as if the process were killed there.
         pub static CRASH_AT_MOVE: Cell<Option<usize>> = const { Cell::new(None) };
+        /// Make the rename of `previous.old` to the trash fail in `commit_backup`.
+        pub static FAIL_TRASH_RENAME: Cell<bool> = const { Cell::new(false) };
+        /// Skip deleting the trash in `commit_backup`, as if a file were locked.
+        pub static FAIL_TRASH_DELETE: Cell<bool> = const { Cell::new(false) };
+        /// Make the rename with this index fail in `abandon`.
+        pub static FAIL_ABANDON_AT: Cell<Option<usize>> = const { Cell::new(None) };
         /// Called with the move index right before each move of an install.
         #[allow(clippy::type_complexity)]
         pub static BEFORE_MOVE: RefCell<Option<Box<dyn Fn(usize)>>> = const { RefCell::new(None) };
@@ -147,6 +153,7 @@ pub fn is_protected(rel: &Path, from_full: bool, exists: bool, own_exe_name: &st
     }
     if first == "bin" && parts.len() >= 2 && (["previous", "previous.new", "previous.old"].contains(&parts[1])
             || parts[1].starts_with("previous.abandoned-")
+            || parts[1].starts_with("previous.trash-")
             || parts[1].starts_with("release-")) {
         return true;
     }
@@ -246,23 +253,44 @@ fn abandon(lang: &str, install: &Path, which: &[PathBuf]) -> Result<(), String> 
     if which.is_empty() {
         return Ok(());
     }
+    let dest = unique_dir(install, "previous.abandoned-");
+    fs::create_dir_all(&dest).map_err(|e| write_err(lang, &dest, &e))?;
+    // all or nothing: on a failure, what already moved goes back
+    let mut moved: Vec<(&PathBuf, PathBuf)> = Vec::new();
+    for (i, p) in which.into_iter().enumerate() {
+        let to = dest.join(p.file_name().unwrap_or_default());
+        #[cfg(test)]
+        let injected = hooks::FAIL_ABANDON_AT.with(|c| c.get()) == Some(i);
+        #[cfg(not(test))]
+        let injected = false;
+        let _ = i;
+        let r = if injected { Err(io::Error::other("injected rename failure")) } else { fs::rename(p, &to) };
+        if let Err(e) = r {
+            for (from, to) in moved.iter().rev() {
+                let _ = fs::rename(to, from);
+            }
+            let _ = fs::remove_dir(&dest);
+            return Err(write_err(lang, p, &e));
+        }
+        moved.push((p, to));
+    }
+    Ok(())
+}
+
+/// `bin\<prefix><unix seconds>` (with `-N` when taken), not created yet.
+fn unique_dir(install: &Path, prefix: &str) -> PathBuf {
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let bin = install.join("bin");
-    let mut dest = bin.join(format!("previous.abandoned-{ts}"));
+    let mut dest = bin.join(format!("{prefix}{ts}"));
     let mut n = 1;
     while dest.exists() {
-        dest = bin.join(format!("previous.abandoned-{ts}-{n}"));
+        dest = bin.join(format!("{prefix}{ts}-{n}"));
         n += 1;
     }
-    fs::create_dir_all(&dest).map_err(|e| write_err(lang, &dest, &e))?;
-    for p in which {
-        let name = p.file_name().unwrap_or_default();
-        fs::rename(p, dest.join(name)).map_err(|e| write_err(lang, p, &e))?;
-    }
-    Ok(())
+    dest
 }
 
 /// Gives up the backup: `bin\previous\` and any leftover `previous.old\` / `previous.new\`
@@ -272,7 +300,9 @@ pub fn discard_previous(lang: &str, install: &Path) -> Result<(), String> {
     if larp_running() {
         return Err(tr(lang, "err.running").to_string());
     }
-    abandon(lang, install, &[previous_dir(install), previous_old(install), previous_new(install)])
+    // `.old` first and `previous` last: should a rename fail half-way despite the roll-back,
+    // a lone `.old` is never left next to a missing `previous` it would be promoted over
+    abandon(lang, install, &[previous_old(install), previous_new(install), previous_dir(install)])
 }
 
 fn own_exe_name() -> String {
@@ -642,7 +672,7 @@ fn copy_plain(src: &Path, dst: &Path) -> io::Result<()> {
 /// is in place. Err `err.restore_pending` while a failed restore waits to be finished.
 pub fn backup_files(lang: &str, install: &Path, rels: &[&str], added: &[&str]) -> Result<Manifest, String> {
     let m = stage_backup(lang, install, rels, added)?;
-    commit_backup(install);
+    commit_backup(install).map_err(|e| trf(lang, "err.backup_commit", &[("e", &e)]))?;
     Ok(m)
 }
 
@@ -696,13 +726,32 @@ fn stage_backup(lang: &str, install: &Path, rels: &[&str], added: &[&str]) -> Re
     Ok(m)
 }
 
-/// The change is done: drops the older backup kept by `stage_backup`, then the marker (last,
-/// so a crash in between still blocks installs, which is the safe side).
-fn commit_backup(install: &Path) {
-    let _ = fs::remove_dir_all(previous_old(install));
-    if !previous_old(install).exists() {
-        let _ = fs::remove_file(previous_dir(install).join(PENDING_MARKER));
+/// The change is done: moves the older backup kept by `stage_backup` out of the way in one
+/// rename (to `bin\previous.trash-<ts>\`), then removes the marker, then deletes the trash as
+/// far as it goes. A leftover trash folder never counts for pending or restore. When the
+/// rename or the marker removal fails, the state stays pending and Err holds the reason.
+fn commit_backup(install: &Path) -> Result<(), String> {
+    let old = previous_old(install);
+    let mut trash = None;
+    if old.exists() {
+        let to = unique_dir(install, "previous.trash-");
+        #[cfg(test)]
+        let injected = hooks::FAIL_TRASH_RENAME.with(|c| c.get());
+        #[cfg(not(test))]
+        let injected = false;
+        let r = if injected { Err(io::Error::other("injected rename failure")) } else { fs::rename(&old, &to) };
+        r.map_err(|e| e.to_string())?;
+        trash = Some(to);
     }
+    remove_if_there(&previous_dir(install).join(PENDING_MARKER)).map_err(|e| e.to_string())?;
+    if let Some(t) = trash {
+        #[cfg(test)]
+        if hooks::FAIL_TRASH_DELETE.with(|c| c.get()) {
+            return Ok(()); // as if a scanner held a file: the trash stays
+        }
+        let _ = fs::remove_dir_all(t);
+    }
+    Ok(())
 }
 
 fn backup_into(lang: &str, install: &Path, dir: &Path, rels: &[&str], added: &[&str]) -> Result<Manifest, String> {
@@ -1034,7 +1083,7 @@ pub fn install_zip(
         guard.moved.insert(p.rel.clone());
     }
     guard.armed = false;
-    commit_backup(install);
+    commit_backup(install).map_err(|e| trf(lang, "err.install_commit", &[("e", &e)]))?;
     Ok(manifest)
 }
 

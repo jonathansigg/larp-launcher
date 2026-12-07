@@ -118,6 +118,9 @@ impl Hooks {
         hooks::FAIL_BACKUP.with(|c| c.set(false));
         hooks::CRASH_AT_MOVE.with(|c| c.set(None));
         hooks::BEFORE_MOVE.with(|h| *h.borrow_mut() = None);
+        hooks::FAIL_TRASH_RENAME.with(|c| c.set(false));
+        hooks::FAIL_TRASH_DELETE.with(|c| c.set(false));
+        hooks::FAIL_ABANDON_AT.with(|c| c.set(None));
     }
 }
 impl Drop for Hooks {
@@ -225,6 +228,7 @@ fn protected_paths_rules() {
         "bin/previous.new/manifest.json",
         "bin/Previous.Old/files/x",
         "bin/previous.abandoned-1765000000/previous/manifest.json",
+        "bin/previous.trash-1765000000/files/bin/larp.exe",
         "bin/release-1.2.3/larp.exe",
         "bin\\Release-x\\a\\b",
         ".larp-launcher-staging/x",
@@ -950,5 +954,114 @@ fn plain_folders_are_not_links() {
     assert!(!is_link(&d.join("a")));
     assert!(linked_parent(&d, "a/b/c.txt").is_none());
     assert!(!is_link(&d.join("missing")));
+    let _ = fs::remove_dir_all(&d);
+}
+
+// ---------------------------------------------------------------- fix round 3
+
+/// Folders in `bin\` whose name starts with `prefix`.
+fn bin_dirs(inst: &Path, prefix: &str) -> Vec<PathBuf> {
+    fs::read_dir(inst.join("bin"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with(prefix))
+        .collect()
+}
+
+/// A larp folder with an older backup from a first install, and the zip of a second install.
+fn with_older_backup(d: &Path) -> (PathBuf, PathBuf) {
+    let inst = d.join("larp");
+    fake_install(&inst);
+    let z0 = d.join("first.zip");
+    make_zip(&z0, &[("Larp/bin/larp.exe", b"first larp"), ("Larp/first.txt", b"f")]);
+    install_zip("en", &inst, &z0, true, &no_ui).unwrap();
+    let z = d.join("a.zip");
+    make_zip(&z, &[("Larp/bin/larp.exe", b"second larp"), ("Larp/second.txt", b"s")]);
+    (inst, z)
+}
+
+/// The live files: everything outside `bin\previous*`.
+fn live(inst: &Path) -> BTreeMap<String, Vec<u8>> {
+    tree(inst).into_iter().filter(|(k, _)| !k.starts_with("bin/previous")).collect()
+}
+
+#[test]
+fn commit_with_undeletable_trash_is_done() {
+    let _h = Hooks::new();
+    let d = tmp("trashdelete");
+    let (inst, z) = with_older_backup(&d);
+    let before = live(&inst);
+    hooks::FAIL_TRASH_DELETE.with(|c| c.set(true));
+    install_zip("en", &inst, &z, true, &no_ui).unwrap();
+    assert!(!restore_pending(&inst));
+    assert!(!inst.join("bin/previous.old").exists());
+    assert_eq!(bin_dirs(&inst, "previous.trash-").len(), 1, "the trash stays");
+    // the backup is this install's, never the half-deleted older one
+    restore("en", &inst).unwrap();
+    assert_eq!(live(&inst), before);
+    assert_eq!(fs::read(inst.join("bin/larp.exe")).unwrap(), b"first larp");
+    assert!(!has_previous(&inst), "the trash is never promoted");
+    assert_eq!(restore("en", &inst), Err(tr("en", "err.nothing_to_restore").to_string()));
+    // and it blocks nothing
+    install_zip("en", &inst, &z, true, &no_ui).unwrap();
+    backup_files("en", &inst, &["bin/larp.exe"], &[]).unwrap();
+    assert!(!restore_pending(&inst));
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn commit_rename_failure_stays_pending_and_restores() {
+    let _h = Hooks::new();
+    let d = tmp("trashrename");
+    let (inst, z) = with_older_backup(&d);
+    let before = tree(&inst);
+    hooks::FAIL_TRASH_RENAME.with(|c| c.set(true));
+    let e = install_zip("en", &inst, &z, true, &no_ui).unwrap_err();
+    assert!(e.contains("install succeeded"), "{e}");
+    assert_eq!(fs::read(inst.join("bin/larp.exe")).unwrap(), b"second larp");
+    assert!(restore_pending(&inst));
+    assert_eq!(backup_files("en", &inst, &["bin/larp.exe"], &[]), Err(tr("en", "err.restore_pending").to_string()));
+    hooks::FAIL_TRASH_RENAME.with(|c| c.set(false));
+    // the restore gives back the tree before the second install, the older backup included
+    restore("en", &inst).unwrap();
+    assert_eq!(tree(&inst), before);
+    assert!(!restore_pending(&inst));
+    // backup_files (Task 4) reports its own commit failure and stays pending too
+    assert!(has_previous(&inst));
+    hooks::FAIL_TRASH_RENAME.with(|c| c.set(true));
+    let e = backup_files("en", &inst, &["bin/larp.exe"], &[]).unwrap_err();
+    assert!(e.contains("could not be set aside"), "{e}");
+    assert!(restore_pending(&inst));
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn discard_is_all_or_nothing() {
+    let _h = Hooks::new();
+    let d = tmp("discardatomic");
+    let (inst, z) = with_older_backup(&d);
+    // an interrupted install (previous + previous.old) plus a stale previous.new
+    hooks::CRASH_AT_MOVE.with(|c| c.set(Some(1)));
+    assert!(install_zip("en", &inst, &z, true, &no_ui).is_err());
+    hooks::CRASH_AT_MOVE.with(|c| c.set(None));
+    put(&inst, "bin/previous.new/stale.txt", b"s");
+    let before = tree(&inst);
+    assert!(restore_pending(&inst));
+    for fail_at in [0, 1, 2] {
+        hooks::FAIL_ABANDON_AT.with(|c| c.set(Some(fail_at)));
+        assert!(discard_previous("en", &inst).is_err());
+        assert_eq!(tree(&inst), before, "fail at {fail_at}: everything back in place");
+        assert!(bin_dirs(&inst, "previous.abandoned-").is_empty());
+        assert!(restore_pending(&inst));
+    }
+    hooks::FAIL_ABANDON_AT.with(|c| c.set(None));
+    discard_previous("en", &inst).unwrap();
+    assert!(!restore_pending(&inst));
+    let ab = abandoned(&inst);
+    for name in ["previous", "previous.old", "previous.new"] {
+        assert!(!inst.join("bin").join(name).exists(), "{name}");
+        assert!(ab.join(name).is_dir(), "{name} kept");
+    }
     let _ = fs::remove_dir_all(&d);
 }
