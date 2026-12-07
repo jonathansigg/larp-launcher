@@ -10,6 +10,7 @@ mod options;
 mod paths;
 mod procs;
 mod recommend;
+mod releases;
 mod settings;
 mod source;
 mod stores;

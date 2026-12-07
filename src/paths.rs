@@ -157,6 +157,12 @@ fn state_path() -> Option<PathBuf> {
     Some(state_path_in(Path::new(&appdata)))
 }
 
+/// `%APPDATA%\larp-launcher\cache\`, for the release-list cache.
+pub fn cache_dir() -> Option<PathBuf> {
+    let appdata = std::env::var_os("APPDATA").filter(|v| !v.is_empty())?;
+    Some(Path::new(&appdata).join(STATE_DIR).join("cache"))
+}
+
 fn state_path_in(appdata: &Path) -> PathBuf {
     appdata.join(STATE_DIR).join(STATE_FILE)
 }

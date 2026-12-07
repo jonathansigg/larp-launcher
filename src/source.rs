@@ -161,7 +161,6 @@ fn github_parts(host: &str, path: &str) -> Option<(String, String)> {
 }
 
 /// `(owner, repo)` of a `https://github.com/<owner>/<repo>` URL (optional `.git` / trailing `/`).
-#[allow(dead_code)] // used from Task 2
 pub fn github_owner_repo(url: &str) -> Option<(String, String)> {
     let (host, path) = split_https(url).ok()?;
     github_parts(&host, &path)

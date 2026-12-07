@@ -250,6 +250,13 @@ static TEXTS: &[Row] = &[
         "Échec de la récupération (pas de connexion ?)",
         "Falha ao obter as alterações (sem conexão?)",
     ]),
+    ("err.releases_fetch", [
+        "Die Release-Liste konnte nicht geladen werden: {e}",
+        "Could not load the release list: {e}",
+        "No se pudo cargar la lista de versiones: {e}",
+        "Impossible de charger la liste des versions : {e}",
+        "Não foi possível carregar a lista de versões: {e}",
+    ]),
     ("err.log_failed", [
         "Änderungen konnten nicht gelesen werden",
         "Could not read the changes",
