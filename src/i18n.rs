@@ -479,6 +479,9 @@ mod tests {
             assert!(en.contains(format!("opt.{key}").as_str()), "opt.{key}");
             assert!(en.contains(format!("opt.{key}.help").as_str()), "opt.{key}.help");
         }
+        for (key, label) in crate::recommend::LABELS {
+            assert!(en.contains(label), "label of recommendation {key}: {label}");
+        }
         // literals in app.js / index.html that look like keys of a known group
         let groups: BTreeSet<_> = en.iter().map(|k| k.split('.').next().unwrap()).collect();
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");

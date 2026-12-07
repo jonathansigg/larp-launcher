@@ -7,6 +7,7 @@ mod launch;
 mod options;
 mod paths;
 mod procs;
+mod recommend;
 mod settings;
 mod stores;
 
@@ -279,6 +280,32 @@ async fn hardware_info() -> Result<HardwareInfo, String> {
     blocking(|| hardware_cached().clone()).await
 }
 
+/// The recommendations for this PC that would change a value, with the current values.
+/// Without settings.ini only the Menu and Launcher values are offered.
+#[tauri::command]
+async fn preview_recommendations() -> Result<Vec<recommend::Preview>, String> {
+    blocking(|| {
+        let (dir, lang) = current();
+        let all = settings::load_all(&lang, &dir)?;
+        let recs = recommend::recommend(&hardware_cached().hw, all.game_available);
+        Ok(recommend::preview(&all, recs))
+    })
+    .await?
+}
+
+/// Writes the recommendations the user confirmed; never while larp runs (strict check).
+#[tauri::command]
+async fn apply_recommendations(recs: Vec<recommend::Rec>) -> Result<(), String> {
+    blocking(move || {
+        let (dir, lang) = current();
+        if procs::larp_running_strict() {
+            return Err(tr(&lang, "err.running").into());
+        }
+        recommend::apply(&lang, &dir, &recs)
+    })
+    .await?
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -291,7 +318,9 @@ fn main() {
             play,
             load_settings,
             save_settings,
-            hardware_info
+            hardware_info,
+            preview_recommendations,
+            apply_recommendations
         ])
         .run(tauri::generate_context!())
         .expect(tr(&lang(), "err.app_start"));
