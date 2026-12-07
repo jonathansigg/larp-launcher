@@ -1,0 +1,844 @@
+//! Installing a release: download and verify the zip, extract it into a staging folder inside
+//! the larp folder, back up every file it will replace into `bin\previous\`, move the staged
+//! files into place, and put everything back when any step of that fails. `restore` is also the
+//! "restore previous version" action, and Task 4's build copy reuses `backup_files`.
+//!
+//! Safety rules (see the plan's Global Constraints): protected paths are never written, nothing
+//! is written while larp runs, zip entries cannot point outside the larp folder, and downloads
+//! only talk to GitHub's hosts.
+#![allow(dead_code)] // used from Tasks 4 and 5
+
+use crate::i18n::{tr, trf};
+use crate::releases::{Asset, Release};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::HashSet;
+use std::fs;
+use std::io::{self, BufReader, Read, Seek, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use zip::ZipArchive;
+
+/// The staging folder inside the larp folder, so the final moves stay on one volume.
+pub const STAGING: &str = ".larp-launcher-staging";
+
+/// The BUILD files backed up with every install and build copy, in this order.
+const BUILD_FILES: [&str; 2] = ["BUILD.txt", "BUILD-LOCAL.txt"];
+
+/// Files that are never written (relative to the larp folder, lowercase, `/`).
+const PROTECTED_FILES: [&str; 8] = [
+    "options.ini",
+    "controls.ini",
+    "launcher-options.ini",
+    "game-dir.txt",
+    "launcher.json",
+    "build-local.txt",
+    "bin/update-from-git.ps1",
+    "update-larp.cmd",
+];
+
+/// User-data folders: a FULL zip may add a file there that does not exist yet, nothing else.
+const DATA_DIRS: [&str; 4] = ["data", "cache", "mods", "logs"];
+
+/// Hosts a download may be redirected to. The first URL must be on `github.com`.
+const REDIRECT_HOSTS: [&str; 3] = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
+const MAX_HOPS: usize = 5;
+
+/// Kept free on top of what an install needs.
+const SPACE_MARGIN: u64 = 64 * 1024 * 1024;
+
+/// What an install or build copy changed, stored as `bin\previous\manifest.json`. Paths are
+/// relative to the larp folder and use `/`.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+pub struct Manifest {
+    /// Files that existed and were copied to `bin\previous\files\` before being replaced.
+    pub replaced: Vec<String>,
+    /// Files that did not exist; a restore deletes them.
+    pub added: Vec<String>,
+    /// BUILD.txt / BUILD-LOCAL.txt as they were, copied to `bin\previous\build\`.
+    pub build_files: Vec<String>,
+    /// Folders created for added files; a restore removes them when they are empty again.
+    #[serde(default)]
+    pub added_dirs: Vec<String>,
+}
+
+// ---------------------------------------------------------------- test hooks
+
+#[cfg(test)]
+pub(crate) mod hooks {
+    use std::cell::Cell;
+    thread_local! {
+        /// What the running check answers in tests (tests never ask tasklist).
+        pub static RUNNING: Cell<bool> = const { Cell::new(false) };
+        /// Free bytes to report instead of asking Windows.
+        pub static FREE: Cell<Option<u64>> = const { Cell::new(None) };
+        /// Fail the move with this index (0-based) during an install.
+        pub static FAIL_AT_MOVE: Cell<Option<usize>> = const { Cell::new(None) };
+    }
+}
+
+fn larp_running() -> bool {
+    #[cfg(test)]
+    {
+        hooks::RUNNING.with(|c| c.get())
+    }
+    #[cfg(not(test))]
+    {
+        crate::procs::larp_running_strict()
+    }
+}
+
+// ---------------------------------------------------------------- paths
+
+/// `rel` split into its parts (both separators accepted), without empty and `.` parts.
+fn parts_of(rel: &str) -> Vec<&str> {
+    rel.split(['/', '\\']).filter(|p| !p.is_empty() && *p != ".").collect()
+}
+
+/// `rel` normalized to `/`.
+fn norm(rel: &str) -> String {
+    parts_of(rel).join("/")
+}
+
+fn join_rel(base: &Path, rel: &str) -> PathBuf {
+    let mut p = base.to_path_buf();
+    for part in parts_of(rel) {
+        p.push(part);
+    }
+    p
+}
+
+/// Whether an install or build must not write `rel` (relative to the larp folder,
+/// case-insensitive). `exists`: the file is there already. `own_exe_name`: the running
+/// launcher's file name ("" when unknown).
+pub fn is_protected(rel: &Path, from_full: bool, exists: bool, own_exe_name: &str) -> bool {
+    let s = rel.to_string_lossy().to_lowercase();
+    if s.split(['/', '\\']).any(|p| p == "..") {
+        return true;
+    }
+    let parts = parts_of(&s);
+    let Some(&first) = parts.first() else { return true };
+    if PROTECTED_FILES.contains(&parts.join("/").as_str()) {
+        return true;
+    }
+    if parts.len() == 1 {
+        if first.starts_with("larp launcher") && first.ends_with(".exe") {
+            return true;
+        }
+        if !own_exe_name.is_empty() && first == own_exe_name.to_lowercase() {
+            return true;
+        }
+    }
+    if first == "launcher-v1-backup" || first == STAGING {
+        return true;
+    }
+    if first == "bin" && parts.len() >= 2 && (parts[1] == "previous" || parts[1].starts_with("release-")) {
+        return true;
+    }
+    if DATA_DIRS.contains(&first) {
+        return !(from_full && !exists);
+    }
+    false
+}
+
+/// Whether a zip entry or manifest path is a plain relative path that stays inside the larp
+/// folder and names the same file on every Windows file system: no `..`, no absolute path, no
+/// drive letter or stream (`:`), no backslash, no empty part, no part ending in a dot or space,
+/// no device name and no 8.3 alias (`NAME~1`), which could all point at a protected file.
+fn safe_rel(rel: &str) -> bool {
+    if rel.is_empty() || rel.starts_with('/') {
+        return false;
+    }
+    if rel.chars().any(|c| c.is_control() || "\\:*?\"<>|".contains(c)) {
+        return false;
+    }
+    rel.split('/').all(|part| {
+        let lower = part.to_ascii_lowercase();
+        let stem = lower.split('.').next().unwrap_or("");
+        let device = matches!(stem, "con" | "prn" | "aux" | "nul" | "conin$" | "conout$")
+            || ((stem.starts_with("com") || stem.starts_with("lpt"))
+                && stem.len() == 4
+                && stem.as_bytes()[3].is_ascii_digit());
+        let short_alias = part.as_bytes().windows(2).any(|w| w[0] == b'~' && w[1].is_ascii_digit());
+        !part.is_empty()
+            && part != "."
+            && part != ".."
+            && !part.ends_with('.')
+            && !part.ends_with(' ')
+            && !device
+            && !short_alias
+    })
+}
+
+fn is_build_file(rel: &str) -> bool {
+    BUILD_FILES.iter().any(|b| b.eq_ignore_ascii_case(rel))
+}
+
+fn previous_dir(install: &Path) -> PathBuf {
+    install.join("bin").join("previous")
+}
+
+fn own_exe_name() -> String {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_default()
+}
+
+/// Removes a folder when dropped, on success, error and panic alike.
+struct DirGuard(PathBuf);
+
+impl Drop for DirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Deletes a file when dropped, unless its path was cleared.
+struct FileGuard(PathBuf);
+
+impl Drop for FileGuard {
+    fn drop(&mut self) {
+        if !self.0.as_os_str().is_empty() {
+            let _ = fs::remove_file(&self.0);
+        }
+    }
+}
+
+fn write_err(lang: &str, p: &Path, e: &dyn std::fmt::Display) -> String {
+    trf(lang, "err.write_file", &[("file", &p.display().to_string()), ("e", &e.to_string())])
+}
+
+// ---------------------------------------------------------------- download
+
+/// The lowercase host of an `https://` URL, or None when it is not a plain one: no
+/// credentials, no port but 443, no backslash, space or control character.
+fn https_host(url: &str) -> Option<String> {
+    let scheme = "https://";
+    if url.len() < scheme.len() || !url[..scheme.len()].eq_ignore_ascii_case(scheme) {
+        return None;
+    }
+    if url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\\') {
+        return None;
+    }
+    let rest = &url[scheme.len()..];
+    let auth = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    if auth.contains('@') {
+        return None;
+    }
+    let host = match auth.rsplit_once(':') {
+        Some((h, "443")) => h,
+        Some(_) => return None,
+        None => auth,
+    };
+    if host.is_empty() || !host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
+        return None;
+    }
+    Some(host.to_ascii_lowercase())
+}
+
+/// The URL a redirect from `from` to `location` leads to, when its host is allowed. A
+/// `/path` location stays on `from`'s host. Err holds what to show as the refused address.
+fn next_hop(from: &str, location: &str) -> Result<String, String> {
+    let url = if location.starts_with('/') && !location.starts_with("//") {
+        let host = https_host(from).ok_or_else(|| from.to_string())?;
+        format!("https://{host}{location}")
+    } else {
+        location.to_string()
+    };
+    match https_host(&url) {
+        Some(h) if REDIRECT_HOSTS.contains(&h.as_str()) => Ok(url),
+        Some(h) => Err(h),
+        None => Err(location.to_string()),
+    }
+}
+
+/// `<dest>.part`.
+fn part_path(dest: &Path) -> PathBuf {
+    let mut s = dest.as_os_str().to_owned();
+    s.push(".part");
+    PathBuf::from(s)
+}
+
+/// Checks that `path` has `size` bytes and, when given, the sha256 (hex, any case). On a
+/// mismatch, or when it cannot be read, the file is deleted and `err.checksum` returned.
+pub fn verify_file(lang: &str, path: &Path, size: u64, sha256: Option<&str>) -> Result<(), String> {
+    let fail = || {
+        let _ = fs::remove_file(path);
+        Err(tr(lang, "err.checksum").to_string())
+    };
+    let Ok(f) = fs::File::open(path) else { return fail() };
+    let mut reader = BufReader::with_capacity(1 << 20, f);
+    let mut hasher = Sha256::new();
+    let mut len = 0u64;
+    let mut buf = vec![0u8; 1 << 16];
+    let read_ok = loop {
+        match reader.read(&mut buf) {
+            Ok(0) => break true,
+            Ok(n) => {
+                hasher.update(&buf[..n]);
+                len += n as u64;
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => break false,
+        }
+    };
+    drop(reader); // close it before a delete
+    if !read_ok || len != size {
+        return fail();
+    }
+    if let Some(want) = sha256 {
+        let got: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        if !got.eq_ignore_ascii_case(want.trim()) {
+            return fail();
+        }
+    }
+    Ok(())
+}
+
+/// Downloads `asset` to `dest`: streamed into `dest.part`, verified (size always, sha256 when
+/// known), then renamed. Only `https://github.com/...` is accepted; redirects are followed by
+/// hand (at most 5) and only to GitHub's download hosts. `progress(done, total)` is called
+/// about every MiB; setting `cancel` stops it. On any failure nothing is left at `dest.part`.
+pub fn download(
+    lang: &str,
+    asset: &Asset,
+    dest: &Path,
+    progress: &dyn Fn(u64, u64),
+    cancel: &AtomicBool,
+) -> Result<(), String> {
+    let refused = |host: &str| trf(lang, "err.download_host", &[("host", host)]);
+    if https_host(&asset.url).as_deref() != Some("github.com") {
+        return Err(refused(&asset.url));
+    }
+    let cancelled = || tr(lang, "err.download_cancelled").to_string();
+    let failed = |e: &dyn std::fmt::Display| trf(lang, "err.download", &[("e", &e.to_string())]);
+    if cancel.load(Ordering::Relaxed) {
+        return Err(cancelled());
+    }
+    let agent = ureq::AgentBuilder::new()
+        .redirects(0)
+        .https_only(true)
+        .timeout_connect(std::time::Duration::from_secs(30))
+        .timeout_read(std::time::Duration::from_secs(60))
+        .user_agent(concat!("larp-launcher/", env!("CARGO_PKG_VERSION")))
+        .build();
+    let mut url = asset.url.clone();
+    let mut hops = 0;
+    let resp = loop {
+        let resp = match agent.get(&url).call() {
+            Ok(r) => r,
+            Err(ureq::Error::Status(code, _)) => return Err(failed(&format!("HTTP {code}"))),
+            Err(e) => return Err(failed(&e)),
+        };
+        let status = resp.status();
+        if (300..400).contains(&status) {
+            hops += 1;
+            if hops > MAX_HOPS {
+                return Err(failed(&"too many redirects"));
+            }
+            let loc = resp.header("Location").unwrap_or("").to_string();
+            url = next_hop(&url, &loc).map_err(|h| refused(&h))?;
+            if cancel.load(Ordering::Relaxed) {
+                return Err(cancelled());
+            }
+            continue;
+        }
+        if status != 200 {
+            return Err(failed(&format!("HTTP {status}")));
+        }
+        break resp;
+    };
+
+    if let Some(dir) = dest.parent() {
+        fs::create_dir_all(dir).map_err(|e| failed(&e))?;
+    }
+    let part = part_path(dest);
+    let mut part_guard = FileGuard(part.clone());
+    let mut out = fs::File::create(&part).map_err(|e| failed(&e))?;
+    // read at most one byte more than announced, so an oversized body fails the size check
+    let mut body = resp.into_reader().take(asset.size.saturating_add(1));
+    let mut buf = vec![0u8; 1 << 16];
+    let (mut done, mut reported) = (0u64, 0u64);
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(cancelled());
+        }
+        let n = match body.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(failed(&e)),
+        };
+        out.write_all(&buf[..n]).map_err(|e| failed(&e))?;
+        done += n as u64;
+        if done - reported >= 1 << 20 {
+            reported = done;
+            progress(done, asset.size);
+        }
+    }
+    out.sync_all().map_err(|e| failed(&e))?;
+    drop(out);
+    progress(done, asset.size);
+    verify_file(lang, &part, asset.size, asset.sha256.as_deref())?;
+    fs::rename(&part, dest).map_err(|e| failed(&e))?;
+    part_guard.0 = PathBuf::new();
+    Ok(())
+}
+
+// ---------------------------------------------------------------- zip
+
+/// The zip's file entries as (index, name, size), checked: Err `err.zip_unsafe` for a symlink
+/// or a path that is not `safe_rel`. Folder entries are checked and left out.
+fn checked_files<R: Read + Seek>(lang: &str, archive: &mut ZipArchive<R>) -> Result<Vec<(usize, String, u64)>, String> {
+    let mut files = Vec::new();
+    for i in 0..archive.len() {
+        let f = archive
+            .by_index_raw(i)
+            .map_err(|e| trf(lang, "err.zip_invalid", &[("e", &e.to_string())]))?;
+        let name = f.name().to_string();
+        let symlink = f.is_symlink() || f.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000);
+        let is_dir = f.is_dir();
+        let path = if is_dir { name.strip_suffix('/').unwrap_or(&name) } else { name.as_str() };
+        if symlink || !safe_rel(path) {
+            return Err(trf(lang, "err.zip_unsafe", &[("name", &name)]));
+        }
+        if !is_dir {
+            files.push((i, name, f.size()));
+        }
+    }
+    Ok(files)
+}
+
+/// `name` without the folder prefix `root` (compared case-insensitively); None when it lies
+/// outside `root`.
+fn strip_root<'a>(name: &'a str, root: &str) -> Option<&'a str> {
+    let head = name.get(..root.len())?;
+    head.eq_ignore_ascii_case(root).then(|| &name[root.len()..]).filter(|r| !r.is_empty())
+}
+
+/// The top-level folder prefix (e.g. `"Larp/"`, or `""` when the zip has none) that holds
+/// `bin/larp.exe`, or, for an UPDATE zip without larp.exe, the one that holds `bin/`. Err
+/// `err.zip_layout` when there is none, more than one, or a file outside it; Err
+/// `err.zip_unsafe` for an unsafe entry.
+pub fn zip_root<R: Read + Seek>(lang: &str, archive: &mut ZipArchive<R>) -> Result<String, String> {
+    let files = checked_files(lang, archive)?;
+    // the root a file implies when `below` follows it, at most one folder deep
+    let root_of = |name: &str, below: &str, exact: bool| -> Option<String> {
+        let fits = |rest: &str| {
+            let lower = rest.to_ascii_lowercase();
+            if exact {
+                lower == below
+            } else {
+                lower.starts_with(below)
+            }
+        };
+        if fits(name) {
+            return Some(String::new());
+        }
+        let (first, rest) = name.split_once('/')?;
+        fits(rest).then(|| format!("{first}/"))
+    };
+    let roots_for = |below: &str, exact: bool| -> Vec<String> {
+        let mut roots: Vec<String> = Vec::new();
+        for (_, name, _) in &files {
+            if let Some(r) = root_of(name, below, exact) {
+                if !roots.iter().any(|x| x.eq_ignore_ascii_case(&r)) {
+                    roots.push(r);
+                }
+            }
+        }
+        roots
+    };
+    let mut roots = roots_for("bin/larp.exe", true);
+    if roots.is_empty() {
+        roots = roots_for("bin/", false);
+    }
+    let layout = || tr(lang, "err.zip_layout").to_string();
+    if roots.len() != 1 {
+        return Err(layout());
+    }
+    let root = roots.remove(0);
+    if files.iter().any(|(_, n, _)| strip_root(n, &root).is_none()) {
+        return Err(layout());
+    }
+    Ok(root)
+}
+
+// ---------------------------------------------------------------- disk space
+
+fn free_bytes(dir: &Path) -> Option<u64> {
+    #[cfg(test)]
+    if let Some(v) = hooks::FREE.with(|c| c.get()) {
+        return Some(v);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+        let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let mut free = 0u64;
+        // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the call, and `free`
+        // is a valid out pointer.
+        unsafe { GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&mut free), None, None) }.ok()?;
+        Some(free)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = dir;
+        None
+    }
+}
+
+/// `1.5 GB`, `500 MB`.
+fn fmt_size(bytes: u64) -> String {
+    const MB: u64 = 1024 * 1024;
+    const GB: u64 = 1024 * MB;
+    if bytes >= GB {
+        let tenths = (bytes.saturating_mul(10) + GB / 2) / GB;
+        if tenths.is_multiple_of(10) {
+            format!("{} GB", tenths / 10)
+        } else {
+            format!("{}.{} GB", tenths / 10, tenths % 10)
+        }
+    } else {
+        format!("{} MB", bytes.div_ceil(MB))
+    }
+}
+
+/// Err `err.disk_space` when the drive of `dir` has less than `need` bytes (plus a margin)
+/// free. When Windows cannot tell, the install goes ahead.
+fn check_space(lang: &str, dir: &Path, need: u64) -> Result<(), String> {
+    let need = need.saturating_add(SPACE_MARGIN);
+    match free_bytes(dir) {
+        Some(free) if free < need => {
+            Err(trf(lang, "err.disk_space", &[("need", &fmt_size(need)), ("free", &fmt_size(free))]))
+        }
+        _ => Ok(()),
+    }
+}
+
+// ---------------------------------------------------------------- backup / restore
+
+fn file_len(p: &Path) -> u64 {
+    fs::symlink_metadata(p).map(|m| m.len()).unwrap_or(0)
+}
+
+/// Copies `src` to `dst` (creating folders) and clears the copy's read-only flag, so the
+/// backup folder can always be removed.
+fn copy_plain(src: &Path, dst: &Path) -> io::Result<()> {
+    if let Some(dir) = dst.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    fs::copy(src, dst)?;
+    let mut perm = fs::metadata(dst)?.permissions();
+    if perm.readonly() {
+        #[allow(clippy::permissions_set_readonly_false)]
+        perm.set_readonly(false);
+        fs::set_permissions(dst, perm)?;
+    }
+    Ok(())
+}
+
+/// Backs up before a change: clears `bin\previous\`, copies each existing file of `rels` into
+/// `bin\previous\files\`, records the missing ones and `added` as added (an `added` file that
+/// exists is backed up instead), copies BUILD.txt and BUILD-LOCAL.txt when present into
+/// `bin\previous\build\`, and writes the manifest last. BUILD files named in `rels` or `added`
+/// are left to the BUILD rule. On an error the half-made backup is removed.
+pub fn backup_files(lang: &str, install: &Path, rels: &[&str], added: &[&str]) -> Result<Manifest, String> {
+    let prev = previous_dir(install);
+    let r = backup_into(lang, install, &prev, rels, added);
+    if r.is_err() {
+        let _ = fs::remove_dir_all(&prev);
+    }
+    r
+}
+
+fn backup_into(lang: &str, install: &Path, prev: &Path, rels: &[&str], added: &[&str]) -> Result<Manifest, String> {
+    if prev.exists() {
+        fs::remove_dir_all(prev).map_err(|e| write_err(lang, prev, &e))?;
+    }
+    fs::create_dir_all(prev).map_err(|e| write_err(lang, prev, &e))?;
+    let mut m = Manifest::default();
+    let mut seen = HashSet::new();
+    for rel in rels.iter().chain(added) {
+        let rel = norm(rel);
+        if !safe_rel(&rel) {
+            return Err(trf(lang, "err.zip_unsafe", &[("name", &rel)]));
+        }
+        if is_build_file(&rel) || !seen.insert(rel.to_lowercase()) {
+            continue;
+        }
+        let src = join_rel(install, &rel);
+        match fs::symlink_metadata(&src) {
+            Ok(meta) if meta.is_file() => {
+                copy_plain(&src, &join_rel(&prev.join("files"), &rel)).map_err(|e| write_err(lang, &src, &e))?;
+                m.replaced.push(rel);
+            }
+            Ok(_) => return Err(trf(lang, "err.install_conflict", &[("file", &rel)])),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                // the folders this file needs that do not exist yet
+                let parts = parts_of(&rel);
+                for depth in 1..parts.len() {
+                    let dir = parts[..depth].join("/");
+                    if !join_rel(install, &dir).exists() && !m.added_dirs.contains(&dir) {
+                        m.added_dirs.push(dir);
+                    }
+                }
+                m.added.push(rel);
+            }
+            Err(e) => return Err(write_err(lang, &src, &e)),
+        }
+    }
+    for name in BUILD_FILES {
+        let src = install.join(name);
+        if src.is_file() {
+            copy_plain(&src, &prev.join("build").join(name)).map_err(|e| write_err(lang, &src, &e))?;
+            m.build_files.push(name.to_string());
+        }
+    }
+    let json = serde_json::to_string_pretty(&m).map_err(|e| write_err(lang, prev, &e))?;
+    let tmp = prev.join("manifest.json.tmp");
+    fs::write(&tmp, json).map_err(|e| write_err(lang, &tmp, &e))?;
+    fs::rename(&tmp, prev.join("manifest.json")).map_err(|e| write_err(lang, &tmp, &e))?;
+    Ok(m)
+}
+
+/// The manifest in `bin\previous\`, when it exists, parses and names only safe paths.
+fn read_manifest(install: &Path) -> Option<Manifest> {
+    let text = fs::read_to_string(previous_dir(install).join("manifest.json")).ok()?;
+    let m: Manifest = serde_json::from_str(&text).ok()?;
+    let all_safe = m.replaced.iter().chain(&m.added).chain(&m.added_dirs).all(|r| safe_rel(r))
+        && m.build_files.iter().all(|b| is_build_file(b));
+    all_safe.then_some(m)
+}
+
+/// Whether there is a backup to restore.
+pub fn has_previous(install: &Path) -> bool {
+    read_manifest(install).is_some()
+}
+
+/// The "restore previous version" action: refused while larp runs, otherwise `restore_inner`.
+/// Err `err.nothing_to_restore` when there is no backup.
+pub fn restore(lang: &str, install: &Path) -> Result<(), String> {
+    if larp_running() {
+        return Err(tr(lang, "err.running").to_string());
+    }
+    restore_inner(lang, install)
+}
+
+/// Copies `src` over `dst` unless `dst` already has the same bytes (which also leaves an
+/// untouched read-only file alone).
+fn put_back(src: &Path, dst: &Path) -> io::Result<()> {
+    if let (Ok(a), Ok(b)) = (fs::metadata(src), fs::metadata(dst)) {
+        if b.is_file() && a.len() == b.len() && fs::read(src)? == fs::read(dst)? {
+            return Ok(());
+        }
+    }
+    copy_plain(src, dst)
+}
+
+fn remove_if_there(p: &Path) -> io::Result<()> {
+    match fs::remove_file(p) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        r => r,
+    }
+}
+
+/// Puts the replaced files back, deletes the added ones (and their folders once empty),
+/// restores the BUILD files (a BUILD-LOCAL.txt that was not backed up is deleted), then clears
+/// `bin\previous\`. When a step fails the rest still runs and the backup is kept.
+fn restore_inner(lang: &str, install: &Path) -> Result<(), String> {
+    let m = read_manifest(install).ok_or_else(|| tr(lang, "err.nothing_to_restore").to_string())?;
+    let prev = previous_dir(install);
+    let mut errs: Vec<String> = Vec::new();
+    for rel in &m.replaced {
+        if let Err(e) = put_back(&join_rel(&prev.join("files"), rel), &join_rel(install, rel)) {
+            errs.push(format!("{rel}: {e}"));
+        }
+    }
+    for rel in &m.added {
+        if let Err(e) = remove_if_there(&join_rel(install, rel)) {
+            errs.push(format!("{rel}: {e}"));
+        }
+    }
+    let mut dirs = m.added_dirs.clone();
+    dirs.sort_by_key(|d| std::cmp::Reverse(parts_of(d).len()));
+    for d in dirs {
+        let _ = fs::remove_dir(join_rel(install, &d)); // only succeeds when empty
+    }
+    for name in BUILD_FILES {
+        let dst = install.join(name);
+        let r = if m.build_files.iter().any(|b| b.eq_ignore_ascii_case(name)) {
+            put_back(&prev.join("build").join(name), &dst)
+        } else if name == "BUILD-LOCAL.txt" {
+            remove_if_there(&dst)
+        } else {
+            Ok(())
+        };
+        if let Err(e) = r {
+            errs.push(format!("{name}: {e}"));
+        }
+    }
+    if !errs.is_empty() {
+        return Err(trf(lang, "err.restore_failed", &[("e", &errs.join("; "))]));
+    }
+    fs::remove_dir_all(&prev).map_err(|e| trf(lang, "err.restore_failed", &[("e", &e.to_string())]))
+}
+
+/// Runs the restore when dropped during a panic while armed.
+struct RestoreOnPanic<'a> {
+    lang: &'a str,
+    install: &'a Path,
+    armed: bool,
+}
+
+impl Drop for RestoreOnPanic<'_> {
+    fn drop(&mut self) {
+        if self.armed && std::thread::panicking() {
+            let _ = restore_inner(self.lang, self.install);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- install
+
+struct Planned {
+    index: usize,
+    rel: String,
+    size: u64,
+    exists: bool,
+}
+
+/// Installs a release zip into `install`:
+/// 1. refuses while larp runs; reads the zip, finds its root folder and checks every entry;
+/// 2. plans the files to write, leaving out protected paths (`from_full`: the FULL zip, which
+///    may add missing files under `data\` etc.), and checks the free space;
+/// 3. extracts the planned files into `install\.larp-launcher-staging\`;
+/// 4. checks again that larp is not running, then backs up into `bin\previous\`;
+/// 5. moves the staged files into place; when a move fails, everything is restored.
+///
+/// The staging folder is removed on every path, a panic included.
+pub fn install_zip(
+    lang: &str,
+    install: &Path,
+    zip_path: &Path,
+    from_full: bool,
+    on_line: &dyn Fn(&str),
+) -> Result<Manifest, String> {
+    if larp_running() {
+        return Err(tr(lang, "err.running").to_string());
+    }
+    if !install.is_dir() {
+        return Err(trf(lang, "err.dir_not_found", &[("p", &install.display().to_string())]));
+    }
+    let invalid = |e: &dyn std::fmt::Display| trf(lang, "err.zip_invalid", &[("e", &e.to_string())]);
+    let file = fs::File::open(zip_path).map_err(|e| {
+        trf(lang, "err.read_file", &[("file", &zip_path.display().to_string()), ("e", &e.to_string())])
+    })?;
+    let mut archive = ZipArchive::new(BufReader::new(file)).map_err(|e| invalid(&e))?;
+    let root = zip_root(lang, &mut archive)?;
+    let files = checked_files(lang, &mut archive)?;
+
+    // plan
+    let own = own_exe_name();
+    let mut plan: Vec<Planned> = Vec::new();
+    let mut seen = HashSet::new();
+    for (index, name, size) in files {
+        let Some(rel) = strip_root(&name, &root) else { continue };
+        let rel = rel.to_string();
+        if !seen.insert(rel.to_lowercase()) {
+            return Err(trf(lang, "err.zip_unsafe", &[("name", &name)]));
+        }
+        let exists = match fs::symlink_metadata(join_rel(install, &rel)) {
+            Ok(m) if m.is_file() => true,
+            Ok(_) => return Err(trf(lang, "err.install_conflict", &[("file", &rel)])),
+            Err(_) => false,
+        };
+        if is_protected(Path::new(&rel), from_full, exists, &own) {
+            continue;
+        }
+        plan.push(Planned { index, rel, size, exists });
+    }
+    let backup_bytes: u64 = plan.iter().filter(|p| p.exists).map(|p| file_len(&join_rel(install, &p.rel))).sum::<u64>()
+        + BUILD_FILES.iter().map(|b| file_len(&install.join(b))).sum::<u64>();
+    let staged_bytes: u64 = plan.iter().map(|p| p.size).sum();
+    check_space(lang, install, staged_bytes.saturating_add(backup_bytes))?;
+
+    // stage
+    let staging = install.join(STAGING);
+    if staging.exists() {
+        fs::remove_dir_all(&staging).map_err(|e| write_err(lang, &staging, &e))?;
+    }
+    let _staging_guard = DirGuard(staging.clone());
+    fs::create_dir_all(&staging).map_err(|e| write_err(lang, &staging, &e))?;
+    on_line(tr(lang, "msg.install_extract"));
+    for p in &plan {
+        let mut entry = archive.by_index(p.index).map_err(|e| invalid(&e))?;
+        let out_path = join_rel(&staging, &p.rel);
+        if let Some(dir) = out_path.parent() {
+            fs::create_dir_all(dir).map_err(|e| write_err(lang, dir, &e))?;
+        }
+        let mut out = fs::File::create(&out_path).map_err(|e| write_err(lang, &out_path, &e))?;
+        // at most one byte more than announced; the zip crate checks the CRC at the end
+        let n = io::copy(&mut (&mut entry).take(p.size.saturating_add(1)), &mut out).map_err(|e| invalid(&e))?;
+        if n != p.size {
+            return Err(invalid(&format!("{}: size", p.rel)));
+        }
+    }
+
+    // back up
+    if larp_running() {
+        return Err(tr(lang, "err.running").to_string());
+    }
+    on_line(tr(lang, "msg.install_backup"));
+    let replaced: Vec<&str> = plan.iter().filter(|p| p.exists).map(|p| p.rel.as_str()).collect();
+    let added: Vec<&str> = plan.iter().filter(|p| !p.exists).map(|p| p.rel.as_str()).collect();
+    let manifest = backup_files(lang, install, &replaced, &added)?;
+
+    // move into place
+    on_line(tr(lang, "msg.install_apply"));
+    let mut panic_guard = RestoreOnPanic { lang, install, armed: true };
+    for (i, p) in plan.iter().enumerate() {
+        if let Err(e) = move_one(lang, &staging, install, p, i) {
+            panic_guard.armed = false;
+            on_line(tr(lang, "msg.install_restoring"));
+            return Err(match restore_inner(lang, install) {
+                Ok(()) => trf(lang, "err.install_failed", &[("e", &e)]),
+                Err(re) => trf(lang, "err.install_restore_failed", &[("e", &e), ("restore", &re)]),
+            });
+        }
+    }
+    panic_guard.armed = false;
+    Ok(manifest)
+}
+
+fn move_one(lang: &str, staging: &Path, install: &Path, p: &Planned, index: usize) -> Result<(), String> {
+    #[cfg(test)]
+    if hooks::FAIL_AT_MOVE.with(|c| c.get()) == Some(index) {
+        return Err("injected failure".to_string());
+    }
+    let _ = index;
+    let src = join_rel(staging, &p.rel);
+    let dst = join_rel(install, &p.rel);
+    // a file that appeared since the plan has no backup: do not replace it
+    if !p.exists && fs::symlink_metadata(&dst).is_ok() {
+        return Err(trf(lang, "err.install_conflict", &[("file", &p.rel)]));
+    }
+    if let Some(dir) = dst.parent() {
+        fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", p.rel))?;
+    }
+    fs::rename(&src, &dst).map_err(|e| format!("{}: {e}", p.rel))
+}
+
+/// After a successful release install: BUILD-LOCAL.txt no longer describes what is installed,
+/// so it is removed in every case (`install_zip` backed it up). Saving the installed tag in
+/// launcher.json is the caller's job (Task 5).
+pub fn finish_release_install(install: &Path, _release: &Release) -> io::Result<()> {
+    remove_if_there(&install.join("BUILD-LOCAL.txt"))
+}
+
+#[cfg(test)]
+#[path = "install_tests.rs"]
+mod tests;

@@ -1,0 +1,632 @@
+// Tests of install.rs, kept in their own file because the module is long. Included from
+// install.rs as `mod tests`.
+use super::*;
+use std::collections::BTreeMap;
+use std::io::Write;
+use zip::write::SimpleFileOptions;
+
+fn tmp(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("larp-launcher-install-{}-{}", name, std::process::id()));
+    clear_ro(&d);
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// Removes read-only flags below `d` so a test dir can be deleted.
+fn clear_ro(d: &Path) {
+    let Ok(rd) = fs::read_dir(d) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            clear_ro(&p);
+        } else if let Ok(m) = fs::metadata(&p) {
+            let mut perm = m.permissions();
+            #[allow(clippy::permissions_set_readonly_false)]
+            perm.set_readonly(false);
+            let _ = fs::set_permissions(&p, perm);
+        }
+    }
+}
+
+fn put(dir: &Path, rel: &str, bytes: &[u8]) {
+    let p = dir.join(rel);
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    fs::write(p, bytes).unwrap();
+}
+
+fn make_zip(path: &Path, entries: &[(&str, &[u8])]) {
+    let mut w = zip::ZipWriter::new(fs::File::create(path).unwrap());
+    let opt = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for (name, data) in entries {
+        if name.ends_with('/') {
+            w.add_directory(*name, opt).unwrap();
+        } else {
+            w.start_file(*name, opt).unwrap();
+            w.write_all(data).unwrap();
+        }
+    }
+    w.finish().unwrap();
+}
+
+fn open(path: &Path) -> ZipArchive<std::io::BufReader<fs::File>> {
+    ZipArchive::new(std::io::BufReader::new(fs::File::open(path).unwrap())).unwrap()
+}
+
+/// Every file below `dir` (relative, `/`) with its bytes.
+fn tree(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    fn walk(base: &Path, d: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
+        for e in fs::read_dir(d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(base, &p, out);
+            } else {
+                let rel = p.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/");
+                out.insert(rel, fs::read(&p).unwrap());
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
+/// Every folder below `dir` (relative, `/`).
+fn dirs(dir: &Path) -> Vec<String> {
+    fn walk(base: &Path, d: &Path, out: &mut Vec<String>) {
+        for e in fs::read_dir(d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                out.push(p.strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/"));
+                walk(base, &p, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out);
+    out.sort();
+    out
+}
+
+/// A larp folder as a user has it.
+fn fake_install(d: &Path) {
+    put(d, "options.ini", b"user options");
+    put(d, "controls.ini", b"user controls");
+    put(d, "larp Launcher.exe", b"launcher v1");
+    put(d, "data/7952987A/settings.ini", b"user settings");
+    put(d, "bin/larp.exe", b"old larp");
+    put(d, "bin/shader-replace/a.spv", b"old shader");
+    put(d, "README.txt", b"old readme");
+    put(d, "BUILD.txt", b"LARP v1.2.3 (FULL - Windows NVIDIA (main))\r\n");
+    put(d, "BUILD-LOCAL.txt", b"Gebaut aus git: 122f313 Merge branch 'fix'\r\n");
+}
+
+fn no_ui(_: &str) {}
+
+/// The test hooks are thread-local, so each test sets its own and resets on drop.
+struct Hooks;
+impl Hooks {
+    fn new() -> Hooks {
+        Hooks::reset();
+        Hooks
+    }
+    fn reset() {
+        hooks::RUNNING.with(|c| c.set(false));
+        hooks::FREE.with(|c| c.set(None));
+        hooks::FAIL_AT_MOVE.with(|c| c.set(None));
+    }
+}
+impl Drop for Hooks {
+    fn drop(&mut self) {
+        Hooks::reset();
+    }
+}
+
+#[test]
+fn zip_root_detects_top_folder() {
+    let d = tmp("root");
+    let z = d.join("a.zip");
+    make_zip(&z, &[("Larp/", b""), ("Larp/bin/larp.exe", b"x"), ("Larp/README.txt", b"r")]);
+    assert_eq!(zip_root("en", &mut open(&z)).unwrap(), "Larp/");
+    // UPDATE zip without larp.exe: the folder holding bin/
+    make_zip(&z, &[("CNF-Larp-v1.2.4/bin/shader-replace/a.spv", b"x"), ("CNF-Larp-v1.2.4/BUILD.txt", b"b")]);
+    assert_eq!(zip_root("en", &mut open(&z)).unwrap(), "CNF-Larp-v1.2.4/");
+    // no top folder at all
+    make_zip(&z, &[("bin/larp.exe", b"x"), ("README.txt", b"r")]);
+    assert_eq!(zip_root("en", &mut open(&z)).unwrap(), "");
+    // larp.exe decides over a second folder with bin/
+    make_zip(&z, &[("A/bin/larp.exe", b"x"), ("A/x/bin/y", b"y")]);
+    assert_eq!(zip_root("en", &mut open(&z)).unwrap(), "A/");
+    // two roots
+    make_zip(&z, &[("A/bin/larp.exe", b"x"), ("B/bin/larp.exe", b"y")]);
+    assert!(zip_root("en", &mut open(&z)).is_err());
+    make_zip(&z, &[("A/bin/a", b"x"), ("B/bin/b", b"y")]);
+    assert!(zip_root("en", &mut open(&z)).is_err());
+    // a file outside the root
+    make_zip(&z, &[("A/bin/larp.exe", b"x"), ("B/readme.txt", b"y")]);
+    assert!(zip_root("en", &mut open(&z)).is_err());
+    // no bin/ anywhere
+    make_zip(&z, &[("A/readme.txt", b"y")]);
+    assert_eq!(zip_root("en", &mut open(&z)), Err(tr("en", "err.zip_layout").to_string()));
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn unsafe_entries_rejected() {
+    let _h = Hooks::new();
+    let d = tmp("slip");
+    let inst = d.join("larp");
+    fake_install(&inst);
+    let before = tree(&inst);
+    let z = d.join("a.zip");
+    for bad in [
+        "../evil.txt",
+        "Larp/../../evil.txt",
+        "Larp/bin/../../evil.txt",
+        "/abs.txt",
+        "C:/evil.txt",
+        "Larp/bin/a:b",
+        "Larp/options.ini.",
+        "Larp/OPTION~1.INI",
+        "Larp/bin/nul.txt",
+        "Larp/bin\\x.txt",
+        "Larp//x.txt",
+    ] {
+        make_zip(&z, &[("Larp/bin/larp.exe", b"new"), (bad, b"evil")]);
+        let e = install_zip("en", &inst, &z, true, &no_ui).unwrap_err();
+        assert!(e.contains("Unsafe") || e.contains("unsafe"), "{bad}: {e}");
+        assert_eq!(tree(&inst), before, "{bad}");
+    }
+    assert!(!d.join("evil.txt").exists());
+    // a symlink entry
+    {
+        let mut w = zip::ZipWriter::new(fs::File::create(&z).unwrap());
+        let opt = SimpleFileOptions::default();
+        w.start_file("Larp/bin/larp.exe", opt).unwrap();
+        w.write_all(b"new").unwrap();
+        w.add_symlink("Larp/bin/link", "C:/Windows", opt).unwrap();
+        w.finish().unwrap();
+    }
+    assert!(install_zip("en", &inst, &z, true, &no_ui).is_err());
+    assert_eq!(tree(&inst), before);
+    assert!(!inst.join(STAGING).exists());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn protected_paths_rules() {
+    let p = |s: &str, full: bool, exists: bool| is_protected(Path::new(s), full, exists, "My-Launcher.exe");
+    for s in [
+        "options.ini",
+        "OPTIONS.INI",
+        "controls.ini",
+        "launcher-options.ini",
+        "game-dir.txt",
+        "launcher.json",
+        "BUILD-LOCAL.txt",
+        "bin/update-from-git.ps1",
+        "bin\\Update-From-Git.ps1",
+        "Update-larp.cmd",
+        "larp Launcher.exe",
+        "larp Launcher (1).exe",
+        "LARP LAUNCHER-v2.exe",
+        "my-launcher.exe",
+        "launcher-v1-backup/x.exe",
+        "bin/previous/manifest.json",
+        "bin/previous",
+        "bin/release-1.2.3/larp.exe",
+        "bin\\Release-x\\a\\b",
+        ".larp-launcher-staging/x",
+        "../x",
+        "",
+    ] {
+        assert!(p(s, true, false), "{s} full/missing");
+        assert!(p(s, false, true), "{s} update/exists");
+    }
+    for s in ["data/x.ini", "cache/a/b", "mods/m.pak", "logs/l.txt", "Data\\X.ini"] {
+        assert!(p(s, true, true), "{s}");
+        assert!(p(s, false, false), "{s}");
+        assert!(p(s, false, true), "{s}");
+        assert!(!p(s, true, false), "{s}: FULL may add a missing file");
+    }
+    for s in ["bin/larp.exe", "README.txt", "BUILD.txt", "bin/shader-replace/a.spv", "sub/options.ini", "larp Launcher.txt"] {
+        assert!(!p(s, false, true), "{s}");
+    }
+}
+
+#[test]
+fn protected_paths_never_overwritten() {
+    let _h = Hooks::new();
+    for full in [false, true] {
+        let d = tmp(&format!("prot-{full}"));
+        let inst = d.join("larp");
+        fake_install(&inst);
+        let z = d.join("a.zip");
+        make_zip(&z, &[
+            ("Larp/options.ini", b"zip"),
+            ("Larp/controls.ini", b"zip"),
+            ("Larp/larp Launcher.exe", b"zip"),
+            ("Larp/BUILD-LOCAL.txt", b"zip"),
+            ("Larp/data/7952987A/settings.ini", b"zip"),
+            ("Larp/bin/larp.exe", b"new larp"),
+            ("Larp/README.txt", b"new readme"),
+        ]);
+        let m = install_zip("en", &inst, &z, full, &no_ui).unwrap();
+        let t = tree(&inst);
+        assert_eq!(t["options.ini"], b"user options");
+        assert_eq!(t["controls.ini"], b"user controls");
+        assert_eq!(t["larp Launcher.exe"], b"launcher v1");
+        assert_eq!(t["data/7952987A/settings.ini"], b"user settings");
+        assert_eq!(t["BUILD-LOCAL.txt"], b"Gebaut aus git: 122f313 Merge branch 'fix'\r\n");
+        assert_eq!(t["bin/larp.exe"], b"new larp");
+        assert_eq!(t["README.txt"], b"new readme");
+        assert_eq!(m.replaced, vec!["bin/larp.exe".to_string(), "README.txt".to_string()]);
+        assert!(m.added.is_empty());
+        assert_eq!(m.build_files, vec!["BUILD.txt".to_string(), "BUILD-LOCAL.txt".to_string()]);
+        assert!(!inst.join(STAGING).exists());
+        assert!(has_previous(&inst));
+        let _ = fs::remove_dir_all(&d);
+    }
+}
+
+#[test]
+fn full_writes_missing_data_files_only() {
+    let _h = Hooks::new();
+    let d = tmp("datafull");
+    let inst = d.join("larp");
+    fake_install(&inst);
+    let z = d.join("a.zip");
+    make_zip(&z, &[("Larp/bin/larp.exe", b"new"), ("Larp/data/x.ini", b"default x")]);
+    // UPDATE never writes into data\
+    install_zip("en", &inst, &z, false, &no_ui).unwrap();
+    assert!(!inst.join("data/x.ini").exists());
+    // FULL adds it when missing ...
+    let m = install_zip("en", &inst, &z, true, &no_ui).unwrap();
+    assert_eq!(fs::read(inst.join("data/x.ini")).unwrap(), b"default x");
+    assert_eq!(m.added, vec!["data/x.ini".to_string()]);
+    // ... and keeps the user's file when it exists
+    fs::write(inst.join("data/x.ini"), b"user x").unwrap();
+    install_zip("en", &inst, &z, true, &no_ui).unwrap();
+    assert_eq!(fs::read(inst.join("data/x.ini")).unwrap(), b"user x");
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn failed_extract_restores_everything() {
+    let _h = Hooks::new();
+    for fail_at in [0, 1, 3] {
+        let d = tmp(&format!("fail-{fail_at}"));
+        let inst = d.join("larp");
+        fake_install(&inst);
+        let before = tree(&inst);
+        let before_dirs = dirs(&inst);
+        let z = d.join("a.zip");
+        make_zip(&z, &[
+            ("Larp/bin/larp.exe", b"new larp"),
+            ("Larp/README.txt", b"new readme"),
+            ("Larp/new/deep/added.txt", b"added"),
+            ("Larp/bin/new.dll", b"dll"),
+            ("Larp/BUILD.txt", b"LARP v1.2.4\r\n"),
+        ]);
+        hooks::FAIL_AT_MOVE.with(|c| c.set(Some(fail_at)));
+        let lines = std::cell::RefCell::new(Vec::new());
+        let e = install_zip("en", &inst, &z, true, &|l: &str| lines.borrow_mut().push(l.to_string())).unwrap_err();
+        assert!(e.contains("injected"), "{e}");
+        assert_eq!(tree(&inst), before, "fail at {fail_at}");
+        assert_eq!(dirs(&inst), before_dirs, "fail at {fail_at}");
+        assert!(!inst.join(STAGING).exists());
+        assert!(!has_previous(&inst));
+        assert!(lines.borrow().iter().any(|l| l == tr("en", "msg.install_restoring")));
+        let _ = fs::remove_dir_all(&d);
+    }
+}
+
+#[test]
+fn read_only_target_restores_everything() {
+    let _h = Hooks::new();
+    let d = tmp("readonly");
+    let inst = d.join("larp");
+    fake_install(&inst);
+    let ro = inst.join("README.txt");
+    let mut perm = fs::metadata(&ro).unwrap().permissions();
+    perm.set_readonly(true);
+    fs::set_permissions(&ro, perm).unwrap();
+    let before = tree(&inst);
+    let z = d.join("a.zip");
+    make_zip(&z, &[("Larp/bin/larp.exe", b"new larp"), ("Larp/new.txt", b"n"), ("Larp/README.txt", b"new readme")]);
+    let r = install_zip("en", &inst, &z, true, &no_ui);
+    if cfg!(windows) {
+        assert!(r.is_err());
+        assert_eq!(tree(&inst), before);
+        assert!(!inst.join(STAGING).exists());
+    }
+    clear_ro(&d);
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn restore_after_success() {
+    let _h = Hooks::new();
+    let d = tmp("restore");
+    let inst = d.join("larp");
+    fake_install(&inst);
+    let before = tree(&inst);
+    let before_dirs = dirs(&inst);
+    let z = d.join("a.zip");
+    make_zip(&z, &[
+        ("CNF-Larp-v1.2.4/bin/larp.exe", b"new larp"),
+        ("CNF-Larp-v1.2.4/bin/shader-replace/a.spv", b"new shader"),
+        ("CNF-Larp-v1.2.4/bin/shader-replace/sub/b.spv", b"added shader"),
+        ("CNF-Larp-v1.2.4/BUILD.txt", b"LARP v1.2.4\r\n"),
+    ]);
+    install_zip("en", &inst, &z, false, &no_ui).unwrap();
+    let rel = Release {
+        tag: "v1.2.4".into(),
+        name: "v1.2.4".into(),
+        prerelease: false,
+        published: String::new(),
+        notes: String::new(),
+        full: None,
+        update: None,
+        line: crate::source::Line::Nvidia,
+        cache_impact: None,
+    };
+    finish_release_install(&inst, &rel).unwrap();
+    assert!(!inst.join("BUILD-LOCAL.txt").exists());
+    assert_eq!(fs::read(inst.join("BUILD.txt")).unwrap(), b"LARP v1.2.4\r\n");
+    assert_eq!(fs::read(inst.join("bin/shader-replace/sub/b.spv")).unwrap(), b"added shader");
+    restore("en", &inst).unwrap();
+    assert_eq!(tree(&inst), before);
+    assert_eq!(dirs(&inst), before_dirs);
+    assert!(!has_previous(&inst));
+    assert_eq!(restore("en", &inst), Err(tr("en", "err.nothing_to_restore").to_string()));
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn restore_deletes_build_local_not_in_backup() {
+    let _h = Hooks::new();
+    let d = tmp("buildlocal");
+    let inst = d.join("larp");
+    put(&inst, "bin/larp.exe", b"release larp");
+    put(&inst, "BUILD.txt", b"LARP v1.2.4\r\n");
+    // Task 4's build copy: larp.exe replaced, a shader added, BUILD-LOCAL.txt written
+    let m = backup_files("en", &inst, &["bin\\larp.exe", "BUILD-LOCAL.txt"], &["bin/shader-replace/new.spv"]).unwrap();
+    assert_eq!(m.replaced, vec!["bin/larp.exe".to_string()]);
+    assert_eq!(m.added, vec!["bin/shader-replace/new.spv".to_string()]);
+    assert_eq!(m.build_files, vec!["BUILD.txt".to_string()]);
+    put(&inst, "bin/larp.exe", b"built larp");
+    put(&inst, "bin/shader-replace/new.spv", b"s");
+    put(&inst, "BUILD-LOCAL.txt", b"Gebaut aus git: abc1234 x\r\n");
+    assert!(has_previous(&inst));
+    restore("en", &inst).unwrap();
+    let t = tree(&inst);
+    assert_eq!(t.len(), 2, "{:?}", t.keys());
+    assert_eq!(t["bin/larp.exe"], b"release larp");
+    assert!(!inst.join("bin/shader-replace").exists());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn finish_release_install_removes_stale_build_local() {
+    let d = tmp("finish");
+    let rel = Release {
+        tag: "v1.2.4".into(),
+        name: String::new(),
+        prerelease: false,
+        published: String::new(),
+        notes: String::new(),
+        full: None,
+        update: None,
+        line: crate::source::Line::Nvidia,
+        cache_impact: None,
+    };
+    put(&d, "BUILD-LOCAL.txt", b"stale");
+    finish_release_install(&d, &rel).unwrap();
+    assert!(!d.join("BUILD-LOCAL.txt").exists());
+    // nothing to remove is fine
+    finish_release_install(&d, &rel).unwrap();
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn bad_checksum_writes_nothing() {
+    let d = tmp("checksum");
+    let inst = d.join("larp");
+    fake_install(&inst);
+    let before = tree(&inst);
+    let dl = d.join("dl");
+    fs::create_dir_all(&dl).unwrap();
+    let f = dl.join("larp.zip");
+    let data = b"hello zip";
+    let good = "e1e3c4c53d4ad5bf4d0fa38d1f89b1e5e1b6d0e3b8f70d1c4c18ebd0d1f6f1a6";
+    let real: String = Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect();
+    assert_ne!(good, real);
+    // right size, wrong hash
+    fs::write(&f, data).unwrap();
+    assert_eq!(verify_file("en", &f, data.len() as u64, Some(good)), Err(tr("en", "err.checksum").to_string()));
+    assert!(!f.exists());
+    // wrong size, no hash
+    fs::write(&f, data).unwrap();
+    assert!(verify_file("en", &f, data.len() as u64 + 1, None).is_err());
+    assert!(!f.exists());
+    // right size and hash (upper case accepted)
+    fs::write(&f, data).unwrap();
+    verify_file("en", &f, data.len() as u64, Some(&real.to_uppercase())).unwrap();
+    verify_file("en", &f, data.len() as u64, None).unwrap();
+    assert!(f.exists());
+    assert_eq!(tree(&inst), before);
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn refuses_while_running() {
+    let _h = Hooks::new();
+    let d = tmp("running");
+    let inst = d.join("larp");
+    fake_install(&inst);
+    let before = tree(&inst);
+    let z = d.join("a.zip");
+    make_zip(&z, &[("Larp/bin/larp.exe", b"new"), ("Larp/added.txt", b"a")]);
+    hooks::RUNNING.with(|c| c.set(true));
+    assert_eq!(install_zip("en", &inst, &z, true, &no_ui), Err(tr("en", "err.running").to_string()));
+    assert_eq!(tree(&inst), before);
+    assert!(!inst.join(STAGING).exists());
+    assert!(!inst.join("bin/previous").exists());
+    // restore is refused too
+    install_zip_ok_then_running_restore(&d);
+    let _ = fs::remove_dir_all(&d);
+}
+
+fn install_zip_ok_then_running_restore(d: &Path) {
+    let inst = d.join("larp2");
+    fake_install(&inst);
+    let z = d.join("b.zip");
+    make_zip(&z, &[("Larp/bin/larp.exe", b"new")]);
+    hooks::RUNNING.with(|c| c.set(false));
+    install_zip("en", &inst, &z, true, &no_ui).unwrap();
+    hooks::RUNNING.with(|c| c.set(true));
+    assert_eq!(restore("en", &inst), Err(tr("en", "err.running").to_string()));
+    assert_eq!(fs::read(inst.join("bin/larp.exe")).unwrap(), b"new");
+    assert!(has_previous(&inst));
+}
+
+#[test]
+fn refuses_without_disk_space() {
+    let _h = Hooks::new();
+    let d = tmp("space");
+    let inst = d.join("larp");
+    fake_install(&inst);
+    let before = tree(&inst);
+    let z = d.join("a.zip");
+    make_zip(&z, &[("Larp/bin/larp.exe", b"new"), ("Larp/added.txt", b"a")]);
+    hooks::FREE.with(|c| c.set(Some(1000)));
+    let e = install_zip("en", &inst, &z, true, &no_ui).unwrap_err();
+    assert!(e.contains("space"), "{e}");
+    assert_eq!(tree(&inst), before);
+    assert!(!inst.join(STAGING).exists());
+    // the real free space of the temp drive is enough for a tiny zip
+    hooks::FREE.with(|c| c.set(None));
+    install_zip("en", &inst, &z, true, &no_ui).unwrap();
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn leftover_staging_is_replaced_and_cleaned() {
+    let _h = Hooks::new();
+    let d = tmp("leftover");
+    let inst = d.join("larp");
+    fake_install(&inst);
+    put(&inst, ".larp-launcher-staging/bin/larp.exe", b"stale staged");
+    let z = d.join("a.zip");
+    make_zip(&z, &[("Larp/bin/larp.exe", b"new")]);
+    install_zip("en", &inst, &z, true, &no_ui).unwrap();
+    assert_eq!(fs::read(inst.join("bin/larp.exe")).unwrap(), b"new");
+    assert!(!inst.join(STAGING).exists());
+    // a broken zip leaves nothing behind either
+    fs::write(&z, b"not a zip").unwrap();
+    assert!(install_zip("en", &inst, &z, true, &no_ui).is_err());
+    assert!(!inst.join(STAGING).exists());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn folder_in_the_way_changes_nothing() {
+    let _h = Hooks::new();
+    let d = tmp("dirclash");
+    let inst = d.join("larp");
+    fake_install(&inst);
+    put(&inst, "README.txt.d/x", b"x");
+    fs::remove_file(inst.join("README.txt")).unwrap();
+    fs::create_dir_all(inst.join("README.txt")).unwrap();
+    let before = tree(&inst);
+    let z = d.join("a.zip");
+    make_zip(&z, &[("Larp/bin/larp.exe", b"new"), ("Larp/README.txt", b"r")]);
+    assert!(install_zip("en", &inst, &z, true, &no_ui).is_err());
+    assert_eq!(tree(&inst), before);
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn download_hosts() {
+    assert_eq!(https_host("https://github.com/larpcity/larp/releases/download/v1/a.zip").as_deref(), Some("github.com"));
+    assert_eq!(https_host("https://GitHub.com:443/x").as_deref(), Some("github.com"));
+    for bad in [
+        "http://github.com/x",
+        "https://github.com:8443/x",
+        "https://user@github.com/x",
+        "https://github.com\\@evil.com/x",
+        "https://evil.com#@github.com/x",
+        "https:///x",
+        "https://git hub.com/x",
+        "ftp://github.com/x",
+    ] {
+        assert!(https_host(bad).is_none() || https_host(bad).as_deref() != Some("github.com"), "{bad}");
+    }
+    assert_eq!(https_host("https://evil.com#@github.com/x").as_deref(), Some("evil.com"));
+    let from = "https://github.com/larpcity/larp/releases/download/v1/a.zip";
+    let s3 = "https://release-assets.githubusercontent.com/github-production-release-asset/1?sig=x&y=z";
+    assert_eq!(next_hop(from, s3).unwrap(), s3);
+    let objects = "https://objects.githubusercontent.com/a?b=c";
+    assert_eq!(next_hop(from, objects).unwrap(), objects);
+    assert_eq!(next_hop(from, "/larpcity/larp/x").unwrap(), "https://github.com/larpcity/larp/x");
+    assert_eq!(next_hop(s3, "/y").unwrap(), "https://release-assets.githubusercontent.com/y");
+    for bad in [
+        "https://evil.com/a.zip",
+        "http://objects.githubusercontent.com/a",
+        "https://objects.githubusercontent.com.evil.com/a",
+        "https://api.github.com/x",
+        "//evil.com/x",
+        "relative/x",
+        "",
+    ] {
+        assert!(next_hop(from, bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn download_refuses_foreign_url_offline() {
+    let d = tmp("dlhost");
+    let dest = d.join("a.zip");
+    let cancel = AtomicBool::new(false);
+    for url in ["https://objects.githubusercontent.com/a.zip", "https://evil.com/a.zip", "http://github.com/a.zip"] {
+        let asset = Asset { name: "a.zip".into(), url: url.into(), size: 3, sha256: None };
+        let e = download("en", &asset, &dest, &|_, _| {}, &cancel).unwrap_err();
+        assert!(e.contains("not allowed"), "{url}: {e}");
+    }
+    assert!(!dest.exists());
+    assert!(!part_path(&dest).exists());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn download_cancelled_before_start() {
+    let d = tmp("dlcancel");
+    let dest = d.join("a.zip");
+    let cancel = AtomicBool::new(true);
+    let asset = Asset { name: "a.zip".into(), url: "https://github.com/o/r/releases/download/v1/a.zip".into(), size: 3, sha256: None };
+    assert_eq!(download("en", &asset, &dest, &|_, _| {}, &cancel), Err(tr("en", "err.download_cancelled").to_string()));
+    assert!(!dest.exists());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn manifest_with_unsafe_paths_is_ignored() {
+    let _h = Hooks::new();
+    let d = tmp("badmanifest");
+    let inst = d.join("larp");
+    fake_install(&inst);
+    put(&d, "outside.txt", b"keep");
+    let m = Manifest { replaced: vec![], added: vec!["../outside.txt".into()], build_files: vec![], added_dirs: vec![] };
+    put(&inst, "bin/previous/manifest.json", serde_json::to_string(&m).unwrap().as_bytes());
+    assert!(!has_previous(&inst));
+    assert!(restore("en", &inst).is_err());
+    assert_eq!(fs::read(d.join("outside.txt")).unwrap(), b"keep");
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn sizes_read_well() {
+    assert_eq!(fmt_size(500 * 1024 * 1024), "500 MB");
+    assert_eq!(fmt_size(3 * 1024 * 1024 * 1024 / 2), "1.5 GB");
+}

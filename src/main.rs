@@ -4,6 +4,7 @@ mod controls;
 mod crash;
 mod hardware;
 mod i18n;
+mod install;
 mod ini;
 mod launch;
 mod options;
