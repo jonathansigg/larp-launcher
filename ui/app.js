@@ -927,8 +927,8 @@ async function init() {
   $("log-close").addEventListener("click", () => $("log-wrap").classList.add("hidden"));
   $("save").addEventListener("click", save);
   $("discard").addEventListener("click", () => {
-    renderSettings();
     ctlDiscard();
+    renderSettings();
   });
   $("search").addEventListener("input", applySearch);
   $("drawer-toggle").addEventListener("click", () => {

@@ -72,6 +72,7 @@ const ctl = {
   fileExists: true,
   error: null, // load error text
   badSens: false, // the sensitivity field holds an invalid number
+  sensText: "", // what the sensitivity field holds while it is invalid
   capture: null, // { action, add, lastFocus } while the capture overlay is open
   confirm: null, // { profile, lastFocus } while the profile dialog is open
 };
@@ -189,14 +190,15 @@ async function loadControls() {
 }
 
 // Called by save(): writes the pending ops; Err is thrown on (ops stay pending).
+// Edits made while the save runs stay pending (on top of the returned view).
 async function saveControls() {
-  const view = await invoke("save_controls", { ops: ctl.ops });
+  const sent = ctl.ops.slice();
+  const view = await invoke("save_controls", { ops: sent });
   ctl.saved = view;
   ctl.fileExists = true;
-  ctl.ops = [];
-  ctl.badSens = false;
+  ctl.ops = ctl.ops.filter((o) => !sent.includes(o));
   ctlRecompute();
-  renderControls();
+  ctlRender();
 }
 
 function ctlDiscard() {
@@ -204,7 +206,7 @@ function ctlDiscard() {
   ctl.ops = [];
   ctl.badSens = false;
   ctlRecompute();
-  renderControls();
+  ctlRender();
 }
 
 /* ---------- the card ---------- */
@@ -299,7 +301,8 @@ function ctlOptions() {
   sens.min = String(min);
   sens.max = String(max);
   sens.step = "0.05";
-  sens.value = v.sensitivity;
+  // an invalid entry stays as typed (and red) across re-renders
+  sens.value = ctl.badSens ? ctl.sensText : v.sensitivity;
   sens.dataset.fid = "opt-sensitivity";
   sens.classList.toggle("bad", ctl.badSens);
   sens.title = `${min}–${max}`;
@@ -308,6 +311,7 @@ function ctlOptions() {
     const val = sens.value.trim();
     const ok = /^\d+(\.\d+)?$/.test(val) && Number(val) >= min && Number(val) <= max;
     ctl.badSens = !ok;
+    ctl.sensText = sens.value;
     sens.classList.toggle("bad", !ok);
     if (ok) ctlPush({ op: "set_option", key: "sensitivity", value: val });
     sensField.classList.toggle("changed", !ok || ctl.view.sensitivity !== s.sensitivity);
@@ -536,15 +540,46 @@ function closeConfirm(ok) {
   }
 }
 
+// The overlay closes on a mouse button's press: its release, auxclick and context menu then
+// land on the page, so they are swallowed once (Mouse2's WebView2 menu offers Refresh, which
+// would drop pending edits).
+function swallowRelease() {
+  const types = ["mouseup", "auxclick", "click", "contextmenu"];
+  const stop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const remove = () => types.forEach((t) => document.removeEventListener(t, stop, true));
+  types.forEach((t) => document.addEventListener(t, stop, true));
+  // contextmenu and auxclick follow the mouseup at once; a later click is the user's own
+  const done = () => {
+    document.removeEventListener("mouseup", done, true);
+    setTimeout(remove, 300);
+  };
+  document.addEventListener("mouseup", done, true);
+  setTimeout(remove, 5000); // a release that never comes (button held off-window)
+}
+
+// The mouse's back and forward buttons never navigate the launcher's page.
+function blockMouseNavigation() {
+  for (const type of ["mousedown", "mouseup", "auxclick"]) {
+    document.addEventListener(type, (e) => {
+      if (e.button === 3 || e.button === 4) e.preventDefault();
+    }, true);
+  }
+}
+
 function initControls() {
+  blockMouseNavigation();
   const zone = $("ctl-cap-zone");
   zone.addEventListener("mousedown", (e) => {
     e.preventDefault();
     const name = MOUSE_NAMES[e.button];
-    if (name) closeCapture(name);
+    if (!name) return;
+    swallowRelease();
+    closeCapture(name);
   });
-  // no context menu, and the back/forward buttons do not navigate
-  for (const type of ["contextmenu", "auxclick", "mouseup"]) zone.addEventListener(type, (e) => e.preventDefault());
+  zone.addEventListener("contextmenu", (e) => e.preventDefault());
   $("ctl-cap-esc").addEventListener("click", () => closeCapture("Esc"));
   $("ctl-cap-cancel").addEventListener("click", () => closeCapture(null));
   // the focus stays in the overlay
