@@ -174,8 +174,9 @@ pub fn visible(releases: &[Release], line: Line, show_test: bool) -> Vec<&Releas
         .iter()
         .filter(|r| r.line == line && (line == Line::Amd || show_test || !r.prerelease))
         .collect();
-    // stable sort: ties keep the API's order (newest created first)
-    v.sort_by(|a, b| b.published.cmp(&a.published));
+    // by version, not date: a back-ported hotfix may be published later than a newer version.
+    // Stable sort: equal versions keep the API's order.
+    v.sort_by(|a, b| version_key(&b.tag).cmp(&version_key(&a.tag)));
     v
 }
 
@@ -213,11 +214,12 @@ pub fn choose_package(installed: Option<&str>, target: &Release, visible: &[&Rel
 
 /// The shader-cache impact of moving to `target`, and whether that is certain.
 /// - direct step: the target's own impact (certain when the notes state it);
-/// - several steps up: Full if any step is Full (or unknown); certain when every step is known;
+/// - several steps up: Full (certain) if any step is known Full; otherwise Full, not certain, if
+///   some step is unknown; otherwise None, certain;
 /// - downgrade, local build, unknown installed version, same version not in the list: `(Full, false)`.
 ///
-/// Planning choice: an unknown step counts as Full (not certain), since the spec says "probably
-/// FULL" when the impact is unknown.
+/// An unknown step counts as Full (not certain), since the spec says "probably FULL" when the
+/// impact is unknown.
 pub fn path_cache_impact(
     installed: Option<&str>,
     target: &Release,
@@ -231,28 +233,16 @@ pub fn path_cache_impact(
         Ordering::Less => unknown, // installed is newer: a downgrade
         Ordering::Equal => (CacheImpact::None, true),
         Ordering::Greater => {
-            // steps: the releases t ..= i-1 (each is the move onto that release)
+            // steps: the releases t ..= i-1 (each is the move onto that release); a single
+            // step is a direct step, which is the target's own impact
             let steps = &all[t..i];
-            let mut full = false;
-            let mut certain = true;
-            for s in steps {
-                match s.cache_impact {
-                    Some(CacheImpact::Full) => full = true,
-                    Some(CacheImpact::None) => {}
-                    None => {
-                        full = true;
-                        certain = false;
-                    }
-                }
+            if steps.iter().any(|s| s.cache_impact == Some(CacheImpact::Full)) {
+                (CacheImpact::Full, true) // known Full, whatever else is unknown
+            } else if steps.iter().any(|s| s.cache_impact.is_none()) {
+                unknown
+            } else {
+                (CacheImpact::None, true)
             }
-            if steps.len() == 1 {
-                // a direct step: the target's own impact
-                return match target.cache_impact {
-                    Some(x) => (x, true),
-                    None => unknown,
-                };
-            }
-            (if full { CacheImpact::Full } else { CacheImpact::None }, certain)
         }
     }
 }
@@ -309,6 +299,14 @@ struct CacheFile {
     json: String,
 }
 
+/// An owner or repo name: `[A-Za-z0-9._-]+`, and not `.` or `..`.
+fn valid_segment(s: &str) -> bool {
+    !s.is_empty()
+        && s != "."
+        && s != ".."
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
 fn cache_file(dir: &Path, owner: &str, repo: &str) -> PathBuf {
     let clean = |s: &str| -> String {
         s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c.to_ascii_lowercase() } else { '_' }).collect()
@@ -326,7 +324,13 @@ fn write_cache(path: &Path, c: &CacheFile) {
         let _ = std::fs::create_dir_all(dir);
     }
     if let Ok(text) = serde_json::to_string(c) {
-        let _ = std::fs::write(path, text);
+        // write a temp file, then rename it over the target, so a crash never leaves half a cache
+        let mut tmp = path.as_os_str().to_owned();
+        tmp.push(".tmp");
+        let tmp = PathBuf::from(tmp);
+        if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, path).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
     }
 }
 
@@ -347,6 +351,9 @@ fn fetch_with(
     now: u64,
     get: &dyn Fn(&str, &str) -> Result<String, String>,
 ) -> Result<(String, bool), String> {
+    if !valid_segment(owner) || !valid_segment(repo) {
+        return Err(trf(lang, "err.releases_fetch", &[("e", "invalid owner or repository name")]));
+    }
     let path = cache_dir.map(|d| cache_file(d, owner, repo));
     let cached = path.as_deref().and_then(read_cache);
     if let Some(c) = &cached {
@@ -354,11 +361,20 @@ fn fetch_with(
             return Ok((c.json.clone(), c.fallback));
         }
     }
+    // only a JSON array counts as a release list: a captive portal's HTML must neither be
+    // returned nor cached over a good list
+    let get_list = |o: &str, r: &str| -> Result<String, String> {
+        let body = get(o, r)?;
+        match serde_json::from_str::<Vec<serde_json::Value>>(&body) {
+            Ok(_) => Ok(body),
+            Err(_) => Err("the answer was not a release list".to_string()),
+        }
+    };
     let fresh: Result<(String, bool), String> = (|| {
-        let body = get(owner, repo)?;
+        let body = get_list(owner, repo)?;
         if should_fall_back(owner, repo, &body) {
             let (o, r) = DEFAULT_OWNER_REPO;
-            Ok((get(o, r)?, true))
+            Ok((get_list(o, r)?, true))
         } else {
             Ok((body, false))
         }
@@ -500,8 +516,8 @@ mod tests {
         assert!(!nv.is_empty() && nv.iter().all(|r| !r.prerelease && r.line == Line::Nvidia));
         assert_eq!(nv.first().map(|r| r.tag.as_str()), Some("v1.2.4"));
         // newest first
-        assert!(nv.windows(2).all(|w| w[0].published >= w[1].published));
-        assert!(amd.windows(2).all(|w| w[0].published >= w[1].published));
+        assert!(nv.windows(2).all(|w| cmp_versions(&w[0].tag, &w[1].tag) != Ordering::Less));
+        assert!(amd.windows(2).all(|w| cmp_versions(&w[0].tag, &w[1].tag) != Ordering::Less));
         // amd.2 before amd.1 before amd
         let tags: Vec<&str> = amd.iter().map(|r| r.tag.as_str()).collect();
         assert_eq!(&tags[..4], ["v1.2.4-amd", "v1.2.3-amd.2", "v1.2.3-amd.1", "v1.2.3-amd"]);
@@ -550,16 +566,18 @@ mod tests {
         // direct step: the target's own impact, certain
         assert_eq!(path_cache_impact(Some("v1.0.3"), &a, &all, false), (Full, true));
         assert_eq!(path_cache_impact(Some("v1.0.2"), &b, &all, false), (No, true));
-        // a direct step the notes are silent on
+        // a direct step the notes are silent on (unknown, not certain)
         let c_silent = rel("v1.0.2", "2026-02", None, true);
         assert_eq!(path_cache_impact(Some("v1.0.1"), &c_silent, &[&a, &b, &c_silent, &d], false), (Full, false));
         // several steps: Full if any is Full; certain when every step is known
         assert_eq!(path_cache_impact(Some("v1.0.2"), &a, &all, false), (Full, true));
         assert_eq!(path_cache_impact(Some("v1.0.2"), &c.clone(), &[&b, &c, &d], false), (No, true));
         assert_eq!(path_cache_impact(Some("v1.0.1"), &b, &[&b, &c, &d], false), (No, true));
-        // an unknown step on the way: Full, not certain
+        // an unknown step on the way, no known Full: Full, not certain
         let c_unknown = rel("v1.0.2", "2026-02", None, true);
         assert_eq!(path_cache_impact(Some("v1.0.1"), &b, &[&b, &c_unknown, &d], false), (Full, false));
+        // a known Full step is certain, even with an unknown one
+        assert_eq!(path_cache_impact(Some("v1.0.1"), &a, &[&a, &b, &c_unknown, &d], false), (Full, true));
         let e = rel("v1.0.5", "2026-05", Some(No), true);
         assert_eq!(path_cache_impact(Some("v1.0.2"), &e, &[&e, &a, &b, &c], false), (Full, true));
         assert_eq!(path_cache_impact(Some("v1.0.3"), &e, &[&e, &b, &c], false), (No, true));
@@ -589,6 +607,20 @@ mod tests {
         assert_eq!(newer_than("v1.2.4-amd", &amd).map(|r| r.tag.as_str()), None);
         let nv = visible(&r, Line::Nvidia, false);
         assert_eq!(newer_than("v1.2.3", &nv).map(|r| r.tag.as_str()), Some("v1.2.4"));
+    }
+
+    #[test]
+    fn visible_sorts_by_version_not_date() {
+        // a hotfix for 1.0.3 was published after 1.0.4
+        let rs = [
+            rel("v1.0.3", "2026-05-03", None, true),
+            rel("v1.0.4", "2026-04-01", None, true),
+            rel("v1.0.2", "2026-02-01", None, true),
+        ];
+        let vis = visible(&rs, Line::Nvidia, false);
+        let tags: Vec<&str> = vis.iter().map(|r| r.tag.as_str()).collect();
+        assert_eq!(tags, ["v1.0.4", "v1.0.3", "v1.0.2"]);
+        assert_eq!(choose_package(Some("v1.0.3"), vis[0], &vis), Package::Update);
     }
 
     #[test]
@@ -653,6 +685,65 @@ mod tests {
         let (_, fb) = fetch_with("en", "larpcity", "larp", None, 10, &|_: &str, _: &str| Ok("[]".to_string())).unwrap();
         assert!(!fb);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn non_json_answer_is_an_error_and_never_cached() {
+        let dir = temp_dir("html");
+        let good = |_: &str, _: &str| Ok("[1]".to_string());
+        fetch_with("en", "o", "r", Some(&dir), 1000, &good).unwrap();
+        let html = |_: &str, _: &str| Ok("<html>Please log in</html>".to_string());
+        // stale cache: the old list is kept, the HTML is not written
+        assert_eq!(fetch_with("en", "o", "r", Some(&dir), 5000, &html), Ok(("[1]".into(), false)));
+        let c = read_cache(&cache_file(&dir, "o", "r")).unwrap();
+        assert_eq!((c.json.as_str(), c.fetched_at), ("[1]", 1000));
+        // no cache: an error, and no cache file
+        let e = fetch_with("en", "x", "y", Some(&dir), 5000, &html).unwrap_err();
+        assert!(e.contains("release list"), "{e}");
+        assert!(!cache_file(&dir, "x", "y").exists());
+        // a JSON object (an API error body) is not a list either
+        let obj = |_: &str, _: &str| Ok("{\"message\":\"Not Found\"}".to_string());
+        assert!(fetch_with("en", "x", "y", None, 5000, &obj).is_err());
+        // no temp file is left behind
+        assert!(!dir.join("releases-o-r.json.tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bad_owner_or_repo_is_refused_before_any_request() {
+        let calls = Cell::new(0);
+        let get = |_: &str, _: &str| {
+            calls.set(calls.get() + 1);
+            Ok("[]".to_string())
+        };
+        for (o, r) in [("..", "larp"), ("a", "."), ("a/b", "c"), ("a", "b/../c"), ("", "r"), ("a b", "r"), ("a", "r?x=1"), ("a\\b", "r")] {
+            assert!(fetch_with("en", o, r, None, 1, &get).is_err(), "{o}/{r}");
+        }
+        assert_eq!(calls.get(), 0);
+        assert!(fetch_with("en", "larp-city_1.x", "larp.git-2", None, 1, &get).is_ok());
+    }
+
+    #[test]
+    fn a_failing_fork_does_not_trigger_the_larpcity_fallback() {
+        let seen = std::cell::RefCell::new(Vec::new());
+        let get = |o: &str, r: &str| {
+            seen.borrow_mut().push(format!("{o}/{r}"));
+            Err::<String, String>("HTTP 404".into())
+        };
+        let e = fetch_with("en", "fork", "larp", None, 1, &get).unwrap_err();
+        assert!(e.contains("HTTP 404"));
+        assert_eq!(*seen.borrow(), ["fork/larp"]);
+    }
+
+    #[test]
+    fn cache_file_stays_inside_the_cache_dir() {
+        let dir = Path::new("cache");
+        for (o, r) in [("..", ".."), ("a/b", "c\\d"), ("../x", "y/../z")] {
+            let p = cache_file(dir, o, r);
+            assert_eq!(p.parent(), Some(dir), "{p:?}");
+            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+            assert!(!name.contains('/') && !name.contains('\\'), "{name}");
+        }
     }
 
     #[test]
