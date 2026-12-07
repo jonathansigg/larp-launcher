@@ -83,14 +83,34 @@ pub fn game_exe(lang: &str, install: &Path) -> Result<PathBuf, String> {
     Ok(exe)
 }
 
+/// A run of larp that did not end well.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Failure {
+    /// `procs::play_failure_message`'s text (or the wait error) in the start's language.
+    pub message: String,
+    /// larp's exit code; None when it is not known.
+    pub code: Option<i32>,
+    /// When larp was started (seconds since 1970), to tell this run's crashes.log entry from
+    /// older ones.
+    pub started_unix: u64,
+}
+
+/// Seconds since 1970 (0 if the clock is before it).
+pub fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
 /// Starts `<install>\bin\larp.exe` without waiting. stdout and stderr go to `logs\play.log`
 /// (written anew), both drained on threads; the last 20 stderr lines feed the failure message.
 /// A thread waits for the game (the whole session) and, on a non-zero exit, calls `on_failure`
-/// with `procs::play_failure_message`'s text in `lang`. Err (in `lang`) when the game folder
-/// is not set or wrong, or larp cannot start; nothing is spawned then.
+/// once play.log is complete, with `procs::play_failure_message`'s text in `lang`, the exit
+/// code and the start time. Err (in `lang`) when the game folder is not set or wrong, or larp
+/// cannot start; nothing is spawned then.
 pub fn start<F>(lang: &str, install: &Path, on_failure: F) -> Result<(), String>
 where
-    F: FnOnce(String) + Send + 'static,
+    F: FnOnce(Failure) + Send + 'static,
 {
     let exe = game_exe(lang, install)?;
     let launcher = crate::stores::load_launcher_options(install);
@@ -117,6 +137,7 @@ where
         .stderr(Stdio::piped());
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
+    let started_unix = unix_now();
     let mut child = cmd.spawn().map_err(start_err)?;
 
     let to_log = |log: Arc<Mutex<File>>| {
@@ -142,10 +163,20 @@ where
             let _ = o.join();
         }
         let tail = err.and_then(|e| e.join().ok()).unwrap_or_default();
+        // every line is in play.log now; its handle goes before the callback reads the file
+        drop(log);
         match status {
             Ok(s) if s.success() => {}
-            Ok(s) => on_failure(procs::play_failure_message(&lang, s.code(), &tail)),
-            Err(e) => on_failure(trf(&lang, "err.wait_game", &[("e", &e.to_string())])),
+            Ok(s) => on_failure(Failure {
+                message: procs::play_failure_message(&lang, s.code(), &tail),
+                code: s.code(),
+                started_unix,
+            }),
+            Err(e) => on_failure(Failure {
+                message: trf(&lang, "err.wait_game", &[("e", &e.to_string())]),
+                code: None,
+                started_unix,
+            }),
         }
     });
     Ok(())
@@ -292,8 +323,13 @@ mod tests {
     fn start_reports_stderr_failure_and_logs_it() {
         let d = fake_install("start-fail");
         let (tx, rx) = std::sync::mpsc::channel();
-        start("en", &d, move |msg| tx.send(msg).unwrap()).unwrap();
-        let msg = rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
+        let before = unix_now();
+        start("en", &d, move |f| tx.send(f).unwrap()).unwrap();
+        let f = rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
+        // the exit code and the start time come along for the crash help
+        assert_eq!(f.code, Some(1));
+        assert!(f.started_unix >= before && f.started_unix <= unix_now());
+        let msg = f.message;
         // the error text came on stderr: it is the message, and the log has it too
         println!("{msg}");
         assert!(msg.starts_with("Start failed: "), "{msg}");

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod controls;
+mod crash;
 mod hardware;
 mod i18n;
 mod ini;
@@ -16,7 +17,7 @@ use serde::Serialize;
 use i18n::{tr, trf};
 use settings::{AllSettings, Change};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter};
 
@@ -186,9 +187,17 @@ async fn start_update(app: AppHandle) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Counts the starts of larp, so that a start does not clear its own crash.
+static RUN: AtomicU64 = AtomicU64::new(0);
+
+/// The context of the last failed run (with its run number), for `crash_report`; kept until
+/// the next start.
+static LAST_CRASH: Mutex<Option<(u64, crash::CrashContext)>> = Mutex::new(None);
+
 /// Starts the game. `series` is accepted for the current UI and ignored: the console comes
 /// from larp's menu_style.ini. A non-zero exit of larp (a failed start or the game's own exit
-/// code) is reported later as a `play-failed` event.
+/// code) is reported later as a `play-failed` event; its context is kept for `crash_report`
+/// first.
 #[tauri::command]
 async fn play(app: AppHandle, series: String) -> Result<(), String> {
     let _ = series;
@@ -201,11 +210,60 @@ async fn play(app: AppHandle, series: String) -> Result<(), String> {
             return Err(tr(&lang, "err.running").into());
         }
         migrate(&dir);
-        launch::start(&lang, &dir, move |msg| {
-            let _ = app.emit("play-failed", msg);
-        })
+        let run = RUN.fetch_add(1, Ordering::SeqCst) + 1;
+        let install = dir.clone();
+        launch::start(&lang, &dir, move |f: launch::Failure| {
+            let ctx = crash::capture(&install, &hardware_cached().hw, f.code, f.started_unix);
+            *LAST_CRASH.lock().unwrap_or_else(|e| e.into_inner()) = Some((run, ctx));
+            let _ = app.emit("play-failed", f.message);
+        })?;
+        // started: an older run's crash is no longer the last one
+        let mut last = LAST_CRASH.lock().unwrap_or_else(|e| e.into_inner());
+        if last.as_ref().is_some_and(|(r, _)| *r != run) {
+            *last = None;
+        }
+        Ok(())
     })
     .await?
+}
+
+/// The known cause in the UI language.
+#[derive(Serialize)]
+struct CauseText {
+    title: String,
+    fix: String,
+}
+
+#[derive(Serialize)]
+struct CrashReport {
+    exit_code: Option<i32>,
+    cause: Option<CauseText>,
+    /// For the clipboard: user and computer names redacted.
+    prompt: String,
+}
+
+/// The crash help for the last failed run, or None when there is none since the last start.
+#[tauri::command]
+async fn crash_report() -> Result<Option<CrashReport>, String> {
+    blocking(|| {
+        let lang = lang();
+        let last = LAST_CRASH.lock().unwrap_or_else(|e| e.into_inner());
+        last.as_ref().map(|(_, ctx)| CrashReport {
+            exit_code: ctx.exit_code,
+            cause: ctx.cause.as_ref().map(|c| CauseText {
+                title: tr(&lang, &c.title_key).to_string(),
+                fix: tr(&lang, &c.fix_key).to_string(),
+            }),
+            prompt: crash::build_prompt(&lang, ctx),
+        })
+    })
+    .await
+}
+
+/// Opens a chat site (claude, chatgpt or gemini) in the default browser; nothing is sent.
+#[tauri::command]
+async fn open_chat(site: String) -> Result<(), String> {
+    blocking(move || crash::open_chat(&lang(), &site)).await?
 }
 
 /// Moves a v1 options.ini's keys into their stores and, once, its frame_rate into settings.ini (never while larp runs or when that cannot
@@ -382,7 +440,9 @@ fn main() {
             apply_recommendations,
             load_controls,
             control_conflicts,
-            save_controls
+            save_controls,
+            crash_report,
+            open_chat
         ])
         .run(tauri::generate_context!())
         .expect(tr(&lang(), "err.app_start"));

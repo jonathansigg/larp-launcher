@@ -1,0 +1,19 @@
+[
+  { "code": -2147483645, "offset": "0x3e42541", "vendor": null, "title_key": "crash.ttdb.title", "fix_key": "crash.ttdb.fix" },
+  { "code": -2147483645, "offset": "0x247af2d", "vendor": null, "title_key": "crash.resolution.title", "fix_key": "crash.resolution.fix" },
+  { "code": -2147483645, "offset": "0x2219650", "vendor": null, "title_key": "crash.series_s_native.title", "fix_key": "crash.series_s_native.fix" },
+  { "code": -2147483645, "offset": "0x2237178", "vendor": null, "title_key": "crash.package_mount.title", "fix_key": "crash.package_mount.fix" },
+  { "code": -2147483645, "offset": "0x2237320", "vendor": null, "title_key": "crash.package_mount.title", "fix_key": "crash.package_mount.fix" },
+  { "code": -2147483645, "offset": "0x1ce6e13", "vendor": null, "title_key": "crash.rpf_damaged.title", "fix_key": "crash.rpf_damaged.fix" },
+  { "code": -2147483645, "offset": "0x29defb1", "vendor": null, "title_key": "crash.rpf_damaged.title", "fix_key": "crash.rpf_damaged.fix" },
+  { "code": -2147483645, "offset": "0x4dcbc9d", "vendor": null, "title_key": "crash.audio.title", "fix_key": "crash.audio.fix" },
+  { "code": -2147483645, "offset": "0x2215c35", "vendor": null, "title_key": "crash.watchdog.title", "fix_key": "crash.watchdog.fix" },
+  { "code": -2147483645, "offset": "0x23cf683", "vendor": null, "title_key": "crash.watchdog.title", "fix_key": "crash.watchdog.fix" },
+  { "code": -2147483645, "offset": null, "vendor": null, "title_key": "crash.assert.title", "fix_key": "crash.assert.fix" },
+  { "code": -1073740791, "offset": null, "vendor": null, "title_key": "crash.water_target.title", "fix_key": "crash.water_target.fix" },
+  { "code": -2005270523, "offset": null, "vendor": "nvidia", "title_key": "crash.device_removed.title", "fix_key": "crash.device_removed_nvidia.fix" },
+  { "code": -2005270523, "offset": null, "vendor": null, "title_key": "crash.device_removed.title", "fix_key": "crash.device_removed.fix" },
+  { "code": -2005270522, "offset": null, "vendor": null, "title_key": "crash.device_hung.title", "fix_key": "crash.device_hung.fix" },
+  { "code": -1073741819, "offset": null, "vendor": "amd", "title_key": "crash.amd_shader.title", "fix_key": "crash.amd_shader.fix" },
+  { "code": 78, "offset": null, "vendor": null, "title_key": "crash.no_raytracing.title", "fix_key": "crash.no_raytracing.fix" }
+]
