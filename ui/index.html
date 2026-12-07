@@ -1,5 +1,85 @@
 <!DOCTYPE html>
 <html lang="de">
-<head><meta charset="utf-8"><title>larp Launcher</title></head>
-<body><p>larp Launcher</p></body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>larp Launcher</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="top">
+      <div class="brand">
+        <span class="logo">larp</span>
+        <span class="sub">Launcher</span>
+      </div>
+      <div class="build" title="Installierter Stand">
+        <span class="muted">Build</span>
+        <span id="build">…</span>
+      </div>
+    </header>
+
+    <section id="banner" class="card banner">
+      <div class="banner-row">
+        <span id="banner-dot" class="dot busy"></span>
+        <span id="banner-text">Suche nach Updates …</span>
+        <button id="banner-toggle" class="link hidden" type="button">Details</button>
+        <span class="spacer"></span>
+        <button id="update-btn" class="btn hidden" type="button">Aktualisieren</button>
+      </div>
+      <ul id="commits" class="commits hidden"></ul>
+      <div id="log-wrap" class="log-wrap hidden">
+        <div id="log-head" class="log-head">
+          <span id="log-status">Update läuft …</span>
+          <span class="spacer"></span>
+          <button id="log-close" class="link hidden" type="button">Schließen</button>
+        </div>
+        <pre id="log" class="log"></pre>
+      </div>
+    </section>
+
+    <section class="card hero">
+      <div class="hero-left">
+        <div class="label">Konsole</div>
+        <div class="segmented" role="radiogroup" aria-label="Konsole">
+          <button type="button" data-series="x" role="radio">Series X</button>
+          <button type="button" data-series="s" role="radio">Series S</button>
+        </div>
+        <div id="run-status" class="run-status"></div>
+      </div>
+      <button id="play" class="play" type="button">SPIELEN</button>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Einstellungen</h2>
+        <span class="spacer"></span>
+        <span id="save-hint" class="hint"></span>
+        <button id="save" class="btn primary" type="button" disabled>Speichern</button>
+      </div>
+      <div id="settings-error" class="error hidden"></div>
+      <div id="quick" class="grid"></div>
+
+      <button id="drawer-toggle" class="drawer-toggle" type="button">
+        <span>Alle Spiel-Einstellungen …</span><span id="drawer-arrow" class="arrow">▸</span>
+      </button>
+      <div id="drawer" class="drawer hidden">
+        <input id="search" class="search" type="search" placeholder="Suchen (Name, Schlüssel, Beschreibung) …" autocomplete="off">
+        <div id="groups"></div>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <span class="muted">larp-Ordner</span>
+      <span id="dir-view" class="dir"></span>
+      <input id="dir-input" class="dir-input hidden" type="text" spellcheck="false" placeholder="leer = Standardordner">
+      <button id="dir-edit" class="link" type="button">Ändern</button>
+      <button id="dir-save" class="link hidden" type="button">Übernehmen</button>
+      <button id="dir-cancel" class="link hidden" type="button">Abbrechen</button>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="app.js"></script>
+</body>
 </html>
