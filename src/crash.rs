@@ -23,6 +23,12 @@ use std::sync::OnceLock;
 /// Lines of play.log the prompt takes.
 pub const PLAY_LOG_LINES: usize = 150;
 
+/// The longest line of the prompt (log and crash lines), in characters.
+const LINE_MAX_CHARS: usize = 500;
+
+/// The prompt's size limit; play.log's oldest lines go first to keep it.
+pub const PROMPT_MAX_BYTES: usize = 64 * 1024;
+
 /// A documented cause: it matches when the exit code, the crash offset in the newest
 /// crashes.log entry and the GPU vendor match (a missing one matches anything).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -32,6 +38,12 @@ pub struct KnownCause {
     pub offset: Option<String>,
     /// "nvidia", "amd", "intel"
     pub vendor: Option<String>,
+    /// Text play.log's tail must contain (case-insensitive), e.g. "WaterTarget".
+    #[serde(default)]
+    pub log_text: Option<String>,
+    /// Text the newest crashes.log entry must contain (case-insensitive), e.g. "amdxc64.dll".
+    #[serde(default)]
+    pub crash_text: Option<String>,
     pub title_key: String,
     pub fix_key: String,
 }
@@ -112,14 +124,20 @@ fn has_offset(entry: &str, offset: &str) -> bool {
         .any(|(i, _)| !hay[i + needle.len()..].starts_with(|c: char| c.is_ascii_hexdigit()))
 }
 
-/// The first known cause for exit code `code`, the newest entry of `crashes_log` and the GPU
-/// vendor; None when no entry fits.
-pub fn match_cause(code: i64, crashes_log: &str, vendor: Vendor) -> Option<&'static KnownCause> {
+fn contains_ci(hay: &str, needle: &str) -> bool {
+    hay.to_ascii_lowercase().contains(&needle.to_ascii_lowercase())
+}
+
+/// The first known cause for exit code `code`, the newest entry of `crashes_log`, play.log's
+/// tail `play_log` and the GPU vendor; None when no entry fits.
+pub fn match_cause(code: i64, crashes_log: &str, play_log: &str, vendor: Vendor) -> Option<&'static KnownCause> {
     let entry = newest_entry(crashes_log, None).unwrap_or_default();
     known_causes().iter().find(|c| {
         c.code.is_none_or(|x| x == code)
             && c.offset.as_deref().is_none_or(|o| has_offset(&entry, o))
             && c.vendor.as_deref().is_none_or(|v| v == vendor_name(vendor))
+            && c.log_text.as_deref().is_none_or(|t| contains_ci(play_log, t))
+            && c.crash_text.as_deref().is_none_or(|t| contains_ci(&entry, t))
     })
 }
 
@@ -268,10 +286,44 @@ pub fn build_prompt(lang: &str, ctx: &CrashContext) -> String {
         "crashes.log (newest entry of this run)",
         ctx.crashes_entry.iter().flat_map(|e| e.lines().map(str::to_string)).collect(),
     );
-    let tail = &ctx.play_log[ctx.play_log.len().saturating_sub(PLAY_LOG_LINES)..];
-    section(&mut p, &format!("play.log (last {PLAY_LOG_LINES} lines)"), tail.to_vec());
+    // redacted line by line (names and folders never span lines), then capped
     let env = |n: &str| std::env::var(n).unwrap_or_default();
-    redact(&p, &env("USERNAME"), &env("COMPUTERNAME"))
+    let (user, pc) = (env("USERNAME"), env("COMPUTERNAME"));
+    let mut head: String = redact(&p, &user, &pc).lines().map(|l| cap_line(l) + "
+").collect();
+    let tail = &ctx.play_log[ctx.play_log.len().saturating_sub(PLAY_LOG_LINES)..];
+    let tail: Vec<String> = tail.iter().map(|l| cap_line(&redact(l, &user, &pc)) + "
+").collect();
+    // the newest lines that fit, with room for the section header
+    let room = PROMPT_MAX_BYTES.saturating_sub(head.len() + 64);
+    let mut used = 0;
+    let kept = tail.iter().rev().take_while(|l| {
+        used += l.len();
+        used <= room
+    }).count();
+    let _ = writeln!(head, "
+--- play.log (last {kept} lines) ---");
+    if kept == 0 {
+        let _ = writeln!(head, "(none)");
+    }
+    head.extend(tail[tail.len() - kept..].iter().cloned());
+    if head.len() > PROMPT_MAX_BYTES {
+        // only when the facts alone are too long (a huge crashes.log entry)
+        let mut end = PROMPT_MAX_BYTES;
+        while !head.is_char_boundary(end) {
+            end -= 1;
+        }
+        head.truncate(end);
+    }
+    head
+}
+
+/// `line` cut to `LINE_MAX_CHARS` characters, the cut marked with " …".
+fn cap_line(line: &str) -> String {
+    match line.char_indices().nth(LINE_MAX_CHARS) {
+        Some((i, _)) => format!("{} …", &line[..i]),
+        None => line.to_string(),
+    }
 }
 
 /// The last `n` lines of a text file (lossy decoded); none when it cannot be read.
@@ -308,8 +360,10 @@ pub fn capture(install: &Path, hw: &Hardware, code: Option<i32>, started_unix: u
     let title = stores::store_path(install, Store::Settings).with_file_name("crashes.log");
     let crashes = stores::read_or_empty(&title).unwrap_or_default();
     let crashes_entry = newest_entry(&crashes, Some(started_unix));
+    let play_log = last_lines(&install.join("logs").join("play.log"), PLAY_LOG_LINES);
     let cause = code
-        .and_then(|c| match_cause(i64::from(c), crashes_entry.as_deref().unwrap_or(""), hw.vendor))
+        .and_then(|c| match_cause(i64::from(c), crashes_entry.as_deref().unwrap_or(""), &play_log.join("
+"), hw.vendor))
         .cloned();
     CrashContext {
         build: procs::current_build(install),
@@ -319,7 +373,7 @@ pub fn capture(install: &Path, hw: &Hardware, code: Option<i32>, started_unix: u
         options,
         settings,
         exit_code: code,
-        play_log: last_lines(&install.join("logs").join("play.log"), PLAY_LOG_LINES),
+        play_log,
         crashes_entry,
         cause,
     }
@@ -394,36 +448,55 @@ mod tests {
         }
     }
 
+    const WATER_LOG: &str = "frame 12\nWaterTarget: no host copy of the texture; stopping\n";
+    const AMD_ENTRY: &str = "unix time 5, process 1\nlarp: unhandled exception 0xC0000005 at amdxc64.dll+0x1a2b3\n";
+
     #[test]
     fn matches_water_target() {
-        let c = match_cause(-1073740791, "", Vendor::Nvidia).unwrap();
+        let c = match_cause(-1073740791, "", WATER_LOG, Vendor::Nvidia).unwrap();
         assert_eq!(c.title_key, "crash.water_target.title");
         // device removed: NVIDIA gets the shader heap fix, others the generic one
-        assert_eq!(match_cause(-2005270523, "", Vendor::Nvidia).unwrap().fix_key, "crash.device_removed_nvidia.fix");
-        assert_eq!(match_cause(-2005270523, "", Vendor::Amd).unwrap().fix_key, "crash.device_removed.fix");
-        // the access violation is documented for AMD only
-        assert_eq!(match_cause(-1073741819, "", Vendor::Amd).unwrap().title_key, "crash.amd_shader.title");
-        assert!(match_cause(-1073741819, "", Vendor::Nvidia).is_none());
+        assert_eq!(match_cause(-2005270523, "", "", Vendor::Nvidia).unwrap().fix_key, "crash.device_removed_nvidia.fix");
+        assert_eq!(match_cause(-2005270523, "", "", Vendor::Amd).unwrap().fix_key, "crash.device_removed.fix");
+        // the access violation is documented for AMD only, in amdxc64.dll
+        assert_eq!(match_cause(-1073741819, AMD_ENTRY, "", Vendor::Amd).unwrap().title_key, "crash.amd_shader.title");
+        assert!(match_cause(-1073741819, AMD_ENTRY, "", Vendor::Nvidia).is_none());
+    }
+
+    #[test]
+    fn needs_the_documented_text() {
+        // 0xC0000409 without WaterTarget in play.log is some other abort
+        assert!(match_cause(-1073740791, "", "", Vendor::Nvidia).is_none());
+        assert!(match_cause(-1073740791, "", "frame 12\nstack buffer overrun\n", Vendor::Nvidia).is_none());
+        // the text must be in play.log, not only in crashes.log
+        assert!(match_cause(-1073740791, "unix time 1, process 1\nWaterTarget\n", "", Vendor::Nvidia).is_none());
+        // an AMD access violation outside amdxc64.dll is not the shader compiler crash
+        assert!(match_cause(-1073741819, "", "", Vendor::Amd).is_none());
+        let other = "unix time 5, process 1\nlarp: unhandled exception 0xC0000005 at larp-image.dll+0x1a2b3\n";
+        assert!(match_cause(-1073741819, other, "amdxc64.dll", Vendor::Amd).is_none());
+        // an older entry naming amdxc64.dll does not count
+        let old = format!("{AMD_ENTRY}{other}");
+        assert!(match_cause(-1073741819, &old, "", Vendor::Amd).is_none());
     }
 
     #[test]
     fn matches_offset_variant() {
         // the newest entry's offset counts, not an older one's
-        let c = match_cause(-2147483645, LOG_TTDB, Vendor::Nvidia).unwrap();
+        let c = match_cause(-2147483645, LOG_TTDB, "", Vendor::Nvidia).unwrap();
         assert_eq!(c.title_key, "crash.ttdb.title");
         let log = "unix time 5, process 1\nlarp: unhandled exception 0x80000003 at x.dll+0x247AF2D\n";
-        assert_eq!(match_cause(-2147483645, log, Vendor::Other).unwrap().title_key, "crash.resolution.title");
+        assert_eq!(match_cause(-2147483645, log, "", Vendor::Other).unwrap().title_key, "crash.resolution.title");
         // an unknown offset, or a longer number, gives the general assertion entry
         let log = "unix time 5, process 1\nlarp: unhandled exception 0x80000003 at x.dll+0x3e425410\n";
-        assert_eq!(match_cause(-2147483645, log, Vendor::Other).unwrap().title_key, "crash.assert.title");
-        assert_eq!(match_cause(-2147483645, "", Vendor::Other).unwrap().title_key, "crash.assert.title");
+        assert_eq!(match_cause(-2147483645, log, "", Vendor::Other).unwrap().title_key, "crash.assert.title");
+        assert_eq!(match_cause(-2147483645, "", "", Vendor::Other).unwrap().title_key, "crash.assert.title");
     }
 
     #[test]
     fn no_match_returns_none() {
-        assert!(match_cause(1, "", Vendor::Nvidia).is_none());
-        assert!(match_cause(0, LOG_TTDB, Vendor::Amd).is_none());
-        assert!(match_cause(-1073741819, LOG_TTDB, Vendor::Other).is_none());
+        assert!(match_cause(1, "", WATER_LOG, Vendor::Nvidia).is_none());
+        assert!(match_cause(0, LOG_TTDB, WATER_LOG, Vendor::Amd).is_none());
+        assert!(match_cause(-1073741819, LOG_TTDB, "", Vendor::Other).is_none());
     }
 
     #[test]
@@ -464,7 +537,7 @@ mod tests {
             exit_code: Some(-1073740791),
             play_log: (1..=200).map(|i| format!("log-{i:04}")).collect(),
             crashes_entry: Some("unix time 5, process 1\nlarp: unhandled exception".into()),
-            cause: match_cause(-1073740791, "", Vendor::Nvidia).cloned(),
+            cause: match_cause(-1073740791, "", WATER_LOG, Vendor::Nvidia).cloned(),
         }
     }
 
@@ -497,6 +570,29 @@ mod tests {
         // empty parts say so
         let p = build_prompt("en", &CrashContext::default());
         assert!(p.contains("Exit code: unknown") && p.contains("(none)"), "{p}");
+    }
+
+    #[test]
+    fn prompt_caps_lines_and_size() {
+        let long = "x".repeat(600);
+        let mut c = ctx();
+        c.play_log = vec![long.clone(), "short".into()];
+        c.crashes_entry = Some(format!("unix time 5, process 1\n{}", "y".repeat(700)));
+        let p = build_prompt("en", &c);
+        assert!(p.contains(&format!("\n{} …\n", "x".repeat(500))), "{p}");
+        assert!(!p.contains(&"x".repeat(501)));
+        assert!(p.contains(&format!("\n{} …\n", "y".repeat(500))));
+        assert!(p.contains("\nshort\n"));
+        // 150 lines of 500 characters do not fit in 64 KB: the oldest go first
+        c.play_log = (1..=150).map(|i| format!("{i:04}{}", "z".repeat(700))).collect();
+        let p = build_prompt("en", &c);
+        assert!(p.len() <= PROMPT_MAX_BYTES, "{}", p.len());
+        assert!(p.contains("\n0150zzz"), "newest line kept");
+        assert!(!p.contains("\n0001zzz"), "oldest line cut");
+        assert!(p.contains("Exit code: -1073740791"), "the facts stay");
+        let kept = p.matches("zzz …").count();
+        assert!(kept > 50 && kept < 150, "{kept}");
+        assert!(p.contains(&format!("play.log (last {kept} lines)")), "the header says how many");
     }
 
     #[test]

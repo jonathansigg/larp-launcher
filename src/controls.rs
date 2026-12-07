@@ -593,7 +593,8 @@ pub fn apply_profile(text: &str, profile: Profile) -> String {
 
 /// Replaces the binding list of `action` with `keys` (normalized; an empty list writes `none`)
 /// and makes the profile custom. Lines of its older names, or of its name in other case, go.
-/// Err (in `lang`) for an unknown action or key name.
+/// Err (in `lang`) for an unknown action or key name, or more than one key for an action
+/// larp reads only the first key of (`first_key_only`).
 pub fn set_binding(lang: &str, text: &str, action: &str, keys: &[String]) -> Result<String, String> {
     let a = self::action(action).ok_or_else(|| trf(lang, "err.unknown_action", &[("action", action)]))?;
     let mut names: Vec<String> = Vec::new();
@@ -602,6 +603,10 @@ pub fn set_binding(lang: &str, text: &str, action: &str, keys: &[String]) -> Res
         if !names.contains(&n) {
             names.push(n);
         }
+    }
+    if a.first_key_only && names.len() > 1 {
+        // larp would use only the first one
+        return Err(trf(lang, "err.single_key", &[("action", a.key)]));
     }
     let value = if names.is_empty() { "none".to_string() } else { names.join(", ") };
     let out = ini::remove_key_lines(text, |_, k| {
@@ -684,12 +689,24 @@ pub fn prepare(text: &str) -> String {
     out
 }
 
-/// The text a new controls.ini starts from: larp's controls.example.ini when there is one,
-/// else nothing, made the layout larp plays without a file (Classic, keyboard driving on).
+/// The text a new controls.ini starts from: the install's controls.example.ini verbatim (each
+/// larp release ships one that matches its own no-file default: v1.2.3 Modern, main
+/// Classic), else an empty file (larp main's default).
 pub fn new_file_base(example: Option<&str>) -> String {
-    let base = example.unwrap_or("").trim_start_matches('\u{feff}');
-    let out = apply_profile(base, Profile::Classic);
-    set(&out, &[("keyboard_driving", "1")])
+    example.unwrap_or("").trim_start_matches('\u{feff}').to_string()
+}
+
+/// controls.ini's text, or for a missing file the text a first save starts from
+/// (`new_file_base`), so the view shows what larp plays.
+fn current_text(lang: &str, install: &Path) -> Result<String, String> {
+    let path = stores::store_path(install, Store::Controls);
+    let read = |p: &Path, file: &str| stores::read_or_empty(p).map_err(|e| stores::file_err(lang, "err.read_file", file, e));
+    if path.is_file() {
+        return read(&path, FILE);
+    }
+    let example = install.join(EXAMPLE_FILE);
+    let example = if example.is_file() { Some(read(&example, EXAMPLE_FILE)?) } else { None };
+    Ok(new_file_base(example.as_deref()))
 }
 
 /// Applies `ops` in order. Err (in `lang`) at the first invalid one; nothing is half-applied,
@@ -708,11 +725,11 @@ pub fn apply_ops(lang: &str, text: &str, ops: &[ControlOp]) -> Result<String, St
 }
 
 /// The view of `<install>\controls.ini` and whether the file exists. A missing file is never
-/// created here. Err (in `lang`) when it cannot be read.
+/// created here; its view is what the install's controls.example.ini implies (else larp
+/// main's no-file default). Err (in `lang`) when a file cannot be read.
 pub fn load_file(lang: &str, install: &Path) -> Result<(ControlsView, bool), String> {
-    let path = stores::store_path(install, Store::Controls);
-    let text = stores::read_or_empty(&path).map_err(|e| stores::file_err(lang, "err.read_file", FILE, e))?;
-    Ok((load(&text), path.is_file()))
+    let text = current_text(lang, install)?;
+    Ok((load(&text), stores::store_path(install, Store::Controls).is_file()))
 }
 
 /// Applies `ops` to `<install>\controls.ini` and writes it when its text changes; a missing
@@ -720,13 +737,7 @@ pub fn load_file(lang: &str, install: &Path) -> Result<(ControlsView, bool), Str
 /// Returns the new view. Err (in `lang`) for an invalid op (nothing written) or an I/O error.
 pub fn save(lang: &str, install: &Path, ops: &[ControlOp]) -> Result<ControlsView, String> {
     let path = stores::store_path(install, Store::Controls);
-    let read = |p: &Path, file: &str| stores::read_or_empty(p).map_err(|e| stores::file_err(lang, "err.read_file", file, e));
-    let text = if path.is_file() {
-        read(&path, FILE)?
-    } else {
-        let example = install.join(EXAMPLE_FILE);
-        new_file_base(if example.is_file() { Some(read(&example, EXAMPLE_FILE)?) } else { None }.as_deref())
-    };
+    let text = current_text(lang, install)?;
     let base = prepare(&text);
     let new = apply_ops(lang, &base, ops)?;
     if new != base {
@@ -747,7 +758,9 @@ mod tests {
         &view.bindings.iter().find(|b| b.action == action).unwrap().keys
     }
 
-    /// The stock controls.example.ini's start (larp main ffc3e9c), CRLF as shipped.
+    /// The start of larp v1.2.3's controls.example.ini (the bundled install's; Modern bindings,
+    /// keyboard_driving = 0, v1.2.3's no-file default), CRLF as shipped. Main's example
+    /// (ffc3e9c) is Classic instead.
     const EXAMPLE: &str = "; Optional custom Mouse & Keyboard configuration\r\n\
         ; profile = modern\r\n\
         \r\n\
@@ -970,6 +983,27 @@ mod tests {
     }
 
     #[test]
+    fn single_key_actions_take_one_key() {
+        for a in ACTIONS.iter().filter(|a| a.first_key_only) {
+            let e = set_binding("de", EXAMPLE, a.key, &keys(&["K", "L"])).unwrap_err();
+            assert!(e.contains(a.key), "{e}");
+            assert_ne!(e, crate::i18n::trf("en", "err.single_key", &[("action", a.key)]), "translated");
+            assert!(set_binding("en", EXAMPLE, a.key, &keys(&["K"])).is_ok());
+            assert!(set_binding("en", EXAMPLE, a.key, &[]).is_ok(), "unbinding is fine");
+        }
+        // the same key twice (after folding) is one key
+        assert!(set_binding("en", EXAMPLE, "handbrake", &keys(&["LShift", "RShift"])).is_ok());
+        // other actions take lists
+        assert!(set_binding("en", EXAMPLE, "jump", &keys(&["K", "L"])).is_ok());
+        // neither preset puts two keys on such an action
+        for (k, v) in CLASSIC {
+            if action(k).is_some_and(|a| a.first_key_only) {
+                assert!(!v.contains(','), "{k}");
+            }
+        }
+    }
+
+    #[test]
     fn invalid_key_rejected() {
         let e = set_binding("en", EXAMPLE, "jump", &keys(&["Space", "Hyper"])).unwrap_err();
         assert!(e.contains("Hyper"), "{e}");
@@ -1039,14 +1073,13 @@ mod tests {
     }
 
     #[test]
-    fn new_file_keeps_the_layout_in_effect() {
-        // without controls.ini larp plays Classic with keyboard driving: the new file says so
-        let from_example = new_file_base(Some(EXAMPLE));
-        let v = load(&from_example);
-        assert_eq!(v.profile, Profile::Classic);
-        assert!(v.keyboard_driving);
-        assert!(from_example.contains("; Movement (Left Stick)\r\n"), "{from_example}");
-        assert_eq!(load(&new_file_base(None)), load(""));
+    fn new_file_is_the_example_verbatim() {
+        // each release's example matches its own no-file default, so it is copied as it is
+        assert_eq!(new_file_base(Some(EXAMPLE)), EXAMPLE);
+        assert_eq!(new_file_base(Some(&format!("\u{feff}{EXAMPLE}"))), EXAMPLE);
+        assert_eq!(load(&new_file_base(Some(EXAMPLE))).profile, Profile::Modern);
+        // no example: an empty file (larp main's no-file default, Classic)
+        assert_eq!(new_file_base(None), "");
         assert_eq!(load(&new_file_base(None)).profile, Profile::Classic);
     }
 
@@ -1061,19 +1094,26 @@ mod tests {
     fn load_never_creates_and_save_creates_from_example() {
         let d = temp_install("create");
         let ini = d.join("controls.ini");
+        // no file, no example: main's no-file default (Classic)
         let (v, exists) = load_file("en", &d).unwrap();
         assert!(!exists && !ini.exists());
         assert_eq!(v.profile, Profile::Classic);
         // a change that changes nothing writes nothing
         save("en", &d, &[ControlOp::SetProfile { profile: Profile::Classic }]).unwrap();
         assert!(!ini.exists());
-        // created from controls.example.ini, the layout in effect kept
+        // with the install's example (v1.2.3's: Modern), the view shows what it implies
         std::fs::write(d.join("controls.example.ini"), EXAMPLE).unwrap();
+        let (v, exists) = load_file("en", &d).unwrap();
+        assert!(!exists && !ini.exists());
+        assert_eq!(v, load(EXAMPLE));
+        assert_eq!(v.profile, Profile::Modern);
+        assert!(!v.keyboard_driving);
+        // the first save copies the example verbatim, then applies the change
         let v = save("en", &d, &[ControlOp::SetOption { key: "invert_y".into(), value: "1".into() }]).unwrap();
         let text = std::fs::read_to_string(&ini).unwrap();
-        assert!(text.contains("; Movement (Left Stick)\r\n"), "{text}");
-        assert!(v.invert_y && v.keyboard_driving);
-        assert_eq!(v.profile, Profile::Classic);
+        assert_eq!(text, EXAMPLE.replace("invert_y = 0", "invert_y = 1"));
+        assert!(v.invert_y && !v.keyboard_driving);
+        assert_eq!(v.profile, Profile::Modern);
         assert_eq!(load_file("en", &d).unwrap(), (v, true));
         let _ = std::fs::remove_dir_all(&d);
     }

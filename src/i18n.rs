@@ -307,6 +307,13 @@ static TEXTS: &[Row] = &[
         "{key} : « {value} » n’est pas valide (un nombre de {min} à {max})",
         "{key}: “{value}” é inválido (um número de {min} a {max})",
     ]),
+    ("err.single_key", [
+        "{action}: nur eine Taste möglich",
+        "{action}: only one key is possible",
+        "{action}: solo se admite una tecla",
+        "{action} : une seule touche possible",
+        "{action}: só é possível uma tecla",
+    ]),
     // ---- crash help (crash.rs, known_crashes.json) ----
     ("msg.crash_prompt_intro", [
         "Ich spiele GTA VI über die Kompatibilitätsschicht larp am PC, es ist abgestürzt – hilf mir Schritt für Schritt, die Ursache und eine Lösung zu finden.",
