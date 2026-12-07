@@ -3,6 +3,8 @@
 // Used by the commands added in later tasks.
 #[allow(dead_code)]
 mod ini;
+#[allow(dead_code)]
+mod paths;
 
 fn main() {
     tauri::Builder::default()
