@@ -31,6 +31,27 @@ static TEXTS: &[Row] = &[
         "Emplacement de launcher.json inconnu (%APPDATA% manquant)",
         "Local do launcher.json desconhecido (falta %APPDATA%)",
     ]),
+    ("err.repo_scheme", [
+        "Nur Adressen mit https:// sind erlaubt",
+        "Only https:// addresses are allowed",
+        "Solo se permiten direcciones https://",
+        "Seules les adresses https:// sont autorisées",
+        "Somente endereços https:// são permitidos",
+    ]),
+    ("err.repo_invalid", [
+        "Ungültige Repo-Adresse (ohne Zugangsdaten, Leerzeichen, ? oder #)",
+        "Invalid repo address (no credentials, spaces, ? or #)",
+        "Dirección de repositorio no válida (sin credenciales, espacios, ? ni #)",
+        "Adresse de dépôt invalide (sans identifiants, espaces, ? ni #)",
+        "Endereço de repositório inválido (sem credenciais, espaços, ? ou #)",
+    ]),
+    ("err.repo_github", [
+        "Für Releases wird eine GitHub-Adresse wie https://github.com/<Besitzer>/<Repo> gebraucht",
+        "Releases need a GitHub address like https://github.com/<owner>/<repo>",
+        "Las versiones necesitan una dirección de GitHub como https://github.com/<propietario>/<repo>",
+        "Les versions nécessitent une adresse GitHub comme https://github.com/<propriétaire>/<dépôt>",
+        "Os releases precisam de um endereço do GitHub como https://github.com/<dono>/<repo>",
+    ]),
     ("err.unknown_series", [
         "Unbekannte Konsole: {series}",
         "Unknown console: {series}",

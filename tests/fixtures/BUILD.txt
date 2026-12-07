@@ -1,0 +1,6 @@
+LARP v1.2.3 (FULL - Windows NVIDIA (main))
+Branch: main
+Commit: eb85fe362f24b4c7379e20e68ad657e33910d0b6
+Shader Cache Impact vs v1.2.2: NONE (translations and pipelines kept)
+larp.exe SHA-256: 7F8B3A5D0E84D1D990CDD184BA95FFA207A73FFE53C0CFC7F81663567C301607
+Built UTC: 2026-12-07T04:14:06Z

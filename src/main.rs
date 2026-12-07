@@ -11,6 +11,7 @@ mod paths;
 mod procs;
 mod recommend;
 mod settings;
+mod source;
 mod stores;
 
 use serde::Serialize;

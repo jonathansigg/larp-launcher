@@ -1,0 +1,663 @@
+//! The install source of a larp folder: where larp comes from (a GitHub release or a git
+//! branch built on this PC), how that choice is stored, the BUILD files that record what is
+//! installed, and the one-time migration from the old `update-from-git.ps1`.
+// The later tasks of the install-source package (releases, install, build, commands) use this
+// model; until then most of it has no caller.
+#![allow(dead_code)]
+
+use crate::hardware::Vendor;
+use crate::i18n::tr;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::process::Stdio;
+use std::path::{Path, PathBuf};
+
+/// The repo larp comes from unless the user picks another.
+pub const DEFAULT_REPO: &str = "https://github.com/larpcity/larp";
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Release,
+    Branch,
+}
+
+/// Which release line to follow.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Line {
+    Nvidia,
+    Amd,
+}
+
+/// An extra branch merged into the built branch.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct Extra {
+    pub repo: String,
+    pub branch: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(default)]
+pub struct Source {
+    pub repo: String,
+    pub mode: Mode,
+    pub release_tag: Option<String>,
+    pub show_test: bool,
+    /// None: automatic, chosen from the GPU vendor.
+    pub line: Option<Line>,
+    pub branch: String,
+    pub extras: Vec<Extra>,
+    /// None: the launcher-managed clone (`managed_build_dir`).
+    pub build_dir: Option<String>,
+}
+
+impl Source {
+    /// The source of a folder that has none yet: the default repo as a release. The line stays
+    /// automatic, so the GPU vendor decides later.
+    pub fn default_for(_vendor: Vendor) -> Source {
+        Source {
+            repo: DEFAULT_REPO.into(),
+            mode: Mode::Release,
+            release_tag: None,
+            show_test: false,
+            line: None,
+            branch: "main".into(),
+            extras: Vec::new(),
+            build_dir: None,
+        }
+    }
+}
+
+impl Default for Source {
+    fn default() -> Self {
+        Source::default_for(Vendor::Other)
+    }
+}
+
+/// The key of a larp folder in `LauncherState::sources`: its canonical path, lowercased.
+pub fn install_key(install: &Path) -> String {
+    let full = std::fs::canonicalize(install).unwrap_or_else(|_| install.to_path_buf());
+    let s = full.to_string_lossy();
+    // canonicalize returns the `\\?\` form on Windows
+    let s = match s.strip_prefix(r"\\?\UNC\") {
+        Some(unc) => format!(r"\\{unc}"),
+        None => s.strip_prefix(r"\\?\").unwrap_or(&s).to_string(),
+    };
+    s.trim_end_matches('\\').to_lowercase()
+}
+
+/// `(host lowercased, path without a trailing `/` or `.git`)` of an `https://` URL, or the
+/// error key of why it is not one.
+fn split_https(url: &str) -> Result<(String, String), &'static str> {
+    let url = url.trim();
+    let scheme = "https://";
+    if url.len() < scheme.len() || !url[..scheme.len()].eq_ignore_ascii_case(scheme) {
+        return Err("err.repo_scheme");
+    }
+    let rest = &url[scheme.len()..];
+    // no credentials, query, fragment, backslashes or spaces in a repo URL
+    if rest.chars().any(|c| c.is_whitespace() || c.is_control() || "@?#\\".contains(c)) {
+        return Err("err.repo_invalid");
+    }
+    let (host, path) = rest.split_once('/').ok_or("err.repo_invalid")?;
+    if host.is_empty() || !host.chars().all(|c| c.is_ascii_alphanumeric() || ".-:".contains(c)) {
+        return Err("err.repo_invalid");
+    }
+    let path = path.trim_end_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path).trim_end_matches('/');
+    if path.is_empty() || path.split('/').any(|seg| seg.is_empty() || seg == "." || seg == "..") {
+        return Err("err.repo_invalid");
+    }
+    Ok((host.to_lowercase(), path.to_string()))
+}
+
+/// Checks a repo URL for `mode` and returns it normalized (host lowercased, no `.git`, no
+/// trailing `/`). Only `https://` is accepted; Release needs `github.com/<owner>/<repo>`.
+pub fn validate_repo(lang: &str, url: &str, mode: Mode) -> Result<String, String> {
+    let (host, path) = split_https(url).map_err(|k| tr(lang, k).to_string())?;
+    if mode == Mode::Release && github_parts(&host, &path).is_none() {
+        return Err(tr(lang, "err.repo_github").to_string());
+    }
+    Ok(format!("https://{host}/{path}"))
+}
+
+fn github_parts(host: &str, path: &str) -> Option<(String, String)> {
+    if host != "github.com" {
+        return None;
+    }
+    let mut seg = path.split('/');
+    let (owner, repo) = (seg.next()?, seg.next()?);
+    seg.next().is_none().then(|| (owner.to_string(), repo.to_string()))
+}
+
+/// `(owner, repo)` of a `https://github.com/<owner>/<repo>` URL (optional `.git` / trailing `/`).
+pub fn github_owner_repo(url: &str) -> Option<(String, String)> {
+    let (host, path) = split_https(url).ok()?;
+    github_parts(&host, &path)
+}
+
+/// `<base>\<first 12 hex of sha256(normalized repo url, lowercased)>`.
+pub fn managed_build_dir_in(base: &Path, repo: &str) -> PathBuf {
+    let normalized = match split_https(repo) {
+        Ok((host, path)) => format!("https://{host}/{path}"),
+        Err(_) => repo.trim().trim_end_matches('/').to_string(),
+    };
+    let digest = Sha256::digest(normalized.to_lowercase().as_bytes());
+    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    base.join(&hex[..12])
+}
+
+/// The launcher-managed clone of `repo`: `%LOCALAPPDATA%\larp-launcher\build\<hash>`.
+pub fn managed_build_dir(repo: &str) -> PathBuf {
+    let local = std::env::var_os("LOCALAPPDATA")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    managed_build_dir_in(&local.join("larp-launcher").join("build"), repo)
+}
+
+fn strip_bom(text: &str) -> &str {
+    text.trim_start_matches('\u{feff}')
+}
+
+/// The value of `<key><value>` on any line.
+fn line_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    text.lines().find_map(|l| l.strip_prefix(key)).map(str::trim).filter(|v| !v.is_empty())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReleaseBuild {
+    /// e.g. "v1.2.3"
+    pub tag: String,
+    pub commit: Option<String>,
+}
+
+/// Reads `BUILD.txt` of a release: the tag from the first line (`LARP v1.2.3 (...)`) and the
+/// `Commit:` line.
+pub fn parse_build_txt(text: &str) -> Option<ReleaseBuild> {
+    let text = strip_bom(text);
+    let first = text.lines().find(|l| !l.trim().is_empty())?;
+    let tag = first.split_whitespace().take(3).find(|t| {
+        let mut c = t.chars();
+        c.next() == Some('v')
+            && c.next().is_some_and(|d| d.is_ascii_digit())
+            && t.chars().all(|c| c.is_ascii_alphanumeric() || ".-+".contains(c))
+    })?;
+    let commit = line_value(text, "Commit:")
+        .filter(|c| c.len() >= 7 && c.chars().all(|c| c.is_ascii_hexdigit()))
+        .map(str::to_string);
+    Some(ReleaseBuild { tag: tag.to_string(), commit })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct LocalBuild {
+    pub short: String,
+    pub subject: String,
+    pub commit: Option<String>,
+    pub repo: Option<String>,
+    pub branch: Option<String>,
+    /// Full tip of the built branch that was merged into.
+    pub base: Option<String>,
+    /// (repo, branch, tip) of every extra branch actually merged.
+    pub extras: Vec<(String, String, String)>,
+}
+
+/// Reads `BUILD-LOCAL.txt`, in the new format or the old script's (first line only).
+pub fn parse_build_local(text: &str) -> Option<LocalBuild> {
+    let text = strip_bom(text);
+    let first = text.lines().next()?.strip_prefix(FIRST_LINE)?.trim();
+    let (short, subject) = match first.split_once(char::is_whitespace) {
+        Some((s, rest)) => (s, rest.trim()),
+        None => (first, ""),
+    };
+    if short.is_empty() {
+        return None;
+    }
+    let value = |key| line_value(text, key).map(str::to_string);
+    let extras = text
+        .lines()
+        .filter_map(|l| l.strip_prefix("Extra:"))
+        .filter_map(|l| {
+            let mut p = l.split_whitespace();
+            Some((p.next()?.to_string(), p.next()?.to_string(), p.next()?.to_string()))
+        })
+        .collect();
+    Some(LocalBuild {
+        short: short.to_string(),
+        subject: subject.to_string(),
+        commit: value("Commit:"),
+        repo: value("Repo:"),
+        branch: value("Branch:"),
+        base: value("Base:"),
+        extras,
+    })
+}
+
+/// The first line of BUILD-LOCAL.txt, which the build pill reads.
+const FIRST_LINE: &str = "Gebaut aus git: ";
+
+/// The text of `BUILD-LOCAL.txt`: UTF-8 BOM, CRLF line ends, as the old script wrote it.
+pub fn format_build_local(b: &LocalBuild, built_at: &str) -> String {
+    let mut lines = vec![format!("{FIRST_LINE}{} {}", b.short, b.subject).trim_end().to_string()];
+    for (key, v) in [("Commit", &b.commit), ("Repo", &b.repo), ("Branch", &b.branch), ("Base", &b.base)] {
+        if let Some(v) = v {
+            lines.push(format!("{key}: {v}"));
+        }
+    }
+    for (repo, branch, tip) in &b.extras {
+        lines.push(format!("Extra: {repo} {branch} {tip}"));
+    }
+    lines.push(format!("Am: {built_at}"));
+    let mut out = String::from('\u{feff}');
+    for l in lines {
+        out.push_str(&l);
+        out.push_str("\r\n");
+    }
+    out
+}
+
+/// How the launcher talks to git. Task 4 (the build) reuses this.
+pub trait Git {
+    /// Runs `git <args>` in `dir`; the trimmed stdout, or the error text.
+    fn run(&self, dir: &Path, args: &[&str]) -> Result<String, String>;
+}
+
+pub struct SystemGit;
+
+impl Git for SystemGit {
+    fn run(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
+        let out = crate::procs::command("git")
+            .args(["-c", "core.quotepath=off"])
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| e.to_string())?;
+        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if out.status.success() {
+            return Ok(stdout);
+        }
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        Err(if !stderr.is_empty() {
+            stderr
+        } else if !stdout.is_empty() {
+            stdout
+        } else {
+            format!("git exited with {}", out.status)
+        })
+    }
+}
+
+/// The source for an install that has none yet. See the spec's migration rule.
+pub fn migrate(lang: &str, install: &Path, git: &dyn Git, vendor: Vendor) -> Source {
+    let base = Source::default_for(vendor);
+    match migrate_branch(lang, install, git) {
+        Some(branch) => Source { mode: Mode::Branch, ..branch },
+        None => {
+            let tag = std::fs::read(install.join("BUILD.txt"))
+                .ok()
+                .and_then(|b| parse_build_txt(&String::from_utf8_lossy(&b)))
+                .map(|b| b.tag);
+            Source { release_tag: tag, ..base }
+        }
+    }
+}
+
+/// The value of a `$name = '...'` line of the old script.
+fn script_var(script: &str, name: &str) -> Option<String> {
+    script.lines().find_map(|line| {
+        let rest = line.trim().strip_prefix(name)?.trim_start().strip_prefix('=')?;
+        let rest = rest.trim_start().strip_prefix('\'')?;
+        Some(rest[..rest.find('\'')?].to_string())
+    })
+}
+
+/// A remote URL as an `https://` repo URL: `https://` as is, GitHub's `git@github.com:o/r` and
+/// `ssh://git@github.com/o/r` forms converted. None for anything else.
+fn remote_to_https(lang: &str, url: &str) -> Option<String> {
+    let url = url.trim();
+    let converted = url
+        .strip_prefix("git@github.com:")
+        .or_else(|| url.strip_prefix("ssh://git@github.com/"))
+        .map(|p| format!("https://github.com/{p}"));
+    validate_repo(lang, converted.as_deref().unwrap_or(url), Mode::Branch).ok()
+}
+
+/// The Branch source of an install that the old script built, if it is one.
+fn migrate_branch(lang: &str, install: &Path, git: &dyn Git) -> Option<Source> {
+    let script = std::fs::read(install.join("bin").join("update-from-git.ps1")).ok()?;
+    let script = String::from_utf8_lossy(&script);
+    let src = crate::paths::build_src(strip_bom(&script)).filter(|s| !s.trim().is_empty())?;
+    let dir = Path::new(&src);
+    if !dir.is_dir() || !install.join("BUILD-LOCAL.txt").is_file() {
+        return None;
+    }
+    if git.run(dir, &["rev-parse", "--is-inside-work-tree"]).ok()?.trim() != "true" {
+        return None;
+    }
+    let repo = remote_to_https(lang, &git.run(dir, &["remote", "get-url", "origin"]).ok()?)?;
+    let extras = script_var(strip_bom(&script), "$fix")
+        .filter(|f| !f.starts_with('-'))
+        .and_then(|fix| {
+            let upstream = git
+                .run(dir, &["rev-parse", "--abbrev-ref", &format!("{fix}@{{upstream}}")])
+                .ok()?;
+            let remote = upstream.trim().split_once('/')?.0;
+            let url = remote_to_https(lang, &git.run(dir, &["remote", "get-url", remote]).ok()?)?;
+            Some(Extra { repo: url, branch: fix })
+        })
+        .into_iter()
+        .collect();
+    Some(Source { repo, branch: "main".into(), extras, build_dir: Some(src), ..Source::default() })
+}
+
+/// `(base, extra tips)` from the parents of the merge commit `short`.
+pub fn tips_from_merge(git: &dyn Git, build_dir: &Path, short: &str) -> Option<(String, Vec<String>)> {
+    if short.is_empty() || short.starts_with('-') {
+        return None;
+    }
+    let out = git.run(build_dir, &["rev-list", "--parents", "-n1", short]).ok()?;
+    let mut parts = out.split_whitespace().skip(1).map(str::to_string);
+    let base = parts.next()?;
+    let extras: Vec<String> = parts.collect();
+    (!extras.is_empty()).then_some((base, extras))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::paths::{set_source, source_for, LauncherState};
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+
+    const BUILD_TXT: &str = include_str!("../tests/fixtures/BUILD.txt");
+    const BUILD_LOCAL_OLD: &str = include_str!("../tests/fixtures/BUILD-LOCAL-old.txt");
+    const SCRIPT: &str = include_str!("../tests/fixtures/update-from-git.ps1");
+
+    const FIX: &str = "fix/ultrawide-cinematic-bars";
+
+    /// Canned git answers by the joined arguments; unknown commands fail. Records the calls.
+    struct FakeGit {
+        answers: HashMap<String, Result<String, String>>,
+        calls: RefCell<Vec<String>>,
+    }
+
+    impl FakeGit {
+        fn new(answers: &[(&str, Result<&str, &str>)]) -> FakeGit {
+            FakeGit {
+                answers: answers
+                    .iter()
+                    .map(|(k, v)| {
+                        (k.to_string(), v.map(str::to_string).map_err(str::to_string))
+                    })
+                    .collect(),
+                calls: RefCell::new(Vec::new()),
+            }
+        }
+    }
+
+    impl Git for FakeGit {
+        fn run(&self, _dir: &Path, args: &[&str]) -> Result<String, String> {
+            let key = args.join(" ");
+            self.calls.borrow_mut().push(key.clone());
+            self.answers.get(&key).cloned().unwrap_or_else(|| Err(format!("fatal: unexpected {key}")))
+        }
+    }
+
+    fn daily_git() -> FakeGit {
+        FakeGit::new(&[
+            ("rev-parse --is-inside-work-tree", Ok("true")),
+            ("remote get-url origin", Ok("https://github.com/larpcity/larp.git")),
+            (
+                &format!("rev-parse --abbrev-ref {FIX}@{{upstream}}"),
+                Ok("fork/fix/ultrawide-cinematic-bars"),
+            ),
+            ("remote get-url fork", Ok("https://github.com/jonathansigg/larp.git")),
+        ])
+    }
+
+    fn temp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("larp-launcher-source-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// An install with the old script and BUILD-LOCAL.txt; its `$src` points at a real folder.
+    fn migrated_install(name: &str) -> (PathBuf, PathBuf) {
+        let root = temp(name);
+        let install = root.join("install");
+        let build = root.join("larp-daily");
+        std::fs::create_dir_all(install.join("bin")).unwrap();
+        std::fs::create_dir_all(&build).unwrap();
+        let script = SCRIPT.replace(r"C:\Users\example\source\larp-daily", &build.to_string_lossy());
+        std::fs::write(install.join("bin").join("update-from-git.ps1"), script).unwrap();
+        std::fs::write(install.join("BUILD-LOCAL.txt"), BUILD_LOCAL_OLD).unwrap();
+        (install, build)
+    }
+
+    #[test]
+    fn validate_repo_rules() {
+        assert_eq!(
+            validate_repo("en", "https://github.com/larpcity/larp.git/", Mode::Release).unwrap(),
+            "https://github.com/larpcity/larp"
+        );
+        assert_eq!(
+            validate_repo("en", "  https://github.com/larpcity/larp  ", Mode::Branch).unwrap(),
+            "https://github.com/larpcity/larp"
+        );
+        for bad in [
+            "http://github.com/larpcity/larp",
+            "git@github.com:larpcity/larp.git",
+            "file:///C:/repo",
+            "ssh://git@github.com/larpcity/larp",
+            "https://user:pw@github.com/larpcity/larp",
+            "https://github.com/larpcity/larp?x=1",
+            "",
+        ] {
+            for mode in [Mode::Release, Mode::Branch] {
+                assert!(validate_repo("en", bad, mode).is_err(), "{bad} {mode:?}");
+            }
+        }
+        assert_eq!(
+            validate_repo("en", "https://gitlab.com/a/b", Mode::Branch).unwrap(),
+            "https://gitlab.com/a/b"
+        );
+        assert!(validate_repo("en", "https://gitlab.com/a/b", Mode::Release).is_err());
+        // a GitHub URL for Release needs exactly owner/repo
+        assert!(validate_repo("en", "https://github.com/larpcity", Mode::Release).is_err());
+        assert!(validate_repo("en", "https://github.com/a/b/tree/main", Mode::Release).is_err());
+        // the error is translated
+        assert_ne!(
+            validate_repo("de", "http://x/y", Mode::Branch).unwrap_err(),
+            validate_repo("en", "http://x/y", Mode::Branch).unwrap_err()
+        );
+    }
+
+    #[test]
+    fn github_owner_repo_parses() {
+        let or = |u| github_owner_repo(u);
+        assert_eq!(
+            or("https://github.com/larpcity/larp.git"),
+            Some(("larpcity".to_string(), "larp".to_string()))
+        );
+        assert_eq!(or("https://GitHub.com/a/b/"), Some(("a".to_string(), "b".to_string())));
+        assert_eq!(or("https://gitlab.com/a/b"), None);
+        assert_eq!(or("https://github.com/a"), None);
+        assert_eq!(or("http://github.com/a/b"), None);
+    }
+
+    #[test]
+    fn managed_build_dir_hashes_the_normalized_url() {
+        let base = Path::new(r"C:\base");
+        let a = managed_build_dir_in(base, "https://github.com/larpcity/larp");
+        assert_eq!(a, managed_build_dir_in(base, "https://GitHub.com/LarpCity/larp.git/"));
+        assert_ne!(a, managed_build_dir_in(base, "https://github.com/jonathansigg/larp"));
+        let name = a.file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(name.len(), 12);
+        assert!(name.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+        assert_eq!(a.parent().unwrap(), base);
+        assert!(managed_build_dir("https://github.com/larpcity/larp").ends_with(
+            Path::new("larp-launcher").join("build").join(&name)
+        ));
+    }
+
+    #[test]
+    fn build_txt_parses_real_file() {
+        let b = parse_build_txt(BUILD_TXT).unwrap();
+        assert_eq!(b.tag, "v1.2.3");
+        assert_eq!(b.commit.as_deref(), Some("eb85fe362f24b4c7379e20e68ad657e33910d0b6"));
+        let b = parse_build_txt("LarpCity v1.2.4 (FULL - Windows NVIDIA (main))\n").unwrap();
+        assert_eq!((b.tag.as_str(), b.commit), ("v1.2.4", None));
+        // a BOM and CRLF are fine
+        let b = parse_build_txt("\u{feff}LARP v1.3.0 (UPDATE)\r\nCommit: abc1234\r\n").unwrap();
+        assert_eq!((b.tag.as_str(), b.commit.as_deref()), ("v1.3.0", Some("abc1234")));
+        assert_eq!(parse_build_txt(""), None);
+        assert_eq!(parse_build_txt("something else\n"), None);
+    }
+
+    #[test]
+    fn build_local_roundtrip_and_old_format() {
+        let old = parse_build_local(BUILD_LOCAL_OLD).unwrap();
+        assert_eq!(old.short, "122f313");
+        assert_eq!(old.subject, "Merge branch 'fix/ultrawide-cinematic-bars' into local/daily");
+        assert_eq!(old.base, None);
+        assert!(old.extras.is_empty());
+        assert_eq!((old.commit, old.repo, old.branch), (None, None, None));
+
+        let full = LocalBuild {
+            short: "abc1234".into(),
+            subject: "Merge branch 'x' into y".into(),
+            commit: Some("abc1234def".repeat(4)[..40].into()),
+            repo: Some("https://github.com/larpcity/larp".into()),
+            branch: Some("main".into()),
+            base: Some("b".repeat(40)),
+            extras: vec![
+                ("https://github.com/jonathansigg/larp".into(), FIX.into(), "e".repeat(40)),
+                ("https://gitlab.com/a/b".into(), "feat/x".into(), "f".repeat(40)),
+            ],
+        };
+        let text = format_build_local(&full, "2026-12-08 10:00");
+        assert!(text.starts_with("\u{feff}Gebaut aus git: abc1234 Merge branch 'x' into y\r\n"));
+        assert!(text.ends_with("Am: 2026-12-08 10:00\r\n"));
+        assert!(!text.replace("\r\n", "").contains('\n'), "CRLF only");
+        assert_eq!(text.matches("Extra: ").count(), 2);
+        assert_eq!(parse_build_local(&text).unwrap(), full);
+
+        // optional parts left out
+        let min = LocalBuild { short: "abc1234".into(), subject: String::new(), ..Default::default() };
+        let text = format_build_local(&min, "now");
+        assert_eq!(text, "\u{feff}Gebaut aus git: abc1234\r\nAm: now\r\n");
+        assert_eq!(parse_build_local(&text).unwrap(), min);
+
+        assert_eq!(parse_build_local(""), None);
+        assert_eq!(parse_build_local("Release\n"), None);
+    }
+
+    #[test]
+    fn migrate_from_script_and_merge_parents() {
+        let (install, build) = migrated_install("migrate");
+        let git = daily_git();
+        let s = migrate("en", &install, &git, Vendor::Nvidia);
+        assert_eq!(s.mode, Mode::Branch);
+        assert_eq!(s.branch, "main");
+        assert_eq!(s.repo, "https://github.com/larpcity/larp");
+        assert_eq!(s.build_dir.as_deref(), Some(build.to_string_lossy().as_ref()));
+        assert_eq!(
+            s.extras,
+            vec![Extra { repo: "https://github.com/jonathansigg/larp".into(), branch: FIX.into() }]
+        );
+
+        // a canned rev-list line "M P1 P2"
+        let git = FakeGit::new(&[("rev-list --parents -n1 122f313", Ok("M111 P111 P222"))]);
+        assert_eq!(
+            tips_from_merge(&git, &build, "122f313"),
+            Some(("P111".to_string(), vec!["P222".to_string()]))
+        );
+        let git = FakeGit::new(&[("rev-list --parents -n1 abc", Ok("M P1 P2 P3"))]);
+        assert_eq!(
+            tips_from_merge(&git, &build, "abc"),
+            Some(("P1".to_string(), vec!["P2".to_string(), "P3".to_string()]))
+        );
+        // not a merge, or unknown
+        let git = FakeGit::new(&[("rev-list --parents -n1 abc", Ok("M P1"))]);
+        assert_eq!(tips_from_merge(&git, &build, "abc"), None);
+        assert_eq!(tips_from_merge(&FakeGit::new(&[]), &build, "abc"), None);
+        let _ = std::fs::remove_dir_all(install.parent().unwrap());
+    }
+
+    #[test]
+    fn migrate_skips_extra_without_upstream() {
+        let (install, _) = migrated_install("noupstream");
+        let git = FakeGit::new(&[
+            ("rev-parse --is-inside-work-tree", Ok("true")),
+            ("remote get-url origin", Ok("git@github.com:larpcity/larp.git")),
+        ]);
+        let s = migrate("en", &install, &git, Vendor::Nvidia);
+        assert_eq!(s.mode, Mode::Branch);
+        assert_eq!(s.repo, "https://github.com/larpcity/larp", "scp-style GitHub URL becomes https");
+        assert!(s.extras.is_empty());
+        let _ = std::fs::remove_dir_all(install.parent().unwrap());
+    }
+
+    #[test]
+    fn migrate_without_script_is_release() {
+        let root = temp("release");
+        std::fs::create_dir_all(root.join("bin")).unwrap();
+        std::fs::write(root.join("BUILD.txt"), BUILD_TXT).unwrap();
+        let git = FakeGit::new(&[]);
+        let s = migrate("en", &root, &git, Vendor::Nvidia);
+        assert_eq!(s.mode, Mode::Release);
+        assert_eq!(s.release_tag.as_deref(), Some("v1.2.3"));
+        assert_eq!(s.repo, DEFAULT_REPO);
+        assert!(git.calls.borrow().is_empty(), "no git without a script");
+
+        // a script but no BUILD-LOCAL.txt, or a build folder that is not a work tree
+        std::fs::write(root.join("bin").join("update-from-git.ps1"), SCRIPT).unwrap();
+        assert_eq!(migrate("en", &root, &git, Vendor::Amd).mode, Mode::Release);
+        let (install, _) = migrated_install("notree");
+        let git = FakeGit::new(&[("rev-parse --is-inside-work-tree", Err("fatal: not a git repository"))]);
+        let s = migrate("en", &install, &git, Vendor::Nvidia);
+        assert_eq!(s.mode, Mode::Release);
+        assert_eq!(s.release_tag, None, "no BUILD.txt, no tag");
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(install.parent().unwrap());
+    }
+
+    #[test]
+    fn sources_keyed_per_install() {
+        let a = temp("key-a");
+        let b = temp("key-b");
+        let mut st = LauncherState::default();
+        assert_eq!(source_for(&st, &a), None);
+        let mut sa = Source::default();
+        sa.mode = Mode::Branch;
+        sa.branch = "dev".into();
+        set_source(&mut st, &a, sa.clone());
+        assert_eq!(source_for(&st, &a), Some(sa.clone()));
+        assert_eq!(source_for(&st, &b), None);
+        set_source(&mut st, &b, Source::default());
+        assert_eq!(source_for(&st, &a), Some(sa.clone()));
+        assert_eq!(source_for(&st, &b), Some(Source::default()));
+        // the key is the canonical path, lowercased, so spelling does not matter
+        let upper = PathBuf::from(a.to_string_lossy().to_uppercase());
+        assert_eq!(install_key(&a), install_key(&upper));
+        assert_eq!(install_key(&a), install_key(&a.join("bin").join("..")));
+        assert_eq!(st.sources.len(), 2);
+        // survives JSON
+        let back: LauncherState = serde_json::from_str(&serde_json::to_string(&st).unwrap()).unwrap();
+        assert_eq!(back, st);
+        // an old launcher.json without `sources` still loads
+        let old: LauncherState = serde_json::from_str(r#"{"larp_dir":"D:\\x","series":"s","lang":"fr"}"#).unwrap();
+        assert!(old.sources.is_empty());
+        assert_eq!(old.series, "s");
+        // missing fields of a stored source take their defaults
+        let s: Source = serde_json::from_str(r#"{"mode":"branch"}"#).unwrap();
+        assert_eq!((s.mode, s.repo.as_str(), s.branch.as_str()), (Mode::Branch, DEFAULT_REPO, "main"));
+        assert_eq!(serde_json::to_string(&Line::Amd).unwrap(), "\"amd\"");
+        let _ = std::fs::remove_dir_all(&a);
+        let _ = std::fs::remove_dir_all(&b);
+    }
+}

@@ -1,5 +1,7 @@
 use crate::i18n;
+use crate::source::Source;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 const STORE_PACKAGE: &str = "Claude_pzs8sxrjxfjjc";
@@ -88,11 +90,14 @@ pub struct LauncherState {
     pub series: String,
     /// UI language (one of `i18n::LANGS`); None until the UI has picked one.
     pub lang: Option<String>,
+    /// The install source per larp folder, keyed by `source::install_key`.
+    #[serde(default)]
+    pub sources: BTreeMap<String, Source>,
 }
 
 impl Default for LauncherState {
     fn default() -> Self {
-        LauncherState { larp_dir: None, series: "x".into(), lang: None }
+        LauncherState { larp_dir: None, series: "x".into(), lang: None, sources: BTreeMap::new() }
     }
 }
 
@@ -118,6 +123,19 @@ impl LauncherState {
             .map(LauncherState::normalized)
             .unwrap_or_default()
     }
+}
+
+/// The source stored for the larp folder `install`, if any.
+// No caller until the commands of the install-source package.
+#[allow(dead_code)]
+pub fn source_for(state: &LauncherState, install: &Path) -> Option<Source> {
+    state.sources.get(&crate::source::install_key(install)).cloned()
+}
+
+/// Stores `s` as the source of the larp folder `install`.
+#[allow(dead_code)]
+pub fn set_source(state: &mut LauncherState, install: &Path, s: Source) {
+    state.sources.insert(crate::source::install_key(install), s);
 }
 
 /// `%APPDATA%\larp-launcher\launcher.json`, so the exe may sit in a folder it cannot write.
@@ -251,18 +269,21 @@ mod tests {
             larp_dir: None,
             series: "q".into(),
             lang: None,
+            sources: BTreeMap::new(),
         }.normalized();
         assert_eq!(s.series, "x");
         let s = LauncherState {
             larp_dir: None,
             series: "".into(),
             lang: None,
+            sources: BTreeMap::new(),
         }.normalized();
         assert_eq!(s.series, "x");
         let s = LauncherState {
             larp_dir: None,
             series: "s".into(),
             lang: None,
+            sources: BTreeMap::new(),
         }.normalized();
         assert_eq!(s.series, "s");
     }
@@ -273,6 +294,7 @@ mod tests {
             larp_dir: Some(r"D:\x".into()),
             series: "s".into(),
             lang: Some("pt-BR".into()),
+            sources: BTreeMap::new(),
         };
         let json = serde_json::to_string(&st).unwrap();
         let back: LauncherState = serde_json::from_str(&json).unwrap();
