@@ -286,26 +286,7 @@ pub fn prepare(
     let noted = fs::read_to_string(&last_build).unwrap_or_default();
     let launcher_head = recorded.is_some_and(|r| is_commit(&head, r)) || is_commit(&head, &noted);
 
-    // dirty check: read-only, except for resetting the launcher's own Cargo.lock change
-    let st = run("status", &status_args())?;
-    if !st.trim().is_empty() {
-        let paths: Vec<(&str, &str)> = st
-            .lines()
-            .filter(|l| !l.trim().is_empty())
-            // `XY path`; the output is trimmed, so the first line may have lost its leading space
-            .map(|l| l.trim_start().split_once(' ').map_or(("", ""), |(code, path)| (code, path.trim())))
-            .collect();
-        let has_lock = paths.iter().any(|(_, p)| *p == "Cargo.lock");
-        let only_lock = paths.len() == 1 && has_lock && paths[0].0 != "??";
-        if only_lock && launcher_head {
-            on_line(tr(lang, "msg.build_lock_reset"));
-            run("checkout", &["checkout", "HEAD", "--", "Cargo.lock"])?;
-            ensure_clean(lang, git, dir)?;
-        } else {
-            let key = if has_lock { "err.build_dirty_lock" } else { "err.build_dirty" };
-            return Err(trf(lang, key, &[("dir", &shown), ("files", &first_lines(&st))]));
-        }
-    }
+    // every check is read-only and runs before the one write allowed here (the Cargo.lock reset)
     let busy = git
         .run(dir, &[
             "rev-parse",
@@ -320,6 +301,25 @@ pub fn prepare(
     if busy.lines().map(str::trim).filter(|l| !l.is_empty()).any(|l| dir.join(l).exists()) {
         return Err(trf(lang, "err.build_busy", &[("dir", &shown)]));
     }
+    let st = run("status", &status_args())?;
+    let mut reset_lock = false;
+    if !st.trim().is_empty() {
+        let paths: Vec<(&str, &str)> = st
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            // `XY path`; the output is trimmed, so the first line may have lost its leading space
+            .map(|l| l.trim_start().split_once(' ').map_or(("", ""), |(code, path)| (code, path.trim())))
+            .collect();
+        let has_lock = paths.iter().any(|(_, p)| *p == "Cargo.lock");
+        // a plain modification only (`M`), never an untracked, added or conflicted lock
+        let only_lock = paths.len() == 1 && has_lock && paths[0].0.chars().all(|c| c == 'M');
+        if only_lock && launcher_head {
+            reset_lock = true;
+        } else {
+            let key = if has_lock { "err.build_dirty_lock" } else { "err.build_dirty" };
+            return Err(trf(lang, key, &[("dir", &shown), ("files", &first_lines(&st))]));
+        }
+    }
     // a detached HEAD that no ref holds and that the launcher did not make: the user's commits
     let detached = git.run(dir, &["symbolic-ref", "-q", "HEAD"]).is_err();
     if detached && !launcher_head {
@@ -328,11 +328,19 @@ pub fn prepare(
             return Err(trf(lang, "err.build_orphans", &[("dir", &shown)]));
         }
     }
+    if reset_lock {
+        on_line(tr(lang, "msg.build_lock_reset"));
+        run("checkout", &["checkout", "HEAD", "--", "Cargo.lock"])?;
+        ensure_clean(lang, git, dir)?;
+    }
 
     // from here on files and HEAD change
     on_line(&trf(lang, "msg.build_fetch", &[("branch", &plan.branch)]));
     let base = fetch_tip(git, dir, &repo, &plan.branch).map_err(|e| git_err(lang, "fetch", &e))?;
     git.run_logged(dir, &["checkout", "--detach", &base, "--"], on_line).map_err(|e| git_err(lang, "checkout", &e))?;
+    // noted at once, so a prepare that stops later (a failed merge abort) leaves a HEAD the next
+    // run still knows as the launcher's own
+    let _ = fs::write(&last_build, &base);
 
     let mut merged = Vec::new();
     for (xrepo, xbranch) in extras {
@@ -357,6 +365,9 @@ pub fn prepare(
         match r {
             Ok(_) => {
                 on_line(&trf(lang, "msg.build_extra_merged", &[("branch", &xbranch)]));
+                if let Ok(h) = git.run(dir, &["rev-parse", "--verify", "HEAD"]) {
+                    let _ = fs::write(&last_build, h);
+                }
                 merged.push((xrepo, xbranch, tip));
             }
             Err(_) => {
@@ -436,10 +447,17 @@ fn fetch_tip(git: &dyn Git, dir: &Path, repo: &str, branch: &str) -> Result<Stri
 /// cloned again. Only for the launcher's own folder, never for one the user picked.
 fn prepare_managed(lang: &str, git: &dyn Git, repo: &str, dir: &Path, on_line: &dyn Fn(&str)) -> Result<(), String> {
     if dir.exists() && !is_empty_dir(dir) {
-        let healthy = git.run(dir, &["rev-parse", "--verify", "HEAD"]).is_ok()
-            && git.run(dir, &["rev-parse", "--show-toplevel"]).is_ok_and(|t| same_dir(Path::new(&t), dir));
-        if healthy {
-            return Ok(());
+        match git.run(dir, &["rev-parse", "--verify", "HEAD"]) {
+            Ok(_) => {
+                if git.run(dir, &["rev-parse", "--show-toplevel"]).is_ok_and(|t| same_dir(Path::new(&t), dir)) {
+                    return Ok(());
+                }
+            }
+            Err(e) => {
+                if !broken_managed(git.run(dir, &["--version"]).is_ok(), &e) {
+                    return Err(git_err(lang, "rev-parse", &e));
+                }
+            }
         }
         let ts = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -457,6 +475,15 @@ fn prepare_managed(lang: &str, git: &dyn Git, repo: &str, dir: &Path, on_line: &
         fs::remove_dir(dir).map_err(|e| write_err(lang, dir, &e))?;
     }
     clone_managed(lang, git, repo, dir, on_line)
+}
+
+/// Whether a managed folder whose `rev-parse HEAD` failed with `err` is broken and may be moved
+/// aside: only when git itself works (`git_works`) and git did not refuse the folder for its
+/// owner (`safe.directory`, "dubious ownership"), where the clone is fine and only git's trust
+/// is missing.
+fn broken_managed(git_works: bool, err: &str) -> bool {
+    let e = err.to_lowercase();
+    git_works && !e.contains("safe.directory") && !e.contains("dubious ownership")
 }
 
 fn write_err(lang: &str, p: &Path, e: &dyn std::fmt::Display) -> String {

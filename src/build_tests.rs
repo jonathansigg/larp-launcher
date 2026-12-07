@@ -492,6 +492,112 @@ fn stale_fetch_head_is_never_read() {
     let _ = fs::remove_dir_all(&root);
 }
 
+#[test]
+fn busy_check_runs_before_the_lock_reset() {
+    local_repos();
+    let (root, remote) = remote("lockbusy");
+    let w = work(&root, &remote);
+    let b = prepare("en", &SystemGit, &plan_for(&w, &remote, &["fix"]), None, &|_| {}).unwrap();
+    // at the launcher's own HEAD, a merge in progress with only Cargo.lock changed
+    for staged in [false, true] {
+        write(&w, "Cargo.lock", "version = 4
+# merging
+");
+        if staged {
+            sh(&w, &["add", "Cargo.lock"]);
+        }
+        fs::write(w.join(".git").join("MERGE_HEAD"), format!("{}
+", tip(&remote, "bad"))).unwrap();
+        let e = prepare("en", &SystemGit, &plan_for(&w, &remote, &["fix"]), b.commit.as_deref(), &|_| {}).unwrap_err();
+        assert_eq!(e, trf("en", "err.build_busy", &[("dir", &w.display().to_string())]));
+        assert!(fs::read_to_string(w.join("Cargo.lock")).unwrap().contains("merging"), "lock kept");
+        if staged {
+            let st = SystemGit.run(&w, &["status", "--porcelain"]).unwrap();
+            assert!(st.starts_with("M "), "still staged: {st}");
+        }
+        fs::remove_file(w.join(".git").join("MERGE_HEAD")).unwrap();
+        sh(&w, &["reset", "-q", "--", "Cargo.lock"]);
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// Real git, but the commands starting with `prefix` fail.
+struct FailOn(&'static str);
+
+impl Git for FailOn {
+    fn run(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
+        if args.join(" ").starts_with(self.0) {
+            return Err("injected failure".to_string());
+        }
+        SystemGit.run(dir, args)
+    }
+}
+
+#[test]
+fn head_is_noted_as_soon_as_it_moves() {
+    local_repos();
+    let (root, remote) = remote("noted");
+    let w = work(&root, &remote);
+    // main moves on, so its new tip is held by no local ref after the fetch
+    let seed = root.join("seed");
+    write(&seed, "c.txt", "four
+");
+    sh(&seed, &["add", "."]);
+    sh(&seed, &["commit", "-qm", "four"]);
+    sh(&seed, &["push", "-q", &remote.to_string_lossy(), "main"]);
+    // a prepare that stops after the checkout, with no extras
+    assert!(prepare("en", &FailOn("log"), &plan_for(&w, &remote, &[]), None, &|_| {}).is_err());
+    assert_eq!(head(&w), tip(&remote, "main"));
+    prepare("en", &SystemGit, &plan_for(&w, &remote, &[]), None, &|_| {}).unwrap();
+    // one that stops after a merge
+    assert!(prepare("en", &FailOn("log"), &plan_for(&w, &remote, &["fix"]), None, &|_| {}).is_err());
+    assert_ne!(head(&w), tip(&remote, "main"), "merged");
+    prepare("en", &SystemGit, &plan_for(&w, &remote, &["fix"]), None, &|_| {}).unwrap();
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn broken_managed_decision() {
+    assert!(broken_managed(true, "fatal: not a git repository (or any of the parent directories): .git"));
+    assert!(broken_managed(true, "fatal: Needed a single revision"));
+    assert!(!broken_managed(false, "fatal: not a git repository"), "git itself does not work");
+    assert!(!broken_managed(true, "fatal: detected dubious ownership in repository at 'C:/x'"));
+    assert!(!broken_managed(true, "To add an exception for this directory, call:
+
+	git config --global --add safe.directory C:/x"));
+}
+
+#[test]
+fn managed_dir_refused_by_git_is_not_moved() {
+    /// rev-parse answers with `err`; `--version` works when `git_ok`.
+    struct Refusing {
+        err: &'static str,
+        git_ok: bool,
+    }
+    impl Git for Refusing {
+        fn run(&self, _dir: &Path, args: &[&str]) -> Result<String, String> {
+            match args.first() {
+                Some(&"--version") if self.git_ok => Ok("git version 2.56.1".into()),
+                _ => Err(self.err.to_string()),
+            }
+        }
+    }
+    let root = tmp("refusedmanaged");
+    let dir = root.join("abc123");
+    write(&dir, ".git/HEAD", "ref: refs/heads/main
+");
+    for git in [
+        Refusing { err: "fatal: detected dubious ownership in repository at 'C:/x'", git_ok: true },
+        Refusing { err: "program not found", git_ok: false },
+    ] {
+        let e = prepare_managed("en", &git, "https://github.com/a/b", &dir, &|_| {}).unwrap_err();
+        assert!(e.contains(git.err), "{e}");
+        assert!(dir.join(".git").join("HEAD").is_file(), "left in place");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1, "nothing moved aside or cloned");
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
 // ---------------------------------------------------------------- cargo stand-in
 
 #[test]
