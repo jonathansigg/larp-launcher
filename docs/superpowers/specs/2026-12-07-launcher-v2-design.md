@@ -285,3 +285,42 @@ When larp exits with a code other than 0, the existing failure toast becomes a c
 - How to render the key capture overlay.
 - The exact DXGI code.
 - The wording of the new texts.
+
+## Package 1 carry-over (from the build ledger, 2026-12-07)
+
+Deferred minor findings, to triage in package 2:
+
+- Task 1: minor (deferred): partial writes on IO error (no tmp+rename)
+- Task 1: minor (deferred): MIGRATED mixes folders across set_larp_dir
+- Task 1: minor (deferred): remove_keys may take a header comment directly above a key
+- Task 1: minor (deferred): larp_running() returns false on tasklist error — write paths should treat as running
+- Task 2: minor (deferred): game-dir.txt UTF-16 not handled; no tests for env removal case / missing larp.exe
+- Task 3+4: minor (deferred): duplicate-key lookup first vs last inconsistency; .gitattributes for fixtures
+- Task 3+4: minor (deferred): GTX cards get no upscaler (no DLSS) — could get fsr
+- Task 5+6: minor (deferred): GPU driver version missing in prompt; offset scan whole entry; older crash entries ignored; cross-layer conflicts; alias precedence; redaction over-match for short names / escaped paths
+- Task 5+6: minor (deferred): prepare() on older Classic example may add PRESET_ADDITIONS on first save; raw newline literals
+- Task 7: minor (deferred): migration error forced to English (stores.rs:299); lang button aria-label hides current language, console-pop dialog unnamed, no typeahead; hidden save bar stays in tab order; syscheck stuck "Wird geprüft" if hardware_info fails; crash clean-exit detection timing-based (2.5 s)
+- Task 7: minor (deferred): keep_graphics_pipelines drawer label raw (reuse rec.keep_graphics_pipelines); pick during drawer save dropped silently; arrow onto disabled button leaves no tabbable segment; no test for set_values creating [layer]; no JS test harness (UI checked only in mock)
+- Task 8: minor (deferred): keyboard-only cannot bind Esc; profile dialog focus trap escapable via click; pending ctl edits invisible after switch to pad mode; conflict role=status re-announced
+- Task 8: minor (deferred): mouse held >5 s before release leaks contextmenu; option revert during in-flight save lost
+- Final fix wave: complete (133cb18..cea2ef4, 6 addressed, re-review clean). Deferred: fg with other generator still shows 2x row; weakens_switch Launcher-only; rec_stale all-or-nothing; empty resolution value.
+
+Rulings made during package 1:
+
+- Ruling: T1 exposes `pub struct LauncherOptions{hdr,hdr_max_nits,hdr_paper_white,pipeline_wait,intro}` + `load_launcher_options(install)` — T2 consumes it — cost: none.
+- Ruling: proceed without pausing for plan review — user said "leg los" / "mach so, dass es am besten ist" and earlier chose subagent-driven — cost if wrong: user reworks plan later.
+- Ruling: T2 keeps play(series) param accepted but ignored until T7 — avoids breaking UI between tasks — cost: trivial.
+- Ruling: Important #2 — no build is copied to the user's real install until package 1 is complete (dev runs use LARP_LAUNCHER_DIR) — sequencing, no code change — cost if wrong: none while rule holds.
+- Ruling: keep_graphics_pipelines — look up in "" or "layer", write where found; if absent, append under [layer] (larp reads any section, last wins) — overrides earlier "top section" decision — cost if wrong: one extra line.
+- Ruling: hud_placement missing from file → may be appended under [picture] (key exists since v1.2.3 eb85fe3) — so the HUD rule works on older files — cost if wrong: unknown key logged+ignored by larp.
+- Ruling: RAM via GetPhysicallyInstalledSystemMemory (fallback GlobalMemoryStatusEx) — exact for 64 GB machines — cost: none.
+- Ruling: spec "pipelines otherwise default" vs brief "only emit when ≥64": keep brief (never turn a user's explicit on off) — cost: low-RAM users keep their own choice.
+- Ruling: new controls.ini = install's controls.example.ini copied verbatim (each release's example matches that release's no-file default: v1.2.3 Modern, main Classic) — no conversion — cost if wrong: first-save layout differs for odd packages.
+- Ruling: also fix M1 (prompt cap ~500 chars/line, 64 KB total), M2 (first_key_only enforced in set_binding), M5 (water_target needs "WaterTarget" in log; amd_shader needs amdxc64.dll in crashes.log) in same round — cheap, user-facing.
+- Ruling: the 2 spec gaps enter the fix loop with the Importants — spec is binding — cheap fixes.
+- Ruling: event.key for Latin letters (QWERTZ Z/Y), event.code otherwise — larp reads Windows VKs, which follow the layout for letters — if wrong, letters bind by label not position (matches larp in-game capture anyway).
+- Ruling: punctuation/OEM keys on non-US layouts, AltGr→Ctrl, NumLock-off numpad: accepted limitation for package 1 (browser cannot expose Windows VK) — final review triages; possible later fix: native capture via backend.
+- Ruling: UI-side conflict computation over pending state accepted (control_conflicts unused — final review may remove it).
+- Ruling: also fix 3 Minors in round 1 (discard leaves save bar up; edits during save lost; invalid sensitivity re-render) — cheap, data-loss-adjacent.
+- Ruling: fix wave includes Important 1 (with per-row checkboxes) + Minors 1-4 + raw keep_graphics_pipelines label — all cheap, user-facing.
+- Ruling: controls.example.ini basis for new files revisited in package 2 (installs/branches) — no effect on this user (controls.ini exists).
