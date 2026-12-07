@@ -38,6 +38,7 @@ fn remote(name: &str) -> (PathBuf, PathBuf) {
     sh(&root, &["init", "-q", &seed.to_string_lossy()]);
     write(&seed, "a.txt", "one\n");
     write(&seed, "Cargo.toml", "[workspace]\n");
+    write(&seed, "Cargo.lock", "version = 4\n");
     sh(&seed, &["add", "."]);
     sh(&seed, &["commit", "-qm", "one"]);
     sh(&seed, &["branch", "old"]);
@@ -145,17 +146,17 @@ fn bad_repo_or_branch_refused_before_git() {
     let on = |s: &str| lines.borrow_mut().push(s.to_string());
     // without the test hook a local path is no https repo
     let p = plan_for(&root, Path::new(r"C:\some\repo.git"), &[]);
-    assert!(prepare("en", &git, &p, &on).is_err());
+    assert!(prepare("en", &git, &p, None, &on).is_err());
     // a bad extra repo or branch name also stops it before git runs
     let mut p = plan_for(&root, Path::new("https://github.com/larpcity/larp"), &[]);
     p.extras = vec![Extra { repo: "file:///C:/x".into(), branch: "fix".into() }];
-    assert!(prepare("en", &git, &p, &on).is_err());
+    assert!(prepare("en", &git, &p, None, &on).is_err());
     p.extras = vec![Extra { repo: "https://github.com/a/b".into(), branch: "--upload-pack=x".into() }];
-    let e = prepare("en", &git, &p, &on).unwrap_err();
+    let e = prepare("en", &git, &p, None, &on).unwrap_err();
     assert!(e.contains("--upload-pack=x"), "{e}");
     p.extras.clear();
     p.branch = "-q".into();
-    assert!(prepare("en", &git, &p, &on).is_err());
+    assert!(prepare("en", &git, &p, None, &on).is_err());
     assert!(list_branches("en", &git, "ssh://x/y").is_err());
     assert!(remote_tip("en", &git, "https://github.com/a/b", "a b").is_err());
     assert!(git.calls.borrow().is_empty(), "{:?}", git.calls.borrow());
@@ -175,7 +176,7 @@ fn dirty_worktree_refused() {
     // an untracked file alone blocks
     write(&w, "notes.txt", "mine\n");
     let git = Recording::new();
-    let e = prepare("en", &git, &plan_for(&w, &remote, &["fix"]), &on).unwrap_err();
+    let e = prepare("en", &git, &plan_for(&w, &remote, &["fix"]), None, &on).unwrap_err();
     assert!(e.contains(&w.display().to_string()), "{e}");
     assert!(e.contains("notes.txt"), "{e}");
     // only read-only commands ran
@@ -184,7 +185,7 @@ fn dirty_worktree_refused() {
     }
     // an uncommitted change too
     write(&w, "a.txt", "edited\n");
-    let e = prepare("de", &SystemGit, &plan_for(&w, &remote, &[]), &on).unwrap_err();
+    let e = prepare("de", &SystemGit, &plan_for(&w, &remote, &[]), None, &on).unwrap_err();
     assert!(e.contains("a.txt"), "{e}");
     assert_eq!(sh(&w, &["rev-parse", "HEAD"]), head);
     assert_eq!(sh(&w, &["symbolic-ref", "HEAD"]), "refs/heads/main");
@@ -204,7 +205,7 @@ fn merge_in_progress_refused() {
     // a merge stopped by a conflict, with the conflict resolved and committed nothing yet:
     // the tree is clean only after `git add`, so simulate the leftover MERGE_HEAD directly
     fs::write(w.join(".git").join("MERGE_HEAD"), format!("{}\n", tip(&remote, "fix"))).unwrap();
-    let e = prepare("en", &SystemGit, &plan_for(&w, &remote, &[]), &|_| {}).unwrap_err();
+    let e = prepare("en", &SystemGit, &plan_for(&w, &remote, &[]), None, &|_| {}).unwrap_err();
     assert!(e.contains(&w.display().to_string()), "{e}");
     assert_eq!(sh(&w, &["symbolic-ref", "HEAD"]), "refs/heads/main");
     let _ = fs::remove_dir_all(&root);
@@ -217,7 +218,7 @@ fn prepare_merges_extras_and_skips_included() {
     let w = work(&root, &remote);
     let lines = RefCell::new(Vec::<String>::new());
     let on = |s: &str| lines.borrow_mut().push(s.to_string());
-    let b = prepare("en", &SystemGit, &plan_for(&w, &remote, &["fix", "old", "bad"]), &on).unwrap();
+    let b = prepare("en", &SystemGit, &plan_for(&w, &remote, &["fix", "old", "bad"]), None, &on).unwrap();
     let repo = remote.to_string_lossy().into_owned();
     assert_eq!(b.base.as_deref(), Some(tip(&remote, "main").as_str()));
     assert_eq!(b.extras, vec![(repo.clone(), "fix".to_string(), tip(&remote, "fix"))]);
@@ -241,12 +242,12 @@ fn prepare_merges_extras_and_skips_included() {
     assert!(lines.contains(&trf("en", "msg.build_extra_conflict", &[("branch", "bad")])), "{lines:?}");
 
     // a second run from the detached HEAD works and gives the same tree
-    let b2 = prepare("en", &SystemGit, &plan_for(&w, &remote, &["fix", "bad"]), &|_| {}).unwrap();
+    let b2 = prepare("en", &SystemGit, &plan_for(&w, &remote, &["fix", "bad"]), None, &|_| {}).unwrap();
     assert_eq!(b2.extras, b.extras);
     // a missing extra branch is skipped with a warning
     let lines = RefCell::new(Vec::<String>::new());
     let on = |s: &str| lines.borrow_mut().push(s.to_string());
-    let b3 = prepare("en", &SystemGit, &plan_for(&w, &remote, &["gone"]), &on).unwrap();
+    let b3 = prepare("en", &SystemGit, &plan_for(&w, &remote, &["gone"]), None, &on).unwrap();
     assert!(b3.extras.is_empty());
     assert_eq!(b3.commit, b3.base, "main alone");
     assert!(lines.borrow().iter().any(|l| l.starts_with("Warning") && l.contains("gone")), "{:?}", lines.borrow());
@@ -260,7 +261,7 @@ fn prepare_never_moves_branches() {
     let w = work(&root, &remote);
     let before = refs(&w);
     assert!(before.contains("refs/heads/keep") && before.contains("refs/remotes/origin/main"));
-    prepare("en", &SystemGit, &plan_for(&w, &remote, &["fix", "bad", "old"]), &|_| {}).unwrap();
+    prepare("en", &SystemGit, &plan_for(&w, &remote, &["fix", "bad", "old"]), None, &|_| {}).unwrap();
     assert_eq!(refs(&w), before);
     // the remote is untouched as well
     assert_eq!(sh(&remote, &["for-each-ref", "--format=%(refname)"]).lines().count(), 4);
@@ -276,21 +277,21 @@ fn managed_dir_is_cloned_once() {
     p.managed = true;
     let lines = RefCell::new(Vec::<String>::new());
     let on = |s: &str| lines.borrow_mut().push(s.to_string());
-    let b = prepare("en", &SystemGit, &p, &on).unwrap();
+    let b = prepare("en", &SystemGit, &p, None, &on).unwrap();
     assert_eq!(b.extras.len(), 1);
     assert!(dir.join("a.txt").is_file() && dir.join("fix.txt").is_file());
     assert_eq!(lines.borrow().iter().filter(|l| **l == trf("en", "msg.build_clone", &[("repo", &p.repo)])).count(), 1);
     // the second run reuses the clone
     let lines = RefCell::new(Vec::<String>::new());
     let on = |s: &str| lines.borrow_mut().push(s.to_string());
-    prepare("en", &SystemGit, &p, &on).unwrap();
+    prepare("en", &SystemGit, &p, None, &on).unwrap();
     assert!(!lines.borrow().iter().any(|l| l.contains("Cloning")));
     // a failed clone leaves no folder behind
     let mut bad = p.clone();
     bad.dir = root.join("build").join("def456");
     bad.repo = root.join("missing.git").to_string_lossy().into_owned();
     bad.extras.clear();
-    assert!(prepare("en", &SystemGit, &bad, &|_| {}).is_err());
+    assert!(prepare("en", &SystemGit, &bad, None, &|_| {}).is_err());
     assert!(!bad.dir.exists());
     let _ = fs::remove_dir_all(&root);
 }
@@ -301,15 +302,15 @@ fn picked_dir_must_be_top_of_a_work_tree() {
     let (root, remote) = remote("picked");
     let plain = root.join("plain");
     fs::create_dir_all(&plain).unwrap();
-    let e = prepare("en", &SystemGit, &plan_for(&plain, &remote, &[]), &|_| {}).unwrap_err();
+    let e = prepare("en", &SystemGit, &plan_for(&plain, &remote, &[]), None, &|_| {}).unwrap_err();
     assert!(e.contains(&plain.display().to_string()), "{e}");
     // a picked folder is never cloned into, even when missing
-    assert!(prepare("en", &SystemGit, &plan_for(&root.join("nope"), &remote, &[]), &|_| {}).is_err());
+    assert!(prepare("en", &SystemGit, &plan_for(&root.join("nope"), &remote, &[]), None, &|_| {}).is_err());
     assert!(!root.join("nope").exists());
     // a subfolder of a work tree is refused
     let w = work(&root, &remote);
     fs::create_dir_all(w.join("sub")).unwrap();
-    assert!(prepare("en", &SystemGit, &plan_for(&w.join("sub"), &remote, &[]), &|_| {}).is_err());
+    assert!(prepare("en", &SystemGit, &plan_for(&w.join("sub"), &remote, &[]), None, &|_| {}).is_err());
     assert_eq!(sh(&w, &["symbolic-ref", "HEAD"]), "refs/heads/main");
     let _ = fs::remove_dir_all(&root);
 }
@@ -339,6 +340,156 @@ fn plan_uses_picked_or_managed_dir() {
     assert_eq!(p.dir, PathBuf::from(r"C:\Users\x\source\larp-daily"));
     s.build_dir = Some("  ".into());
     assert!(plan(&s).managed);
+}
+
+fn head(dir: &Path) -> String {
+    sh(dir, &["rev-parse", "HEAD"])
+}
+
+#[test]
+fn commits_on_detached_head_are_never_left_behind() {
+    local_repos();
+    let (root, remote) = remote("orphans");
+    let w = work(&root, &remote);
+    prepare("en", &SystemGit, &plan_for(&w, &remote, &["fix"]), None, &|_| {}).unwrap();
+    // the user commits on the detached HEAD the build left
+    write(&w, "mine.txt", "work\n");
+    sh(&w, &["add", "."]);
+    sh(&w, &["commit", "-qm", "my work"]);
+    let mine = head(&w);
+    let fetch_head = fs::read(w.join(".git").join("FETCH_HEAD")).unwrap();
+    let e = prepare("en", &SystemGit, &plan_for(&w, &remote, &["fix"]), None, &|_| {}).unwrap_err();
+    assert_eq!(e, trf("en", "err.build_orphans", &[("dir", &w.display().to_string())]));
+    assert_eq!(head(&w), mine, "nothing checked out");
+    assert_eq!(fs::read(w.join(".git").join("FETCH_HEAD")).unwrap(), fetch_head, "nothing fetched");
+    // a recorded BUILD-LOCAL commit that is not HEAD does not help
+    let e2 = prepare("en", &SystemGit, &plan_for(&w, &remote, &[]), Some(&tip(&remote, "main")), &|_| {}).unwrap_err();
+    assert_eq!(e2, e);
+    // once a branch holds it, the build goes on
+    sh(&w, &["branch", "saved"]);
+    prepare("en", &SystemGit, &plan_for(&w, &remote, &[]), None, &|_| {}).unwrap();
+    assert_eq!(sh(&w, &["rev-parse", "saved"]), mine);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn launcher_commit_from_build_local_is_not_an_orphan() {
+    local_repos();
+    let (root, remote) = remote("recorded");
+    let w = work(&root, &remote);
+    let b = prepare("en", &SystemGit, &plan_for(&w, &remote, &["fix"]), None, &|_| {}).unwrap();
+    // without the note of the last prepare, the BUILD-LOCAL commit (here abbreviated) vouches
+    fs::remove_file(w.join(".git").join(LAST_BUILD)).unwrap();
+    assert!(prepare("en", &SystemGit, &plan_for(&w, &remote, &["fix"]), None, &|_| {}).is_err());
+    prepare("en", &SystemGit, &plan_for(&w, &remote, &["fix"]), Some(&b.short), &|_| {}).unwrap();
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn cargo_lock_of_the_last_build_is_reset() {
+    local_repos();
+    let (root, remote) = remote("lock");
+    let w = work(&root, &remote);
+    let b = prepare("en", &SystemGit, &plan_for(&w, &remote, &["fix"]), None, &|_| {}).unwrap();
+    // cargo rewrote the lock during the build; BUILD-LOCAL records this commit
+    fs::remove_file(w.join(".git").join(LAST_BUILD)).unwrap();
+    write(&w, "Cargo.lock", "version = 4\n# rewritten\n");
+    let lines = RefCell::new(Vec::<String>::new());
+    let on = |s: &str| lines.borrow_mut().push(s.to_string());
+    prepare("en", &SystemGit, &plan_for(&w, &remote, &["fix"]), b.commit.as_deref(), &on).unwrap();
+    assert!(lines.borrow().contains(&tr("en", "msg.build_lock_reset").to_string()), "{:?}", lines.borrow());
+    assert!(!fs::read_to_string(w.join("Cargo.lock")).unwrap().contains("rewritten"));
+    // the retry after a failed cargo run (noted by prepare, no BUILD-LOCAL yet) resets it too
+    write(&w, "Cargo.lock", "version = 4\n# rewritten\n");
+    prepare("en", &SystemGit, &plan_for(&w, &remote, &["fix"]), None, &|_| {}).unwrap();
+    // with another change beside it, it is refused and Cargo.lock is named
+    write(&w, "Cargo.lock", "version = 4\n# rewritten\n");
+    write(&w, "a.txt", "edited\n");
+    let e = prepare("en", &SystemGit, &plan_for(&w, &remote, &[]), None, &|_| {}).unwrap_err();
+    assert!(e.contains("git checkout -- Cargo.lock"), "{e}");
+    assert!(fs::read_to_string(w.join("Cargo.lock")).unwrap().contains("rewritten"), "kept");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn cargo_lock_change_on_a_users_commit_is_refused() {
+    local_repos();
+    let (root, remote) = remote("lockuser");
+    let w = work(&root, &remote);
+    write(&w, "Cargo.lock", "version = 4\n# mine\n");
+    let e = prepare("en", &SystemGit, &plan_for(&w, &remote, &[]), Some("0123456789abcdef"), &|_| {}).unwrap_err();
+    assert!(e.contains("Cargo.lock") && e.contains("git checkout -- Cargo.lock"), "{e}");
+    assert!(fs::read_to_string(w.join("Cargo.lock")).unwrap().contains("mine"));
+    assert_eq!(sh(&w, &["symbolic-ref", "HEAD"]), "refs/heads/main");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn interrupted_or_broken_managed_clone_recovers() {
+    local_repos();
+    let (root, remote) = remote("recover");
+    let dir = root.join("build").join("abc123");
+    let mut p = plan_for(&dir, &remote, &[]);
+    p.managed = true;
+    // a clone killed half-way left its .partial folder
+    write(&sibling(&dir, ".partial"), ".git/HEAD", "junk");
+    prepare("en", &SystemGit, &p, None, &|_| {}).unwrap();
+    assert!(!sibling(&dir, ".partial").exists());
+    assert!(dir.join("a.txt").is_file());
+    // a managed folder without a valid HEAD is moved aside and cloned again
+    fs::remove_dir_all(&dir).unwrap();
+    write(&dir, "leftover.txt", "x");
+    let lines = RefCell::new(Vec::<String>::new());
+    let on = |s: &str| lines.borrow_mut().push(s.to_string());
+    prepare("en", &SystemGit, &p, None, &on).unwrap();
+    assert!(dir.join("a.txt").is_file());
+    let parent = dir.parent().unwrap();
+    let aside: Vec<PathBuf> = fs::read_dir(parent).unwrap().flatten().map(|e| e.path())
+        .filter(|q| q.file_name().unwrap().to_string_lossy().starts_with("abc123.broken-")).collect();
+    assert_eq!(aside.len(), 1);
+    assert_eq!(fs::read_to_string(aside[0].join("leftover.txt")).unwrap(), "x");
+    assert_eq!(lines.borrow().iter().filter(|l| l.contains("moved")).count(), 1, "{:?}", lines.borrow());
+    // a picked folder is never moved
+    let picked = root.join("picked");
+    write(&picked, "leftover.txt", "x");
+    assert!(prepare("en", &SystemGit, &plan_for(&picked, &remote, &[]), None, &|_| {}).is_err());
+    assert_eq!(fs::read_to_string(picked.join("leftover.txt")).unwrap(), "x");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn stale_fetch_head_is_never_read() {
+    local_repos();
+    let (root, remote) = remote("stalefetch");
+    let w = work(&root, &remote);
+    sh(&w, &["config", "fetch.writeFetchHead", "false"]);
+    let stale = tip(&remote, "old");
+    fs::write(w.join(".git").join("FETCH_HEAD"), format!("{stale}\t\tbranch 'old' of x\n")).unwrap();
+    // either git still writes FETCH_HEAD for an explicit refspec, or the fetch fails: the
+    // stale tip is never used
+    match prepare("en", &SystemGit, &plan_for(&w, &remote, &[]), None, &|_| {}) {
+        Ok(b) => assert_eq!(b.base, Some(tip(&remote, "main"))),
+        Err(_) => assert_eq!(sh(&w, &["symbolic-ref", "HEAD"]), "refs/heads/main", "not checked out"),
+    }
+    assert_ne!(head(&w), stale);
+
+    // a fetch that succeeds without writing FETCH_HEAD must fail the build, not reuse the old one
+    struct SilentFetch;
+    impl Git for SilentFetch {
+        fn run(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
+            if args.first() == Some(&"fetch") {
+                return Ok(String::new());
+            }
+            SystemGit.run(dir, args)
+        }
+    }
+    let before = head(&w);
+    fs::write(w.join(".git").join("FETCH_HEAD"), format!("{stale}		branch 'old' of x
+")).unwrap();
+    let e = prepare("en", &SilentFetch, &plan_for(&w, &remote, &[]), None, &|_| {}).unwrap_err();
+    assert!(e.contains("fetch"), "{e}");
+    assert_eq!(head(&w), before);
+    let _ = fs::remove_dir_all(&root);
 }
 
 // ---------------------------------------------------------------- cargo stand-in
@@ -481,8 +632,8 @@ fn copy_failure_restores_everything() {
 fn copy_failure_with_refused_restore_stays_pending() {
     let (root, install, build) = copy_setup("copypending");
     let before = tree(&install);
-    // the copy's own check passes, then larp starts before the restore
-    install::hooks::RUNNING_SEQ.with(|q| *q.borrow_mut() = vec![false, true]);
+    // the copy's two checks pass, then larp starts before the restore
+    install::hooks::RUNNING_SEQ.with(|q| *q.borrow_mut() = vec![false, false, true]);
     hooks::FAIL_COPY.with(|c| c.set(true));
     let r = copy_outputs("en", &install, &build, &sample_build(), &|_| {});
     hooks::FAIL_COPY.with(|c| c.set(false));
@@ -493,6 +644,38 @@ fn copy_failure_with_refused_restore_stays_pending() {
     assert_eq!(e, tr("en", "err.restore_pending"));
     install::restore("en", &install).unwrap();
     assert_eq!(tree(&install), before);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn copy_failure_keeps_the_older_backup() {
+    let (root, install, build) = copy_setup("copyolder");
+    // an older backup (of a release install), then the live exe moved on
+    install::backup_files("en", &install, &["bin/larp.exe"], &[]).unwrap();
+    write(&install, "bin/larp.exe", "newer release exe");
+    let before = tree(&install);
+    hooks::FAIL_COPY.with(|c| c.set(true));
+    let r = copy_outputs("en", &install, &build, &sample_build(), &|_| {});
+    hooks::FAIL_COPY.with(|c| c.set(false));
+    assert!(r.is_err());
+    assert_eq!(tree(&install), before, "live files and the older backup as they were");
+    assert!(install::has_previous(&install) && !install::restore_pending(&install));
+    install::restore("en", &install).unwrap();
+    assert_eq!(fs::read_to_string(install.join("bin/larp.exe")).unwrap(), "release exe");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn copy_checks_running_again_after_the_backup() {
+    let (root, install, build) = copy_setup("copyrunning2");
+    install::backup_files("en", &install, &["bin/larp.exe"], &[]).unwrap();
+    let before = tree(&install);
+    install::hooks::RUNNING_SEQ.with(|q| *q.borrow_mut() = vec![false, true]);
+    let r = copy_outputs("en", &install, &build, &sample_build(), &|_| {});
+    install::hooks::RUNNING_SEQ.with(|q| q.borrow_mut().clear());
+    assert_eq!(r.unwrap_err(), tr("en", "err.running"));
+    assert_eq!(tree(&install), before, "nothing written, older backup back in place");
+    assert!(!install::restore_pending(&install));
     let _ = fs::remove_dir_all(&root);
 }
 

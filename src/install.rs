@@ -221,18 +221,11 @@ pub fn restore_pending(install: &Path) -> bool {
         && (previous_dir(install).join(PENDING_MARKER).exists() || previous_old(install).exists())
 }
 
-/// Marks the backup in `bin\previous\` pending (see `restore_pending`). The build copy sets it
-/// for the time it writes, so a crash in between blocks the next install until a restore.
-pub(crate) fn mark_pending(install: &Path) {
+fn mark_pending(install: &Path) {
     let prev = previous_dir(install);
     if prev.is_dir() {
         let _ = fs::write(prev.join(PENDING_MARKER), b"");
     }
-}
-
-/// Ends what `mark_pending` started, once the change is complete.
-pub(crate) fn clear_pending(install: &Path) -> io::Result<()> {
-    remove_if_there(&previous_dir(install).join(PENDING_MARKER))
 }
 
 /// Whether `p` is a symlink, junction or mount point: a reparse point whose tag is a name
@@ -689,7 +682,7 @@ pub fn backup_files(lang: &str, install: &Path, rels: &[&str], added: &[&str]) -
 /// and the manifest is written last. BUILD files named in `rels` or `added` are left to the
 /// BUILD rule. Then it is swapped in by renames: `previous` -> `previous.old`, `previous.new` ->
 /// `previous`. On any error the older backup stays as it was.
-fn stage_backup(lang: &str, install: &Path, rels: &[&str], added: &[&str]) -> Result<Manifest, String> {
+pub(crate) fn stage_backup(lang: &str, install: &Path, rels: &[&str], added: &[&str]) -> Result<Manifest, String> {
     if restore_pending(install) {
         return Err(tr(lang, "err.restore_pending").to_string());
     }
@@ -737,7 +730,7 @@ fn stage_backup(lang: &str, install: &Path, rels: &[&str], added: &[&str]) -> Re
 /// rename (to `bin\previous.trash-<ts>\`), then removes the marker, then deletes the trash as
 /// far as it goes. A leftover trash folder never counts for pending or restore. When the
 /// rename or the marker removal fails, the state stays pending and Err holds the reason.
-fn commit_backup(install: &Path) -> Result<(), String> {
+pub(crate) fn commit_backup(install: &Path) -> Result<(), String> {
     let old = previous_old(install);
     let mut trash = None;
     if old.exists() {
@@ -844,6 +837,13 @@ pub fn restore(lang: &str, install: &Path) -> Result<(), String> {
         return Err(tr(lang, "err.running").to_string());
     }
     restore_inner(lang, install, None)
+}
+
+/// Takes back a backup staged by `stage_backup` before any live file was written: nothing is
+/// deleted (no added file was written), the unchanged files are left alone, the older backup
+/// comes back. Runs while larp runs too, since it writes no live file that changed.
+pub(crate) fn unstage_backup(lang: &str, install: &Path) -> Result<(), String> {
+    restore_inner(lang, install, Some(&HashSet::new()))
 }
 
 /// Copies `src` over `dst` unless `dst` already has the same bytes (which also leaves an

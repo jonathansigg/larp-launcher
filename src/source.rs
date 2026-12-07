@@ -295,13 +295,22 @@ pub fn format_build_local(b: &LocalBuild, built_at: &str) -> String {
 pub trait Git {
     /// Runs `git <args>` in `dir`; the trimmed stdout, or the error text.
     fn run(&self, dir: &Path, args: &[&str]) -> Result<String, String>;
+
+    /// Like `run`, and on success also hands git's stderr lines (its messages, such as
+    /// warnings about commits left behind) to `on_line`.
+    fn run_logged(&self, dir: &Path, args: &[&str], on_line: &dyn Fn(&str)) -> Result<String, String> {
+        let _ = on_line;
+        self.run(dir, args)
+    }
 }
 
 #[allow(dead_code)] // used from Task 5
 pub struct SystemGit;
 
-impl Git for SystemGit {
-    fn run(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
+#[allow(dead_code)] // used from Task 5
+impl SystemGit {
+    /// (stdout, stderr), both trimmed, or the error text.
+    fn output(dir: &Path, args: &[&str]) -> Result<(String, String), String> {
         let out = crate::procs::command("git")
             .args(["-c", "core.quotepath=off"])
             .args(args)
@@ -311,10 +320,10 @@ impl Git for SystemGit {
             .output()
             .map_err(|e| e.to_string())?;
         let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if out.status.success() {
-            return Ok(stdout);
-        }
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        if out.status.success() {
+            return Ok((stdout, stderr));
+        }
         Err(if !stderr.is_empty() {
             stderr
         } else if !stdout.is_empty() {
@@ -322,6 +331,20 @@ impl Git for SystemGit {
         } else {
             format!("git exited with {}", out.status)
         })
+    }
+}
+
+impl Git for SystemGit {
+    fn run(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
+        SystemGit::output(dir, args).map(|(out, _)| out)
+    }
+
+    fn run_logged(&self, dir: &Path, args: &[&str], on_line: &dyn Fn(&str)) -> Result<String, String> {
+        let (out, err) = SystemGit::output(dir, args)?;
+        for line in err.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()) {
+            on_line(line);
+        }
+        Ok(out)
     }
 }
 

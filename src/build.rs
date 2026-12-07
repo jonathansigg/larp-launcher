@@ -205,19 +205,59 @@ fn same_dir(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// `<dir><suffix>` next to `dir`.
+fn sibling(dir: &Path, suffix: &str) -> PathBuf {
+    let mut s = dir.as_os_str().to_os_string();
+    s.push(suffix);
+    PathBuf::from(s)
+}
+
+/// The commit the install's BUILD-LOCAL.txt records: the full `Commit:` line, or the short hash
+/// of the first line in the old script's format.
+#[allow(dead_code)] // used from Task 5
+pub fn recorded_commit(install: &Path) -> Option<String> {
+    let text = fs::read(install.join("BUILD-LOCAL.txt")).ok()?;
+    let b = crate::source::parse_build_local(&String::from_utf8_lossy(&text))?;
+    b.commit.or_else(|| (!b.short.is_empty()).then_some(b.short))
+}
+
+/// Whether the full commit id `head` is `recorded` (full or abbreviated to at least 7 hex).
+fn is_commit(head: &str, recorded: &str) -> bool {
+    let r = recorded.trim().to_ascii_lowercase();
+    r.len() >= 7 && r.chars().all(|c| c.is_ascii_hexdigit()) && head.to_ascii_lowercase().starts_with(&r)
+}
+
+/// Where prepare notes the commit it left the folder on (in the work tree's git dir, not a ref),
+/// so a retry after a failed cargo run knows that commit as the launcher's own.
+const LAST_BUILD: &str = "larp-launcher-last-build";
+
+fn git_path(git: &dyn Git, dir: &Path, name: &str) -> Result<PathBuf, String> {
+    let p = git.run(dir, &["rev-parse", "--git-path", name])?;
+    Ok(dir.join(p.trim()))
+}
+
 /// Gets the build folder to the commit to build, without touching any branch:
 /// 1. checks every repo URL and branch name before git sees them;
-/// 2. clones the managed folder when it is missing; a picked folder must be the top of a work
-///    tree;
+/// 2. clones the managed folder when it is missing, or moves a broken one aside and clones it
+///    again; a picked folder must be the top of a work tree;
 /// 3. refuses a folder with changes or untracked files, or with a merge, rebase, cherry-pick or
-///    bisect in progress, before any command that changes files or HEAD;
+///    bisect in progress, or with commits on a detached HEAD that no ref holds, before any
+///    command that changes files or HEAD. The one exception: a Cargo.lock that cargo rewrote
+///    on the launcher's own last build is reset first;
 /// 4. fetches the branch to FETCH_HEAD and checks its tip out on a detached HEAD;
 /// 5. merges each extra branch that is not included yet; a merge that fails is aborted with a
 ///    warning and the build goes on without it.
 ///
-/// The LocalBuild names the commit, the base tip and the extras actually merged.
+/// `recorded`: the commit in the install's BUILD-LOCAL.txt (`recorded_commit`), the launcher's
+/// last installed build. The LocalBuild names the commit, the base tip and the extras merged.
 #[allow(dead_code)] // used from Task 5
-pub fn prepare(lang: &str, git: &dyn Git, plan: &BuildPlan, on_line: &dyn Fn(&str)) -> Result<LocalBuild, String> {
+pub fn prepare(
+    lang: &str,
+    git: &dyn Git,
+    plan: &BuildPlan,
+    recorded: Option<&str>,
+    on_line: &dyn Fn(&str),
+) -> Result<LocalBuild, String> {
     let repo = checked_repo(lang, &plan.repo)?;
     checked_branch(lang, &plan.branch)?;
     let mut extras = Vec::new();
@@ -230,8 +270,8 @@ pub fn prepare(lang: &str, git: &dyn Git, plan: &BuildPlan, on_line: &dyn Fn(&st
     let shown = dir.display().to_string();
     let run = |step: &str, args: &[&str]| git.run(dir, args).map_err(|e| git_err(lang, step, &e));
 
-    if plan.managed && (!dir.exists() || is_empty_dir(dir)) {
-        clone_managed(lang, git, &repo, dir, on_line)?;
+    if plan.managed {
+        prepare_managed(lang, git, &repo, dir, on_line)?;
     }
     let not_repo = || trf(lang, "err.build_not_repo", &[("dir", &shown)]);
     if !dir.is_dir() || git.run(dir, &["rev-parse", "--is-inside-work-tree"]).ok().as_deref() != Some("true") {
@@ -241,7 +281,31 @@ pub fn prepare(lang: &str, git: &dyn Git, plan: &BuildPlan, on_line: &dyn Fn(&st
     if !same_dir(Path::new(&top), dir) {
         return Err(not_repo());
     }
-    ensure_clean(lang, git, dir)?;
+    let head = run("rev-parse", &["rev-parse", "--verify", "HEAD"])?;
+    let last_build = git_path(git, dir, LAST_BUILD).map_err(|e| git_err(lang, "rev-parse", &e))?;
+    let noted = fs::read_to_string(&last_build).unwrap_or_default();
+    let launcher_head = recorded.is_some_and(|r| is_commit(&head, r)) || is_commit(&head, &noted);
+
+    // dirty check: read-only, except for resetting the launcher's own Cargo.lock change
+    let st = run("status", &status_args())?;
+    if !st.trim().is_empty() {
+        let paths: Vec<(&str, &str)> = st
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            // `XY path`; the output is trimmed, so the first line may have lost its leading space
+            .map(|l| l.trim_start().split_once(' ').map_or(("", ""), |(code, path)| (code, path.trim())))
+            .collect();
+        let has_lock = paths.iter().any(|(_, p)| *p == "Cargo.lock");
+        let only_lock = paths.len() == 1 && has_lock && paths[0].0 != "??";
+        if only_lock && launcher_head {
+            on_line(tr(lang, "msg.build_lock_reset"));
+            run("checkout", &["checkout", "HEAD", "--", "Cargo.lock"])?;
+            ensure_clean(lang, git, dir)?;
+        } else {
+            let key = if has_lock { "err.build_dirty_lock" } else { "err.build_dirty" };
+            return Err(trf(lang, key, &[("dir", &shown), ("files", &first_lines(&st))]));
+        }
+    }
     let busy = git
         .run(dir, &[
             "rev-parse",
@@ -256,11 +320,19 @@ pub fn prepare(lang: &str, git: &dyn Git, plan: &BuildPlan, on_line: &dyn Fn(&st
     if busy.lines().map(str::trim).filter(|l| !l.is_empty()).any(|l| dir.join(l).exists()) {
         return Err(trf(lang, "err.build_busy", &[("dir", &shown)]));
     }
+    // a detached HEAD that no ref holds and that the launcher did not make: the user's commits
+    let detached = git.run(dir, &["symbolic-ref", "-q", "HEAD"]).is_err();
+    if detached && !launcher_head {
+        let holders = run("for-each-ref", &["for-each-ref", "--contains", "HEAD", "--format=%(refname)"])?;
+        if holders.trim().is_empty() {
+            return Err(trf(lang, "err.build_orphans", &[("dir", &shown)]));
+        }
+    }
 
     // from here on files and HEAD change
     on_line(&trf(lang, "msg.build_fetch", &[("branch", &plan.branch)]));
     let base = fetch_tip(git, dir, &repo, &plan.branch).map_err(|e| git_err(lang, "fetch", &e))?;
-    run("checkout", &["checkout", "--quiet", "--detach", &base, "--"])?;
+    git.run_logged(dir, &["checkout", "--detach", &base, "--"], on_line).map_err(|e| git_err(lang, "checkout", &e))?;
 
     let mut merged = Vec::new();
     for (xrepo, xbranch) in extras {
@@ -304,6 +376,8 @@ pub fn prepare(lang: &str, git: &dyn Git, plan: &BuildPlan, on_line: &dyn Fn(&st
     let commit = run("rev-parse", &["rev-parse", "--verify", "HEAD"])?;
     let short = run("rev-parse", &["rev-parse", "--short", "HEAD"])?;
     let subject = run("log", &["log", "-1", "--format=%s", "HEAD"])?;
+    // a retry after a failed cargo run starts from this commit; it is the launcher's own
+    let _ = fs::write(&last_build, &commit);
     on_line(&trf(lang, "msg.build_head", &[("commit", format!("{short} {subject}").trim())]));
     Ok(LocalBuild {
         short,
@@ -339,8 +413,15 @@ fn ensure_clean(lang: &str, git: &dyn Git, dir: &Path) -> Result<(), String> {
     }
 }
 
-/// Fetches `refs/heads/<branch>` of `repo` into FETCH_HEAD only and returns its commit.
+/// Fetches `refs/heads/<branch>` of `repo` into FETCH_HEAD only and returns its commit. The old
+/// FETCH_HEAD is deleted first, so a fetch that writes none (`fetch.writeFetchHEAD=false`)
+/// fails instead of giving an older tip.
 fn fetch_tip(git: &dyn Git, dir: &Path, repo: &str, branch: &str) -> Result<String, String> {
+    let fetch_head = git_path(git, dir, "FETCH_HEAD")?;
+    match fs::remove_file(&fetch_head) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{}: {e}", fetch_head.display())),
+        _ => {}
+    }
     git.run(dir, &["fetch", "--quiet", "--no-tags", "--", repo, &format!("refs/heads/{branch}")])?;
     let tip = git.run(dir, &["rev-parse", "--verify", "FETCH_HEAD^{commit}"])?;
     if is_sha(&tip) {
@@ -350,20 +431,59 @@ fn fetch_tip(git: &dyn Git, dir: &Path, repo: &str, branch: &str) -> Result<Stri
     }
 }
 
-/// Clones `repo` into the missing (or empty) managed folder and checks out its default branch
-/// on a detached HEAD. On a failure the folder is removed again: it held nothing before.
+/// The managed folder, ready: cloned when missing or empty; when it exists but has no valid HEAD
+/// (or is no work tree of its own), it is moved aside to `<dir>.broken-<unix seconds>` and
+/// cloned again. Only for the launcher's own folder, never for one the user picked.
+fn prepare_managed(lang: &str, git: &dyn Git, repo: &str, dir: &Path, on_line: &dyn Fn(&str)) -> Result<(), String> {
+    if dir.exists() && !is_empty_dir(dir) {
+        let healthy = git.run(dir, &["rev-parse", "--verify", "HEAD"]).is_ok()
+            && git.run(dir, &["rev-parse", "--show-toplevel"]).is_ok_and(|t| same_dir(Path::new(&t), dir));
+        if healthy {
+            return Ok(());
+        }
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let mut aside = sibling(dir, &format!(".broken-{ts}"));
+        let mut n = 1;
+        while aside.exists() {
+            aside = sibling(dir, &format!(".broken-{ts}-{n}"));
+            n += 1;
+        }
+        fs::rename(dir, &aside).map_err(|e| write_err(lang, dir, &e))?;
+        on_line(&trf(lang, "msg.build_broken_moved", &[("dir", &aside.display().to_string())]));
+    } else if dir.exists() {
+        fs::remove_dir(dir).map_err(|e| write_err(lang, dir, &e))?;
+    }
+    clone_managed(lang, git, repo, dir, on_line)
+}
+
+fn write_err(lang: &str, p: &Path, e: &dyn std::fmt::Display) -> String {
+    trf(lang, "err.write_file", &[("file", &p.display().to_string()), ("e", &e.to_string())])
+}
+
+/// Clones `repo` into `<dir>.partial`, checks out its default branch there on a detached HEAD
+/// and only then renames it to `dir`, so an interrupted clone never leaves a half folder at
+/// `dir`. A leftover `.partial` from an earlier attempt is deleted first.
 fn clone_managed(lang: &str, git: &dyn Git, repo: &str, dir: &Path, on_line: &dyn Fn(&str)) -> Result<(), String> {
     let parent = dir.parent().ok_or_else(|| trf(lang, "err.build_not_repo", &[("dir", &dir.display().to_string())]))?;
-    fs::create_dir_all(parent)
-        .map_err(|e| trf(lang, "err.write_file", &[("file", &parent.display().to_string()), ("e", &e.to_string())]))?;
+    fs::create_dir_all(parent).map_err(|e| write_err(lang, parent, &e))?;
+    let partial = sibling(dir, ".partial");
+    if partial.exists() {
+        fs::remove_dir_all(&partial).map_err(|e| write_err(lang, &partial, &e))?;
+    }
     on_line(&trf(lang, "msg.build_clone", &[("repo", repo)]));
-    let target = dir.to_string_lossy().into_owned();
+    let target = partial.to_string_lossy().into_owned();
     let r = git
         .run(parent, &["clone", "--quiet", "--no-checkout", "--", repo, &target])
         .map_err(|e| git_err(lang, "clone", &e))
-        .and_then(|_| git.run(dir, &["checkout", "--quiet", "--detach"]).map(|_| ()).map_err(|e| git_err(lang, "checkout", &e)));
+        .and_then(|_| {
+            git.run(&partial, &["checkout", "--quiet", "--detach"]).map(|_| ()).map_err(|e| git_err(lang, "checkout", &e))
+        })
+        .and_then(|_| fs::rename(&partial, dir).map_err(|e| write_err(lang, dir, &e)));
     if r.is_err() {
-        let _ = fs::remove_dir_all(dir);
+        let _ = fs::remove_dir_all(&partial);
     }
     r
 }
@@ -518,12 +638,13 @@ fn local_now() -> String {
 const SHADERS: &str = "bin/shader-replace";
 
 /// Copies a finished build from `dir` into the larp folder `install`:
-/// - refuses while larp runs;
+/// - refuses while larp runs (checked again after the backup, before the first write);
 /// - backs up `bin\larp.exe`, every file under `bin\shader-replace\` and the BUILD files into
 ///   `bin\previous\` (files the copy creates are recorded as added);
 /// - copies `target\release\larp.exe`, mirrors `target\shader-replace` into
 ///   `bin\shader-replace` (files not in the build are deleted) and writes BUILD-LOCAL.txt;
-/// - on any error after the backup, restores it.
+/// - on any error after the backup, restores it (the older backup comes back too); the backup
+///   is committed only after BUILD-LOCAL.txt is written.
 #[allow(dead_code)] // used from Task 5
 pub fn copy_outputs(lang: &str, install: &Path, dir: &Path, build: &LocalBuild, on_line: &dyn Fn(&str)) -> Result<(), String> {
     if install::larp_running() {
@@ -560,10 +681,16 @@ pub fn copy_outputs(lang: &str, install: &Path, dir: &Path, build: &LocalBuild, 
     on_line(tr(lang, "msg.install_backup"));
     let rel_refs: Vec<&str> = rels.iter().map(String::as_str).collect();
     let added_refs: Vec<&str> = added.iter().map(String::as_str).collect();
-    install::backup_files(lang, install, &rel_refs, &added_refs)?;
-    // backup_files has committed the backup; until the copy is complete it stays pending, so a
-    // crash or a refused restore cannot let the next install replace the only good copy
-    install::mark_pending(install);
+    // staged, as install_zip does: the backup stays pending and the older one is kept in
+    // `previous.old` until the copy is complete, so a failure or a crash loses neither
+    install::stage_backup(lang, install, &rel_refs, &added_refs)?;
+    // the backup took a moment: check again right before the first live file is written
+    if install::larp_running() {
+        return Err(match install::unstage_backup(lang, install) {
+            Ok(()) => tr(lang, "err.running").to_string(),
+            Err(re) => trf(lang, "err.install_restore_failed", &[("e", tr(lang, "err.running")), ("restore", &re)]),
+        });
+    }
 
     on_line(tr(lang, "msg.build_copy"));
     let copied = (|| -> Result<(), String> {
@@ -606,7 +733,7 @@ pub fn copy_outputs(lang: &str, install: &Path, dir: &Path, build: &LocalBuild, 
             Err(re) => trf(lang, "err.install_restore_failed", &[("e", &e), ("restore", &re)]),
         });
     }
-    install::clear_pending(install).map_err(|e| trf(lang, "err.install_commit", &[("e", &e.to_string())]))?;
+    install::commit_backup(install).map_err(|e| trf(lang, "err.install_commit", &[("e", &e)]))?;
     let commit = format!("{} {}", build.short, build.subject);
     on_line(&trf(lang, "msg.build_done", &[("commit", commit.trim())]));
     Ok(())
