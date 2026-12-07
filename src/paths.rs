@@ -1,10 +1,29 @@
 use crate::i18n;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const STORE_PACKAGE: &str = "Claude_pzs8sxrjxfjjc";
 const LARP_DIR_NAME: &str = "CNF-Larp-v1.2.3";
 const STATE_FILE: &str = "launcher.json";
+/// The launcher's folder under `%APPDATA%`.
+const STATE_DIR: &str = "larp-launcher";
+/// An environment variable that, when set and not empty, forces the larp folder (over
+/// launcher.json and the default). For development: point it at a temp copy so the
+/// launcher never migrates or writes a real install.
+pub const LARP_DIR_ENV: &str = "LARP_LAUNCHER_DIR";
+
+/// The larp folder `LARP_LAUNCHER_DIR` forces, if set.
+pub fn larp_dir_override() -> Option<PathBuf> {
+    let v = std::env::var_os(LARP_DIR_ENV)?;
+    let s = v.to_string_lossy();
+    let s = s.trim().trim_matches('"').trim();
+    (!s.is_empty()).then(|| PathBuf::from(s))
+}
+
+/// A larp folder has `bin\larp.exe`.
+pub fn is_larp_dir(p: &Path) -> bool {
+    p.join("bin").join("larp.exe").is_file()
+}
 
 /// Default larp install dir: the Store-package (virtualized) location if it exists,
 /// otherwise the plain `%LOCALAPPDATA%` location.
@@ -76,22 +95,53 @@ impl LauncherState {
     }
 }
 
+/// `%APPDATA%\larp-launcher\launcher.json`, so the exe may sit in a folder it cannot write.
 fn state_path() -> Option<PathBuf> {
+    let appdata = std::env::var_os("APPDATA").filter(|v| !v.is_empty())?;
+    Some(state_path_in(Path::new(&appdata)))
+}
+
+fn state_path_in(appdata: &Path) -> PathBuf {
+    appdata.join(STATE_DIR).join(STATE_FILE)
+}
+
+/// Where v1 kept the state: beside the exe.
+fn exe_state_path() -> Option<PathBuf> {
     Some(std::env::current_exe().ok()?.parent()?.join(STATE_FILE))
 }
 
-/// Loads `launcher.json` next to the exe; default on a missing or broken file.
+/// Copies the state beside the exe (`old`) to `new` once: only while `new` does not exist.
+/// The old file stays (the exe's folder may not be writable). True when it copied.
+fn migrate_state(old: &Path, new: &Path) -> std::io::Result<bool> {
+    if new.exists() || !old.is_file() {
+        return Ok(false);
+    }
+    if let Some(dir) = new.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::copy(old, new)?;
+    Ok(true)
+}
+
+/// Loads `%APPDATA%\larp-launcher\launcher.json`, after taking over v1's file beside the exe
+/// once; default on a missing or broken file.
 pub fn load_state() -> LauncherState {
-    state_path()
-        .and_then(|p| std::fs::read_to_string(p).ok())
+    let path = state_path();
+    if let (Some(new), Some(old)) = (&path, exe_state_path()) {
+        let _ = migrate_state(&old, new);
+    }
+    path.and_then(|p| std::fs::read_to_string(p).ok())
         .map(|t| LauncherState::parse(t.trim_start_matches('\u{feff}')))
         .unwrap_or_default()
 }
 
 pub fn save_state(state: &LauncherState) -> std::io::Result<()> {
     let path = state_path().ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::NotFound, i18n::tr(state.lang(), "err.exe_path"))
+        std::io::Error::new(std::io::ErrorKind::NotFound, i18n::tr(state.lang(), "err.state_path"))
     })?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
     let json = serde_json::to_string_pretty(state)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
     std::fs::write(path, json)
@@ -177,6 +227,44 @@ mod tests {
         let json = serde_json::to_string(&st).unwrap();
         let back: LauncherState = serde_json::from_str(&json).unwrap();
         assert_eq!(st, back);
+    }
+
+    #[test]
+    fn state_migrates_from_exe_dir() {
+        let root = std::env::temp_dir().join(format!("larp-launcher-state-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let exe_dir = root.join("exe");
+        std::fs::create_dir_all(&exe_dir).unwrap();
+        let old = exe_dir.join(STATE_FILE);
+        let new = state_path_in(&root.join("appdata"));
+        assert!(new.ends_with(r"larp-launcher\launcher.json"));
+        // nothing to take over
+        assert!(!migrate_state(&old, &new).unwrap());
+        assert!(!new.exists());
+        let v1 = r#"{"larp_dir":"D:\\larp","series":"s","lang":"fr"}"#;
+        std::fs::write(&old, v1).unwrap();
+        assert!(migrate_state(&old, &new).unwrap());
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), v1);
+        let st = LauncherState::parse(&std::fs::read_to_string(&new).unwrap());
+        assert_eq!((st.lang(), st.larp_dir.as_deref()), ("fr", Some(r"D:\larp")));
+        assert!(old.exists(), "the old file stays");
+        // once only: a later change beside the exe does not overwrite the new state
+        std::fs::write(&old, "{}").unwrap();
+        assert!(!migrate_state(&old, &new).unwrap());
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), v1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn larp_dir_needs_larp_exe() {
+        let d = std::env::temp_dir().join(format!("larp-launcher-isdir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("bin")).unwrap();
+        std::fs::write(d.join("bin").join("launch.ps1"), "").unwrap();
+        assert!(!is_larp_dir(&d));
+        std::fs::write(d.join("bin").join("larp.exe"), "").unwrap();
+        assert!(is_larp_dir(&d));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

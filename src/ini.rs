@@ -219,6 +219,52 @@ pub fn set_values(text: &str, changes: &[(String, String, String)]) -> String {
     lines.concat()
 }
 
+/// `text` without the lines of `keys` (case-insensitive) in `section`, each with the comment
+/// lines right above it. A blank line before such a block goes too when a blank line or the
+/// end of the text follows the block, so no double blank lines are left. Every other line
+/// stays as it is, line endings included.
+pub fn remove_keys(text: &str, section: &str, keys: &[&str]) -> String {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let kind = |i: usize| classify(strip_eol(lines[i]));
+    let mut remove = vec![false; lines.len()];
+    let mut cur = String::new();
+    for i in 0..lines.len() {
+        match kind(i) {
+            Line::Section(name) => cur = name.to_string(),
+            Line::Key(key, _) if cur == section && keys.iter().any(|k| k.eq_ignore_ascii_case(key)) => {
+                remove[i] = true;
+                let mut j = i;
+                while j > 0 && matches!(kind(j - 1), Line::Comment(_)) {
+                    j -= 1;
+                    remove[j] = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    let blank = |i: usize| matches!(kind(i), Line::Blank);
+    let mut i = 0;
+    while i < lines.len() {
+        if !remove[i] {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < lines.len() && remove[i] {
+            i += 1;
+        }
+        if start > 0 && !remove[start - 1] && blank(start - 1) && (i == lines.len() || blank(i)) {
+            remove[start - 1] = true;
+        }
+    }
+    lines
+        .iter()
+        .zip(&remove)
+        .filter(|(_, r)| !**r)
+        .map(|(l, _)| *l)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -360,5 +406,26 @@ nvapi_cvv = on
         assert_eq!(out, "a = 1\n[x]\nb = 2\nn = 7\n\n[y]\nc = 3\n");
         let out = set_values(input, &[("z".into(), "n".into(), "7".into())]);
         assert_eq!(out, "a = 1\n[x]\nb = 2\n\n[y]\nc = 3\n[z]\nn = 7\n");
+    }
+
+    #[test]
+    fn remove_keys_takes_comment_block_and_blank() {
+        let input = "; head\r\n\r\n; a's help\r\na = 1\r\n\r\n; b's help\r\n; more\r\nB = 2\r\n\r\n; c\r\nc = 3\r\nd = 4\r\n";
+        let out = remove_keys(input, "", &["b"]);
+        assert_eq!(out, "; head\r\n\r\n; a's help\r\na = 1\r\n\r\n; c\r\nc = 3\r\nd = 4\r\n");
+        // a key without its own comment (d follows c directly) goes alone
+        let out = remove_keys(input, "", &["d"]);
+        assert_eq!(out, input.replace("d = 4\r\n", ""));
+        // the last block and the blank before it
+        let out = remove_keys(input, "", &["c", "d"]);
+        assert_eq!(out, "; head\r\n\r\n; a's help\r\na = 1\r\n\r\n; b's help\r\n; more\r\nB = 2\r\n");
+    }
+
+    #[test]
+    fn remove_keys_only_in_section_and_unchanged_without_match() {
+        let input = "a = 1\n[x]\na = 2\n";
+        assert_eq!(remove_keys(input, "x", &["a"]), "a = 1\n[x]\n");
+        assert_eq!(remove_keys(input, "", &["zz"]), input);
+        assert_eq!(remove_keys("", "", &["a"]), "");
     }
 }

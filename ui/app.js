@@ -13,6 +13,7 @@ const VALUE_KEYS = {
   windowed: "val.windowed",
   centered: "val.centered",
   "screen edges": "val.screen_edges",
+  auto: "val.auto",
 };
 
 // game key, label text key
@@ -24,6 +25,8 @@ const QUICK_GAME = [
 ];
 const QUICK_SECTION = "picture";
 const HDR_ONLY = ["hdr_max_nits", "hdr_paper_white"];
+// Start options not shown here: the series toggle above still picks the console.
+const START_HIDDEN = new Set(["console"]);
 const SECTION_KEYS = { picture: "section.picture", untested: "section.untested", "": "section.general" };
 const NUM = "__num";
 
@@ -33,8 +36,9 @@ const app = {
   series: "x",
   larpDir: "",
   startingUntil: 0,
-  options: [],
+  start: [], // start options: { store, key, value, choices, range, ... }
   game: [],
+  gameAvailable: true,
   orig: new Map(), // id -> value as loaded
   cur: new Map(), // id -> value as edited
   bad: new Set(), // ids with an invalid entry
@@ -44,7 +48,9 @@ const app = {
   saving: false,
 };
 
-const optId = (key) => `o||${key}`;
+// ids: "s|<store>|<key>" for start options, "g|<section>|<key>" for settings.ini keys
+const startId = (s) => `s|${s.store}|${s.key}`;
+const launcherId = (key) => `s|launcher|${key}`;
 const gameId = (s) => `g|${s.section}|${s.key}`;
 
 /* ---------- toast ---------- */
@@ -370,11 +376,11 @@ function makeControl(s, id) {
   return ctl;
 }
 
-// Label and help of a field in the current language: options by key from i18n.js, the
+// Label and help of a field in the current language: start options by key from i18n.js, the
 // quick game settings by their label key, other game settings as settings.ini has them.
 function fieldText(id) {
   const s = app.settings.get(id);
-  if (id === optId(s.key)) return { label: t(`opt.${s.key}`), help: t(`opt.${s.key}.help`) };
+  if (id.startsWith("s|")) return { label: t(`opt.${s.key}`), help: t(`opt.${s.key}.help`) };
   const key = app.labelKeys.get(id);
   return { label: key ? t(key) : s.title || s.key, help: s.help };
 }
@@ -414,9 +420,9 @@ function makeField(s, id, labelKey, showHelp) {
 function markChanged(id) {
   const f = app.fields.get(id);
   if (f) f.classList.toggle("changed", app.cur.get(id) !== app.orig.get(id));
-  if (id === optId("hdr")) {
+  if (id === launcherId("hdr")) {
     // hidden fields keep no edits: back to the loaded value, so nothing hidden is saved
-    if (app.cur.get(id) !== "on") HDR_ONLY.forEach((k) => resetField(optId(k)));
+    if (app.cur.get(id) !== "on") HDR_ONLY.forEach((k) => resetField(launcherId(k)));
     applyHdrVisibility();
   }
   updateSaveState();
@@ -434,9 +440,9 @@ function resetField(id) {
 }
 
 function applyHdrVisibility() {
-  const on = app.cur.get(optId("hdr")) === "on";
+  const on = app.cur.get(launcherId("hdr")) === "on";
   for (const k of HDR_ONLY) {
-    const f = app.fields.get(optId(k));
+    const f = app.fields.get(launcherId(k));
     if (f) f.classList.toggle("hidden", !on);
   }
 }
@@ -468,7 +474,9 @@ function renderSettings() {
 
   const quick = $("quick");
   quick.replaceChildren();
-  for (const s of app.options) quick.append(makeField(s, optId(s.key), null, false));
+  for (const s of app.start) {
+    if (!START_HIDDEN.has(s.key)) quick.append(makeField(s, startId(s), null, false));
+  }
   const quickKeys = new Set();
   for (const [key, labelKey] of QUICK_GAME) {
     const s = app.game.find((g) => g.section === QUICK_SECTION && g.key === key);
@@ -501,7 +509,7 @@ function renderSettings() {
   if (!bySection.size) {
     const e = document.createElement("div");
     e.className = "empty";
-    setI18n(e, "settings.none");
+    setI18n(e, app.gameAvailable ? "settings.none" : "settings.unavailable");
     groups.append(e);
   }
   applySearch();
@@ -524,12 +532,14 @@ function applySearch() {
 async function loadSettings() {
   try {
     const all = await invoke("load_settings");
-    app.options = all.options;
+    app.start = all.start;
     app.game = all.game;
+    app.gameAvailable = all.game_available;
     $("settings-error").classList.add("hidden");
   } catch (e) {
-    app.options = [];
+    app.start = [];
     app.game = [];
+    app.gameAvailable = true;
     setI18n($("settings-error"), "settings.load_failed", { e: errText(e) });
     $("settings-error").classList.remove("hidden");
   }
@@ -537,17 +547,18 @@ async function loadSettings() {
 }
 
 async function save() {
-  const optionsChanges = [];
-  const gameChanges = [];
+  const changes = [];
   for (const id of changedIds()) {
-    const [kind, section, ...rest] = id.split("|");
-    const change = { section, key: rest.join("|"), value: app.cur.get(id) };
-    (kind === "o" ? optionsChanges : gameChanges).push(change);
+    const [kind, where, ...rest] = id.split("|");
+    const key = rest.join("|");
+    const value = app.cur.get(id);
+    if (kind === "s") changes.push({ store: where, section: "", key, value });
+    else changes.push({ store: "settings", section: where, key, value });
   }
   app.saving = true;
   updateSaveState();
   try {
-    await invoke("save_settings", { optionsChanges, gameChanges });
+    await invoke("save_settings", { changes });
     toast(t("settings.saved"));
     await loadSettings();
   } catch (e) {

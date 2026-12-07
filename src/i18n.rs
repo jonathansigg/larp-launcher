@@ -24,12 +24,12 @@ static TEXTS: &[Row] = &[
         "Impossible de démarrer larp Launcher",
         "Não foi possível iniciar o larp Launcher",
     ]),
-    ("err.exe_path", [
-        "exe-Pfad unbekannt",
-        "exe path unknown",
-        "ruta del exe desconocida",
-        "chemin de l’exe inconnu",
-        "caminho do exe desconhecido",
+    ("err.state_path", [
+        "Speicherort für launcher.json unbekannt (%APPDATA% fehlt)",
+        "Location of launcher.json unknown (%APPDATA% missing)",
+        "Ubicación de launcher.json desconocida (falta %APPDATA%)",
+        "Emplacement de launcher.json inconnu (%APPDATA% manquant)",
+        "Local do launcher.json desconhecido (falta %APPDATA%)",
     ]),
     ("err.unknown_series", [
         "Unbekannte Konsole: {series}",
@@ -67,11 +67,11 @@ static TEXTS: &[Row] = &[
         "Pasta não encontrada: {p}",
     ]),
     ("err.not_larp_dir", [
-        "Kein larp-Ordner (bin\\launch.ps1 fehlt): {p}",
-        "Not a larp folder (bin\\launch.ps1 missing): {p}",
-        "No es una carpeta de larp (falta bin\\launch.ps1): {p}",
-        "Ce n’est pas un dossier larp (bin\\launch.ps1 manquant) : {p}",
-        "Não é uma pasta do larp (falta bin\\launch.ps1): {p}",
+        "Kein larp-Ordner (bin\\larp.exe fehlt): {p}",
+        "Not a larp folder (bin\\larp.exe missing): {p}",
+        "No es una carpeta de larp (falta bin\\larp.exe): {p}",
+        "Ce n’est pas un dossier larp (bin\\larp.exe manquant) : {p}",
+        "Não é uma pasta do larp (falta bin\\larp.exe): {p}",
     ]),
     ("err.save_dir", [
         "Ordner konnte nicht gespeichert werden: {e}",
@@ -142,6 +142,13 @@ static TEXTS: &[Row] = &[
         "Ajuste del juego desconocido: {key}",
         "Paramètre de jeu inconnu : {key}",
         "Configuração do jogo desconhecida: {key}",
+    ]),
+    ("err.game_settings_missing", [
+        "Spiel-Einstellungen gibt es erst nach dem ersten Spielstart (settings.ini fehlt)",
+        "Game settings exist only after the first game start (settings.ini missing)",
+        "Los ajustes del juego existen solo tras el primer inicio (falta settings.ini)",
+        "Les paramètres du jeu n’existent qu’après le premier lancement (settings.ini manquant)",
+        "As configurações do jogo só existem após o primeiro início (falta settings.ini)",
     ]),
     ("err.invalid_allowed", [
         "{key}: „{value}“ ist ungültig (erlaubt: {allowed})",
@@ -451,10 +458,10 @@ mod tests {
     }
 
     #[test]
-    fn ui_covers_options_and_used_keys() {
+    fn ui_covers_start_options_and_used_keys() {
         let ui = ui_keys();
         let en: BTreeSet<_> = ui["en"].iter().map(String::as_str).collect();
-        for key in crate::options::keys() {
+        for key in crate::stores::START_OPTIONS.iter().map(|o| o.key) {
             assert!(en.contains(format!("opt.{key}").as_str()), "opt.{key}");
             assert!(en.contains(format!("opt.{key}.help").as_str()), "opt.{key}.help");
         }

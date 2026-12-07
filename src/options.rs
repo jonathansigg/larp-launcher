@@ -1,9 +1,9 @@
-//! Schema of options.ini (read by bin\launch.ps1, which throws on any unknown key or value):
-//! the allowed values and launch.ps1's defaults. Labels and help texts live in the UI
-//! (ui/i18n.js, keys `opt.<key>` and `opt.<key>.help`).
+//! Schema of the v1 options.ini (read by the stock bin\launch.ps1, which throws on any unknown
+//! key or value). The launcher no longer edits options.ini: `stores::migrate_options` moves its
+//! keys into the stores they now live in and checks each value against these rules first.
+//! The Launcher store keeps the HDR and pipeline_wait rules (`stores::START_OPTIONS`).
 
 use crate::i18n::trf;
-use crate::ini::{self, Setting};
 
 /// What a key accepts besides its fixed words.
 #[derive(Clone, Copy)]
@@ -15,7 +15,6 @@ enum Num {
 
 struct Field {
     key: &'static str,
-    default: &'static str,
     words: &'static [&'static str],
     num: Num,
 }
@@ -23,13 +22,11 @@ struct Field {
 const FIELDS: &[Field] = &[
     Field {
         key: "frame_rate",
-        default: "60",
         words: &["30", "40", "60"],
         num: Num::None,
     },
     Field {
         key: "resolution",
-        default: "default",
         words: &[
             "default", "5120x1440", "3440x1440", "3840x2160", "2560x1440", "1920x1080",
             "1664x936", "1280x720",
@@ -38,43 +35,36 @@ const FIELDS: &[Field] = &[
     },
     Field {
         key: "hdr",
-        default: "off",
         words: &["off", "on"],
         num: Num::None,
     },
     Field {
         key: "hdr_max_nits",
-        default: "default",
         words: &["default"],
         num: Num::Int(200, 10000),
     },
     Field {
         key: "hdr_paper_white",
-        default: "default",
         words: &["default"],
         num: Num::Int(80, 500),
     },
     Field {
         key: "display_mode",
-        default: "default",
         words: &["default", "borderless", "windowed"],
         num: Num::None,
     },
     Field {
         key: "hud_placement",
-        default: "default",
         words: &["default", "centered", "screen edges"],
         num: Num::None,
     },
     Field {
         key: "pipeline_wait",
-        default: "off",
         words: &["off"],
         num: Num::Int(1, 99),
     },
     Field {
         key: "stream_budget",
-        default: "default",
         words: &["default"],
         num: Num::Int(1, 9_999_999),
     },
@@ -84,14 +74,8 @@ fn field(key: &str) -> Option<&'static Field> {
     FIELDS.iter().find(|f| f.key == key)
 }
 
-/// The option keys, in schema order.
-#[cfg(test)]
-pub fn keys() -> impl Iterator<Item = &'static str> {
-    FIELDS.iter().map(|f| f.key)
-}
-
 /// Digits only, no leading zero, inside [min, max].
-fn int_in(value: &str, min: u32, max: u32) -> bool {
+pub(crate) fn int_in(value: &str, min: u32, max: u32) -> bool {
     let digits_ok = !value.is_empty()
         && value.len() <= 8
         && value.bytes().all(|b| b.is_ascii_digit())
@@ -130,36 +114,6 @@ pub fn validate_option(lang: &str, key: &str, value: &str) -> Result<(), String>
         "err.invalid_allowed",
         &[("key", f.key), ("value", value), ("allowed", &words)],
     ))
-}
-
-/// The options as settings, in schema order, with the file's values (lower-cased, as
-/// launch.ps1 reads them) or launch.ps1's default for a key the file lacks. Title and help
-/// stay empty: the UI labels options by key in the user's language.
-pub fn load_options(text: &str) -> Vec<Setting> {
-    let parsed = ini::parse(text);
-    FIELDS
-        .iter()
-        .map(|f| {
-            let value = parsed
-                .iter()
-                .rev()
-                .find(|s| s.section.is_empty() && s.key.eq_ignore_ascii_case(f.key))
-                .map(|s| s.value.to_lowercase())
-                .unwrap_or_else(|| f.default.to_string());
-            Setting {
-                section: String::new(),
-                key: f.key.to_string(),
-                value,
-                title: String::new(),
-                help: String::new(),
-                choices: f.words.iter().map(|w| w.to_string()).collect(),
-                range: match f.num {
-                    Num::Int(a, b) => Some((a as f64, b as f64)),
-                    Num::None => None,
-                },
-            }
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -236,21 +190,6 @@ mod tests {
     #[test]
     fn unknown_option_rejected() {
         assert!(validate_option("de", "upscaler", "dlss").is_err());
-    }
-
-    #[test]
-    fn load_options_uses_file_then_defaults() {
-        let s = load_options("; c\r\nframe_rate = 40\r\nhud_placement = Screen Edges\r\n");
-        let get = |k: &str| s.iter().find(|x| x.key == k).unwrap();
-        assert_eq!(s.len(), FIELDS.len());
-        assert_eq!(get("frame_rate").value, "40");
-        assert_eq!(get("hud_placement").value, "screen edges");
-        assert_eq!(get("hdr").value, "off");
-        assert_eq!(get("pipeline_wait").value, "off");
-        assert!(get("frame_rate").title.is_empty() && get("frame_rate").help.is_empty());
-        assert_eq!(get("hdr_max_nits").range, Some((200.0, 10000.0)));
-        assert_eq!(get("hdr_max_nits").choices, ["default"]);
-        assert_eq!(get("hdr").range, None);
     }
 
     #[test]

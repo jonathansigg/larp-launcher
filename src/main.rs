@@ -6,23 +6,31 @@ mod options;
 mod paths;
 mod procs;
 mod settings;
+mod stores;
 
 use serde::Serialize;
 use i18n::{tr, trf};
 use settings::{AllSettings, Change};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use tauri::{AppHandle, Emitter};
 
 /// True while update-from-git.ps1 runs.
 static UPDATING: AtomicBool = AtomicBool::new(false);
 
+/// Keys the options.ini migration moved since the launcher started.
+static MIGRATED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The larp folder: `LARP_LAUNCHER_DIR` if set, else launcher.json's, else the default.
 fn larp_dir(state: &paths::LauncherState) -> PathBuf {
-    state
-        .larp_dir
-        .as_deref()
-        .map(PathBuf::from)
-        .unwrap_or_else(paths::default_larp_dir)
+    paths::larp_dir_override().unwrap_or_else(|| {
+        state
+            .larp_dir
+            .as_deref()
+            .map(PathBuf::from)
+            .unwrap_or_else(paths::default_larp_dir)
+    })
 }
 
 /// The larp folder and the language for messages, from launcher.json.
@@ -110,7 +118,7 @@ fn set_larp_dir(p: String) -> Result<(), String> {
         if !dir.is_dir() {
             return Err(trf(&lang, "err.dir_not_found", &[("p", p)]));
         }
-        if !dir.join("bin").join("launch.ps1").is_file() {
+        if !paths::is_larp_dir(&dir) {
             return Err(trf(&lang, "err.not_larp_dir", &[("p", p)]));
         }
         st.larp_dir = Some(p.to_string());
@@ -195,23 +203,47 @@ async fn play(app: AppHandle, series: String) -> Result<(), String> {
     .await?
 }
 
+/// Moves a v1 options.ini's keys into their stores (never while larp runs) and notes the
+/// moved keys for the UI. A failed migration does not stop loading: it is retried next time.
+fn migrate(dir: &std::path::Path) {
+    if procs::larp_running() {
+        return;
+    }
+    match stores::migrate_options(dir) {
+        Ok(Some(keys)) => {
+            let mut all = MIGRATED.lock().unwrap_or_else(|e| e.into_inner());
+            for k in keys {
+                if !all.contains(&k) {
+                    all.push(k);
+                }
+            }
+        }
+        Ok(None) => {}
+        Err(e) => eprintln!("options.ini migration: {e}"),
+    }
+}
+
+/// Loads every store, after the options.ini migration (so it runs when the UI first loads).
 #[tauri::command]
 async fn load_settings() -> Result<AllSettings, String> {
     blocking(|| {
         let (dir, lang) = current();
-        settings::load(&lang, &dir)
+        migrate(&dir);
+        let mut all = settings::load_all(&lang, &dir)?;
+        all.migrated = MIGRATED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        Ok(all)
     })
     .await?
 }
 
 #[tauri::command]
-async fn save_settings(options_changes: Vec<Change>, game_changes: Vec<Change>) -> Result<(), String> {
+async fn save_settings(changes: Vec<Change>) -> Result<(), String> {
     blocking(move || {
         let (dir, lang) = current();
         if procs::larp_running() {
             return Err(tr(&lang, "err.running").into());
         }
-        settings::save(&lang, &dir, &options_changes, &game_changes)
+        settings::save(&lang, &dir, &changes)
     })
     .await?
 }

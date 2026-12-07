@@ -1,15 +1,16 @@
-//! Loading and saving both ini files: validation of every change, then a line-preserving
-//! write of only the files that change.
+//! Loading and saving every store the launcher edits: validation of every change first,
+//! then a line-preserving write of only the files that change.
 
 use crate::i18n::trf;
 use crate::ini::{self, Setting};
-use crate::options;
+use crate::stores::{self, file_err, read_or_empty, StartSetting, Store};
 use serde::{Deserialize, Serialize};
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
+/// One edited value: `section` is used by the Settings store only (the others have none).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Change {
+    pub store: Store,
     #[serde(default)]
     pub section: String,
     pub key: String,
@@ -18,16 +19,14 @@ pub struct Change {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AllSettings {
-    pub options: Vec<Setting>,
+    /// The start options (Menu and Launcher stores).
+    pub start: Vec<StartSetting>,
+    /// settings.ini's keys; empty while it does not exist.
     pub game: Vec<Setting>,
-}
-
-pub fn options_path(larp_dir: &Path) -> PathBuf {
-    larp_dir.join("options.ini")
-}
-
-pub fn game_path(larp_dir: &Path) -> PathBuf {
-    larp_dir.join("data").join("7952987A").join("settings.ini")
+    /// Whether settings.ini exists (larp writes it at its first start).
+    pub game_available: bool,
+    /// Keys the options.ini migration moved since the launcher started (for a note in the UI).
+    pub migrated: Vec<String>,
 }
 
 fn no_newline(lang: &str, key: &str, value: &str) -> Result<(), String> {
@@ -81,35 +80,16 @@ pub fn validate_game_value(lang: &str, s: &Setting, value: &str) -> Result<(), S
     ))
 }
 
-fn read_or_empty(path: &Path) -> io::Result<String> {
-    match std::fs::read_to_string(path) {
-        Ok(t) => Ok(t),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
-        Err(e) => Err(e),
-    }
-}
-
-fn to_tuples(changes: &[Change], section_of: impl Fn(&Change) -> String) -> Vec<(String, String, String)> {
+/// The (section, key, value) triples of `changes` for `ini::set_values`.
+fn to_tuples(changes: &[&Change]) -> Vec<(String, String, String)> {
     changes
         .iter()
-        .map(|c| (section_of(c), c.key.clone(), c.value.clone()))
+        .map(|c| (c.section.clone(), c.key.clone(), c.value.clone()))
         .collect()
 }
 
-/// The new options.ini text, or None when nothing changes. Every change is validated first.
-pub fn prepare_options(lang: &str, text: &str, changes: &[Change]) -> Result<Option<String>, String> {
-    for c in changes {
-        options::validate_option(lang, &c.key, &c.value)?;
-    }
-    if changes.is_empty() {
-        return Ok(None);
-    }
-    let new = ini::set_values(text, &to_tuples(changes, |_| String::new()));
-    Ok((new != text).then_some(new))
-}
-
 /// The new settings.ini text, or None when nothing changes. Only keys the file has are taken.
-pub fn prepare_game(lang: &str, text: &str, changes: &[Change]) -> Result<Option<String>, String> {
+pub fn prepare_game(lang: &str, text: &str, changes: &[&Change]) -> Result<Option<String>, String> {
     let current = ini::parse(text);
     for c in changes {
         let s = current
@@ -121,55 +101,82 @@ pub fn prepare_game(lang: &str, text: &str, changes: &[Change]) -> Result<Option
     if changes.is_empty() {
         return Ok(None);
     }
-    let new = ini::set_values(text, &to_tuples(changes, |c| c.section.clone()));
+    let new = ini::set_values(text, &to_tuples(changes));
     Ok((new != text).then_some(new))
 }
 
-/// Reads both files of `larp_dir`. A missing options.ini gives launch.ps1's defaults, a
-/// missing settings.ini no game settings.
-pub fn load(lang: &str, larp_dir: &Path) -> Result<AllSettings, String> {
-    let opt = read_or_empty(&options_path(larp_dir))
-        .map_err(|e| file_err(lang, "err.read_file", "options.ini", e))?;
-    let game = read_or_empty(&game_path(larp_dir))
-        .map_err(|e| file_err(lang, "err.read_file", "settings.ini", e))?;
+/// The start options and settings.ini of `install`. Missing files give defaults (start
+/// options) or no game settings with `game_available` false.
+pub fn load_all(lang: &str, install: &Path) -> Result<AllSettings, String> {
+    let start = stores::load_start(lang, install)?;
+    let game_text = match std::fs::read_to_string(stores::store_path(install, Store::Settings)) {
+        Ok(t) => Some(t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(file_err(lang, "err.read_file", Store::Settings.file_name(), e)),
+    };
     Ok(AllSettings {
-        options: options::load_options(&opt),
-        game: ini::parse(&game),
+        start,
+        game_available: game_text.is_some(),
+        game: game_text.map(|t| ini::parse(&t)).unwrap_or_default(),
+        migrated: Vec::new(),
     })
 }
 
-/// `key`'s message (read or write error) for `file`.
-fn file_err(lang: &str, key: &str, file: &str, e: io::Error) -> String {
-    trf(lang, key, &[("file", file), ("e", &e.to_string())])
+/// The new text of a Menu or Launcher store file, or None when nothing changes. Each change
+/// must be a start option of that store, without a section.
+fn prepare_start(lang: &str, store: Store, text: &str, changes: &[&Change]) -> Result<Option<String>, String> {
+    for c in changes {
+        let ours = stores::start_option(&c.key).is_some_and(|o| o.store == store);
+        if !ours || !c.section.is_empty() {
+            return Err(trf(lang, "err.unknown_option", &[("key", &c.key)]));
+        }
+        stores::validate_start(lang, &c.key, &c.value)?;
+    }
+    if changes.is_empty() {
+        return Ok(None);
+    }
+    let new = ini::set_values(text, &to_tuples(changes));
+    Ok((new != text).then_some(new))
 }
 
-/// Validates every change of both files, then writes the files that change. Messages are
-/// in `lang`.
-pub fn save(
-    lang: &str,
-    larp_dir: &Path,
-    options_changes: &[Change],
-    game_changes: &[Change],
-) -> Result<(), String> {
-    let opt_path = options_path(larp_dir);
-    let game_path = game_path(larp_dir);
-    let opt_text = read_or_empty(&opt_path)
-        .map_err(|e| file_err(lang, "err.read_file", "options.ini", e))?;
-    let new_opt = prepare_options(lang, &opt_text, options_changes)?;
-    let new_game = if game_changes.is_empty() {
-        None
-    } else {
-        let text = std::fs::read_to_string(&game_path)
-            .map_err(|e| file_err(lang, "err.read_file", "settings.ini", e))?;
-        prepare_game(lang, &text, game_changes)?
-    };
-    if let Some(t) = new_opt {
-        std::fs::write(&opt_path, t)
-            .map_err(|e| file_err(lang, "err.write_file", "options.ini", e))?;
+/// Validates every change, then writes each store file that changes (a missing
+/// menu_style.ini or launcher-options.ini is created; settings.ini never is). Messages are in
+/// `lang`.
+pub fn save(lang: &str, install: &Path, changes: &[Change]) -> Result<(), String> {
+    if let Some(c) = changes.iter().find(|c| c.store == Store::Controls) {
+        // controls.ini gets its own editor later
+        return Err(trf(lang, "err.unknown_option", &[("key", &c.key)]));
     }
-    if let Some(t) = new_game {
-        std::fs::write(&game_path, t)
-            .map_err(|e| file_err(lang, "err.write_file", "settings.ini", e))?;
+    let mut writes = Vec::new();
+    for store in [Store::Settings, Store::Menu, Store::Launcher] {
+        let mine: Vec<&Change> = changes.iter().filter(|c| c.store == store).collect();
+        if mine.is_empty() {
+            continue;
+        }
+        let path = stores::store_path(install, store);
+        let file = store.file_name();
+        let new = if store == Store::Settings {
+            let text = match std::fs::read_to_string(&path) {
+                Ok(t) => t,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    return Err(trf(lang, "err.game_settings_missing", &[]));
+                }
+                Err(e) => return Err(file_err(lang, "err.read_file", file, e)),
+            };
+            prepare_game(lang, &text, &mine)?
+        } else {
+            let text = read_or_empty(&path).map_err(|e| file_err(lang, "err.read_file", file, e))?;
+            prepare_start(lang, store, &text, &mine)?
+        };
+        if let Some(t) = new {
+            writes.push((path, file, t));
+        }
+    }
+    for (path, file, text) in writes {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| file_err(lang, "err.write_file", file, e))?;
+        }
+        std::fs::write(&path, text).map_err(|e| file_err(lang, "err.write_file", file, e))?;
     }
     Ok(())
 }
@@ -178,6 +185,8 @@ pub fn save(
 mod tests {
     use super::*;
     use std::fs;
+    use std::path::PathBuf;
+    use stores::store_path;
 
     fn setting(key: &str, choices: &[&str], range: Option<(f64, f64)>) -> Setting {
         Setting {
@@ -191,8 +200,20 @@ mod tests {
         }
     }
 
-    fn change(section: &str, key: &str, value: &str) -> Change {
-        Change { section: section.into(), key: key.into(), value: value.into() }
+    fn change(store: Store, section: &str, key: &str, value: &str) -> Change {
+        Change { store, section: section.into(), key: key.into(), value: value.into() }
+    }
+
+    fn gchange(section: &str, key: &str, value: &str) -> Change {
+        change(Store::Settings, section, key, value)
+    }
+
+    fn menu(key: &str, value: &str) -> Change {
+        change(Store::Menu, "", key, value)
+    }
+
+    fn launcher(key: &str, value: &str) -> Change {
+        change(Store::Launcher, "", key, value)
     }
 
     #[test]
@@ -246,29 +267,33 @@ mod tests {
 
     #[test]
     fn prepare_game_changes_only_that_line() {
-        let out = prepare_game("de", GAME, &[change("picture", "reflex", "off")]).unwrap().unwrap();
+        let out = prepare_game("de", GAME, &[&gchange("picture", "reflex", "off")]).unwrap().unwrap();
         assert_eq!(out, GAME.replace("reflex = boost", "reflex = off"));
     }
 
     #[test]
     fn prepare_game_rejects_unknown_key_and_bad_value() {
-        assert!(prepare_game("de", GAME, &[change("picture", "nope", "1")]).is_err());
-        assert!(prepare_game("de", GAME, &[change("", "reflex", "off")]).is_err());
-        assert!(prepare_game("de", GAME, &[change("picture", "gamma", "99")]).is_err());
+        assert!(prepare_game("de", GAME, &[&gchange("picture", "nope", "1")]).is_err());
+        assert!(prepare_game("de", GAME, &[&gchange("", "reflex", "off")]).is_err());
+        assert!(prepare_game("de", GAME, &[&gchange("picture", "gamma", "99")]).is_err());
     }
 
     #[test]
     fn prepare_unchanged_is_none() {
-        assert_eq!(prepare_game("de", GAME, &[change("picture", "reflex", "boost")]).unwrap(), None);
+        assert_eq!(prepare_game("de", GAME, &[&gchange("picture", "reflex", "boost")]).unwrap(), None);
         assert_eq!(prepare_game("de", GAME, &[]).unwrap(), None);
-        assert_eq!(prepare_options("de", "hdr = on\n", &[change("", "hdr", "on")]).unwrap(), None);
     }
 
     #[test]
-    fn prepare_options_validates_and_appends() {
-        assert!(prepare_options("de", "hdr = on\n", &[change("", "frame_rate", "45")]).is_err());
-        let out = prepare_options("de", "hdr = on\r\n", &[change("", "pipeline_wait", "8")]).unwrap().unwrap();
-        assert_eq!(out, "hdr = on\r\npipeline_wait = 8\r\n");
+    fn change_json_shape() {
+        let c: Change =
+            serde_json::from_str(r#"{"store":"menu","key":"controls","value":"pad"}"#).unwrap();
+        assert_eq!(c, menu("controls", "pad"));
+        let c: Change = serde_json::from_str(
+            r#"{"store":"settings","section":"picture","key":"gamma","value":"3"}"#,
+        )
+        .unwrap();
+        assert_eq!(c, gchange("picture", "gamma", "3"));
     }
 
     fn temp_larp(name: &str) -> PathBuf {
@@ -280,94 +305,131 @@ mod tests {
     }
 
     #[test]
-    fn save_writes_temp_copies_and_keeps_rest() {
+    fn save_writes_each_store_and_keeps_rest() {
         let d = temp_larp("save");
-        let opts = "; head\r\nframe_rate = 60\r\nhud_placement = centered\r\nhdr = on\r\n";
-        fs::write(options_path(&d), opts).unwrap();
-        fs::write(game_path(&d), GAME.replace("\r\n", "\n")).unwrap();
+        let lopts = "; mine\r\nhdr = off\r\n";
+        fs::write(store_path(&d, Store::Launcher), lopts).unwrap();
+        fs::write(store_path(&d, Store::Settings), GAME.replace("\r\n", "\n")).unwrap();
         save(
             "de",
             &d,
-            &[change("", "hud_placement", "screen edges")],
-            &[change("picture", "gamma", "20")],
+            &[
+                launcher("hdr", "on"),
+                launcher("pipeline_wait", "8"),
+                gchange("picture", "gamma", "20"),
+                menu("controls", "pad"),
+            ],
         )
         .unwrap();
         assert_eq!(
-            fs::read_to_string(options_path(&d)).unwrap(),
-            opts.replace("centered", "screen edges")
+            fs::read_to_string(store_path(&d, Store::Launcher)).unwrap(),
+            "; mine\r\nhdr = on\r\npipeline_wait = 8\r\n"
         );
         assert_eq!(
-            fs::read_to_string(game_path(&d)).unwrap(),
+            fs::read_to_string(store_path(&d, Store::Settings)).unwrap(),
             GAME.replace("\r\n", "\n").replace("gamma = default", "gamma = 20")
         );
+        assert_eq!(fs::read_to_string(store_path(&d, Store::Menu)).unwrap(), "controls = pad\n");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn menu_style_unknown_key_kept() {
+        let d = temp_larp("menukeep");
+        fs::write(store_path(&d, Store::Menu), "console = series-x\nstyle = classic\n").unwrap();
+        save("de", &d, &[menu("console", "series-s"), menu("prompts", "playstation")]).unwrap();
+        assert_eq!(
+            fs::read_to_string(store_path(&d, Store::Menu)).unwrap(),
+            "console = series-s\nstyle = classic\nprompts = playstation\n"
+        );
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn menu_style_missing_created_on_save() {
+        let d = temp_larp("menunew");
+        // loading never creates it
+        load_all("de", &d).unwrap();
+        assert!(!store_path(&d, Store::Menu).exists());
+        // also without the title's data folder (before larp's first start)
+        fs::remove_dir_all(d.join("data")).unwrap();
+        save("de", &d, &[menu("display_mode", "borderless")]).unwrap();
+        assert_eq!(fs::read_to_string(store_path(&d, Store::Menu)).unwrap(), "display_mode = borderless\n");
         let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn save_rejects_all_when_one_is_bad() {
         let d = temp_larp("reject");
-        let opts = "hud_placement = centered\r\n";
-        fs::write(options_path(&d), opts).unwrap();
-        fs::write(game_path(&d), GAME).unwrap();
-        let r = save(
-            "de",
-            &d,
-            &[change("", "hud_placement", "screen edges")],
-            &[change("picture", "reflex", "turbo")],
-        );
-        assert!(r.is_err());
-        assert_eq!(fs::read_to_string(options_path(&d)).unwrap(), opts);
-        assert_eq!(fs::read_to_string(game_path(&d)).unwrap(), GAME);
+        let lopts = "hdr = off\r\n";
+        fs::write(store_path(&d, Store::Launcher), lopts).unwrap();
+        fs::write(store_path(&d, Store::Settings), GAME).unwrap();
+        for bad in [
+            gchange("picture", "reflex", "turbo"),
+            menu("controls", "mouse"),
+            // a key of another store, a section outside settings.ini, a store not edited yet
+            menu("hdr", "on"),
+            launcher("controls", "pad"),
+            change(Store::Launcher, "x", "hdr", "on"),
+            change(Store::Controls, "", "invert_y", "1"),
+        ] {
+            let r = save("de", &d, &[launcher("hdr", "on"), menu("controls", "pad"), bad.clone()]);
+            assert!(r.is_err(), "{bad:?}");
+            assert_eq!(fs::read_to_string(store_path(&d, Store::Launcher)).unwrap(), lopts);
+            assert_eq!(fs::read_to_string(store_path(&d, Store::Settings)).unwrap(), GAME);
+            assert!(!store_path(&d, Store::Menu).exists());
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn save_settings_without_settings_ini_fails() {
+        let d = temp_larp("nogame");
+        let e = save("en", &d, &[gchange("picture", "gamma", "3")]).unwrap_err();
+        assert!(e.contains("settings.ini"), "{e}");
+        assert!(!store_path(&d, Store::Settings).exists());
         let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
     fn save_without_changes_does_not_rewrite() {
         let d = temp_larp("nochange");
-        fs::write(options_path(&d), "hdr = on\r\n").unwrap();
-        fs::write(game_path(&d), GAME).unwrap();
-        let before = fs::metadata(options_path(&d)).unwrap().modified().unwrap();
+        fs::write(store_path(&d, Store::Launcher), "hdr = on\r\n").unwrap();
+        fs::write(store_path(&d, Store::Settings), GAME).unwrap();
+        fs::write(store_path(&d, Store::Menu), "controls = pad\n").unwrap();
+        let mtime = |s| fs::metadata(store_path(&d, s)).unwrap().modified().unwrap();
+        let before = [mtime(Store::Launcher), mtime(Store::Settings), mtime(Store::Menu)];
         std::thread::sleep(std::time::Duration::from_millis(20));
-        save("de", &d, &[change("", "hdr", "on")], &[change("picture", "reflex", "boost")]).unwrap();
-        assert_eq!(fs::metadata(options_path(&d)).unwrap().modified().unwrap(), before);
-        let _ = fs::remove_dir_all(&d);
-    }
-
-    /// Against temp copies of the real install (read only); run with `cargo test -- --ignored`.
-    #[test]
-    #[ignore]
-    fn real_files_copy_radar_change() {
-        let real = crate::paths::default_larp_dir();
-        let d = temp_larp("real");
-        fs::copy(options_path(&real), options_path(&d)).unwrap();
-        fs::copy(game_path(&real), game_path(&d)).unwrap();
-        let all = load("de", &d).unwrap();
-        // every value the files hold now passes validation
-        for s in &all.options {
-            options::validate_option("de", &s.key, &s.value).unwrap();
-        }
-        for s in &all.game {
-            validate_game_value("de", s, &s.value).unwrap();
-        }
-        let hud = &all.options.iter().find(|s| s.key == "hud_placement").unwrap().value;
-        let new = if hud == "centered" { "screen edges" } else { "centered" };
-        let before = fs::read_to_string(options_path(&d)).unwrap();
-        save("de", &d, &[change("", "hud_placement", new)], &[]).unwrap();
-        let after = fs::read_to_string(options_path(&d)).unwrap();
-        let diff: Vec<_> = before.lines().zip(after.lines()).filter(|(a, b)| a != b).collect();
-        assert_eq!(diff.len(), 1, "{diff:?}");
-        assert_eq!(before.lines().count(), after.lines().count());
-        assert_eq!(before.contains("\r\n"), after.contains("\r\n"));
-        println!("{} -> {}", diff[0].0, diff[0].1);
+        save(
+            "de",
+            &d,
+            &[launcher("hdr", "on"), gchange("picture", "reflex", "boost"), menu("controls", "pad")],
+        )
+        .unwrap();
+        assert_eq!([mtime(Store::Launcher), mtime(Store::Settings), mtime(Store::Menu)], before);
+        save("de", &d, &[]).unwrap();
+        assert!(!store_path(&d, Store::Controls).exists());
         let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
-    fn load_missing_files_gives_defaults() {
+    fn load_without_settings_ini() {
         let d = temp_larp("load");
-        let all = load("de", &d).unwrap();
+        let all = load_all("de", &d).unwrap();
+        assert!(!all.game_available);
         assert!(all.game.is_empty());
-        assert_eq!(all.options.iter().find(|s| s.key == "frame_rate").unwrap().value, "60");
+        assert!(all.migrated.is_empty());
+        let v = |k: &str| all.start.iter().find(|s| s.setting.key == k).unwrap().setting.value.clone();
+        assert_eq!(v("console"), "series-x");
+        assert_eq!(v("hdr"), "off");
+        fs::write(store_path(&d, Store::Settings), GAME).unwrap();
+        let all = load_all("de", &d).unwrap();
+        assert!(all.game_available);
+        assert_eq!(all.game.len(), 3);
+        let json = serde_json::to_value(&all).unwrap();
+        assert!(json.get("options").is_none());
+        assert_eq!(json["game_available"], true);
+        assert_eq!(json["start"][0]["store"], "menu");
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -388,7 +450,7 @@ mod tests {
             "reflex : « x » n’est pas valide (autorisé : off, on)"
         );
         assert_eq!(
-            prepare_game("pt-BR", GAME, &[change("picture", "nope", "1")]).unwrap_err(),
+            prepare_game("pt-BR", GAME, &[&gchange("picture", "nope", "1")]).unwrap_err(),
             "Configuração do jogo desconhecida: nope"
         );
     }
