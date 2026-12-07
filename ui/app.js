@@ -1,5 +1,9 @@
 "use strict";
 
+// The main view. Feature parts live in their own files (loaded before this one in
+// index.html): langpicker.js, recommend.js, crash.js, syscheck.js. They only define
+// functions; init() at the end of this file wires everything.
+
 const tauri = window.__TAURI__;
 const invoke = (cmd, args) => tauri.core.invoke(cmd, args);
 const $ = (id) => document.getElementById(id);
@@ -14,37 +18,79 @@ const VALUE_KEYS = {
   centered: "val.centered",
   "screen edges": "val.screen_edges",
   auto: "val.auto",
+  pad: "val.pad",
+  mnk: "val.mnk",
+  keys: "val.keys",
+  xbox: "val.xbox",
+  playstation: "val.playstation",
 };
+const CONSOLE_NAMES = { "series-x": "Series X", "series-s": "Series S" };
 
-// game key, label text key
+// A raw value as the user reads it: ds_triggers' 1 / 0 as on / off (display only), the
+// console by name, known words translated, anything else as it is.
+function valueText(key, value) {
+  if (key === "ds_triggers" && (value === "1" || value === "0")) return t(value === "1" ? "val.on" : "val.off");
+  if (key === "console" && CONSOLE_NAMES[value]) return CONSOLE_NAMES[value];
+  return VALUE_KEYS[value] ? t(VALUE_KEYS[value]) : value;
+}
+
+const PICTURE = "picture";
+// The Display & HDR card, in order: ["s", start option] or ["g", settings.ini [picture] key].
+const DISPLAY_FIELDS = [
+  ["g", "resolution"],
+  ["s", "display_mode"],
+  ["g", "hud_placement"],
+  ["g", "frame_rate"],
+  ["s", "hdr"],
+  ["s", "hdr_max_nits"],
+  ["s", "hdr_paper_white"],
+  ["s", "pipeline_wait"],
+];
+// The Graphics card's quick fields: settings.ini [picture] keys with their label keys, then
+// start options. Start options shown nowhere else also land here.
 const QUICK_GAME = [
   ["upscaler", "quick.upscaler"],
   ["upscaler_mode", "quick.upscaler_mode"],
   ["frame_generation", "quick.frame_generation"],
   ["reflex", "quick.reflex"],
 ];
-const QUICK_SECTION = "picture";
+const QUICK_START = ["stream_budget"];
+// Start options set by the start card's own controls (saved at once), not shown as fields.
+const HERO_KEYS = new Set(["console", "controls", "prompts", "ds_triggers", "intro"]);
+const GAME_LABELS = { resolution: "opt.resolution", hud_placement: "opt.hud_placement", frame_rate: "opt.frame_rate" };
 const HDR_ONLY = ["hdr_max_nits", "hdr_paper_white"];
-// Start options not shown here: the series toggle above still picks the console.
-const START_HIDDEN = new Set(["console"]);
 const SECTION_KEYS = { picture: "section.picture", untested: "section.untested", "": "section.general" };
 const NUM = "__num";
+
+// Input modes → menu_style.ini values (spec, "Input mode UI"); the mode is read back from
+// controls + prompts only. ds_triggers is written for PlayStation only ("1" = on).
+const INPUT_MODES = {
+  auto: { controls: "auto", prompts: "auto" },
+  xbox: { controls: "pad", prompts: "xbox" },
+  playstation: { controls: "pad", prompts: "playstation", ds_triggers: "1" },
+  mnk: { controls: "mnk", prompts: "keys" },
+};
 
 const app = {
   running: false,
   updating: false,
-  series: "x",
   larpDir: "",
   startingUntil: 0,
   start: [], // start options: { store, key, value, choices, range, ... }
   game: [],
   gameAvailable: true,
+  loaded: false,
+  hw: null, // hardware_info()
+  migrated: [],
+  migrationError: null,
+  migrationNoteShown: false, // the moved-keys note is shown once per app run
+  migrationErrorDismissed: null, // the error text the user closed
   orig: new Map(), // id -> value as loaded
   cur: new Map(), // id -> value as edited
   bad: new Set(), // ids with an invalid entry
   fields: new Map(), // id -> field element
   settings: new Map(), // id -> setting as loaded
-  labelKeys: new Map(), // id -> label text key (quick game settings)
+  labelKeys: new Map(), // id -> label text key (game settings shown with own labels)
   saving: false,
 };
 
@@ -52,6 +98,9 @@ const app = {
 const startId = (s) => `s|${s.store}|${s.key}`;
 const launcherId = (key) => `s|launcher|${key}`;
 const gameId = (s) => `g|${s.section}|${s.key}`;
+
+const startSetting = (key) => app.start.find((s) => s.key === key);
+const startVal = (key) => (startSetting(key) || {}).value;
 
 /* ---------- toast ---------- */
 
@@ -85,9 +134,9 @@ async function refreshState() {
     $("build").title = st.build;
     if (!$("dir-view").classList.contains("hidden")) $("dir-view").textContent = st.larp_dir;
     $("dir-view").title = st.larp_dir;
-    if (!seriesTouched) setSeries(st.series, false);
     renderRunState();
-    // the F10 menu writes settings.ini during a session: reload it unless edits are pending
+    crashRunState(st.running, ended);
+    // the F10 menu writes larp's files during a session: reload them unless edits are pending
     if (ended && changedIds().length === 0 && !app.saving) loadSettings();
   } catch (e) {
     console.error(e);
@@ -100,6 +149,7 @@ function renderRunState() {
   const starting = Date.now() < app.startingUntil;
   const play = $("play");
   play.disabled = app.running || app.updating || starting;
+  play.classList.toggle("busy", app.running || starting);
   setI18n(play, app.running ? "play.running" : starting ? "play.starting" : "play.button");
   const rs = $("run-status");
   rs.classList.toggle("running", app.running);
@@ -112,33 +162,126 @@ function renderRunState() {
         : "";
   if (status) setI18n(rs, status);
   else setRaw(rs, "");
+  $("first-start").classList.toggle("hidden", !app.loaded || app.gameAvailable || app.running);
   $("update-btn").disabled = app.running || app.updating || starting;
+  renderHero();
+  renderRecButton();
   updateSaveState();
 }
 
-/* ---------- series ---------- */
+/* ---------- start card: console, input mode, intro ---------- */
 
-let seriesTouched = false;
-function setSeries(s, store) {
-  app.series = s === "s" ? "s" : "x";
-  document.querySelectorAll(".segmented button").forEach((b) => {
-    const on = b.dataset.series === app.series;
-    b.classList.toggle("active", on);
-    b.setAttribute("aria-checked", String(on));
-  });
-  if (store) {
-    seriesTouched = true;
-    invoke("set_series", { s: app.series })
-      .catch((e) => toast(errText(e), true))
-      .finally(() => (seriesTouched = false));
+// The console's recommendation from the VRAM tier; null while the GPU is unknown.
+function recommendedConsole() {
+  const hw = app.hw;
+  if (!hw || !hw.gpu_name) return null;
+  return hw.vram_tier === "x" ? "series-x" : "series-s";
+}
+
+function inputMode() {
+  const c = startVal("controls");
+  const p = startVal("prompts");
+  for (const [mode, v] of Object.entries(INPUT_MODES)) {
+    if (v.controls === c && v.prompts === p) return mode;
+  }
+  return "custom";
+}
+
+function setRadio(btn, on) {
+  btn.classList.toggle("active", on);
+  btn.setAttribute("aria-checked", String(on));
+  btn.tabIndex = on ? 0 : -1;
+}
+
+function renderHero() {
+  const locked = app.running || app.updating || app.saving || !app.loaded;
+  // console: a missing key reads as larp's default, series-x; nothing is written until a click
+  const cons = startVal("console") || "series-x";
+  const recd = recommendedConsole();
+  for (const b of $("console-seg").querySelectorAll("button")) {
+    setRadio(b, b.dataset.console === cons);
+    b.disabled = locked;
+    b.querySelector(".badge").classList.toggle("hidden", b.dataset.console !== recd);
+  }
+  const vram = app.hw ? gib(app.hw.vram_gib) : 0;
+  const warn = $("console-warn");
+  const showWarn = cons === "series-x" && app.hw && app.hw.gpu_name && vram < 12;
+  warn.classList.toggle("hidden", !showWarn);
+  if (showWarn) setI18n(warn, "console.warn_vram", { vram });
+
+  const mode = inputMode();
+  const seg = $("input-seg");
+  for (const b of seg.querySelectorAll("button")) {
+    setRadio(b, b.dataset.mode === mode);
+    b.disabled = locked;
+  }
+  // custom: no button is selected, the first stays reachable by Tab
+  if (mode === "custom") seg.querySelector("button").tabIndex = 0;
+  const detail = $("input-detail");
+  if (app.loaded) {
+    const args = {
+      controls: valueText("controls", startVal("controls")),
+      prompts: valueText("prompts", startVal("prompts")),
+      ds: valueText("ds_triggers", startVal("ds_triggers")),
+    };
+    setI18n(detail, mode === "custom" ? "input.custom" : "input.detail", args);
+  } else setRaw(detail, "");
+  // Task 8's key mapping is for Automatisch and Maus & Tastatur only
+  $("controls-card").dataset.allowed = String(mode === "auto" || mode === "mnk");
+
+  const intro = $("intro");
+  intro.checked = startVal("intro") === "on";
+  intro.disabled = locked;
+}
+
+// Writes start options at once (the start card's controls); others' pending edits stay.
+async function saveNow(values) {
+  if (app.running || app.saving || !app.loaded) return;
+  const changes = Object.entries(values)
+    .filter(([key, value]) => startVal(key) !== value)
+    .map(([key, value]) => ({ store: startSetting(key).store, section: "", key, value }));
+  if (!changes.length) return;
+  app.saving = true;
+  renderRunState();
+  try {
+    await invoke("save_settings", { changes });
+    for (const c of changes) startSetting(c.key).value = c.value;
+  } catch (e) {
+    toast(errText(e), true);
+  } finally {
+    app.saving = false;
+    renderRunState();
   }
 }
+
+// Arrow keys move the choice inside a segmented control, as in a radio group.
+function segmentedKeys(seg, pick) {
+  seg.addEventListener("keydown", (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    const btns = [...seg.querySelectorAll("button")];
+    const i = btns.indexOf(document.activeElement);
+    const next = btns[(i + step + btns.length) % btns.length];
+    e.preventDefault();
+    next.focus();
+    if (!next.disabled) pick(next);
+  });
+}
+
+function togglePopover(open) {
+  const pop = $("console-pop");
+  const on = open ?? pop.classList.contains("hidden");
+  pop.classList.toggle("hidden", !on);
+  $("console-info").setAttribute("aria-expanded", String(on));
+}
+
+/* ---------- play ---------- */
 
 async function play() {
   app.startingUntil = Date.now() + 15000;
   renderRunState();
   try {
-    await invoke("play", { series: app.series });
+    await invoke("play");
     setTimeout(refreshState, 1500);
     setTimeout(() => renderRunState(), 15100);
   } catch (e) {
@@ -148,11 +291,11 @@ async function play() {
   }
 }
 
-// launch.ps1 exited non-zero: a failed start (its stderr) or the game's own exit code.
+// larp exited non-zero: a failed start or the game's own exit code → the crash panel.
 function playFailed(msg) {
   app.startingUntil = 0;
   renderRunState();
-  toast(String(msg || t("play.failed")), true);
+  crashFailed(msg);
   refreshState();
 }
 
@@ -277,6 +420,7 @@ function updateDone(p) {
     toast(t("update.done"));
     refreshState();
     checkUpdates();
+    refreshSysCheck();
   } else {
     $("log-head").className = "log-head err";
     setI18n($("log-status"), "update.failed");
@@ -285,6 +429,49 @@ function updateDone(p) {
     refreshState();
   }
   renderRunState();
+}
+
+/* ---------- notes (options.ini migration) ---------- */
+
+function makeNote(kind, key, params, onClose) {
+  const n = document.createElement("div");
+  n.className = `note ${kind}`;
+  const icon = document.createElement("span");
+  icon.className = "note-icon";
+  icon.textContent = kind === "err" ? "!" : "i";
+  const text = document.createElement("span");
+  text.className = "note-text";
+  setI18n(text, key, params);
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "icon-btn";
+  close.textContent = "✕";
+  close.dataset.i18nTitle = "log.close";
+  close.dataset.i18nAriaLabel = "log.close";
+  close.title = t("log.close");
+  close.setAttribute("aria-label", t("log.close"));
+  close.addEventListener("click", () => {
+    n.remove();
+    if (onClose) onClose();
+  });
+  n.append(icon, text, close);
+  return n;
+}
+
+function renderNotes() {
+  const box = $("notes");
+  const err = app.migrationError;
+  const errNote = box.querySelector(".note.err");
+  if (errNote && errNote.dataset.text !== err) errNote.remove();
+  if (err && err !== app.migrationErrorDismissed && !box.querySelector(".note.err")) {
+    const n = makeNote("err", "migrate.failed", { e: err }, () => (app.migrationErrorDismissed = err));
+    n.dataset.text = err;
+    box.prepend(n);
+  }
+  if (app.migrated.length && !app.migrationNoteShown) {
+    app.migrationNoteShown = true;
+    box.append(makeNote("info", "migrate.done", { keys: app.migrated.join(", ") }));
+  }
 }
 
 /* ---------- settings ---------- */
@@ -376,8 +563,8 @@ function makeControl(s, id) {
   return ctl;
 }
 
-// Label and help of a field in the current language: start options by key from i18n.js, the
-// quick game settings by their label key, other game settings as settings.ini has them.
+// Label and help of a field in the current language: start options by key from i18n.js, game
+// settings with an own label by that key, other game settings as settings.ini has them.
 function fieldText(id) {
   const s = app.settings.get(id);
   if (id.startsWith("s|")) return { label: t(`opt.${s.key}`), help: t(`opt.${s.key}.help`) };
@@ -396,7 +583,7 @@ function labelField(id) {
   f.dataset.search = `${label} ${s.title} ${s.key} ${help}`.toLowerCase();
 }
 
-// labelKey: text key of the label (quick game settings), else null.
+// labelKey: text key of the label (game settings with an own label), else null.
 function makeField(s, id, labelKey, showHelp) {
   app.orig.set(id, s.value);
   app.cur.set(id, s.value);
@@ -451,17 +638,22 @@ function changedIds() {
   return [...app.cur.keys()].filter((id) => app.cur.get(id) !== app.orig.get(id));
 }
 
+// The floating save bar: shown while edits are pending.
 function updateSaveState() {
   const changed = changedIds().length > 0;
-  const btn = $("save");
   const hint = $("save-hint");
   let key = "";
   if (app.running && changed) key = "settings.running";
   else if (app.bad.size) key = "settings.invalid";
-  else if (app.running) key = "settings.locked";
   if (key) setI18n(hint, key);
   else setRaw(hint, "");
-  btn.disabled = !changed || app.running || app.bad.size > 0 || app.saving;
+  $("savebar").classList.toggle("show", changed || app.bad.size > 0);
+  $("save").disabled = !changed || app.running || app.bad.size > 0 || app.saving;
+  $("discard").disabled = app.saving;
+}
+
+function gameSetting(key) {
+  return app.game.find((g) => g.section === PICTURE && g.key === key);
 }
 
 function renderSettings() {
@@ -471,18 +663,38 @@ function renderSettings() {
   app.fields.clear();
   app.settings.clear();
   app.labelKeys.clear();
+  const placed = new Set(); // ids shown in a card, left out of the drawer
+
+  const display = $("display-grid");
+  display.replaceChildren();
+  let gameMissing = false;
+  for (const [kind, key] of DISPLAY_FIELDS) {
+    if (kind === "s") {
+      const s = startSetting(key);
+      if (s) display.append(makeField(s, startId(s), null, false));
+    } else {
+      const s = gameSetting(key);
+      if (!s) {
+        gameMissing = true;
+        continue;
+      }
+      placed.add(gameId(s));
+      display.append(makeField(s, gameId(s), GAME_LABELS[key], false));
+    }
+  }
+  $("display-later").classList.toggle("hidden", !gameMissing || app.gameAvailable || !app.loaded);
 
   const quick = $("quick");
   quick.replaceChildren();
-  for (const s of app.start) {
-    if (!START_HIDDEN.has(s.key)) quick.append(makeField(s, startId(s), null, false));
-  }
-  const quickKeys = new Set();
   for (const [key, labelKey] of QUICK_GAME) {
-    const s = app.game.find((g) => g.section === QUICK_SECTION && g.key === key);
+    const s = gameSetting(key);
     if (!s) continue;
-    quickKeys.add(gameId(s));
+    placed.add(gameId(s));
     quick.append(makeField(s, gameId(s), labelKey, false));
+  }
+  const shown = new Set([...HERO_KEYS, ...DISPLAY_FIELDS.filter(([k]) => k === "s").map(([, key]) => key)]);
+  for (const s of app.start) {
+    if (QUICK_START.includes(s.key) || !shown.has(s.key)) quick.append(makeField(s, startId(s), null, false));
   }
   applyHdrVisibility();
 
@@ -490,7 +702,7 @@ function renderSettings() {
   groups.replaceChildren();
   const bySection = new Map();
   for (const s of app.game) {
-    if (quickKeys.has(gameId(s))) continue;
+    if (placed.has(gameId(s))) continue;
     if (!bySection.has(s.section)) bySection.set(s.section, []);
     bySection.get(s.section).push(s);
   }
@@ -508,12 +720,12 @@ function renderSettings() {
   }
   if (!bySection.size) {
     const e = document.createElement("div");
-    e.className = "empty";
+    e.className = app.gameAvailable ? "empty" : "later";
     setI18n(e, app.gameAvailable ? "settings.none" : "settings.unavailable");
     groups.append(e);
   }
   applySearch();
-  updateSaveState();
+  renderRunState();
 }
 
 function applySearch() {
@@ -535,14 +747,19 @@ async function loadSettings() {
     app.start = all.start;
     app.game = all.game;
     app.gameAvailable = all.game_available;
+    app.migrated = all.migrated || [];
+    app.migrationError = all.migration_error || null;
+    app.loaded = true;
     $("settings-error").classList.add("hidden");
   } catch (e) {
     app.start = [];
     app.game = [];
     app.gameAvailable = true;
+    app.loaded = false;
     setI18n($("settings-error"), "settings.load_failed", { e: errText(e) });
     $("settings-error").classList.remove("hidden");
   }
+  renderNotes();
   renderSettings();
 }
 
@@ -565,7 +782,7 @@ async function save() {
     toast(errText(e), true);
   } finally {
     app.saving = false;
-    updateSaveState();
+    renderRunState();
   }
 }
 
@@ -594,6 +811,7 @@ async function saveDir() {
     toast(t("dir.saved"));
     loadSettings();
     checkUpdates();
+    refreshSysCheck();
   } catch (e) {
     toast(errText(e), true);
   }
@@ -604,11 +822,14 @@ async function saveDir() {
 // Switches all text to `code` at once; fields are re-labelled, so edits stay.
 function setLang(code, store) {
   setCurrentLang(code);
-  $("lang").value = currentLang;
   applyI18n();
+  renderLangButton();
   for (const id of app.fields.keys()) labelField(id);
   applySearch();
   renderRunState();
+  renderSysCheck();
+  renderCrash();
+  if (recOpen()) renderRecDialog();
   if (store) invoke("set_lang", { lang: currentLang }).catch((e) => toast(errText(e), true));
 }
 
@@ -636,14 +857,19 @@ async function initLang() {
 
 /* ---------- start ---------- */
 
-async function init() {
-  const sel = $("lang");
-  for (const [code, name] of LANGS) {
-    const o = document.createElement("option");
-    o.value = code;
-    o.textContent = name;
-    sel.append(o);
+async function loadHardware() {
+  try {
+    app.hw = await invoke("hardware_info");
+  } catch (e) {
+    console.error(e);
+    app.hw = null;
   }
+  renderRunState();
+  renderSysCheck();
+}
+
+async function init() {
+  initLangPicker((code) => setLang(code, true));
   setLang(pickLang(navigator.language), false);
   if (!tauri || !tauri.core) {
     const div = document.createElement("div");
@@ -652,19 +878,41 @@ async function init() {
     document.body.prepend(div);
     return;
   }
-  sel.addEventListener("change", () => setLang(sel.value, true));
-  document.querySelectorAll(".segmented button").forEach((b) =>
-    b.addEventListener("click", () => setSeries(b.dataset.series, true)),
-  );
+  initRecommend();
+  initCrash();
+  initSysCheck();
+
+  const consoleSeg = $("console-seg");
+  const pickConsole = (b) => saveNow({ console: b.dataset.console });
+  consoleSeg.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => pickConsole(b)));
+  segmentedKeys(consoleSeg, pickConsole);
+  const inputSeg = $("input-seg");
+  const pickMode = (b) => saveNow(INPUT_MODES[b.dataset.mode]);
+  inputSeg.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => pickMode(b)));
+  segmentedKeys(inputSeg, pickMode);
+  $("intro").addEventListener("change", (e) => saveNow({ intro: e.target.checked ? "on" : "off" }));
+  $("console-info").addEventListener("click", () => togglePopover());
+  document.addEventListener("mousedown", (e) => {
+    if (!e.target.closest(".info-wrap")) togglePopover(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("console-pop").classList.contains("hidden")) {
+      togglePopover(false);
+      $("console-info").focus();
+    }
+  });
+
   $("play").addEventListener("click", play);
   $("update-btn").addEventListener("click", startUpdate);
   $("banner-toggle").addEventListener("click", toggleCommits);
   $("log-close").addEventListener("click", () => $("log-wrap").classList.add("hidden"));
   $("save").addEventListener("click", save);
+  $("discard").addEventListener("click", renderSettings);
   $("search").addEventListener("input", applySearch);
   $("drawer-toggle").addEventListener("click", () => {
     const open = $("drawer").classList.toggle("hidden") === false;
     $("drawer-arrow").classList.toggle("open", open);
+    $("drawer-toggle").setAttribute("aria-expanded", String(open));
     if (open) $("search").focus();
   });
   $("dir-edit").addEventListener("click", () => editDir(true));
@@ -683,6 +931,8 @@ async function init() {
   await initLang();
   refreshState().then(() => editDir(false));
   loadSettings();
+  loadHardware();
+  refreshSysCheck();
   checkUpdates();
   setInterval(refreshState, 2000);
 }

@@ -13,9 +13,27 @@
         <span class="logo">larp</span>
         <span class="sub">Launcher</span>
       </div>
-      <div class="build" data-i18n-title="build.title">
-        <span class="muted" data-i18n="build.label"></span>
-        <span id="build">…</span>
+      <div class="top-right">
+        <button id="crash-link" class="pill crash-pill hidden" type="button">
+          <span class="pill-dot"></span><span data-i18n="crash.last"></span>
+        </button>
+        <div class="pill build" data-i18n-title="build.title">
+          <span class="muted" data-i18n="build.label"></span>
+          <span id="build">…</span>
+        </div>
+        <button id="rec-btn" class="btn ghost rec-btn" type="button" data-i18n-aria-label="rec.button">
+          <svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5l1.9 4.6 4.6 1.9-4.6 1.9L10 14.5l-1.9-4.6L3.5 8l4.6-1.9zM16 13l.9 2.1L19 16l-2.1.9L16 19l-.9-2.1L13 16l2.1-.9z" fill="currentColor"/></svg>
+          <span data-i18n="rec.button"></span>
+        </button>
+        <div id="lang-picker" class="lang-picker">
+          <button id="lang-btn" class="lang-btn" type="button" aria-haspopup="menu" aria-expanded="false"
+            aria-controls="lang-menu" data-i18n-title="lang.label" data-i18n-aria-label="lang.label">
+            <span id="lang-flag" class="flag"></span>
+            <span id="lang-code" class="lang-code">EN</span>
+            <svg class="caret" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          </button>
+          <ul id="lang-menu" class="lang-menu hidden" role="menu" data-i18n-aria-label="lang.label"></ul>
+        </div>
       </div>
     </header>
 
@@ -38,34 +56,126 @@
       </div>
     </section>
 
-    <section class="card hero">
-      <div class="hero-left">
-        <div class="label" data-i18n="console.label"></div>
-        <div class="segmented" role="radiogroup" data-i18n-aria-label="console.label">
-          <button type="button" data-series="x" role="radio">Series X</button>
-          <button type="button" data-series="s" role="radio">Series S</button>
+    <div id="notes" class="notes"></div>
+
+    <section id="crash-panel" class="card crash hidden" aria-live="polite">
+      <div class="crash-head">
+        <span class="crash-icon" aria-hidden="true">!</span>
+        <div class="crash-titles">
+          <h2 data-i18n="crash.title"></h2>
+          <div id="crash-sub" class="muted small"></div>
         </div>
-        <div id="run-status" class="run-status"></div>
+        <span class="spacer"></span>
+        <button id="crash-close" class="icon-btn" type="button" data-i18n-title="crash.close" data-i18n-aria-label="crash.close">✕</button>
       </div>
-      <button id="play" class="play" type="button" data-i18n="play.button"></button>
+      <div id="crash-cause" class="cause hidden">
+        <div class="cause-label" data-i18n="crash.cause"></div>
+        <div id="crash-cause-title" class="cause-title"></div>
+        <div id="crash-cause-fix" class="cause-fix"></div>
+      </div>
+      <div id="crash-msg" class="crash-msg hidden"></div>
+      <div id="crash-help" class="crash-help">
+        <label for="crash-prompt" class="field-label" data-i18n="crash.prompt_label"></label>
+        <textarea id="crash-prompt" class="prompt-box" readonly spellcheck="false"></textarea>
+        <div class="crash-actions">
+          <button id="crash-copy" class="btn primary" type="button" data-i18n="crash.copy"></button>
+          <span class="muted small" data-i18n="crash.hint"></span>
+          <span class="spacer"></span>
+          <label for="crash-site" class="muted small" data-i18n="crash.site"></label>
+          <select id="crash-site" class="site-select">
+            <option value="claude">Claude</option>
+            <option value="chatgpt">ChatGPT</option>
+            <option value="gemini">Gemini</option>
+          </select>
+          <button id="crash-open" class="btn" type="button" data-i18n="crash.open"></button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card hero">
+      <div class="hero-main">
+        <div class="block">
+          <div class="label-row">
+            <span class="label" data-i18n="console.label"></span>
+            <div class="info-wrap">
+              <button id="console-info" class="info-btn" type="button" aria-expanded="false" aria-controls="console-pop"
+                data-i18n-title="console.info" data-i18n-aria-label="console.info">i</button>
+              <div id="console-pop" class="popover hidden" role="dialog">
+                <p><b>Series X</b> <span data-i18n="console.x_help"></span></p>
+                <p><b>Series S</b> <span data-i18n="console.s_help"></span></p>
+              </div>
+            </div>
+          </div>
+          <div id="console-seg" class="segmented" role="radiogroup" data-i18n-aria-label="console.label">
+            <button type="button" role="radio" data-console="series-x">Series X<span class="badge hidden" data-i18n="console.recommended"></span></button>
+            <button type="button" role="radio" data-console="series-s">Series S<span class="badge hidden" data-i18n="console.recommended"></span></button>
+          </div>
+          <div id="console-warn" class="soft-warn hidden"></div>
+        </div>
+
+        <div class="block">
+          <div class="label-row"><span class="label" data-i18n="input.label"></span></div>
+          <div id="input-seg" class="segmented wide" role="radiogroup" data-i18n-aria-label="input.label">
+            <button type="button" role="radio" data-mode="auto" data-i18n="input.auto"></button>
+            <button type="button" role="radio" data-mode="xbox" data-i18n="input.xbox"></button>
+            <button type="button" role="radio" data-mode="playstation" data-i18n="input.playstation"></button>
+            <button type="button" role="radio" data-mode="mnk" data-i18n="input.mnk"></button>
+          </div>
+          <div id="input-detail" class="detail"></div>
+        </div>
+
+        <label class="check" data-i18n-title="opt.intro.help">
+          <input id="intro" type="checkbox">
+          <span class="box" aria-hidden="true"></span>
+          <span data-i18n="opt.intro"></span>
+        </label>
+      </div>
+
+      <div class="hero-play">
+        <button id="play" class="play" type="button" data-i18n="play.button"></button>
+        <div id="run-status" class="run-status"></div>
+        <div id="first-start" class="first-start hidden" data-i18n="sys.shader_note"></div>
+      </div>
+    </section>
+
+    <!-- Task 8: the key-mapping editor (shown for Automatisch and Maus & Tastatur). -->
+    <section id="controls-card" class="card hidden"></section>
+
+    <div id="settings-error" class="error hidden"></div>
+
+    <section class="card">
+      <div class="card-head">
+        <h2 data-i18n="display.heading"></h2>
+      </div>
+      <div id="display-grid" class="grid"></div>
+      <div id="display-later" class="later hidden" data-i18n="display.game_later"></div>
     </section>
 
     <section class="card">
       <div class="card-head">
-        <h2 data-i18n="settings.heading"></h2>
-        <span class="spacer"></span>
-        <span id="save-hint" class="hint"></span>
-        <button id="save" class="btn primary" type="button" data-i18n="settings.save" disabled></button>
+        <h2 data-i18n="graphics.heading"></h2>
       </div>
-      <div id="settings-error" class="error hidden"></div>
       <div id="quick" class="grid"></div>
-
-      <button id="drawer-toggle" class="drawer-toggle" type="button">
+      <button id="drawer-toggle" class="drawer-toggle" type="button" aria-expanded="false">
         <span data-i18n="settings.all"></span><span id="drawer-arrow" class="arrow">▸</span>
       </button>
       <div id="drawer" class="drawer hidden">
         <input id="search" class="search" type="search" data-i18n-placeholder="settings.search" autocomplete="off">
         <div id="groups"></div>
+      </div>
+    </section>
+
+    <section id="syscheck" class="card syscheck">
+      <button id="sys-toggle" class="sys-head" type="button" aria-expanded="false" aria-controls="sys-body">
+        <span id="sys-mark" class="mark busy" aria-hidden="true"></span>
+        <h2 data-i18n="sys.heading"></h2>
+        <span id="sys-summary" class="muted small" data-i18n="sys.loading"></span>
+        <span class="spacer"></span>
+        <span id="sys-arrow" class="arrow">▸</span>
+      </button>
+      <div id="sys-body" class="sys-body hidden">
+        <ul id="sys-rows" class="sys-rows"></ul>
+        <div class="sys-note" data-i18n="sys.shader_note"></div>
       </div>
     </section>
 
@@ -76,12 +186,47 @@
       <button id="dir-edit" class="link" type="button" data-i18n="dir.edit"></button>
       <button id="dir-save" class="link hidden" type="button" data-i18n="dir.apply"></button>
       <button id="dir-cancel" class="link hidden" type="button" data-i18n="dir.cancel"></button>
-      <select id="lang" class="lang-select" data-i18n-title="lang.label" data-i18n-aria-label="lang.label"></select>
     </footer>
+  </div>
+
+  <div id="savebar" class="savebar" aria-live="polite">
+    <span class="savebar-dot"></span>
+    <span data-i18n="settings.unsaved"></span>
+    <span id="save-hint" class="hint"></span>
+    <span class="spacer"></span>
+    <button id="discard" class="btn ghost" type="button" data-i18n="settings.discard"></button>
+    <button id="save" class="btn primary" type="button" data-i18n="settings.save" disabled></button>
+  </div>
+
+  <div id="rec-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="rec-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <svg class="ico accent" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5l1.9 4.6 4.6 1.9-4.6 1.9L10 14.5l-1.9-4.6L3.5 8l4.6-1.9zM16 13l.9 2.1L19 16l-2.1.9L16 19l-.9-2.1L13 16l2.1-.9z" fill="currentColor"/></svg>
+        <h2 id="rec-title" data-i18n="rec.title"></h2>
+        <span class="spacer"></span>
+        <button id="rec-x" class="icon-btn" type="button" data-i18n-title="rec.cancel" data-i18n-aria-label="rec.cancel">✕</button>
+      </div>
+      <div id="rec-intro" class="muted small"></div>
+      <ul id="rec-list" class="rec-list"></ul>
+      <div id="rec-empty" class="rec-empty hidden">
+        <span class="ok-ring" aria-hidden="true">✓</span>
+        <span data-i18n="rec.none"></span>
+      </div>
+      <div id="rec-notes" class="rec-notes"></div>
+      <div class="modal-actions">
+        <button id="rec-cancel" class="btn ghost" type="button" data-i18n="rec.cancel"></button>
+        <button id="rec-apply" class="btn primary" type="button" data-i18n="rec.apply"></button>
+      </div>
+    </div>
   </div>
 
   <div id="toast" class="toast"></div>
   <script src="i18n.js"></script>
+  <script src="flags.js"></script>
+  <script src="langpicker.js"></script>
+  <script src="recommend.js"></script>
+  <script src="crash.js"></script>
+  <script src="syscheck.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
