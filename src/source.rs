@@ -167,7 +167,6 @@ pub fn github_owner_repo(url: &str) -> Option<(String, String)> {
 }
 
 /// `<base>\<first 12 hex of sha256(normalized repo url, lowercased)>`.
-#[allow(dead_code)] // used from Task 4
 pub fn managed_build_dir_in(base: &Path, repo: &str) -> PathBuf {
     let normalized = match split_https(repo) {
         Ok((host, path)) => format!("https://{host}/{path}"),
@@ -179,7 +178,6 @@ pub fn managed_build_dir_in(base: &Path, repo: &str) -> PathBuf {
 }
 
 /// The launcher-managed clone of `repo`: `%LOCALAPPDATA%\larp-launcher\build\<hash>`.
-#[allow(dead_code)] // used from Task 4
 pub fn managed_build_dir(repo: &str) -> PathBuf {
     let local = std::env::var_os("LOCALAPPDATA")
         .filter(|v| !v.is_empty())
@@ -294,13 +292,12 @@ pub fn format_build_local(b: &LocalBuild, built_at: &str) -> String {
 }
 
 /// How the launcher talks to git. Task 4 (the build) reuses this.
-#[allow(dead_code)] // used from Task 4
 pub trait Git {
     /// Runs `git <args>` in `dir`; the trimmed stdout, or the error text.
     fn run(&self, dir: &Path, args: &[&str]) -> Result<String, String>;
 }
 
-#[allow(dead_code)] // used from Task 4
+#[allow(dead_code)] // used from Task 5
 pub struct SystemGit;
 
 impl Git for SystemGit {

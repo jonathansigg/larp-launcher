@@ -1,0 +1,617 @@
+//! Branch mode: builds larp from a git branch on this PC. Fetches the branch onto a detached
+//! HEAD (the user's branches are never moved), merges the extra branches that apply cleanly,
+//! runs `cargo build --release -p larp` and copies the result into the larp folder with a
+//! backup in `bin\previous\`.
+
+use crate::i18n::{tr, trf};
+use crate::install;
+use crate::source::{format_build_local, managed_build_dir, validate_repo, Extra, Git, LocalBuild, Mode, Source};
+use serde::Serialize;
+use std::collections::HashSet;
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+#[cfg(test)]
+pub(crate) mod hooks {
+    use std::cell::Cell;
+    thread_local! {
+        /// Accept absolute local paths as repos (tests use a bare repo on disk).
+        pub static LOCAL_REPOS: Cell<bool> = const { Cell::new(false) };
+        /// Fail the copy step after the shaders were mirrored, before BUILD-LOCAL.txt.
+        pub static FAIL_COPY: Cell<bool> = const { Cell::new(false) };
+    }
+}
+
+// ---------------------------------------------------------------- prerequisites
+
+/// Whether the tools a branch build needs are installed.
+#[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)] // used from Task 5
+pub struct Prereqs {
+    pub git: bool,
+    pub cargo: bool,
+    pub msvc: bool,
+}
+
+#[allow(dead_code)] // used from Task 5
+static PREREQS: OnceLock<Mutex<Option<Prereqs>>> = OnceLock::new();
+
+/// Checks git, cargo and the MSVC C++ tools once per process; `refresh` checks again.
+#[allow(dead_code)] // used from Task 5
+pub fn check_prereqs(refresh: bool) -> Prereqs {
+    let cell = PREREQS.get_or_init(|| Mutex::new(None));
+    let mut cached = cell.lock().unwrap_or_else(|e| e.into_inner());
+    if refresh {
+        *cached = None;
+    }
+    *cached.get_or_insert_with(|| Prereqs {
+        git: runs_ok("git", &["--version"]),
+        cargo: runs_ok("cargo", &["--version"]),
+        msvc: msvc_present(),
+    })
+}
+
+#[allow(dead_code)] // used from Task 5
+fn runs_ok(program: &str, args: &[&str]) -> bool {
+    crate::procs::command(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// vswhere names an installation with the x86/x64 C++ tools.
+#[allow(dead_code)] // used from Task 5
+fn msvc_present() -> bool {
+    let Some(pf) = std::env::var_os("ProgramFiles(x86)").filter(|v| !v.is_empty()) else { return false };
+    let vswhere = PathBuf::from(pf).join("Microsoft Visual Studio").join("Installer").join("vswhere.exe");
+    crate::procs::command(&vswhere.to_string_lossy())
+        .args([
+            "-latest",
+            "-products",
+            "*",
+            "-requires",
+            "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+            "-property",
+            "installationPath",
+        ])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .is_ok_and(|o| o.status.success() && !String::from_utf8_lossy(&o.stdout).trim().is_empty())
+}
+
+// ---------------------------------------------------------------- checks
+
+/// The repo URL as git gets it: validated for Branch mode and normalized.
+fn checked_repo(lang: &str, url: &str) -> Result<String, String> {
+    #[cfg(test)]
+    if hooks::LOCAL_REPOS.with(|c| c.get()) && Path::new(url.trim()).is_absolute() {
+        return Ok(url.trim().to_string());
+    }
+    validate_repo(lang, url, Mode::Branch)
+}
+
+/// A branch name git can only read as a branch (after `git check-ref-format`): not empty, no
+/// leading `-` or `/`, no whitespace, control characters, `..`, `//`, `@{`, or any of
+/// `: ~ ^ \ ? * [`, and no trailing `/`, `.` or `.lock`.
+pub fn branch_ok(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('-')
+        && !name.starts_with('/')
+        && !name.ends_with('/')
+        && !name.ends_with('.')
+        && !name.ends_with(".lock")
+        && name != "@"
+        && !name.contains("..")
+        && !name.contains("//")
+        && !name.contains("@{")
+        && !name.chars().any(|c| c.is_whitespace() || c.is_control() || ":~^\\?*[".contains(c))
+        && name.split('/').all(|p| !p.starts_with('.'))
+}
+
+fn checked_branch(lang: &str, name: &str) -> Result<(), String> {
+    if branch_ok(name) {
+        Ok(())
+    } else {
+        Err(trf(lang, "err.branch_invalid", &[("branch", name)]))
+    }
+}
+
+/// A full commit id (SHA-1 or SHA-256).
+fn is_sha(s: &str) -> bool {
+    (s.len() == 40 || s.len() == 64) && s.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+// ---------------------------------------------------------------- remote branches
+
+/// `(branch, sha)` of every `refs/heads/` line of `git ls-remote` output.
+pub fn parse_ls_remote(out: &str) -> Vec<(String, String)> {
+    out.lines()
+        .filter_map(|l| {
+            let (sha, name) = l.trim().split_once(char::is_whitespace)?;
+            let branch = name.trim().strip_prefix("refs/heads/")?;
+            (!branch.is_empty() && !branch.ends_with("^{}") && is_sha(sha))
+                .then(|| (branch.to_string(), sha.to_string()))
+        })
+        .collect()
+}
+
+/// The branches of `repo`, `main` first, then by name.
+#[allow(dead_code)] // used from Task 5
+pub fn list_branches(lang: &str, git: &dyn Git, repo: &str) -> Result<Vec<String>, String> {
+    let repo = checked_repo(lang, repo)?;
+    let out = git
+        .run(&std::env::temp_dir(), &["ls-remote", "--heads", "--", &repo])
+        .map_err(|e| git_err(lang, "ls-remote", &e))?;
+    let mut names: Vec<String> = parse_ls_remote(&out).into_iter().map(|(b, _)| b).collect();
+    names.sort_by_key(|b| (b != "main", b.to_lowercase(), b.clone()));
+    names.dedup();
+    Ok(names)
+}
+
+/// The tip of `branch` in `repo`, or None when the branch does not exist.
+#[allow(dead_code)] // used from Task 5
+pub fn remote_tip(lang: &str, git: &dyn Git, repo: &str, branch: &str) -> Result<Option<String>, String> {
+    let repo = checked_repo(lang, repo)?;
+    checked_branch(lang, branch)?;
+    let out = git
+        .run(&std::env::temp_dir(), &["ls-remote", "--heads", "--", &repo, &format!("refs/heads/{branch}")])
+        .map_err(|e| git_err(lang, "ls-remote", &e))?;
+    Ok(parse_ls_remote(&out).into_iter().find(|(b, _)| b == branch).map(|(_, sha)| sha))
+}
+
+fn git_err(lang: &str, step: &str, e: &str) -> String {
+    trf(lang, "err.build_git", &[("step", step), ("e", e)])
+}
+
+// ---------------------------------------------------------------- prepare
+
+/// What to build and where.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuildPlan {
+    pub dir: PathBuf,
+    /// The launcher-managed clone, which `prepare` creates when it is missing.
+    pub managed: bool,
+    pub repo: String,
+    pub branch: String,
+    pub extras: Vec<Extra>,
+}
+
+#[allow(dead_code)] // used from Task 5
+pub fn plan(src: &Source) -> BuildPlan {
+    let (dir, managed) = match src.build_dir.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+        Some(d) => (PathBuf::from(d), false),
+        None => (managed_build_dir(&src.repo), true),
+    };
+    BuildPlan { dir, managed, repo: src.repo.clone(), branch: src.branch.clone(), extras: src.extras.clone() }
+}
+
+fn is_empty_dir(dir: &Path) -> bool {
+    fs::read_dir(dir).is_ok_and(|mut d| d.next().is_none())
+}
+
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase(),
+        _ => false,
+    }
+}
+
+/// Gets the build folder to the commit to build, without touching any branch:
+/// 1. checks every repo URL and branch name before git sees them;
+/// 2. clones the managed folder when it is missing; a picked folder must be the top of a work
+///    tree;
+/// 3. refuses a folder with changes or untracked files, or with a merge, rebase, cherry-pick or
+///    bisect in progress, before any command that changes files or HEAD;
+/// 4. fetches the branch to FETCH_HEAD and checks its tip out on a detached HEAD;
+/// 5. merges each extra branch that is not included yet; a merge that fails is aborted with a
+///    warning and the build goes on without it.
+///
+/// The LocalBuild names the commit, the base tip and the extras actually merged.
+#[allow(dead_code)] // used from Task 5
+pub fn prepare(lang: &str, git: &dyn Git, plan: &BuildPlan, on_line: &dyn Fn(&str)) -> Result<LocalBuild, String> {
+    let repo = checked_repo(lang, &plan.repo)?;
+    checked_branch(lang, &plan.branch)?;
+    let mut extras = Vec::new();
+    for x in &plan.extras {
+        let r = checked_repo(lang, &x.repo)?;
+        checked_branch(lang, &x.branch)?;
+        extras.push((r, x.branch.clone()));
+    }
+    let dir = plan.dir.as_path();
+    let shown = dir.display().to_string();
+    let run = |step: &str, args: &[&str]| git.run(dir, args).map_err(|e| git_err(lang, step, &e));
+
+    if plan.managed && (!dir.exists() || is_empty_dir(dir)) {
+        clone_managed(lang, git, &repo, dir, on_line)?;
+    }
+    let not_repo = || trf(lang, "err.build_not_repo", &[("dir", &shown)]);
+    if !dir.is_dir() || git.run(dir, &["rev-parse", "--is-inside-work-tree"]).ok().as_deref() != Some("true") {
+        return Err(not_repo());
+    }
+    let top = git.run(dir, &["rev-parse", "--show-toplevel"]).map_err(|_| not_repo())?;
+    if !same_dir(Path::new(&top), dir) {
+        return Err(not_repo());
+    }
+    ensure_clean(lang, git, dir)?;
+    let busy = git
+        .run(dir, &[
+            "rev-parse",
+            "--git-path", "rebase-merge",
+            "--git-path", "rebase-apply",
+            "--git-path", "MERGE_HEAD",
+            "--git-path", "CHERRY_PICK_HEAD",
+            "--git-path", "REVERT_HEAD",
+            "--git-path", "BISECT_LOG",
+        ])
+        .map_err(|e| git_err(lang, "rev-parse", &e))?;
+    if busy.lines().map(str::trim).filter(|l| !l.is_empty()).any(|l| dir.join(l).exists()) {
+        return Err(trf(lang, "err.build_busy", &[("dir", &shown)]));
+    }
+
+    // from here on files and HEAD change
+    on_line(&trf(lang, "msg.build_fetch", &[("branch", &plan.branch)]));
+    let base = fetch_tip(git, dir, &repo, &plan.branch).map_err(|e| git_err(lang, "fetch", &e))?;
+    run("checkout", &["checkout", "--quiet", "--detach", &base, "--"])?;
+
+    let mut merged = Vec::new();
+    for (xrepo, xbranch) in extras {
+        let tip = match fetch_tip(git, dir, &xrepo, &xbranch) {
+            Ok(t) => t,
+            Err(e) => {
+                on_line(&trf(lang, "msg.build_extra_fetch_failed", &[("branch", &xbranch), ("e", &e)]));
+                continue;
+            }
+        };
+        if git.run(dir, &["merge-base", "--is-ancestor", &tip, "HEAD"]).is_ok() {
+            on_line(&trf(lang, "msg.build_extra_included", &[("branch", &xbranch)]));
+            continue;
+        }
+        let before = run("rev-parse", &["rev-parse", "--verify", "HEAD"])?;
+        let msg = format!("Merge branch '{xbranch}' of {xrepo}");
+        let r = git.run(dir, &[
+            "-c", "user.name=larp-launcher",
+            "-c", "user.email=larp-launcher@localhost",
+            "merge", "--no-edit", "--quiet", "--ff", "-m", &msg, "--", &tip,
+        ]);
+        match r {
+            Ok(_) => {
+                on_line(&trf(lang, "msg.build_extra_merged", &[("branch", &xbranch)]));
+                merged.push((xrepo, xbranch, tip));
+            }
+            Err(_) => {
+                let _ = git.run(dir, &["merge", "--abort"]);
+                let head = git.run(dir, &["rev-parse", "--verify", "HEAD"]).unwrap_or_default();
+                let status = git.run(dir, &status_args());
+                match status {
+                    Ok(s) if s.is_empty() && head == before => {}
+                    Ok(s) => return Err(trf(lang, "err.merge_abort", &[("branch", &xbranch), ("e", &first_lines(&s))])),
+                    Err(e) => return Err(trf(lang, "err.merge_abort", &[("branch", &xbranch), ("e", &e)])),
+                }
+                on_line(&trf(lang, "msg.build_extra_conflict", &[("branch", &xbranch)]));
+            }
+        }
+    }
+
+    let commit = run("rev-parse", &["rev-parse", "--verify", "HEAD"])?;
+    let short = run("rev-parse", &["rev-parse", "--short", "HEAD"])?;
+    let subject = run("log", &["log", "-1", "--format=%s", "HEAD"])?;
+    on_line(&trf(lang, "msg.build_head", &[("commit", format!("{short} {subject}").trim())]));
+    Ok(LocalBuild {
+        short,
+        subject,
+        commit: Some(commit),
+        repo: Some(repo),
+        branch: Some(plan.branch.clone()),
+        base: Some(base),
+        extras: merged,
+    })
+}
+
+fn status_args() -> [&'static str; 4] {
+    ["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"]
+}
+
+fn first_lines(s: &str) -> String {
+    let lines: Vec<&str> = s.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let mut out = lines.iter().take(5).copied().collect::<Vec<_>>().join(", ");
+    if lines.len() > 5 {
+        out.push_str(", …");
+    }
+    out
+}
+
+/// Refuses a work tree with changes, staged files or untracked files.
+fn ensure_clean(lang: &str, git: &dyn Git, dir: &Path) -> Result<(), String> {
+    let st = git.run(dir, &status_args()).map_err(|e| git_err(lang, "status", &e))?;
+    if st.trim().is_empty() {
+        Ok(())
+    } else {
+        Err(trf(lang, "err.build_dirty", &[("dir", &dir.display().to_string()), ("files", &first_lines(&st))]))
+    }
+}
+
+/// Fetches `refs/heads/<branch>` of `repo` into FETCH_HEAD only and returns its commit.
+fn fetch_tip(git: &dyn Git, dir: &Path, repo: &str, branch: &str) -> Result<String, String> {
+    git.run(dir, &["fetch", "--quiet", "--no-tags", "--", repo, &format!("refs/heads/{branch}")])?;
+    let tip = git.run(dir, &["rev-parse", "--verify", "FETCH_HEAD^{commit}"])?;
+    if is_sha(&tip) {
+        Ok(tip)
+    } else {
+        Err(format!("unexpected commit id {tip}"))
+    }
+}
+
+/// Clones `repo` into the missing (or empty) managed folder and checks out its default branch
+/// on a detached HEAD. On a failure the folder is removed again: it held nothing before.
+fn clone_managed(lang: &str, git: &dyn Git, repo: &str, dir: &Path, on_line: &dyn Fn(&str)) -> Result<(), String> {
+    let parent = dir.parent().ok_or_else(|| trf(lang, "err.build_not_repo", &[("dir", &dir.display().to_string())]))?;
+    fs::create_dir_all(parent)
+        .map_err(|e| trf(lang, "err.write_file", &[("file", &parent.display().to_string()), ("e", &e.to_string())]))?;
+    on_line(&trf(lang, "msg.build_clone", &[("repo", repo)]));
+    let target = dir.to_string_lossy().into_owned();
+    let r = git
+        .run(parent, &["clone", "--quiet", "--no-checkout", "--", repo, &target])
+        .map_err(|e| git_err(lang, "clone", &e))
+        .and_then(|_| git.run(dir, &["checkout", "--quiet", "--detach"]).map(|_| ()).map_err(|e| git_err(lang, "checkout", &e)));
+    if r.is_err() {
+        let _ = fs::remove_dir_all(dir);
+    }
+    r
+}
+
+// ---------------------------------------------------------------- cargo
+
+/// How a streamed child process ended, when not with success.
+#[derive(Debug, PartialEq, Eq)]
+enum RunEnd {
+    Spawn(String),
+    Code(Option<i32>),
+    Cancelled,
+}
+
+/// Runs `cargo build --release -p larp` in `dir`, handing every output line to `on_line`.
+/// Setting `cancel` kills cargo and everything it started; that run is an error.
+#[allow(dead_code)] // used from Task 5
+pub fn cargo_build(lang: &str, dir: &Path, on_line: &dyn Fn(&str), cancel: &AtomicBool) -> Result<(), String> {
+    on_line(tr(lang, "msg.build_cargo"));
+    let mut cmd = crate::procs::command("cargo");
+    cmd.args(["build", "--release", "-p", "larp"]).current_dir(dir);
+    run_streamed(cmd, on_line, cancel).map_err(|end| match end {
+        RunEnd::Spawn(e) => trf(lang, "err.cargo_start", &[("e", &e)]),
+        RunEnd::Code(c) => trf(lang, "err.cargo_failed", &[("code", &c.map_or("?".to_string(), |c| c.to_string()))]),
+        RunEnd::Cancelled => tr(lang, "err.build_cancelled").to_string(),
+    })
+}
+
+/// Kills `child` and its descendants (cargo leaves rustc running otherwise).
+fn kill_tree(child: &mut std::process::Child) {
+    let _ = crate::procs::command("taskkill")
+        .args(["/PID", &child.id().to_string(), "/T", "/F"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Runs `cmd`, passing its stdout and stderr lines to `on_line` on this thread, until it exits
+/// or `cancel` is set. The readers are detached threads, so a grandchild that keeps a pipe
+/// open cannot hold this up for more than a moment after the exit.
+fn run_streamed(mut cmd: Command, on_line: &dyn Fn(&str), cancel: &AtomicBool) -> Result<(), RunEnd> {
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| RunEnd::Spawn(e.to_string()))?;
+    let (tx, rx) = mpsc::channel::<String>();
+    let pipes: Vec<Box<dyn Read + Send>> = [
+        child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
+        child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    for pipe in pipes {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            crate::procs::tail_lines(pipe, 0, &move |l: &str| {
+                let _ = tx.send(l.to_string());
+            });
+        });
+    }
+    drop(tx);
+    let mut exited: Option<(std::process::ExitStatus, Instant)> = None;
+    loop {
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(line) => on_line(&line),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                if exited.is_some() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        match exited {
+            None => {
+                if cancel.load(Ordering::SeqCst) {
+                    kill_tree(&mut child);
+                    return Err(RunEnd::Cancelled);
+                }
+                match child.try_wait() {
+                    Ok(Some(st)) => exited = Some((st, Instant::now())),
+                    Ok(None) => {}
+                    Err(e) => {
+                        kill_tree(&mut child);
+                        return Err(RunEnd::Spawn(e.to_string()));
+                    }
+                }
+            }
+            Some((_, at)) if at.elapsed() > Duration::from_secs(2) => break,
+            Some(_) => {}
+        }
+    }
+    let (status, _) = exited.expect("loop ends only after the exit");
+    if status.success() {
+        Ok(())
+    } else {
+        Err(RunEnd::Code(status.code()))
+    }
+}
+
+// ---------------------------------------------------------------- copy
+
+/// The files under `root`, relative and with `/`. A missing root has none.
+fn files_under(root: &Path) -> std::io::Result<Vec<String>> {
+    let mut out = Vec::new();
+    if !root.exists() {
+        return Ok(out);
+    }
+    let mut stack = vec![(root.to_path_buf(), String::new())];
+    while let Some((dir, prefix)) = stack.pop() {
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let rel = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
+            let ft = entry.file_type()?;
+            if ft.is_symlink() {
+                return Err(std::io::Error::other(format!("{rel}: link")));
+            } else if ft.is_dir() {
+                stack.push((entry.path(), rel));
+            } else {
+                out.push(rel);
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+fn join_rel(base: &Path, rel: &str) -> PathBuf {
+    rel.split('/').fold(base.to_path_buf(), |p, part| p.join(part))
+}
+
+/// The local time as `yyyy-MM-dd HH:mm`, as the old script wrote it.
+fn local_now() -> String {
+    #[cfg(windows)]
+    {
+        let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+        format!("{:04}-{:02}-{:02} {:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute)
+    }
+    #[cfg(not(windows))]
+    {
+        String::new()
+    }
+}
+
+const SHADERS: &str = "bin/shader-replace";
+
+/// Copies a finished build from `dir` into the larp folder `install`:
+/// - refuses while larp runs;
+/// - backs up `bin\larp.exe`, every file under `bin\shader-replace\` and the BUILD files into
+///   `bin\previous\` (files the copy creates are recorded as added);
+/// - copies `target\release\larp.exe`, mirrors `target\shader-replace` into
+///   `bin\shader-replace` (files not in the build are deleted) and writes BUILD-LOCAL.txt;
+/// - on any error after the backup, restores it.
+#[allow(dead_code)] // used from Task 5
+pub fn copy_outputs(lang: &str, install: &Path, dir: &Path, build: &LocalBuild, on_line: &dyn Fn(&str)) -> Result<(), String> {
+    if install::larp_running() {
+        return Err(tr(lang, "err.running").to_string());
+    }
+    if !install.is_dir() {
+        return Err(trf(lang, "err.dir_not_found", &[("p", &install.display().to_string())]));
+    }
+    let exe = dir.join("target").join("release").join("larp.exe");
+    let shaders = dir.join("target").join("shader-replace");
+    if !exe.is_file() {
+        return Err(trf(lang, "err.build_output_missing", &[("file", &exe.display().to_string())]));
+    }
+    if !shaders.is_dir() {
+        return Err(trf(lang, "err.build_output_missing", &[("file", &shaders.display().to_string())]));
+    }
+    let read_err = |p: &Path, e: std::io::Error| {
+        trf(lang, "err.read_file", &[("file", &p.display().to_string()), ("e", &e.to_string())])
+    };
+    let new_files = files_under(&shaders).map_err(|e| read_err(&shaders, e))?;
+    let dst_root = join_rel(install, SHADERS);
+    let old_files = files_under(&dst_root).map_err(|e| read_err(&dst_root, e))?;
+    let new_keys: HashSet<String> = new_files.iter().map(|f| f.to_lowercase()).collect();
+    let old_keys: HashSet<String> = old_files.iter().map(|f| f.to_lowercase()).collect();
+    let stale: Vec<&String> = old_files.iter().filter(|f| !new_keys.contains(&f.to_lowercase())).collect();
+
+    let mut rels = vec!["bin/larp.exe".to_string()];
+    rels.extend(old_files.iter().map(|f| format!("{SHADERS}/{f}")));
+    let added: Vec<String> = new_files
+        .iter()
+        .filter(|f| !old_keys.contains(&f.to_lowercase()))
+        .map(|f| format!("{SHADERS}/{f}"))
+        .collect();
+    on_line(tr(lang, "msg.install_backup"));
+    let rel_refs: Vec<&str> = rels.iter().map(String::as_str).collect();
+    let added_refs: Vec<&str> = added.iter().map(String::as_str).collect();
+    install::backup_files(lang, install, &rel_refs, &added_refs)?;
+    // backup_files has committed the backup; until the copy is complete it stays pending, so a
+    // crash or a refused restore cannot let the next install replace the only good copy
+    install::mark_pending(install);
+
+    on_line(tr(lang, "msg.build_copy"));
+    let copied = (|| -> Result<(), String> {
+        let put = |src: &Path, dst: &Path| -> Result<(), String> {
+            let w = |e: std::io::Error| trf(lang, "err.write_file", &[("file", &dst.display().to_string()), ("e", &e.to_string())]);
+            if let Some(parent) = dst.parent() {
+                fs::create_dir_all(parent).map_err(w)?;
+            }
+            fs::copy(src, dst).map(|_| ()).map_err(w)
+        };
+        put(&exe, &install.join("bin").join("larp.exe"))?;
+        for f in &new_files {
+            put(&join_rel(&shaders, f), &join_rel(&dst_root, f))?;
+        }
+        for f in &stale {
+            let p = join_rel(&dst_root, f);
+            fs::remove_file(&p)
+                .map_err(|e| trf(lang, "err.write_file", &[("file", &p.display().to_string()), ("e", &e.to_string())]))?;
+            // folders the build no longer has go too, once empty
+            let mut d = p.parent().map(Path::to_path_buf);
+            while let Some(dir) = d.filter(|d| d.starts_with(&dst_root) && *d != dst_root) {
+                if fs::remove_dir(&dir).is_err() {
+                    break;
+                }
+                d = dir.parent().map(Path::to_path_buf);
+            }
+        }
+        #[cfg(test)]
+        if hooks::FAIL_COPY.with(|c| c.get()) {
+            return Err("injected copy failure".to_string());
+        }
+        let bl = install.join("BUILD-LOCAL.txt");
+        fs::write(&bl, format_build_local(build, &local_now()))
+            .map_err(|e| trf(lang, "err.write_file", &[("file", &bl.display().to_string()), ("e", &e.to_string())]))
+    })();
+    if let Err(e) = copied {
+        on_line(tr(lang, "msg.install_restoring"));
+        return Err(match install::restore(lang, install) {
+            Ok(()) => trf(lang, "err.install_failed", &[("e", &e)]),
+            Err(re) => trf(lang, "err.install_restore_failed", &[("e", &e), ("restore", &re)]),
+        });
+    }
+    install::clear_pending(install).map_err(|e| trf(lang, "err.install_commit", &[("e", &e.to_string())]))?;
+    let commit = format!("{} {}", build.short, build.subject);
+    on_line(&trf(lang, "msg.build_done", &[("commit", commit.trim())]));
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "build_tests.rs"]
+mod tests;

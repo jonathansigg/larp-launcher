@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod controls;
+mod build;
 mod crash;
 mod hardware;
 mod i18n;

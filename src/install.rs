@@ -92,7 +92,7 @@ pub(crate) mod hooks {
     }
 }
 
-fn larp_running() -> bool {
+pub(crate) fn larp_running() -> bool {
     #[cfg(test)]
     {
         let next = hooks::RUNNING_SEQ.with(|q| {
@@ -221,11 +221,18 @@ pub fn restore_pending(install: &Path) -> bool {
         && (previous_dir(install).join(PENDING_MARKER).exists() || previous_old(install).exists())
 }
 
-fn mark_pending(install: &Path) {
+/// Marks the backup in `bin\previous\` pending (see `restore_pending`). The build copy sets it
+/// for the time it writes, so a crash in between blocks the next install until a restore.
+pub(crate) fn mark_pending(install: &Path) {
     let prev = previous_dir(install);
     if prev.is_dir() {
         let _ = fs::write(prev.join(PENDING_MARKER), b"");
     }
+}
+
+/// Ends what `mark_pending` started, once the change is complete.
+pub(crate) fn clear_pending(install: &Path) -> io::Result<()> {
+    remove_if_there(&previous_dir(install).join(PENDING_MARKER))
 }
 
 /// Whether `p` is a symlink, junction or mount point: a reparse point whose tag is a name
