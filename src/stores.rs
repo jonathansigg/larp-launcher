@@ -291,8 +291,10 @@ const MOVES: &[(&str, Store)] = &[
 ///   menu_style.ini in the first run.
 /// - The first run backs options.ini up to options.ini.bak (an existing backup is kept).
 ///   options.ini loses the moved keys' lines with their comments; everything else stays.
-/// - The stores are written before options.ini, so a failed write leaves options.ini as it
-///   was and the next run tries again. A second run finds nothing to move: None.
+/// - Order: every store, then the backup, then options.ini. A failed store write leaves
+///   neither a backup nor a changed options.ini, so the next run is a first run again and
+///   redoes all of it (store writes of values already there change nothing). A second run
+///   after success finds nothing to move: None.
 ///
 /// Messages are in English (`i18n::FALLBACK`); the caller logs them.
 pub fn migrate_options(install: &Path) -> Result<Option<Vec<String>>, String> {
@@ -384,14 +386,16 @@ pub fn migrate_options(install: &Path) -> Result<Option<Vec<String>>, String> {
     let keys: Vec<&str> = moving.iter().map(|(k, _)| *k).collect();
     let reduced = ini::remove_keys(&text, "", &keys);
 
-    if first {
-        std::fs::copy(&opt_path, &backup).map_err(|e| file_err(lang, "err.write_file", OPTIONS_BACKUP, e))?;
-    }
     for (path, file, text) in writes {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| file_err(lang, "err.write_file", file, e))?;
         }
         std::fs::write(&path, text).map_err(|e| file_err(lang, "err.write_file", file, e))?;
+    }
+    // the backup only once every store is written: until then the next run is a first run
+    // again and redoes the first run's copies
+    if first {
+        std::fs::copy(&opt_path, &backup).map_err(|e| file_err(lang, "err.write_file", OPTIONS_BACKUP, e))?;
     }
     if reduced != text {
         std::fs::write(&opt_path, reduced).map_err(|e| file_err(lang, "err.write_file", OPTIONS_FILE, e))?;
@@ -783,6 +787,41 @@ desired_fps = default
             fs::read_to_string(opts_path(&d)).unwrap(),
             "frame_rate = 40\nstream_budget = 3000\nunknown_key = 1\n"
         );
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn migrate_retries_fully_after_a_failed_store_write() {
+        let d = temp_install("retry");
+        let opts = "frame_rate = 40\r\nstream_budget = 3000\r\nhdr = on\r\ndisplay_mode = borderless\r\n";
+        fs::write(opts_path(&d), opts).unwrap();
+        fs::write(store_path(&d, Store::Settings), REAL_SETTINGS).unwrap();
+        // a read-only menu_style.ini: it is read, but its write fails (after settings.ini's)
+        let menu = store_path(&d, Store::Menu);
+        fs::write(&menu, "style = classic\n").unwrap();
+        let set_ro = |ro: bool| {
+            let mut p = fs::metadata(&menu).unwrap().permissions();
+            p.set_readonly(ro);
+            fs::set_permissions(&menu, p).unwrap();
+        };
+        set_ro(true);
+        let r = migrate_options(&d);
+        set_ro(false);
+        assert!(r.is_err());
+        assert_eq!(fs::read_to_string(opts_path(&d)).unwrap(), opts, "options.ini untouched");
+        assert!(!d.join("options.ini.bak").exists(), "no backup before every store is written");
+
+        assert_eq!(migrate_options(&d).unwrap().unwrap(), ["hdr", "display_mode"]);
+        // the first-run copies still happen on the retry
+        assert_eq!(
+            fs::read_to_string(&menu).unwrap(),
+            "style = classic\ndisplay_mode = borderless\nstream_budget = 3000\n"
+        );
+        let parsed = ini::parse(&fs::read_to_string(store_path(&d, Store::Settings)).unwrap());
+        assert_eq!(parsed.iter().find(|s| s.key == "frame_rate").unwrap().value, "40");
+        assert_eq!(fs::read_to_string(d.join("options.ini.bak")).unwrap(), opts);
+        assert_eq!(fs::read_to_string(opts_path(&d)).unwrap(), "frame_rate = 40\r\nstream_budget = 3000\r\n");
+        assert_eq!(migrate_options(&d).unwrap(), None);
         let _ = fs::remove_dir_all(&d);
     }
 

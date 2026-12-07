@@ -203,10 +203,11 @@ async fn play(app: AppHandle, series: String) -> Result<(), String> {
     .await?
 }
 
-/// Moves a v1 options.ini's keys into their stores (never while larp runs) and notes the
-/// moved keys for the UI. A failed migration does not stop loading: it is retried next time.
+/// Moves a v1 options.ini's keys into their stores (never while larp runs or when that cannot
+/// be checked) and notes the moved keys for the UI. A failed migration does not stop
+/// loading: it is retried next time.
 fn migrate(dir: &std::path::Path) {
-    if procs::larp_running() {
+    if procs::larp_running_strict() {
         return;
     }
     match stores::migrate_options(dir) {
@@ -240,7 +241,7 @@ async fn load_settings() -> Result<AllSettings, String> {
 async fn save_settings(changes: Vec<Change>) -> Result<(), String> {
     blocking(move || {
         let (dir, lang) = current();
-        if procs::larp_running() {
+        if procs::larp_running_strict() {
             return Err(tr(&lang, "err.running").into());
         }
         settings::save(&lang, &dir, &changes)

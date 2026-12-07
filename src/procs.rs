@@ -35,14 +35,32 @@ pub fn tasklist_has(out: &str) -> bool {
     })
 }
 
+/// Whether larp runs, for the UI's poll: a failed tasklist counts as not running.
 pub fn larp_running() -> bool {
+    running_of(tasklist(), false)
+}
+
+/// Whether larp runs, for the write guards (migration, save): a failed tasklist counts as
+/// running, so nothing is written when it cannot be checked.
+pub fn larp_running_strict() -> bool {
+    running_of(tasklist(), true)
+}
+
+fn tasklist() -> io::Result<std::process::Output> {
     command("tasklist")
         .args(["/FI", "IMAGENAME eq larp*", "/NH"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
-        .map(|o| tasklist_has(&String::from_utf8_lossy(&o.stdout)))
-        .unwrap_or(false)
+}
+
+/// tasklist's result read: larp listed, or `on_error` when tasklist failed to run or exited
+/// non-zero.
+fn running_of(out: io::Result<std::process::Output>, on_error: bool) -> bool {
+    match out {
+        Ok(o) if o.status.success() => tasklist_has(&String::from_utf8_lossy(&o.stdout)),
+        _ => on_error,
+    }
 }
 
 /// Lines of `git log HEAD..origin/main` output; empty lines dropped.
@@ -227,6 +245,28 @@ mod tests {
     use super::*;
     use std::fs;
     use std::path::PathBuf;
+
+    #[test]
+    fn running_of_strict_treats_failure_as_running() {
+        use std::os::windows::process::ExitStatusExt;
+        use std::process::{ExitStatus, Output};
+        let out = |code: u32, stdout: &str| -> io::Result<Output> {
+            Ok(Output { status: ExitStatus::from_raw(code), stdout: stdout.into(), stderr: Vec::new() })
+        };
+        let failed = || -> io::Result<Output> { Err(io::Error::other("no tasklist")) };
+        let none = "INFO: No tasks are running which match the specified criteria.\r\n";
+        let one = "larp.exe                     33536 Console                    1    512.000 K\r\n";
+        // the poll: a failure counts as not running
+        assert!(!running_of(failed(), false));
+        assert!(!running_of(out(1, ""), false));
+        // the write guards: a failure counts as running
+        assert!(running_of(failed(), true));
+        assert!(running_of(out(1, ""), true));
+        for strict in [false, true] {
+            assert!(!running_of(out(0, none), strict));
+            assert!(running_of(out(0, one), strict));
+        }
+    }
 
     fn temp_dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("larp-launcher-test-{}-{}", name, std::process::id()));
