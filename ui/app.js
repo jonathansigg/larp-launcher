@@ -4,28 +4,28 @@ const tauri = window.__TAURI__;
 const invoke = (cmd, args) => tauri.core.invoke(cmd, args);
 const $ = (id) => document.getElementById(id);
 
-// Display text for raw values; the stored value stays the raw one.
-const VALUE_TEXT = {
-  default: "Standard",
-  off: "aus",
-  on: "an",
-  borderless: "Randlos",
-  windowed: "Fenster",
-  centered: "Mitte",
-  "screen edges": "Bildschirmrand",
+// Text keys for raw values; the stored value stays the raw one.
+const VALUE_KEYS = {
+  default: "val.default",
+  off: "val.off",
+  on: "val.on",
+  borderless: "val.borderless",
+  windowed: "val.windowed",
+  centered: "val.centered",
+  "screen edges": "val.screen_edges",
 };
 
+// game key, label text key
 const QUICK_GAME = [
-  ["upscaler", "Upscaler"],
-  ["upscaler_mode", "Upscaler-Modus"],
-  ["frame_generation", "Frame Generation"],
-  ["reflex", "Reflex"],
+  ["upscaler", "quick.upscaler"],
+  ["upscaler_mode", "quick.upscaler_mode"],
+  ["frame_generation", "quick.frame_generation"],
+  ["reflex", "quick.reflex"],
 ];
 const QUICK_SECTION = "picture";
 const HDR_ONLY = ["hdr_max_nits", "hdr_paper_white"];
-const SECTION_TEXT = { picture: "Bild", untested: "Ungetestet", "": "Allgemein" };
+const SECTION_KEYS = { picture: "section.picture", untested: "section.untested", "": "section.general" };
 const NUM = "__num";
-const RUNNING_TEXT = "Spiel läuft – erst beenden";
 
 const app = {
   running: false,
@@ -40,6 +40,7 @@ const app = {
   bad: new Set(), // ids with an invalid entry
   fields: new Map(), // id -> field element
   settings: new Map(), // id -> setting as loaded
+  labelKeys: new Map(), // id -> label text key (quick game settings)
   saving: false,
 };
 
@@ -50,13 +51,13 @@ const gameId = (s) => `g|${s.section}|${s.key}`;
 
 let toastTimer = 0;
 function toast(text, isErr = false) {
-  const t = $("toast");
-  t.textContent = text;
-  t.classList.toggle("err", isErr);
-  t.classList.add("show");
+  const el = $("toast");
+  el.textContent = text;
+  el.classList.toggle("err", isErr);
+  el.classList.add("show");
   clearTimeout(toastTimer);
   const ms = isErr ? (text.length > 120 ? 12000 : 6000) : 2600;
-  toastTimer = setTimeout(() => t.classList.remove("show"), ms);
+  toastTimer = setTimeout(() => el.classList.remove("show"), ms);
 }
 
 const errText = (e) => (typeof e === "string" ? e : (e && e.message) || String(e));
@@ -93,16 +94,18 @@ function renderRunState() {
   const starting = Date.now() < app.startingUntil;
   const play = $("play");
   play.disabled = app.running || app.updating || starting;
-  play.textContent = app.running ? "Läuft …" : starting ? "Startet …" : "SPIELEN";
+  setI18n(play, app.running ? "play.running" : starting ? "play.starting" : "play.button");
   const rs = $("run-status");
   rs.classList.toggle("running", app.running);
-  rs.textContent = app.running
-    ? "Spiel läuft"
+  const status = app.running
+    ? "run.running"
     : app.updating
-      ? "Update läuft …"
+      ? "update.running"
       : starting
-        ? "Spiel wird gestartet …"
+        ? "run.starting"
         : "";
+  if (status) setI18n(rs, status);
+  else setRaw(rs, "");
   $("update-btn").disabled = app.running || app.updating || starting;
   updateSaveState();
 }
@@ -143,22 +146,22 @@ async function play() {
 function playFailed(msg) {
   app.startingUntil = 0;
   renderRunState();
-  toast(String(msg || "Start fehlgeschlagen"), true);
+  toast(String(msg || t("play.failed")), true);
   refreshState();
 }
 
 /* ---------- updates ---------- */
 
-function setBanner(kind, text) {
+function setBanner(kind, key, params) {
   $("banner-dot").className = `dot ${kind}`;
-  $("banner-text").textContent = text;
+  setI18n($("banner-text"), key, params);
 }
 
 let checking = false;
 async function checkUpdates() {
   if (checking) return;
   checking = true;
-  setBanner("busy", "Suche nach Updates …");
+  setBanner("busy", "banner.checking");
   $("banner-toggle").classList.add("hidden");
   $("update-btn").classList.add("hidden");
   $("commits").classList.add("hidden");
@@ -167,12 +170,10 @@ async function checkUpdates() {
     const list = $("commits");
     list.replaceChildren();
     if (commits.length === 0) {
-      setBanner("ok", "Aktuell");
+      setBanner("ok", "banner.up_to_date");
     } else {
-      setBanner(
-        "new",
-        commits.length === 1 ? "1 neue Änderung" : `${commits.length} neue Änderungen`,
-      );
+      if (commits.length === 1) setBanner("new", "banner.new_one");
+      else setBanner("new", "banner.new_many", { n: commits.length });
       for (const line of commits) {
         const i = line.indexOf(" ");
         const li = document.createElement("li");
@@ -183,12 +184,12 @@ async function checkUpdates() {
         li.append(code, span);
         list.append(li);
       }
-      $("banner-toggle").textContent = "Details";
+      setI18n($("banner-toggle"), "banner.details");
       $("banner-toggle").classList.remove("hidden");
       $("update-btn").classList.remove("hidden");
     }
   } catch (e) {
-    setBanner("err", `Update-Check nicht möglich: ${errText(e)}`);
+    setBanner("err", "banner.check_failed", { e: errText(e) });
   } finally {
     checking = false;
     renderRunState();
@@ -198,7 +199,7 @@ async function checkUpdates() {
 function toggleCommits() {
   const list = $("commits");
   const open = list.classList.toggle("hidden") === false;
-  $("banner-toggle").textContent = open ? "Ausblenden" : "Details";
+  setI18n($("banner-toggle"), open ? "banner.hide" : "banner.details");
 }
 
 const MAX_LOG_LINES = 4000;
@@ -214,8 +215,6 @@ function appendLog(line) {
   log.scrollTop = log.scrollHeight;
 }
 
-const UPDATING_TEXT = "Update läuft – bitte warten";
-
 async function startUpdate() {
   // kept to put back if an update is already running (its log stays as it was)
   const before = {
@@ -223,35 +222,42 @@ async function startUpdate() {
     lines: logLines,
     head: $("log-head").className,
     status: $("log-status").textContent,
+    statusKey: $("log-status").dataset.i18n,
+    statusArgs: $("log-status").dataset.i18nArgs,
     closeHidden: $("log-close").classList.contains("hidden"),
     wrapHidden: $("log-wrap").classList.contains("hidden"),
   };
   $("log").replaceChildren();
   logLines = 0;
   $("log-head").className = "log-head";
-  $("log-status").textContent = "Update läuft …";
+  setI18n($("log-status"), "update.running");
   $("log-close").classList.add("hidden");
   $("log-wrap").classList.remove("hidden");
   app.updating = true;
   renderRunState();
   try {
-    await invoke("start_update");
-  } catch (e) {
-    if (errText(e) === UPDATING_TEXT) {
+    // false: an update already runs, nothing was started
+    const started = await invoke("start_update");
+    if (started === false) {
       $("log").replaceChildren(...before.nodes);
       logLines = before.lines;
       $("log-head").className = before.head;
-      $("log-status").textContent = before.status;
+      const st = $("log-status");
+      if (before.statusKey) {
+        setI18n(st, before.statusKey, before.statusArgs ? JSON.parse(before.statusArgs) : undefined);
+      } else {
+        setRaw(st, before.status);
+      }
       $("log-close").classList.toggle("hidden", before.closeHidden);
       $("log-wrap").classList.toggle("hidden", before.wrapHidden);
-      toast(UPDATING_TEXT, true);
+      toast(t("update.busy"), true);
       refreshState();
-      return;
     }
+  } catch (e) {
     app.updating = false;
     renderRunState();
     $("log-head").className = "log-head err";
-    $("log-status").textContent = errText(e);
+    setRaw($("log-status"), errText(e));
     $("log-close").classList.remove("hidden");
   }
 }
@@ -261,15 +267,15 @@ function updateDone(p) {
   $("log-close").classList.remove("hidden");
   if (p.ok) {
     $("log-head").className = "log-head ok";
-    $("log-status").textContent = "Fertig – larp ist aktuell";
-    toast("Fertig – larp ist aktuell");
+    setI18n($("log-status"), "update.done");
+    toast(t("update.done"));
     refreshState();
     checkUpdates();
   } else {
     $("log-head").className = "log-head err";
-    $("log-status").textContent = "Update fehlgeschlagen – alter Stand bleibt";
+    setI18n($("log-status"), "update.failed");
     if (p.msg) appendLog(p.msg);
-    toast("Update fehlgeschlagen – alter Stand bleibt", true);
+    toast(t("update.failed"), true);
     refreshState();
   }
   renderRunState();
@@ -277,12 +283,20 @@ function updateDone(p) {
 
 /* ---------- settings ---------- */
 
-const valueText = (v) => VALUE_TEXT[v] || v;
-
-function option(value, text) {
+// An <option> for a raw value: a translated text for known words, else the value itself.
+function valueOption(value) {
   const o = document.createElement("option");
   o.value = value;
-  o.textContent = text;
+  if (VALUE_KEYS[value]) setI18n(o, VALUE_KEYS[value]);
+  else o.textContent = value;
+  return o;
+}
+
+// An <option> with a translated text.
+function textOption(value, key, params) {
+  const o = document.createElement("option");
+  o.value = value;
+  setI18n(o, key, params);
   return o;
 }
 
@@ -301,8 +315,8 @@ function makeControl(s, id) {
   if (s.range) {
     const [min, max] = s.range;
     const sel = document.createElement("select");
-    for (const c of s.choices) sel.append(option(c, valueText(c)));
-    sel.append(option(NUM, `Wert (${min}–${max})`));
+    for (const c of s.choices) sel.append(valueOption(c));
+    sel.append(textOption(NUM, "field.number", { min, max }));
     const num = document.createElement("input");
     num.type = "number";
     num.min = String(min);
@@ -336,8 +350,8 @@ function makeControl(s, id) {
     ctl.append(sel, num);
   } else if (s.choices.length) {
     const sel = document.createElement("select");
-    for (const c of s.choices) sel.append(option(c, valueText(c)));
-    if (!s.choices.includes(s.value)) sel.append(option(s.value, `${s.value} (ungültig)`));
+    for (const c of s.choices) sel.append(valueOption(c));
+    if (!s.choices.includes(s.value)) sel.append(textOption(s.value, "field.invalid", { value: s.value }));
     sel.value = s.value;
     sel.addEventListener("change", () => set(sel.value));
     ctl.append(sel);
@@ -356,16 +370,35 @@ function makeControl(s, id) {
   return ctl;
 }
 
-function makeField(s, id, label, showHelp) {
+// Label and help of a field in the current language: options by key from i18n.js, the
+// quick game settings by their label key, other game settings as settings.ini has them.
+function fieldText(id) {
+  const s = app.settings.get(id);
+  if (id === optId(s.key)) return { label: t(`opt.${s.key}`), help: t(`opt.${s.key}.help`) };
+  const key = app.labelKeys.get(id);
+  return { label: key ? t(key) : s.title || s.key, help: s.help };
+}
+
+// (Re)writes a field's label, tooltip and search text.
+function labelField(id) {
+  const s = app.settings.get(id);
+  const f = app.fields.get(id);
+  const { label, help } = fieldText(id);
+  const l = f.querySelector("label");
+  l.textContent = label;
+  l.title = help ? `${s.key}: ${help}` : s.key;
+  f.dataset.search = `${label} ${s.title} ${s.key} ${help}`.toLowerCase();
+}
+
+// labelKey: text key of the label (quick game settings), else null.
+function makeField(s, id, labelKey, showHelp) {
   app.orig.set(id, s.value);
   app.cur.set(id, s.value);
   app.settings.set(id, s);
+  if (labelKey) app.labelKeys.set(id, labelKey);
   const f = document.createElement("div");
   f.className = "field";
-  const l = document.createElement("label");
-  l.textContent = label;
-  l.title = s.help ? `${s.key}: ${s.help}` : s.key;
-  f.append(l, makeControl(s, id));
+  f.append(document.createElement("label"), makeControl(s, id));
   if (showHelp && s.help) {
     const h = document.createElement("div");
     h.className = "help";
@@ -373,8 +406,8 @@ function makeField(s, id, label, showHelp) {
     h.title = s.help;
     f.append(h);
   }
-  f.dataset.search = `${label} ${s.title} ${s.key} ${s.help}`.toLowerCase();
   app.fields.set(id, f);
+  labelField(id);
   return f;
 }
 
@@ -416,11 +449,12 @@ function updateSaveState() {
   const changed = changedIds().length > 0;
   const btn = $("save");
   const hint = $("save-hint");
-  let msg = "";
-  if (app.running && changed) msg = RUNNING_TEXT;
-  else if (app.bad.size) msg = "Ungültiger Wert";
-  else if (app.running) msg = "Spiel läuft – Speichern gesperrt";
-  hint.textContent = msg;
+  let key = "";
+  if (app.running && changed) key = "settings.running";
+  else if (app.bad.size) key = "settings.invalid";
+  else if (app.running) key = "settings.locked";
+  if (key) setI18n(hint, key);
+  else setRaw(hint, "");
   btn.disabled = !changed || app.running || app.bad.size > 0 || app.saving;
 }
 
@@ -430,16 +464,17 @@ function renderSettings() {
   app.bad.clear();
   app.fields.clear();
   app.settings.clear();
+  app.labelKeys.clear();
 
   const quick = $("quick");
   quick.replaceChildren();
-  for (const s of app.options) quick.append(makeField(s, optId(s.key), s.title, false));
+  for (const s of app.options) quick.append(makeField(s, optId(s.key), null, false));
   const quickKeys = new Set();
-  for (const [key, label] of QUICK_GAME) {
+  for (const [key, labelKey] of QUICK_GAME) {
     const s = app.game.find((g) => g.section === QUICK_SECTION && g.key === key);
     if (!s) continue;
     quickKeys.add(gameId(s));
-    quick.append(makeField(s, gameId(s), label, false));
+    quick.append(makeField(s, gameId(s), labelKey, false));
   }
   applyHdrVisibility();
 
@@ -455,17 +490,18 @@ function renderSettings() {
     const g = document.createElement("div");
     g.className = "group";
     const h = document.createElement("h3");
-    h.textContent = SECTION_TEXT[section] ?? section;
+    if (SECTION_KEYS[section]) setI18n(h, SECTION_KEYS[section]);
+    else h.textContent = section;
     const grid = document.createElement("div");
     grid.className = "grid";
-    for (const s of list) grid.append(makeField(s, gameId(s), s.title || s.key, true));
+    for (const s of list) grid.append(makeField(s, gameId(s), null, true));
     g.append(h, grid);
     groups.append(g);
   }
   if (!bySection.size) {
     const e = document.createElement("div");
     e.className = "empty";
-    e.textContent = "Keine Spiel-Einstellungen gefunden (settings.ini fehlt?).";
+    setI18n(e, "settings.none");
     groups.append(e);
   }
   applySearch();
@@ -494,7 +530,7 @@ async function loadSettings() {
   } catch (e) {
     app.options = [];
     app.game = [];
-    $("settings-error").textContent = `Einstellungen konnten nicht geladen werden: ${errText(e)}`;
+    setI18n($("settings-error"), "settings.load_failed", { e: errText(e) });
     $("settings-error").classList.remove("hidden");
   }
   renderSettings();
@@ -512,7 +548,7 @@ async function save() {
   updateSaveState();
   try {
     await invoke("save_settings", { optionsChanges, gameChanges });
-    toast("Gespeichert");
+    toast(t("settings.saved"));
     await loadSettings();
   } catch (e) {
     toast(errText(e), true);
@@ -544,7 +580,7 @@ async function saveDir() {
     await invoke("set_larp_dir", { p: $("dir-input").value });
     await refreshState();
     editDir(false);
-    toast("Ordner gespeichert");
+    toast(t("dir.saved"));
     loadSettings();
     checkUpdates();
   } catch (e) {
@@ -552,16 +588,60 @@ async function saveDir() {
   }
 }
 
-/* ---------- start ---------- */
+/* ---------- language ---------- */
 
-function init() {
-  if (!tauri || !tauri.core) {
-    document.body.insertAdjacentHTML(
-      "afterbegin",
-      '<div class="error">Tauri-API fehlt – bitte über den Launcher öffnen.</div>',
-    );
+// Switches all text to `code` at once; fields are re-labelled, so edits stay.
+function setLang(code, store) {
+  setCurrentLang(code);
+  $("lang").value = currentLang;
+  applyI18n();
+  for (const id of app.fields.keys()) labelField(id);
+  applySearch();
+  renderRunState();
+  if (store) invoke("set_lang", { lang: currentLang }).catch((e) => toast(errText(e), true));
+}
+
+// The stored language, or on first start one picked from the system language (then stored,
+// so backend messages follow it).
+async function initLang() {
+  let lang = null;
+  try {
+    lang = (await invoke("get_state")).lang;
+  } catch (e) {
+    console.error(e);
+    return; // keep the system language for now, store nothing
+  }
+  if (isLang(lang)) {
+    setLang(lang, false);
     return;
   }
+  setLang(pickLang(navigator.language), false);
+  try {
+    await invoke("set_lang", { lang: currentLang });
+  } catch (e) {
+    toast(errText(e), true);
+  }
+}
+
+/* ---------- start ---------- */
+
+async function init() {
+  const sel = $("lang");
+  for (const [code, name] of LANGS) {
+    const o = document.createElement("option");
+    o.value = code;
+    o.textContent = name;
+    sel.append(o);
+  }
+  setLang(pickLang(navigator.language), false);
+  if (!tauri || !tauri.core) {
+    const div = document.createElement("div");
+    div.className = "error";
+    setI18n(div, "start.no_tauri");
+    document.body.prepend(div);
+    return;
+  }
+  sel.addEventListener("change", () => setLang(sel.value, true));
   document.querySelectorAll(".segmented button").forEach((b) =>
     b.addEventListener("click", () => setSeries(b.dataset.series, true)),
   );
@@ -588,6 +668,8 @@ function init() {
   tauri.event.listen("update-done", (e) => updateDone(e.payload || {}));
   tauri.event.listen("play-failed", (e) => playFailed(e.payload));
 
+  // the language first, so backend messages already use it
+  await initLang();
   refreshState().then(() => editDir(false));
   loadSettings();
   checkUpdates();

@@ -1,3 +1,4 @@
+use crate::i18n::{tr, trf};
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -54,8 +55,8 @@ fn parse_log(out: &str) -> Vec<String> {
 }
 
 /// Fetches origin in `src` and lists the commits (`<hash> <subject>`) not yet in HEAD.
-/// Err carries a short German message (git missing, no network, ...).
-pub fn check_updates(src: &str) -> Result<Vec<String>, String> {
+/// Err carries a short message in `lang` (git missing, no network, ...).
+pub fn check_updates(lang: &str, src: &str) -> Result<Vec<String>, String> {
     let fetch = command("git")
         .args(["-C", src, "fetch", "--quiet", "origin"])
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -63,22 +64,22 @@ pub fn check_updates(src: &str) -> Result<Vec<String>, String> {
         .output()
         .map_err(|e| {
             if e.kind() == io::ErrorKind::NotFound {
-                "git wurde nicht gefunden".to_string()
+                tr(lang, "err.git_missing").to_string()
             } else {
-                format!("git konnte nicht gestartet werden: {e}")
+                trf(lang, "err.git_start", &[("e", &e.to_string())])
             }
         })?;
     if !fetch.status.success() {
-        return Err("Abruf fehlgeschlagen (keine Verbindung?)".into());
+        return Err(tr(lang, "err.fetch_failed").into());
     }
     let log = command("git")
         .args(["-C", src, "log", "--format=%h %s", "HEAD..origin/main"])
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
         .output()
-        .map_err(|e| format!("git konnte nicht gestartet werden: {e}"))?;
+        .map_err(|e| trf(lang, "err.git_start", &[("e", &e.to_string())]))?;
     if !log.status.success() {
-        return Err("Änderungen konnten nicht gelesen werden".into());
+        return Err(tr(lang, "err.log_failed").into());
     }
     Ok(parse_log(&String::from_utf8_lossy(&log.stdout)))
 }
@@ -113,8 +114,8 @@ pub const PLAY_TAIL_LINES: usize = 20;
 
 /// Starts `bin/launch.ps1` (with `-SeriesS` for series S) without waiting for it. A thread
 /// waits for the script (which lasts the whole game session) and, on a non-zero exit, calls
-/// `on_failure` with `play_failure_message`'s text.
-pub fn launch<F>(larp_dir: &Path, series_s: bool, on_failure: F) -> io::Result<()>
+/// `on_failure` with `play_failure_message`'s text in `lang`.
+pub fn launch<F>(lang: &str, larp_dir: &Path, series_s: bool, on_failure: F) -> io::Result<()>
 where
     F: FnOnce(String) + Send + 'static,
 {
@@ -124,12 +125,13 @@ where
     }
     let mut child = cmd.stdout(Stdio::null()).stderr(Stdio::piped()).spawn()?;
     let stderr = child.stderr.take();
+    let lang = lang.to_string();
     thread::spawn(move || {
         let tail = stderr.map(|e| tail_lines(e, PLAY_TAIL_LINES)).unwrap_or_default();
         match child.wait() {
             Ok(status) if status.success() => {}
-            Ok(status) => on_failure(play_failure_message(status.code(), &tail)),
-            Err(e) => on_failure(format!("Warten auf das Spiel fehlgeschlagen: {e}")),
+            Ok(status) => on_failure(play_failure_message(&lang, status.code(), &tail)),
+            Err(e) => on_failure(trf(&lang, "err.wait_game", &[("e", &e.to_string())])),
         }
     });
     Ok(())
@@ -148,16 +150,16 @@ pub fn tail_lines<R: Read>(reader: R, cap: usize) -> Vec<String> {
     lines.into_inner().unwrap().into()
 }
 
-/// German text for a non-zero exit of launch.ps1: with stderr lines the script failed before
+/// Text in `lang` for a non-zero exit of launch.ps1: with stderr lines the script failed before
 /// the game ran (it throws, e.g. no game-dir.txt); without, the game itself ended with that
 /// code (launch.ps1 sends the game's own stderr to logs\play.log).
-pub fn play_failure_message(code: Option<i32>, stderr_tail: &[String]) -> String {
+pub fn play_failure_message(lang: &str, code: Option<i32>, stderr_tail: &[String]) -> String {
     if !stderr_tail.is_empty() {
-        format!("Start fehlgeschlagen: {}", stderr_tail.join("\n"))
+        trf(lang, "err.start_failed", &[("e", &stderr_tail.join("\n"))])
     } else {
         match code {
-            Some(c) => format!("Spiel beendet mit Code {c}"),
-            None => "Spiel beendet (abgebrochen)".into(),
+            Some(c) => trf(lang, "err.game_exit_code", &[("code", &c.to_string())]),
+            None => tr(lang, "err.game_aborted").into(),
         }
     }
 }
@@ -184,8 +186,8 @@ fn pump_lines<R: Read>(reader: R, on_line: &(dyn Fn(String) + Send + Sync)) {
 /// Runs `bin/update-from-git.ps1`, calling `on_line` for every non-empty stdout/stderr line
 /// (from two reader threads, hence `Fn + Send + Sync + 'static`; a Tauri `AppHandle` that emits
 /// events can be moved straight into the closure). Blocks until the script exits, so call it
-/// from `spawn_blocking`. Err if it cannot start or exits with a non-zero code.
-pub fn run_update<F>(larp_dir: &Path, on_line: F) -> Result<(), String>
+/// from `spawn_blocking`. Err (in `lang`) if it cannot start or exits with a non-zero code.
+pub fn run_update<F>(lang: &str, larp_dir: &Path, on_line: F) -> Result<(), String>
 where
     F: Fn(String) + Send + Sync + 'static,
 {
@@ -193,7 +195,7 @@ where
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("PowerShell konnte nicht gestartet werden: {e}"))?;
+        .map_err(|e| trf(lang, "err.powershell_start", &[("e", &e.to_string())]))?;
     let on_line = Arc::new(on_line);
     let mut readers = Vec::new();
     if let Some(out) = child.stdout.take() {
@@ -206,7 +208,7 @@ where
     }
     let status = child
         .wait()
-        .map_err(|e| format!("Warten auf das Update-Skript fehlgeschlagen: {e}"))?;
+        .map_err(|e| trf(lang, "err.wait_update", &[("e", &e.to_string())]))?;
     for r in readers {
         let _ = r.join();
     }
@@ -214,8 +216,8 @@ where
         Ok(())
     } else {
         match status.code() {
-            Some(code) => Err(format!("Update fehlgeschlagen (Exit-Code {code})")),
-            None => Err("Update fehlgeschlagen (abgebrochen)".into()),
+            Some(code) => Err(trf(lang, "err.update_exit_code", &[("code", &code.to_string())])),
+            None => Err(tr(lang, "err.update_aborted").into()),
         }
     }
 }
@@ -274,7 +276,7 @@ mod tests {
         )
         .unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
-        launch(&d, false, move |msg| tx.send(msg).unwrap()).unwrap();
+        launch("de", &d, false, move |msg| tx.send(msg).unwrap()).unwrap();
         let msg = rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
         println!("{msg}");
         assert!(msg.starts_with("Start fehlgeschlagen: "), "{msg}");
@@ -290,7 +292,7 @@ mod tests {
         fs::create_dir_all(d.join("bin")).unwrap();
         fs::write(d.join("bin").join("launch.ps1"), "Write-Host 'game'\r\nexit 3\r\n").unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
-        launch(&d, true, move |msg| tx.send(msg).unwrap()).unwrap();
+        launch("de", &d, true, move |msg| tx.send(msg).unwrap()).unwrap();
         let msg = rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
         assert_eq!(msg, "Spiel beendet mit Code 3");
         let _ = fs::remove_dir_all(&d);
@@ -300,11 +302,16 @@ mod tests {
     fn play_failure_wording() {
         let lines = vec!["no game-dir.txt: run configure.cmd first".to_string(), "At line:1".to_string()];
         assert_eq!(
-            play_failure_message(Some(1), &lines),
+            play_failure_message("de", Some(1), &lines),
             "Start fehlgeschlagen: no game-dir.txt: run configure.cmd first\nAt line:1"
         );
-        assert_eq!(play_failure_message(Some(3), &[]), "Spiel beendet mit Code 3");
-        assert_eq!(play_failure_message(None, &[]), "Spiel beendet (abgebrochen)");
+        assert_eq!(play_failure_message("de", Some(3), &[]), "Spiel beendet mit Code 3");
+        assert_eq!(play_failure_message("de", None, &[]), "Spiel beendet (abgebrochen)");
+        assert_eq!(play_failure_message("en", Some(3), &[]), "Game exited with code 3");
+        assert_eq!(
+            play_failure_message("es", Some(1), &lines[..1]),
+            "Error al iniciar: no game-dir.txt: run configure.cmd first"
+        );
     }
 
     #[test]

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod i18n;
 mod ini;
 mod options;
 mod paths;
@@ -7,15 +8,14 @@ mod procs;
 mod settings;
 
 use serde::Serialize;
-use settings::{AllSettings, Change, RUNNING_MSG};
+use i18n::{tr, trf};
+use settings::{AllSettings, Change};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{AppHandle, Emitter};
 
 /// True while update-from-git.ps1 runs.
 static UPDATING: AtomicBool = AtomicBool::new(false);
-
-const UPDATING_MSG: &str = "Update läuft – bitte warten";
 
 fn larp_dir(state: &paths::LauncherState) -> PathBuf {
     state
@@ -25,21 +25,30 @@ fn larp_dir(state: &paths::LauncherState) -> PathBuf {
         .unwrap_or_else(paths::default_larp_dir)
 }
 
-fn current_dir() -> PathBuf {
-    larp_dir(&paths::load_state())
+/// The larp folder and the language for messages, from launcher.json.
+fn current() -> (PathBuf, String) {
+    let st = paths::load_state();
+    (larp_dir(&st), st.lang().to_string())
+}
+
+/// The language for messages, from launcher.json.
+fn lang() -> String {
+    paths::load_state().lang().to_string()
 }
 
 /// Runs blocking work off the async runtime.
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(f)
         .await
-        .map_err(|e| format!("Interner Fehler: {e}"))
+        .map_err(|e| trf(&lang(), "err.internal", &[("e", &e.to_string())]))
 }
 
 #[derive(Serialize)]
 struct StateInfo {
     larp_dir: String,
     series: String,
+    /// None until the UI has picked a language.
+    lang: Option<String>,
     build: String,
     running: bool,
     updating: bool,
@@ -54,6 +63,7 @@ async fn get_state() -> Result<StateInfo, String> {
             build: procs::current_build(&dir),
             larp_dir: dir.to_string_lossy().into_owned(),
             series: st.series,
+            lang: st.lang,
             running: procs::larp_running(),
             updating: UPDATING.load(Ordering::SeqCst),
         }
@@ -62,12 +72,13 @@ async fn get_state() -> Result<StateInfo, String> {
 }
 
 fn store_series(series: &str) -> Result<(), String> {
-    if series != "x" && series != "s" {
-        return Err(format!("Unbekannte Konsole: {series}"));
-    }
     let mut st = paths::load_state();
+    if series != "x" && series != "s" {
+        return Err(trf(st.lang(), "err.unknown_series", &[("series", series)]));
+    }
     st.series = series.to_string();
-    paths::save_state(&st).map_err(|e| format!("Auswahl konnte nicht gespeichert werden: {e}"))
+    paths::save_state(&st)
+        .map_err(|e| trf(st.lang(), "err.save_choice", &[("e", &e.to_string())]))
 }
 
 #[tauri::command]
@@ -75,35 +86,48 @@ fn set_series(s: String) -> Result<(), String> {
     store_series(&s)
 }
 
+/// Stores the UI language: one of `i18n::LANGS`.
+#[tauri::command]
+fn set_lang(lang: String) -> Result<(), String> {
+    let mut st = paths::load_state();
+    let Some(code) = i18n::supported(&lang) else {
+        return Err(trf(st.lang(), "err.unknown_lang", &[("lang", &lang)]));
+    };
+    st.lang = Some(code.to_string());
+    paths::save_state(&st).map_err(|e| trf(code, "err.save_lang", &[("e", &e.to_string())]))
+}
+
 /// Stores the larp folder; an empty path goes back to the default folder.
 #[tauri::command]
 fn set_larp_dir(p: String) -> Result<(), String> {
     let p = p.trim().trim_matches('"').trim();
     let mut st = paths::load_state();
+    let lang = st.lang().to_string();
     if p.is_empty() {
         st.larp_dir = None;
     } else {
         let dir = PathBuf::from(p);
         if !dir.is_dir() {
-            return Err(format!("Ordner nicht gefunden: {p}"));
+            return Err(trf(&lang, "err.dir_not_found", &[("p", p)]));
         }
         if !dir.join("bin").join("launch.ps1").is_file() {
-            return Err(format!("Kein larp-Ordner (bin\\launch.ps1 fehlt): {p}"));
+            return Err(trf(&lang, "err.not_larp_dir", &[("p", p)]));
         }
         st.larp_dir = Some(p.to_string());
     }
-    paths::save_state(&st).map_err(|e| format!("Ordner konnte nicht gespeichert werden: {e}"))
+    paths::save_state(&st).map_err(|e| trf(&lang, "err.save_dir", &[("e", &e.to_string())]))
 }
 
 #[tauri::command]
 async fn check_updates() -> Result<Vec<String>, String> {
     blocking(|| {
-        let script = current_dir().join("bin").join("update-from-git.ps1");
+        let (dir, lang) = current();
+        let script = dir.join("bin").join("update-from-git.ps1");
         let src = std::fs::read_to_string(script)
             .ok()
             .and_then(|t| paths::build_src(&t))
-            .ok_or_else(|| "Kein Build-Ordner gefunden".to_string())?;
-        procs::check_updates(&src)
+            .ok_or_else(|| tr(&lang, "err.no_build_dir").to_string())?;
+        procs::check_updates(&lang, &src)
     })
     .await?
 }
@@ -123,29 +147,31 @@ impl Drop for UpdatingGuard {
     }
 }
 
+/// Starts update-from-git.ps1. Ok(false), a stable marker the UI checks, means an update
+/// already runs and nothing was started.
 #[tauri::command]
-async fn start_update(app: AppHandle) -> Result<(), String> {
+async fn start_update(app: AppHandle) -> Result<bool, String> {
     if UPDATING.swap(true, Ordering::SeqCst) {
-        return Err(UPDATING_MSG.into());
+        return Ok(false);
     }
     let guard = UpdatingGuard;
+    let (dir, lang) = blocking(current).await?;
     if blocking(procs::larp_running).await? {
-        return Err(RUNNING_MSG.into());
+        return Err(tr(&lang, "err.running").into());
     }
-    let dir = current_dir();
     tauri::async_runtime::spawn_blocking(move || {
         let lines = app.clone();
-        let result = procs::run_update(&dir, move |line| {
+        let result = procs::run_update(&lang, &dir, move |line| {
             let _ = lines.emit("update-line", line);
         });
         drop(guard);
         let done = match result {
-            Ok(()) => UpdateDone { ok: true, msg: "Fertig – larp ist aktuell".into() },
+            Ok(()) => UpdateDone { ok: true, msg: tr(&lang, "msg.update_done").into() },
             Err(msg) => UpdateDone { ok: false, msg },
         };
         let _ = app.emit("update-done", done);
     });
-    Ok(())
+    Ok(true)
 }
 
 /// Stores the series choice, then starts the game. A non-zero exit of launch.ps1 (a failed
@@ -154,32 +180,38 @@ async fn start_update(app: AppHandle) -> Result<(), String> {
 async fn play(app: AppHandle, series: String) -> Result<(), String> {
     blocking(move || {
         store_series(&series)?;
+        let (dir, lang) = current();
         if UPDATING.load(Ordering::SeqCst) {
-            return Err(UPDATING_MSG.into());
+            return Err(tr(&lang, "err.updating").into());
         }
         if procs::larp_running() {
-            return Err(RUNNING_MSG.into());
+            return Err(tr(&lang, "err.running").into());
         }
-        procs::launch(&current_dir(), series == "s", move |msg| {
+        procs::launch(&lang, &dir, series == "s", move |msg| {
             let _ = app.emit("play-failed", msg);
         })
-            .map_err(|e| format!("Spiel konnte nicht gestartet werden: {e}"))
+            .map_err(|e| trf(&lang, "err.play_start", &[("e", &e.to_string())]))
     })
     .await?
 }
 
 #[tauri::command]
 async fn load_settings() -> Result<AllSettings, String> {
-    blocking(|| settings::load(&current_dir())).await?
+    blocking(|| {
+        let (dir, lang) = current();
+        settings::load(&lang, &dir)
+    })
+    .await?
 }
 
 #[tauri::command]
 async fn save_settings(options_changes: Vec<Change>, game_changes: Vec<Change>) -> Result<(), String> {
     blocking(move || {
+        let (dir, lang) = current();
         if procs::larp_running() {
-            return Err(RUNNING_MSG.into());
+            return Err(tr(&lang, "err.running").into());
         }
-        settings::save(&current_dir(), &options_changes, &game_changes)
+        settings::save(&lang, &dir, &options_changes, &game_changes)
     })
     .await?
 }
@@ -189,6 +221,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_state,
             set_series,
+            set_lang,
             set_larp_dir,
             check_updates,
             start_update,
@@ -197,5 +230,5 @@ fn main() {
             save_settings
         ])
         .run(tauri::generate_context!())
-        .expect("larp Launcher konnte nicht gestartet werden");
+        .expect(tr(&lang(), "err.app_start"));
 }

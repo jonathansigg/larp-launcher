@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -13,8 +13,8 @@
         <span class="logo">larp</span>
         <span class="sub">Launcher</span>
       </div>
-      <div class="build" title="Installierter Stand">
-        <span class="muted">Build</span>
+      <div class="build" data-i18n-title="build.title">
+        <span class="muted" data-i18n="build.label"></span>
         <span id="build">…</span>
       </div>
     </header>
@@ -22,17 +22,17 @@
     <section id="banner" class="card banner">
       <div class="banner-row">
         <span id="banner-dot" class="dot busy"></span>
-        <span id="banner-text">Suche nach Updates …</span>
-        <button id="banner-toggle" class="link hidden" type="button">Details</button>
+        <span id="banner-text" data-i18n="banner.checking"></span>
+        <button id="banner-toggle" class="link hidden" type="button" data-i18n="banner.details"></button>
         <span class="spacer"></span>
-        <button id="update-btn" class="btn hidden" type="button">Aktualisieren</button>
+        <button id="update-btn" class="btn hidden" type="button" data-i18n="update.button"></button>
       </div>
       <ul id="commits" class="commits hidden"></ul>
       <div id="log-wrap" class="log-wrap hidden">
         <div id="log-head" class="log-head">
-          <span id="log-status">Update läuft …</span>
+          <span id="log-status" data-i18n="update.running"></span>
           <span class="spacer"></span>
-          <button id="log-close" class="link hidden" type="button">Schließen</button>
+          <button id="log-close" class="link hidden" type="button" data-i18n="log.close"></button>
         </div>
         <pre id="log" class="log"></pre>
       </div>
@@ -40,46 +40,48 @@
 
     <section class="card hero">
       <div class="hero-left">
-        <div class="label">Konsole</div>
-        <div class="segmented" role="radiogroup" aria-label="Konsole">
+        <div class="label" data-i18n="console.label"></div>
+        <div class="segmented" role="radiogroup" data-i18n-aria-label="console.label">
           <button type="button" data-series="x" role="radio">Series X</button>
           <button type="button" data-series="s" role="radio">Series S</button>
         </div>
         <div id="run-status" class="run-status"></div>
       </div>
-      <button id="play" class="play" type="button">SPIELEN</button>
+      <button id="play" class="play" type="button" data-i18n="play.button"></button>
     </section>
 
     <section class="card">
       <div class="card-head">
-        <h2>Einstellungen</h2>
+        <h2 data-i18n="settings.heading"></h2>
         <span class="spacer"></span>
         <span id="save-hint" class="hint"></span>
-        <button id="save" class="btn primary" type="button" disabled>Speichern</button>
+        <button id="save" class="btn primary" type="button" data-i18n="settings.save" disabled></button>
       </div>
       <div id="settings-error" class="error hidden"></div>
       <div id="quick" class="grid"></div>
 
       <button id="drawer-toggle" class="drawer-toggle" type="button">
-        <span>Alle Spiel-Einstellungen …</span><span id="drawer-arrow" class="arrow">▸</span>
+        <span data-i18n="settings.all"></span><span id="drawer-arrow" class="arrow">▸</span>
       </button>
       <div id="drawer" class="drawer hidden">
-        <input id="search" class="search" type="search" placeholder="Suchen (Name, Schlüssel, Beschreibung) …" autocomplete="off">
+        <input id="search" class="search" type="search" data-i18n-placeholder="settings.search" autocomplete="off">
         <div id="groups"></div>
       </div>
     </section>
 
     <footer class="foot">
-      <span class="muted">larp-Ordner</span>
+      <span class="muted" data-i18n="dir.label"></span>
       <span id="dir-view" class="dir"></span>
-      <input id="dir-input" class="dir-input hidden" type="text" spellcheck="false" placeholder="leer = Standardordner">
-      <button id="dir-edit" class="link" type="button">Ändern</button>
-      <button id="dir-save" class="link hidden" type="button">Übernehmen</button>
-      <button id="dir-cancel" class="link hidden" type="button">Abbrechen</button>
+      <input id="dir-input" class="dir-input hidden" type="text" spellcheck="false" data-i18n-placeholder="dir.placeholder">
+      <button id="dir-edit" class="link" type="button" data-i18n="dir.edit"></button>
+      <button id="dir-save" class="link hidden" type="button" data-i18n="dir.apply"></button>
+      <button id="dir-cancel" class="link hidden" type="button" data-i18n="dir.cancel"></button>
+      <select id="lang" class="lang-select" data-i18n-title="lang.label" data-i18n-aria-label="lang.label"></select>
     </footer>
   </div>
 
   <div id="toast" class="toast"></div>
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

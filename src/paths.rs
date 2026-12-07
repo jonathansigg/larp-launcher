@@ -1,3 +1,4 @@
+use crate::i18n;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -41,21 +42,31 @@ pub struct LauncherState {
     pub larp_dir: Option<String>,
     /// "x" or "s"
     pub series: String,
+    /// UI language (one of `i18n::LANGS`); None until the UI has picked one.
+    pub lang: Option<String>,
 }
 
 impl Default for LauncherState {
     fn default() -> Self {
-        LauncherState { larp_dir: None, series: "x".into() }
+        LauncherState { larp_dir: None, series: "x".into(), lang: None }
     }
 }
 
 impl LauncherState {
-    /// Series falls back to "x" unless it is "x" or "s".
+    /// Series falls back to "x" unless it is "x" or "s"; an unknown language becomes None.
     fn normalized(mut self) -> Self {
         if self.series != "x" && self.series != "s" {
             self.series = "x".into();
         }
+        if self.lang.as_deref().and_then(i18n::supported).is_none() {
+            self.lang = None;
+        }
         self
+    }
+
+    /// The language for backend messages: the stored one, else `i18n::FALLBACK`.
+    pub fn lang(&self) -> &str {
+        self.lang.as_deref().unwrap_or(i18n::FALLBACK)
     }
 
     fn parse(text: &str) -> Self {
@@ -79,7 +90,7 @@ pub fn load_state() -> LauncherState {
 
 pub fn save_state(state: &LauncherState) -> std::io::Result<()> {
     let path = state_path().ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::NotFound, "exe-Pfad unbekannt")
+        std::io::Error::new(std::io::ErrorKind::NotFound, i18n::tr(state.lang(), "err.exe_path"))
     })?;
     let json = serde_json::to_string_pretty(state)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
@@ -117,6 +128,21 @@ mod tests {
         let s: LauncherState = serde_json::from_str("{}").unwrap();
         assert_eq!(s.series, "x");
         assert_eq!(s.larp_dir, None);
+        assert_eq!(s.lang, None);
+        assert_eq!(s.lang(), "en");
+    }
+
+    #[test]
+    fn state_lang_kept_if_supported() {
+        let s = LauncherState::parse(r#"{"series":"s","lang":"fr"}"#);
+        assert_eq!(s.lang.as_deref(), Some("fr"));
+        assert_eq!(s.lang(), "fr");
+        let s = LauncherState::parse(r#"{"series":"s","lang":"klingon"}"#);
+        assert_eq!(s.lang, None);
+        assert_eq!(s.series, "s");
+        // a launcher.json written before languages existed
+        let s = LauncherState::parse(r#"{"larp_dir":null,"series":"x"}"#);
+        assert_eq!(s.lang, None);
     }
 
     #[test]
@@ -124,23 +150,30 @@ mod tests {
         let s = LauncherState {
             larp_dir: None,
             series: "q".into(),
+            lang: None,
         }.normalized();
         assert_eq!(s.series, "x");
         let s = LauncherState {
             larp_dir: None,
             series: "".into(),
+            lang: None,
         }.normalized();
         assert_eq!(s.series, "x");
         let s = LauncherState {
             larp_dir: None,
             series: "s".into(),
+            lang: None,
         }.normalized();
         assert_eq!(s.series, "s");
     }
 
     #[test]
     fn state_roundtrip_json() {
-        let st = LauncherState { larp_dir: Some(r"D:\x".into()), series: "s".into() };
+        let st = LauncherState {
+            larp_dir: Some(r"D:\x".into()),
+            series: "s".into(),
+            lang: Some("pt-BR".into()),
+        };
         let json = serde_json::to_string(&st).unwrap();
         let back: LauncherState = serde_json::from_str(&json).unwrap();
         assert_eq!(st, back);
