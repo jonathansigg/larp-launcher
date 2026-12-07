@@ -74,6 +74,8 @@ pub(crate) mod hooks {
         pub static RUNNING_SEQ: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
         /// Fail the backup after copying the first file.
         pub static FAIL_BACKUP: Cell<bool> = const { Cell::new(false) };
+        /// Stop before this move without restoring, as if the process were killed there.
+        pub static CRASH_AT_MOVE: Cell<Option<usize>> = const { Cell::new(None) };
         /// Called with the move index right before each move of an install.
         #[allow(clippy::type_complexity)]
         pub static BEFORE_MOVE: RefCell<Option<Box<dyn Fn(usize)>>> = const { RefCell::new(None) };
@@ -143,7 +145,9 @@ pub fn is_protected(rel: &Path, from_full: bool, exists: bool, own_exe_name: &st
     if first == "launcher-v1-backup" || first == STAGING {
         return true;
     }
-    if first == "bin" && parts.len() >= 2 && (["previous", "previous.new", "previous.old"].contains(&parts[1]) || parts[1].starts_with("release-")) {
+    if first == "bin" && parts.len() >= 2 && (["previous", "previous.new", "previous.old"].contains(&parts[1])
+            || parts[1].starts_with("previous.abandoned-")
+            || parts[1].starts_with("release-")) {
         return true;
     }
     if DATA_DIRS.contains(&first) {
@@ -200,9 +204,14 @@ fn previous_old(install: &Path) -> PathBuf {
 /// Written into `bin\previous\` when a restore did not finish; installs wait for a restore.
 const PENDING_MARKER: &str = "RESTORE-PENDING";
 
-/// Whether a restore failed and must be finished before the next install or build copy.
+/// Whether a restore must be finished before the next install or build copy: the backup in
+/// `bin\previous\` is valid and either carries the `RESTORE-PENDING` marker (a restore failed,
+/// or an install was interrupted after its backup) or sits next to `bin\previous.old\` (an
+/// install was interrupted right after the swap). A marker without a valid manifest means
+/// nothing; `stage_backup` clears it away.
 pub fn restore_pending(install: &Path) -> bool {
-    previous_dir(install).join(PENDING_MARKER).exists()
+    read_manifest(install).is_some()
+        && (previous_dir(install).join(PENDING_MARKER).exists() || previous_old(install).exists())
 }
 
 fn mark_pending(install: &Path) {
@@ -212,27 +221,58 @@ fn mark_pending(install: &Path) {
     }
 }
 
-/// Whether `p` is a symlink, junction or other reparse point.
+/// Whether `p` is a symlink, junction or mount point: a reparse point whose tag is a name
+/// surrogate, which is what `is_symlink` reports on Windows. Other reparse points (OneDrive
+/// Files-On-Demand, dedup, containers) are ordinary folders here.
 fn is_link(p: &Path) -> bool {
-    let Ok(m) = fs::symlink_metadata(p) else { return false };
-    if m.file_type().is_symlink() {
-        return true;
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-        if m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            return true;
-        }
-    }
-    false
+    fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
 }
 
-/// Whether a folder between `base` and the file `rel` is a link, so a write would leave `base`.
-fn parent_is_link(base: &Path, rel: &str) -> bool {
+/// The first folder between `base` and the file `rel` that is a link (relative, `/`), since a
+/// write through it would leave `base`.
+fn linked_parent(base: &Path, rel: &str) -> Option<String> {
     let parts = parts_of(rel);
-    (1..parts.len()).any(|d| is_link(&join_rel(base, &parts[..d].join("/"))))
+    (1..parts.len()).map(|d| parts[..d].join("/")).find(|dir| is_link(&join_rel(base, dir)))
+}
+
+fn linked_err(lang: &str, folder: &str) -> String {
+    trf(lang, "err.linked_folder", &[("folder", &folder.replace('/', "\\"))])
+}
+
+/// Moves the backup folders (`previous`, `previous.old`, `previous.new`, whichever exist) into
+/// `bin\previous.abandoned-<unix seconds>\`. Nothing is deleted.
+fn abandon(lang: &str, install: &Path, which: &[PathBuf]) -> Result<(), String> {
+    let which: Vec<&PathBuf> = which.iter().filter(|p| p.exists()).collect();
+    if which.is_empty() {
+        return Ok(());
+    }
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let bin = install.join("bin");
+    let mut dest = bin.join(format!("previous.abandoned-{ts}"));
+    let mut n = 1;
+    while dest.exists() {
+        dest = bin.join(format!("previous.abandoned-{ts}-{n}"));
+        n += 1;
+    }
+    fs::create_dir_all(&dest).map_err(|e| write_err(lang, &dest, &e))?;
+    for p in which {
+        let name = p.file_name().unwrap_or_default();
+        fs::rename(p, dest.join(name)).map_err(|e| write_err(lang, p, &e))?;
+    }
+    Ok(())
+}
+
+/// Gives up the backup: `bin\previous\` and any leftover `previous.old\` / `previous.new\`
+/// are moved to `bin\previous.abandoned-<unix seconds>\` (nothing is deleted), which also
+/// ends a pending restore. Refused while larp runs.
+pub fn discard_previous(lang: &str, install: &Path) -> Result<(), String> {
+    if larp_running() {
+        return Err(tr(lang, "err.running").to_string());
+    }
+    abandon(lang, install, &[previous_dir(install), previous_old(install), previous_new(install)])
 }
 
 fn own_exe_name() -> String {
@@ -617,13 +657,17 @@ fn stage_backup(lang: &str, install: &Path, rels: &[&str], added: &[&str]) -> Re
         return Err(tr(lang, "err.restore_pending").to_string());
     }
     let (prev, new, old) = (previous_dir(install), previous_new(install), previous_old(install));
-    // an interrupted swap or install left `previous.old`: it is the older backup
+    // `previous` without a valid manifest is what is left of a consumed backup (or a stray
+    // marker): set it aside, never delete it
+    if prev.exists() && read_manifest(install).is_none() {
+        abandon(lang, install, std::slice::from_ref(&prev))?;
+    }
+    // a restore or swap that stopped half-way left `previous.old` alone: it is the older backup
     if !prev.exists() && old.exists() {
         fs::rename(&old, &prev).map_err(|e| write_err(lang, &old, &e))?;
     }
-    if old.exists() {
-        fs::remove_dir_all(&old).map_err(|e| write_err(lang, &old, &e))?;
-    }
+    // `previous` next to `previous.old` is an interrupted install: restore_pending refused it
+    // above, so `old` cannot exist here
     if new.exists() {
         fs::remove_dir_all(&new).map_err(|e| write_err(lang, &new, &e))?;
     }
@@ -647,12 +691,18 @@ fn stage_backup(lang: &str, install: &Path, rels: &[&str], added: &[&str]) -> Re
         let _ = fs::remove_dir_all(&new);
         return Err(write_err(lang, &new, &e));
     }
+    // until `commit_backup`, a crash leaves a half-changed tree: block installs until a restore
+    mark_pending(install);
     Ok(m)
 }
 
-/// Drops the older backup kept by `stage_backup`.
+/// The change is done: drops the older backup kept by `stage_backup`, then the marker (last,
+/// so a crash in between still blocks installs, which is the safe side).
 fn commit_backup(install: &Path) {
     let _ = fs::remove_dir_all(previous_old(install));
+    if !previous_old(install).exists() {
+        let _ = fs::remove_file(previous_dir(install).join(PENDING_MARKER));
+    }
 }
 
 fn backup_into(lang: &str, install: &Path, dir: &Path, rels: &[&str], added: &[&str]) -> Result<Manifest, String> {
@@ -668,8 +718,8 @@ fn backup_into(lang: &str, install: &Path, dir: &Path, rels: &[&str], added: &[&
         if is_build_file(&rel) || !seen.insert(rel.to_lowercase()) {
             continue;
         }
-        if parent_is_link(install, &rel) {
-            return Err(trf(lang, "err.install_conflict", &[("file", &rel)]));
+        if let Some(dir) = linked_parent(install, &rel) {
+            return Err(linked_err(lang, &dir));
         }
         let src = join_rel(install, &rel);
         match fs::symlink_metadata(&src) {
@@ -774,8 +824,8 @@ fn restore_inner(lang: &str, install: &Path, moved: Option<&HashSet<String>>) ->
     let own = own_exe_name();
     let mut errs: Vec<String> = Vec::new();
     for rel in &m.replaced {
-        let r = if parent_is_link(install, rel) {
-            Err(io::Error::other("linked folder"))
+        let r = if let Some(dir) = linked_parent(install, rel) {
+            Err(io::Error::other(linked_err(lang, &dir)))
         } else {
             put_back(&join_rel(&prev.join("files"), rel), &join_rel(install, rel))
         };
@@ -787,8 +837,8 @@ fn restore_inner(lang: &str, install: &Path, moved: Option<&HashSet<String>>) ->
         if is_protected(Path::new(rel), false, true, &own) || moved.is_some_and(|mv| !mv.contains(rel)) {
             continue;
         }
-        let r = if parent_is_link(install, rel) {
-            Err(io::Error::other("linked folder"))
+        let r = if let Some(dir) = linked_parent(install, rel) {
+            Err(io::Error::other(linked_err(lang, &dir)))
         } else {
             remove_if_there(&join_rel(install, rel))
         };
@@ -799,7 +849,7 @@ fn restore_inner(lang: &str, install: &Path, moved: Option<&HashSet<String>>) ->
     let mut dirs = m.added_dirs.clone();
     dirs.sort_by_key(|d| std::cmp::Reverse(parts_of(d).len()));
     for d in dirs {
-        if is_protected(Path::new(&d), false, true, &own) || parent_is_link(install, &d) || is_link(&join_rel(install, &d)) {
+        if is_protected(Path::new(&d), false, true, &own) || linked_parent(install, &d).is_some() || is_link(&join_rel(install, &d)) {
             continue;
         }
         let _ = fs::remove_dir(join_rel(install, &d)); // only succeeds when empty
@@ -821,12 +871,20 @@ fn restore_inner(lang: &str, install: &Path, moved: Option<&HashSet<String>>) ->
         mark_pending(install);
         return Err(trf(lang, "err.restore_failed", &[("e", &errs.join("; "))]));
     }
-    if let Err(e) = fs::remove_dir_all(&prev) {
+    // The live files are back. Removing the manifest is the point of no return: without it the
+    // backup is spent and a leftover marker means nothing. The marker goes last.
+    if let Err(e) = fs::remove_file(prev.join("manifest.json")) {
         mark_pending(install);
         return Err(trf(lang, "err.restore_failed", &[("e", &e.to_string())]));
     }
+    let _ = fs::remove_dir_all(prev.join("files"));
+    let _ = fs::remove_dir_all(prev.join("build"));
+    let _ = fs::remove_file(prev.join(PENDING_MARKER));
+    let _ = fs::remove_dir_all(&prev);
+    // bring back the older backup; if `previous` could not be removed, `stage_backup` sets it
+    // aside and does this later
     let old = previous_old(install);
-    if old.exists() {
+    if old.exists() && !prev.exists() {
         let _ = fs::rename(&old, &prev);
     }
     Ok(())
@@ -912,8 +970,8 @@ pub fn install_zip(
         if is_protected(Path::new(&rel), from_full, exists, &own) {
             continue;
         }
-        if parent_is_link(install, &rel) {
-            return Err(trf(lang, "err.install_conflict", &[("file", &rel)]));
+        if let Some(dir) = linked_parent(install, &rel) {
+            return Err(linked_err(lang, &dir));
         }
         plan.push(Planned { index, rel, size, exists });
     }
@@ -925,7 +983,7 @@ pub fn install_zip(
     // stage
     let staging = install.join(STAGING);
     if is_link(&staging) {
-        return Err(trf(lang, "err.install_conflict", &[("file", STAGING)]));
+        return Err(linked_err(lang, STAGING));
     }
     if staging.exists() {
         fs::remove_dir_all(&staging).map_err(|e| write_err(lang, &staging, &e))?;
@@ -960,6 +1018,11 @@ pub fn install_zip(
     on_line(tr(lang, "msg.install_apply"));
     let mut guard = RestoreOnPanic { lang, install, moved: HashSet::new(), armed: true };
     for (i, p) in plan.iter().enumerate() {
+        #[cfg(test)]
+        if hooks::CRASH_AT_MOVE.with(|c| c.get()) == Some(i) {
+            guard.armed = false; // a killed process runs no restore
+            return Err("simulated crash".to_string());
+        }
         if let Err(e) = move_one(lang, &staging, install, p, i) {
             guard.armed = false;
             on_line(tr(lang, "msg.install_restoring"));
@@ -994,8 +1057,8 @@ fn move_one(lang: &str, staging: &Path, install: &Path, p: &Planned, index: usiz
     if !p.exists && fs::symlink_metadata(&dst).is_ok() {
         return Err(trf(lang, "err.install_conflict", &[("file", &p.rel)]));
     }
-    if parent_is_link(install, &p.rel) {
-        return Err(trf(lang, "err.install_conflict", &[("file", &p.rel)]));
+    if let Some(dir) = linked_parent(install, &p.rel) {
+        return Err(linked_err(lang, &dir));
     }
     if let Some(dir) = dst.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", p.rel))?;

@@ -116,6 +116,7 @@ impl Hooks {
         hooks::FAIL_AT_MOVE.with(|c| c.set(None));
         hooks::RUNNING_SEQ.with(|q| q.borrow_mut().clear());
         hooks::FAIL_BACKUP.with(|c| c.set(false));
+        hooks::CRASH_AT_MOVE.with(|c| c.set(None));
         hooks::BEFORE_MOVE.with(|h| *h.borrow_mut() = None);
     }
 }
@@ -223,6 +224,7 @@ fn protected_paths_rules() {
         "bin/previous",
         "bin/previous.new/manifest.json",
         "bin/Previous.Old/files/x",
+        "bin/previous.abandoned-1765000000/previous/manifest.json",
         "bin/release-1.2.3/larp.exe",
         "bin\\Release-x\\a\\b",
         ".larp-launcher-staging/x",
@@ -820,10 +822,133 @@ fn linked_parent_folder_refused() {
     }
     let z = d.join("a.zip");
     make_zip(&z, &[("Larp/bin/larp.exe", b"new"), ("Larp/linked/x.txt", b"escaped")]);
-    assert!(install_zip("en", &inst, &z, true, &no_ui).is_err());
+    let e = install_zip("en", &inst, &z, true, &no_ui).unwrap_err();
+    assert_eq!(e, linked_err("en", "linked"));
+    assert!(e.contains("linked") && e.contains("is a link"), "{e}");
     assert!(fs::read_dir(&outside).unwrap().next().is_none(), "nothing written through the junction");
     assert_eq!(fs::read(inst.join("bin/larp.exe")).unwrap(), b"old larp");
     assert!(backup_files("en", &inst, &[], &["linked/y.txt"]).is_err());
     let _ = fs::remove_dir(inst.join("linked")); // removes the junction only
+    let _ = fs::remove_dir_all(&d);
+}
+
+// ---------------------------------------------------------------- fix round 2
+
+/// The single `bin\previous.abandoned-*` folder.
+fn abandoned(inst: &Path) -> PathBuf {
+    let found: Vec<PathBuf> = fs::read_dir(inst.join("bin"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("previous.abandoned-"))
+        .collect();
+    assert_eq!(found.len(), 1, "{found:?}");
+    found[0].clone()
+}
+
+#[test]
+fn crash_mid_move_blocks_installs_until_restored() {
+    let _h = Hooks::new();
+    for drop_marker in [false, true] {
+        let d = tmp(&format!("crash-{drop_marker}"));
+        let inst = d.join("larp");
+        fake_install(&inst);
+        let z0 = d.join("first.zip");
+        make_zip(&z0, &[("Larp/bin/larp.exe", b"first larp"), ("Larp/first.txt", b"f")]);
+        install_zip("en", &inst, &z0, true, &no_ui).unwrap();
+        let before = tree(&inst);
+        let z = d.join("a.zip");
+        make_zip(&z, &[("Larp/bin/larp.exe", b"new"), ("Larp/README.txt", b"new readme"), ("Larp/added.txt", b"a")]);
+        // the process dies after the first move: no restore runs
+        hooks::CRASH_AT_MOVE.with(|c| c.set(Some(1)));
+        assert_eq!(install_zip("en", &inst, &z, true, &no_ui), Err("simulated crash".to_string()));
+        hooks::CRASH_AT_MOVE.with(|c| c.set(None));
+        assert_eq!(fs::read(inst.join("bin/larp.exe")).unwrap(), b"new", "half installed");
+        if drop_marker {
+            // crash between the swap and writing the marker: previous + previous.old still tell
+            fs::remove_file(inst.join("bin/previous/RESTORE-PENDING")).unwrap();
+        }
+        assert!(restore_pending(&inst));
+        let refused = tr("en", "err.restore_pending").to_string();
+        assert_eq!(install_zip("en", &inst, &z, true, &no_ui), Err(refused.clone()));
+        assert_eq!(backup_files("en", &inst, &["README.txt"], &[]), Err(refused));
+        // the restore brings back the original tree, the older backup included
+        restore("en", &inst).unwrap();
+        assert_eq!(tree(&inst), before);
+        assert!(!restore_pending(&inst));
+        install_zip("en", &inst, &z, true, &no_ui).unwrap();
+        assert!(!restore_pending(&inst));
+        assert!(!inst.join("bin/previous.old").exists());
+        assert!(!inst.join("bin/previous/RESTORE-PENDING").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+}
+
+#[test]
+fn marker_without_manifest_is_not_pending() {
+    let _h = Hooks::new();
+    let d = tmp("straymarker");
+    let inst = d.join("larp");
+    fake_install(&inst);
+    put(&inst, "bin/previous/RESTORE-PENDING", b"");
+    put(&inst, "bin/previous/files/leftover.txt", b"left");
+    assert!(!restore_pending(&inst));
+    assert!(!has_previous(&inst));
+    assert_eq!(restore("en", &inst), Err(tr("en", "err.nothing_to_restore").to_string()));
+    let z = d.join("a.zip");
+    make_zip(&z, &[("Larp/bin/larp.exe", b"new")]);
+    install_zip("en", &inst, &z, true, &no_ui).unwrap();
+    assert!(!restore_pending(&inst));
+    assert!(has_previous(&inst));
+    // the stray folder was set aside, not deleted
+    let ab = abandoned(&inst);
+    assert_eq!(fs::read(ab.join("previous/files/leftover.txt")).unwrap(), b"left");
+    restore("en", &inst).unwrap();
+    assert_eq!(fs::read(inst.join("bin/larp.exe")).unwrap(), b"old larp");
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn discard_previous_unblocks_and_keeps_files() {
+    let _h = Hooks::new();
+    let d = tmp("discard");
+    let inst = d.join("larp");
+    fake_install(&inst);
+    let z = d.join("a.zip");
+    make_zip(&z, &[("Larp/bin/larp.exe", b"new")]);
+    install_zip("en", &inst, &z, true, &no_ui).unwrap();
+    // a restore that keeps failing
+    fs::remove_file(inst.join("bin/larp.exe")).unwrap();
+    put(&inst, "bin/larp.exe/blocker", b"x");
+    assert!(restore("en", &inst).is_err());
+    assert!(restore_pending(&inst));
+    put(&inst, "bin/previous.new/stale.txt", b"s");
+    hooks::RUNNING.with(|c| c.set(true));
+    assert_eq!(discard_previous("en", &inst), Err(tr("en", "err.running").to_string()));
+    hooks::RUNNING.with(|c| c.set(false));
+    discard_previous("en", &inst).unwrap();
+    assert!(!restore_pending(&inst));
+    assert!(!has_previous(&inst));
+    assert!(!inst.join("bin/previous").exists() && !inst.join("bin/previous.new").exists());
+    let ab = abandoned(&inst);
+    assert_eq!(fs::read(ab.join("previous/files/bin/larp.exe")).unwrap(), b"old larp");
+    assert!(ab.join("previous/RESTORE-PENDING").exists());
+    assert_eq!(fs::read(ab.join("previous.new/stale.txt")).unwrap(), b"s");
+    // installs work again (the user cleared the blocker)
+    fs::remove_dir_all(inst.join("bin/larp.exe")).unwrap();
+    install_zip("en", &inst, &z, true, &no_ui).unwrap();
+    // nothing to discard is fine
+    restore("en", &inst).unwrap();
+    discard_previous("en", &inst).unwrap();
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn plain_folders_are_not_links() {
+    let d = tmp("notlink");
+    fs::create_dir_all(d.join("a/b")).unwrap();
+    assert!(!is_link(&d.join("a")));
+    assert!(linked_parent(&d, "a/b/c.txt").is_none());
+    assert!(!is_link(&d.join("missing")));
     let _ = fs::remove_dir_all(&d);
 }

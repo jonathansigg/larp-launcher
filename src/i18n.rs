@@ -462,6 +462,13 @@ static TEXTS: &[Row] = &[
         "Il n’y a pas de version précédente à restaurer",
         "Não há versão anterior para restaurar",
     ]),
+    ("err.linked_folder", [
+        "Der Ordner {folder} im larp-Ordner ist eine Verknüpfung (Junction oder Symlink) – dorthin wird nicht geschrieben",
+        "The folder {folder} in the larp folder is a link (junction or symlink) – nothing is written through it",
+        "La carpeta {folder} dentro de la carpeta de larp es un enlace (junction o symlink) – no se escribe a través de ella",
+        "Le dossier {folder} du dossier larp est un lien (jonction ou lien symbolique) – rien n’y est écrit",
+        "A pasta {folder} dentro da pasta do larp é um link (junção ou symlink) – nada é gravado através dela",
+    ]),
     ("err.restore_pending", [
         "Eine frühere Wiederherstellung ist nicht abgeschlossen – bitte zuerst 'Vorherige Version wiederherstellen'",
         "An earlier restore did not finish – please use 'Restore previous version' first",
