@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod hardware;
 mod i18n;
 mod ini;
 mod launch;
@@ -14,7 +15,7 @@ use i18n::{tr, trf};
 use settings::{AllSettings, Change};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter};
 
 /// True while update-from-git.ps1 runs.
@@ -254,6 +255,30 @@ async fn save_settings(changes: Vec<Change>) -> Result<(), String> {
     .await?
 }
 
+/// The hardware facts and their VRAM tier, for the X/S badge, the recommendations and the
+/// crash help.
+#[derive(Clone, Serialize)]
+struct HardwareInfo {
+    #[serde(flatten)]
+    hw: hardware::Hardware,
+    vram_tier: hardware::VramTier,
+}
+
+/// Detection runs once per launcher start.
+static HARDWARE: OnceLock<HardwareInfo> = OnceLock::new();
+
+fn hardware_cached() -> &'static HardwareInfo {
+    HARDWARE.get_or_init(|| {
+        let hw = hardware::detect();
+        HardwareInfo { vram_tier: hardware::vram_tier(hw.vram_gib), hw }
+    })
+}
+
+#[tauri::command]
+async fn hardware_info() -> Result<HardwareInfo, String> {
+    blocking(|| hardware_cached().clone()).await
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -265,7 +290,8 @@ fn main() {
             start_update,
             play,
             load_settings,
-            save_settings
+            save_settings,
+            hardware_info
         ])
         .run(tauri::generate_context!())
         .expect(tr(&lang(), "err.app_start"));
