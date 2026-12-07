@@ -70,7 +70,7 @@ static TEXTS: &[Row] = &[
         "Kein larp-Ordner (bin\\launch.ps1 fehlt): {p}",
         "Not a larp folder (bin\\launch.ps1 missing): {p}",
         "No es una carpeta de larp (falta bin\\launch.ps1): {p}",
-        "Pas un dossier larp (bin\\launch.ps1 manquant) : {p}",
+        "Ce n’est pas un dossier larp (bin\\launch.ps1 manquant) : {p}",
         "Não é uma pasta do larp (falta bin\\launch.ps1): {p}",
     ]),
     ("err.save_dir", [
@@ -199,7 +199,7 @@ static TEXTS: &[Row] = &[
         "Fetch failed (no connection?)",
         "Error al descargar (¿sin conexión?)",
         "Échec de la récupération (pas de connexion ?)",
-        "Falha ao buscar (sem conexão?)",
+        "Falha ao obter as alterações (sem conexão?)",
     ]),
     ("err.log_failed", [
         "Änderungen konnten nicht gelesen werden",
