@@ -39,8 +39,9 @@ fn no_newline(key: &str, value: &str) -> Result<(), String> {
     }
 }
 
-/// Ok if `value` is allowed for `s`: one of its choices, a number inside its range, or any
-/// non-empty single-line text for a key without listed values.
+/// Ok if `value` is allowed for `s`: one of its choices, a whole number inside its range
+/// (larp's own lists for ranged keys are integers only), or any non-empty single-line text
+/// for a key without listed values.
 pub fn validate_game_value(s: &Setting, value: &str) -> Result<(), String> {
     no_newline(&s.key, value)?;
     if value.trim().is_empty() {
@@ -50,10 +51,12 @@ pub fn validate_game_value(s: &Setting, value: &str) -> Result<(), String> {
         return Ok(());
     }
     if let Some((min, max)) = s.range {
-        return match value.parse::<f64>() {
-            Ok(n) if n.is_finite() && n >= min && n <= max => Ok(()),
+        let digits = value.strip_prefix('-').unwrap_or(value);
+        let integer = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
+        return match value.parse::<i64>() {
+            Ok(n) if integer && n as f64 >= min && n as f64 <= max => Ok(()),
             _ => Err(format!(
-                "{}: „{value}“ ist ungültig ({}{min} bis {max})",
+                "{}: „{value}“ ist ungültig ({}ganze Zahl von {min} bis {max})",
                 s.key,
                 s.choices.iter().map(|c| format!("{c}, ")).collect::<String>()
             )),
@@ -186,7 +189,9 @@ mod tests {
         assert!(validate_game_value(&s, "default").is_ok());
         assert!(validate_game_value(&s, "0").is_ok());
         assert!(validate_game_value(&s, "30").is_ok());
-        assert!(validate_game_value(&s, "15.5").is_ok());
+        assert!(validate_game_value(&s, "15.5").is_err());
+        assert!(validate_game_value(&s, "15.0").is_err());
+        assert!(validate_game_value(&s, "1e1").is_err());
         assert!(validate_game_value(&s, "31").is_err());
         assert!(validate_game_value(&s, "-1").is_err());
         assert!(validate_game_value(&s, "abc").is_err());

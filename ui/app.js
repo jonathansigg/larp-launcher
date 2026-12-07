@@ -272,6 +272,7 @@ function makeControl(s, id) {
     num.type = "number";
     num.min = String(min);
     num.max = String(max);
+    num.step = "1";
     num.placeholder = `${min}–${max}`;
     const isWord = s.choices.includes(s.value);
     sel.value = isWord ? s.value : NUM;
@@ -280,9 +281,11 @@ function makeControl(s, id) {
     const checkNum = () => {
       const v = num.value.trim();
       const n = Number(v);
-      const intOnly = id.startsWith("o|"); // options.ini takes whole numbers only
+      // whole numbers only (larp's ranged keys are integer lists); options.ini also
+      // takes no leading zero
+      const noLeadingZero = id.startsWith("o|");
       const ok =
-        /^-?\d+(\.\d+)?$/.test(v) && n >= min && n <= max && (!intOnly || /^[1-9]\d*$/.test(v));
+        /^-?\d+$/.test(v) && n >= min && n <= max && (!noLeadingZero || /^[1-9]\d*$/.test(v));
       num.classList.toggle("bad", !ok);
       set(v, ok);
     };
