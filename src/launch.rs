@@ -1,0 +1,321 @@
+//! Starts larp.exe itself (replaces the stock launch.ps1): no console window, the larp folder as
+//! working directory, only the environment variables the launcher decides on.
+//!
+//! The console (Series X or S) is not passed: larp reads it from menu_style.ini.
+use crate::i18n::{tr, trf};
+use crate::procs::{self, PLAY_TAIL_LINES};
+use crate::stores::LauncherOptions;
+use std::fs::File;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+/// CREATE_NO_WINDOW
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+const GAME_EXE: &str = "game_scarlett_master.exe";
+
+/// The environment larp gets, on top of the launcher's own with every `LARP_*` variable removed.
+/// Paths and the trainer switch as the stock script sets them. Not set, so that larp's own files
+/// and F10 rows stay in charge: `LARP_FRAME_RATE` (settings.ini), `LARP_PROMPTS`,
+/// `LARP_DS_TRIGGERS` (menu_style.ini), `LARP_PRELOAD_THREADS` (RAM-based default).
+/// `no_mods` is reserved for package 2 and always false for now.
+pub fn build_env(install: &Path, launcher: &LauncherOptions, no_mods: bool) -> Vec<(String, String)> {
+    let _ = no_mods;
+    let path = |p: PathBuf| p.to_string_lossy().into_owned();
+    let mut env = vec![
+        ("LARP_CACHE_DIR".to_string(), path(install.join("cache"))),
+        ("LARP_DATA_DIR".to_string(), path(install.join("data"))),
+        ("LARP_DLSS_PATH".to_string(), path(install.join("bin").join("dlss"))),
+        ("LARP_FSR_PATH".to_string(), path(install.join("bin").join("fsr"))),
+        ("LARP_TRAINER".to_string(), "1".to_string()),
+    ];
+    if launcher.hdr {
+        env.push(("LARP_HDR".into(), "1".into()));
+        if launcher.hdr_max_nits != "default" {
+            env.push(("LARP_HDR_MAX_NITS".into(), launcher.hdr_max_nits.clone()));
+        }
+        if launcher.hdr_paper_white != "default" {
+            env.push(("LARP_HDR_PAPER_WHITE".into(), launcher.hdr_paper_white.clone()));
+        }
+    }
+    if launcher.pipeline_wait != "off" {
+        env.push(("LARP_PIPELINE_WAIT_MS".into(), launcher.pipeline_wait.clone()));
+    }
+    env
+}
+
+/// `run <exe> --execute --`, plus `-skipToIIS` unless the intro is wanted. No `--console` and no
+/// `--stream-budget`: larp reads both from menu_style.ini.
+pub fn build_args(game_exe: &Path, intro: bool) -> Vec<String> {
+    let mut args = vec![
+        "run".to_string(),
+        game_exe.to_string_lossy().into_owned(),
+        "--execute".to_string(),
+        "--".to_string(),
+    ];
+    if !intro {
+        args.push("-skipToIIS".to_string());
+    }
+    args
+}
+
+/// `game_scarlett_master.exe` in the folder game-dir.txt names (first line; BOM, blanks and
+/// quotes stripped). Err in `lang`: no or empty game-dir.txt, or no game in that folder.
+pub fn game_exe(lang: &str, install: &Path) -> Result<PathBuf, String> {
+    let text = std::fs::read(install.join("game-dir.txt")).unwrap_or_default();
+    let text = String::from_utf8_lossy(&text);
+    let first = text.trim_start_matches('\u{feff}').lines().next().unwrap_or("");
+    let dir = first.trim().trim_matches('"').trim();
+    if dir.is_empty() {
+        return Err(tr(lang, "err.no_game_dir").into());
+    }
+    let exe = Path::new(dir).join(GAME_EXE);
+    if !exe.is_file() {
+        return Err(trf(lang, "err.game_missing", &[("p", &exe.to_string_lossy())]));
+    }
+    Ok(exe)
+}
+
+/// Starts `<install>\bin\larp.exe` without waiting. stdout and stderr go to `logs\play.log`
+/// (written anew), both drained on threads; the last 20 stderr lines feed the failure message.
+/// A thread waits for the game (the whole session) and, on a non-zero exit, calls `on_failure`
+/// with `procs::play_failure_message`'s text in `lang`. Err (in `lang`) when the game folder
+/// is not set or wrong, or larp cannot start; nothing is spawned then.
+pub fn start<F>(lang: &str, install: &Path, on_failure: F) -> Result<(), String>
+where
+    F: FnOnce(String) + Send + 'static,
+{
+    let exe = game_exe(lang, install)?;
+    let launcher = crate::stores::load_launcher_options(install);
+    let start_err = |e: std::io::Error| trf(lang, "err.play_start", &[("e", &e.to_string())]);
+
+    let env = build_env(install, &launcher, false);
+    let logs = install.join("logs");
+    for dir in [install.join("cache"), install.join("data"), logs.clone()] {
+        std::fs::create_dir_all(&dir).map_err(start_err)?;
+    }
+    let log = Arc::new(Mutex::new(File::create(logs.join("play.log")).map_err(start_err)?));
+
+    let mut cmd = Command::new(install.join("bin").join("larp.exe"));
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().to_ascii_uppercase().starts_with("LARP_") {
+            cmd.env_remove(name);
+        }
+    }
+    cmd.envs(env)
+        .args(build_args(&exe, launcher.intro))
+        .current_dir(install)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let mut child = cmd.spawn().map_err(start_err)?;
+
+    let to_log = |log: Arc<Mutex<File>>| {
+        move |line: &str| {
+            let mut f = log.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = f.write_all(line.as_bytes());
+            let _ = f.write_all(b"\r\n");
+        }
+    };
+    let out = child.stdout.take().map(|o| {
+        let sink = to_log(Arc::clone(&log));
+        thread::spawn(move || procs::tail_lines(o, 0, &sink))
+    });
+    let err = child.stderr.take().map(|e| {
+        let sink = to_log(Arc::clone(&log));
+        thread::spawn(move || procs::tail_lines(e, PLAY_TAIL_LINES, &sink))
+    });
+    let lang = lang.to_string();
+    thread::spawn(move || {
+        let status = child.wait();
+        // the pipes close with the game; a stray grandchild holding them would delay this
+        if let Some(o) = out {
+            let _ = o.join();
+        }
+        let tail = err.and_then(|e| e.join().ok()).unwrap_or_default();
+        match status {
+            Ok(s) if s.success() => {}
+            Ok(s) => on_failure(procs::play_failure_message(&lang, s.code(), &tail)),
+            Err(e) => on_failure(trf(&lang, "err.wait_game", &[("e", &e.to_string())])),
+        }
+    });
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn opts() -> LauncherOptions {
+        LauncherOptions {
+            hdr: false,
+            hdr_max_nits: "default".into(),
+            hdr_paper_white: "default".into(),
+            pipeline_wait: "off".into(),
+            intro: false,
+        }
+    }
+
+    fn get<'a>(env: &'a [(String, String)], k: &str) -> Option<&'a str> {
+        env.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_str())
+    }
+
+    fn temp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("larp-launcher-launch-{}-{}", name, std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn env_has_paths_and_trainer() {
+        let i = Path::new(r"C:\larp");
+        let env = build_env(i, &opts(), false);
+        assert_eq!(get(&env, "LARP_CACHE_DIR"), Some(r"C:\larp\cache"));
+        assert_eq!(get(&env, "LARP_DATA_DIR"), Some(r"C:\larp\data"));
+        assert_eq!(get(&env, "LARP_DLSS_PATH"), Some(r"C:\larp\bin\dlss"));
+        assert_eq!(get(&env, "LARP_FSR_PATH"), Some(r"C:\larp\bin\fsr"));
+        assert_eq!(get(&env, "LARP_TRAINER"), Some("1"));
+    }
+
+    #[test]
+    fn env_hdr_on_with_nits() {
+        let mut o = opts();
+        o.hdr = true;
+        let env = build_env(Path::new(r"C:\larp"), &o, false);
+        assert_eq!(get(&env, "LARP_HDR"), Some("1"));
+        assert_eq!(get(&env, "LARP_HDR_MAX_NITS"), None);
+        assert_eq!(get(&env, "LARP_HDR_PAPER_WHITE"), None);
+        o.hdr_max_nits = "1000".into();
+        o.hdr_paper_white = "200".into();
+        o.pipeline_wait = "5".into();
+        let env = build_env(Path::new(r"C:\larp"), &o, false);
+        assert_eq!(get(&env, "LARP_HDR_MAX_NITS"), Some("1000"));
+        assert_eq!(get(&env, "LARP_HDR_PAPER_WHITE"), Some("200"));
+        assert_eq!(get(&env, "LARP_PIPELINE_WAIT_MS"), Some("5"));
+    }
+
+    #[test]
+    fn env_hdr_off_sets_nothing() {
+        let mut o = opts();
+        o.hdr_max_nits = "1000".into(); // ignored while hdr is off
+        o.hdr_paper_white = "200".into();
+        let env = build_env(Path::new(r"C:\larp"), &o, false);
+        for k in ["LARP_HDR", "LARP_HDR_MAX_NITS", "LARP_HDR_PAPER_WHITE", "LARP_PIPELINE_WAIT_MS"] {
+            assert_eq!(get(&env, k), None, "{k}");
+        }
+    }
+
+    #[test]
+    fn env_never_sets_controls_or_prompts() {
+        let mut o = opts();
+        o.hdr = true;
+        o.pipeline_wait = "3".into();
+        for no_mods in [false, true] {
+            let env = build_env(Path::new(r"C:\larp"), &o, no_mods);
+            for k in ["LARP_PROMPTS", "LARP_DS_TRIGGERS", "LARP_FRAME_RATE", "LARP_PRELOAD_THREADS", "LARP_CONSOLE"] {
+                assert_eq!(get(&env, k), None, "{k}");
+            }
+            assert!(env.iter().all(|(k, _)| k.starts_with("LARP_")));
+        }
+    }
+
+    #[test]
+    fn args_skip_intro_default() {
+        let a = build_args(Path::new(r"D:\g\game_scarlett_master.exe"), false);
+        assert_eq!(a, ["run", r"D:\g\game_scarlett_master.exe", "--execute", "--", "-skipToIIS"]);
+        assert!(!a.iter().any(|x| x.starts_with("--console") || x.starts_with("--stream-budget")));
+    }
+
+    #[test]
+    fn args_intro_on() {
+        let a = build_args(Path::new(r"D:\g\game_scarlett_master.exe"), true);
+        assert_eq!(a, ["run", r"D:\g\game_scarlett_master.exe", "--execute", "--"]);
+    }
+
+    #[test]
+    fn game_exe_missing_file_errors() {
+        let d = temp("gx-missing");
+        let e = game_exe("en", &d).unwrap_err();
+        assert!(e.contains("game folder"), "{e}");
+        fs::write(d.join("game-dir.txt"), "").unwrap();
+        assert!(game_exe("en", &d).is_err());
+        fs::write(d.join("game-dir.txt"), d.join("nope").to_string_lossy().as_bytes()).unwrap();
+        let e = game_exe("de", &d).unwrap_err();
+        assert!(e.contains("game_scarlett_master.exe") && e.contains("nope"), "{e}");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn game_exe_bom_and_quotes() {
+        let d = temp("gx-ok");
+        let game = d.join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join("game_scarlett_master.exe"), b"x").unwrap();
+        let want = game.join("game_scarlett_master.exe");
+        for text in [
+            format!("{}", game.display()),
+            format!("\u{feff}\"{}\"\r\nsecond line\r\n", game.display()),
+            format!("  \"{}\"  ", game.display()),
+        ] {
+            fs::write(d.join("game-dir.txt"), text).unwrap();
+            assert_eq!(game_exe("en", &d).unwrap(), want);
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// A larp folder whose bin\larp.exe is a copy of powershell.exe (it tries to run a command called `run`: a message on stderr, exit code 1)
+    /// and whose game folder holds a dummy game exe.
+    fn fake_install(name: &str) -> PathBuf {
+        let d = temp(name);
+        fs::create_dir_all(d.join("bin")).unwrap();
+        fs::copy(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", d.join("bin").join("larp.exe")).unwrap();
+        let game = d.join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join("game_scarlett_master.exe"), b"x").unwrap();
+        fs::write(d.join("game-dir.txt"), game.to_string_lossy().as_bytes()).unwrap();
+        d
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn start_reports_stderr_failure_and_logs_it() {
+        let d = fake_install("start-fail");
+        let (tx, rx) = std::sync::mpsc::channel();
+        start("en", &d, move |msg| tx.send(msg).unwrap()).unwrap();
+        let msg = rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
+        // the error text came on stderr: it is the message, and the log has it too
+        println!("{msg}");
+        assert!(msg.starts_with("Start failed: "), "{msg}");
+        assert!(msg.lines().count() <= PLAY_TAIL_LINES);
+        let log = fs::read_to_string(d.join("logs").join("play.log")).unwrap();
+        assert!(log.contains("run"), "{log}");
+        let first = msg.trim_start_matches("Start failed: ").lines().next().unwrap();
+        assert!(log.contains(first), "{log}");
+        // started in the larp folder with the cache and data folders made
+        assert!(d.join("cache").is_dir() && d.join("data").is_dir());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn start_without_game_does_not_spawn() {
+        let d = fake_install("start-nogame");
+        fs::write(d.join("game-dir.txt"), d.join("nope").to_string_lossy().as_bytes()).unwrap();
+        let r = start("de", &d, |_| panic!("no failure callback without a spawn"));
+        let e = r.unwrap_err();
+        assert!(e.contains("game_scarlett_master.exe"), "{e}");
+        assert!(!d.join("logs").exists(), "nothing created before the check");
+        let _ = fs::remove_dir_all(&d);
+    }
+}

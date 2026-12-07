@@ -115,6 +115,20 @@ static TEXTS: &[Row] = &[
         "Impossible de lancer le jeu : {e}",
         "Não foi possível iniciar o jogo: {e}",
     ]),
+    ("err.no_game_dir", [
+        "Kein Spielordner gesetzt – bitte den Ordner mit game_scarlett_master.exe angeben",
+        "No game folder set – please enter the folder that contains game_scarlett_master.exe",
+        "No hay carpeta del juego – indica la carpeta que contiene game_scarlett_master.exe",
+        "Aucun dossier du jeu défini – indiquez le dossier qui contient game_scarlett_master.exe",
+        "Nenhuma pasta do jogo definida – informe a pasta que contém game_scarlett_master.exe",
+    ]),
+    ("err.game_missing", [
+        "Spiel nicht gefunden: {p} – Spielordner prüfen",
+        "Game not found: {p} – check the game folder",
+        "Juego no encontrado: {p} – revisa la carpeta del juego",
+        "Jeu introuvable : {p} – vérifiez le dossier du jeu",
+        "Jogo não encontrado: {p} – verifique a pasta do jogo",
+    ]),
     ("err.value_newline", [
         "{key}: Wert darf keinen Zeilenumbruch enthalten",
         "{key}: value must not contain a line break",

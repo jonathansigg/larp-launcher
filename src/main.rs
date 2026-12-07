@@ -2,6 +2,7 @@
 
 mod i18n;
 mod ini;
+mod launch;
 mod options;
 mod paths;
 mod procs;
@@ -182,12 +183,13 @@ async fn start_update(app: AppHandle) -> Result<bool, String> {
     Ok(true)
 }
 
-/// Stores the series choice, then starts the game. A non-zero exit of launch.ps1 (a failed
-/// start or the game's own exit code) is reported later as a `play-failed` event.
+/// Starts the game. `series` is accepted for the current UI and ignored: the console comes
+/// from larp's menu_style.ini. A non-zero exit of larp (a failed start or the game's own exit
+/// code) is reported later as a `play-failed` event.
 #[tauri::command]
 async fn play(app: AppHandle, series: String) -> Result<(), String> {
+    let _ = series;
     blocking(move || {
-        store_series(&series)?;
         let (dir, lang) = current();
         if UPDATING.load(Ordering::SeqCst) {
             return Err(tr(&lang, "err.updating").into());
@@ -195,15 +197,15 @@ async fn play(app: AppHandle, series: String) -> Result<(), String> {
         if procs::larp_running() {
             return Err(tr(&lang, "err.running").into());
         }
-        procs::launch(&lang, &dir, series == "s", move |msg| {
+        migrate(&dir);
+        launch::start(&lang, &dir, move |msg| {
             let _ = app.emit("play-failed", msg);
         })
-            .map_err(|e| trf(&lang, "err.play_start", &[("e", &e.to_string())]))
     })
     .await?
 }
 
-/// Moves a v1 options.ini's keys into their stores (never while larp runs or when that cannot
+/// Moves a v1 options.ini's keys into their stores and, once, its frame_rate into settings.ini (never while larp runs or when that cannot
 /// be checked) and notes the moved keys for the UI. A failed migration does not stop
 /// loading: it is retried next time.
 fn migrate(dir: &std::path::Path) {
@@ -221,6 +223,9 @@ fn migrate(dir: &std::path::Path) {
         }
         Ok(None) => {}
         Err(e) => eprintln!("options.ini migration: {e}"),
+    }
+    if let Err(e) = stores::copy_stock_frame_rate(dir) {
+        eprintln!("frame_rate copy: {e}");
     }
 }
 

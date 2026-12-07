@@ -225,7 +225,6 @@ pub fn load_start(lang: &str, install: &Path) -> Result<Vec<StartSetting>, Strin
 /// launcher-options.ini as the start needs it: a missing file, key or invalid value gives
 /// the default.
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(not(test), allow(dead_code))] // read by the start (package 1, task 2)
 pub struct LauncherOptions {
     pub hdr: bool,
     /// "default" or nits
@@ -237,7 +236,6 @@ pub struct LauncherOptions {
     pub intro: bool,
 }
 
-#[cfg_attr(not(test), allow(dead_code))] // read by the start (package 1, task 2)
 pub fn load_launcher_options(install: &Path) -> LauncherOptions {
     let text = read_or_empty(&store_path(install, Store::Launcher)).unwrap_or_default();
     let parsed = ini::parse(&text);
@@ -401,6 +399,80 @@ pub fn migrate_options(install: &Path) -> Result<Option<Vec<String>>, String> {
         std::fs::write(&opt_path, reduced).map_err(|e| file_err(lang, "err.write_file", OPTIONS_FILE, e))?;
     }
     Ok(Some(keys.into_iter().map(String::from).collect()))
+}
+
+/// Marker in launcher-options.ini: the stock frame rate was looked at (`copy_stock_frame_rate`).
+const FRAME_RATE_MARKER: &str = "frame_rate_copied";
+
+/// The stock launch.ps1 forced `LARP_FRAME_RATE` from options.ini (60 when absent); the launcher
+/// does not set it, so `settings.ini` `[picture]` `frame_rate` decides. Once settings.ini exists
+/// and its frame_rate is `default` or missing, options.ini's frame_rate (60 when it has none or
+/// an invalid one) is copied there, so a stock user keeps the cap. A missing options.ini copies
+/// nothing: larp's own default stays.
+///
+/// "Once": launcher-options.ini gets `frame_rate_copied = true` whenever settings.ini existed at
+/// the check (whether a value was copied or the user's own was kept), so a later `default`
+/// chosen in F10 or the launcher is never overwritten. Without settings.ini nothing is written
+/// and no marker set; the check repeats until it exists.
+///
+/// The caller skips this while larp runs (strict check). Returns true when a value was copied.
+/// Messages are in English (`i18n::FALLBACK`); the caller logs them.
+pub fn copy_stock_frame_rate(install: &Path) -> Result<bool, String> {
+    let lang = i18n::FALLBACK;
+    let settings_path = store_path(install, Store::Settings);
+    if !settings_path.is_file() {
+        return Ok(false);
+    }
+    let launcher_path = store_path(install, Store::Launcher);
+    let launcher_old = read_or_empty(&launcher_path)
+        .map_err(|e| file_err(lang, "err.read_file", Store::Launcher.file_name(), e))?;
+    if plain_value(&ini::parse(&launcher_old), FRAME_RATE_MARKER).is_some() {
+        return Ok(false);
+    }
+    let settings_old = read_or_empty(&settings_path)
+        .map_err(|e| file_err(lang, "err.read_file", Store::Settings.file_name(), e))?;
+    let current = ini::parse(&settings_old)
+        .into_iter()
+        .rev()
+        .find(|s| s.section == PICTURE && s.key == "frame_rate");
+    let is_default = current.as_ref().is_none_or(|s| s.value.trim().eq_ignore_ascii_case("default"));
+
+    let mut copied = false;
+    if is_default {
+        let opt_path = install.join(OPTIONS_FILE);
+        if opt_path.is_file() {
+            let text = read_or_empty(&opt_path).map_err(|e| file_err(lang, "err.read_file", OPTIONS_FILE, e))?;
+            let value = ini::parse(&text)
+                .into_iter()
+                .rev()
+                .find(|s| s.section.is_empty() && s.key.eq_ignore_ascii_case("frame_rate"))
+                .map(|s| s.value.trim().to_lowercase())
+                .filter(|v| options::validate_option(lang, "frame_rate", v).is_ok())
+                .unwrap_or_else(|| "60".to_string());
+            let ok = current
+                .as_ref()
+                .is_none_or(|s| crate::settings::validate_game_value(lang, s, &value).is_ok());
+            if ok {
+                let new = ini::set_values(
+                    &settings_old,
+                    &[(PICTURE.to_string(), "frame_rate".to_string(), value)],
+                );
+                if new != settings_old {
+                    std::fs::write(&settings_path, new)
+                        .map_err(|e| file_err(lang, "err.write_file", Store::Settings.file_name(), e))?;
+                    copied = true;
+                }
+            }
+        }
+    }
+    // the marker last: a failed settings write retries the whole check
+    let marked = ini::set_values(
+        &launcher_old,
+        &[(String::new(), FRAME_RATE_MARKER.to_string(), "true".to_string())],
+    );
+    std::fs::write(&launcher_path, marked)
+        .map_err(|e| file_err(lang, "err.write_file", Store::Launcher.file_name(), e))?;
+    Ok(copied)
 }
 
 #[cfg(test)]
@@ -822,6 +894,99 @@ desired_fps = default
         assert_eq!(fs::read_to_string(d.join("options.ini.bak")).unwrap(), opts);
         assert_eq!(fs::read_to_string(opts_path(&d)).unwrap(), "frame_rate = 40\r\nstream_budget = 3000\r\n");
         assert_eq!(migrate_options(&d).unwrap(), None);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    fn picture_value(d: &Path, key: &str) -> String {
+        let parsed = ini::parse(&fs::read_to_string(store_path(d, Store::Settings)).unwrap());
+        parsed.iter().find(|s| s.section == "picture" && s.key == key).unwrap().value.clone()
+    }
+
+    fn settings_with_frame_rate(v: &str) -> String {
+        REAL_SETTINGS.replace("frame_rate = 30", &format!("frame_rate = {v}"))
+    }
+
+    #[test]
+    fn frame_rate_copied_once_from_stock_options() {
+        let d = temp_install("fps-copy");
+        fs::write(opts_path(&d), "frame_rate = 40\r\nstream_budget = default\r\n").unwrap();
+        fs::write(store_path(&d, Store::Settings), settings_with_frame_rate("default")).unwrap();
+        assert!(copy_stock_frame_rate(&d).unwrap());
+        assert_eq!(picture_value(&d, "frame_rate"), "40");
+        let marker = fs::read_to_string(store_path(&d, Store::Launcher)).unwrap();
+        assert!(marker.contains("frame_rate_copied = true"), "{marker}");
+        // the user sets default again (F10): never copied a second time
+        fs::write(store_path(&d, Store::Settings), settings_with_frame_rate("default")).unwrap();
+        assert!(!copy_stock_frame_rate(&d).unwrap());
+        assert_eq!(picture_value(&d, "frame_rate"), "default");
+        // the launcher options stay readable, with their defaults
+        assert!(!load_launcher_options(&d).hdr);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn frame_rate_options_without_key_means_60() {
+        let d = temp_install("fps-60");
+        fs::write(opts_path(&d), "stream_budget = 3000\r\n").unwrap();
+        fs::write(store_path(&d, Store::Settings), settings_with_frame_rate("default")).unwrap();
+        assert!(copy_stock_frame_rate(&d).unwrap());
+        assert_eq!(picture_value(&d, "frame_rate"), "60");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn frame_rate_missing_key_in_settings_is_added() {
+        let d = temp_install("fps-missing");
+        fs::write(opts_path(&d), "frame_rate = 30\r\n").unwrap();
+        fs::write(store_path(&d, Store::Settings), "[picture]\ngamma = default\n").unwrap();
+        assert!(copy_stock_frame_rate(&d).unwrap());
+        assert_eq!(picture_value(&d, "frame_rate"), "30");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn frame_rate_kept_when_user_set_one_and_marker_set() {
+        let d = temp_install("fps-user");
+        fs::write(opts_path(&d), "frame_rate = 40\r\n").unwrap();
+        fs::write(store_path(&d, Store::Settings), settings_with_frame_rate("30")).unwrap();
+        assert!(!copy_stock_frame_rate(&d).unwrap());
+        assert_eq!(picture_value(&d, "frame_rate"), "30");
+        // marked: a later default stays default
+        fs::write(store_path(&d, Store::Settings), settings_with_frame_rate("default")).unwrap();
+        assert!(!copy_stock_frame_rate(&d).unwrap());
+        assert_eq!(picture_value(&d, "frame_rate"), "default");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn frame_rate_waits_for_settings_ini_and_options_ini() {
+        let d = temp_install("fps-wait");
+        // no settings.ini yet: nothing written, no marker
+        fs::write(opts_path(&d), "frame_rate = 40\r\n").unwrap();
+        assert!(!copy_stock_frame_rate(&d).unwrap());
+        assert!(!store_path(&d, Store::Launcher).exists());
+        assert!(!store_path(&d, Store::Settings).exists());
+        // settings.ini appears: now it is copied
+        fs::write(store_path(&d, Store::Settings), settings_with_frame_rate("default")).unwrap();
+        assert!(copy_stock_frame_rate(&d).unwrap());
+        assert_eq!(picture_value(&d, "frame_rate"), "40");
+        // no options.ini at all: nothing to copy, the larp default stays
+        let e = temp_install("fps-noopts");
+        fs::write(store_path(&e, Store::Settings), settings_with_frame_rate("default")).unwrap();
+        assert!(!copy_stock_frame_rate(&e).unwrap());
+        assert_eq!(picture_value(&e, "frame_rate"), "default");
+        let _ = fs::remove_dir_all(&d);
+        let _ = fs::remove_dir_all(&e);
+    }
+
+    #[test]
+    fn frame_rate_after_migration_of_real_options_is_a_no_op() {
+        let d = temp_install("fps-after-migrate");
+        fs::write(opts_path(&d), real_options()).unwrap();
+        fs::write(store_path(&d, Store::Settings), REAL_SETTINGS).unwrap();
+        migrate_options(&d).unwrap();
+        assert!(!copy_stock_frame_rate(&d).unwrap());
+        assert_eq!(picture_value(&d, "frame_rate"), "60");
         let _ = fs::remove_dir_all(&d);
     }
 

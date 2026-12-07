@@ -127,38 +127,18 @@ fn powershell_script(larp_dir: &Path, script: &str) -> Command {
     cmd
 }
 
-/// Most stderr lines of launch.ps1 kept for a failure message.
+/// Most stderr lines of larp kept for a failure message.
 pub const PLAY_TAIL_LINES: usize = 20;
 
-/// Starts `bin/launch.ps1` (with `-SeriesS` for series S) without waiting for it. A thread
-/// waits for the script (which lasts the whole game session) and, on a non-zero exit, calls
-/// `on_failure` with `play_failure_message`'s text in `lang`.
-pub fn launch<F>(lang: &str, larp_dir: &Path, series_s: bool, on_failure: F) -> io::Result<()>
-where
-    F: FnOnce(String) + Send + 'static,
-{
-    let mut cmd = powershell_script(larp_dir, "launch.ps1");
-    if series_s {
-        cmd.arg("-SeriesS");
-    }
-    let mut child = cmd.stdout(Stdio::null()).stderr(Stdio::piped()).spawn()?;
-    let stderr = child.stderr.take();
-    let lang = lang.to_string();
-    thread::spawn(move || {
-        let tail = stderr.map(|e| tail_lines(e, PLAY_TAIL_LINES)).unwrap_or_default();
-        match child.wait() {
-            Ok(status) if status.success() => {}
-            Ok(status) => on_failure(play_failure_message(&lang, status.code(), &tail)),
-            Err(e) => on_failure(trf(&lang, "err.wait_game", &[("e", &e.to_string())])),
-        }
-    });
-    Ok(())
-}
-
-/// The last `cap` non-empty lines of `reader` (lossy decoded, CR/LF trimmed).
-pub fn tail_lines<R: Read>(reader: R, cap: usize) -> Vec<String> {
+/// Reads `reader` to its end, handing every non-empty line (lossy decoded, CR/LF trimmed) to
+/// `sink`, and returns the last `cap` of them (none for a `cap` of 0).
+pub fn tail_lines<R: Read>(reader: R, cap: usize, sink: &(dyn Fn(&str) + Send + Sync)) -> Vec<String> {
     let lines = std::sync::Mutex::new(std::collections::VecDeque::with_capacity(cap));
     pump_lines(reader, &|line| {
+        sink(&line);
+        if cap == 0 {
+            return;
+        }
         let mut l = lines.lock().unwrap();
         if l.len() == cap {
             l.pop_front();
@@ -168,9 +148,8 @@ pub fn tail_lines<R: Read>(reader: R, cap: usize) -> Vec<String> {
     lines.into_inner().unwrap().into()
 }
 
-/// Text in `lang` for a non-zero exit of launch.ps1: with stderr lines the script failed before
-/// the game ran (it throws, e.g. no game-dir.txt); without, the game itself ended with that
-/// code (launch.ps1 sends the game's own stderr to logs\play.log).
+/// Text in `lang` for a non-zero exit of larp: with stderr lines larp failed (they are the
+/// message); without, the game ended with that code.
 pub fn play_failure_message(lang: &str, code: Option<i32>, stderr_tail: &[String]) -> String {
     if !stderr_tail.is_empty() {
         trf(lang, "err.start_failed", &[("e", &stderr_tail.join("\n"))])
@@ -298,44 +277,19 @@ mod tests {
     #[test]
     fn tail_keeps_last_lines() {
         let input: String = (1..=30).map(|i| format!("line {i}\r\n\r\n")).collect();
-        let t = tail_lines(input.as_bytes(), 20);
+        let t = tail_lines(input.as_bytes(), 20, &|_| {});
         assert_eq!(t.len(), 20);
         assert_eq!(t.first().unwrap(), "line 11");
         assert_eq!(t.last().unwrap(), "line 30");
-        assert!(tail_lines(&b""[..], 20).is_empty());
-    }
+        assert!(tail_lines(&b""[..], 20, &|_| {}).is_empty());
+        // cap 0 keeps nothing, the sink still sees every line
+        let seen = std::sync::Mutex::new(Vec::new());
+        let none = tail_lines(&b"a
 
-    #[cfg(windows)]
-    #[test]
-    fn launch_reports_script_failure() {
-        let d = temp_dir("launch-fail");
-        fs::create_dir_all(d.join("bin")).unwrap();
-        fs::write(
-            d.join("bin").join("launch.ps1"),
-            "$ErrorActionPreference = 'Stop'\r\nthrow 'no game-dir.txt: run configure.cmd first'\r\n",
-        )
-        .unwrap();
-        let (tx, rx) = std::sync::mpsc::channel();
-        launch("de", &d, false, move |msg| tx.send(msg).unwrap()).unwrap();
-        let msg = rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
-        println!("{msg}");
-        assert!(msg.starts_with("Start fehlgeschlagen: "), "{msg}");
-        assert!(msg.contains("no game-dir.txt"), "{msg}");
-        assert!(msg.lines().count() <= PLAY_TAIL_LINES);
-        let _ = fs::remove_dir_all(&d);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn launch_reports_game_exit_code() {
-        let d = temp_dir("launch-code");
-        fs::create_dir_all(d.join("bin")).unwrap();
-        fs::write(d.join("bin").join("launch.ps1"), "Write-Host 'game'\r\nexit 3\r\n").unwrap();
-        let (tx, rx) = std::sync::mpsc::channel();
-        launch("de", &d, true, move |msg| tx.send(msg).unwrap()).unwrap();
-        let msg = rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
-        assert_eq!(msg, "Spiel beendet mit Code 3");
-        let _ = fs::remove_dir_all(&d);
+b
+"[..], 0, &|l| seen.lock().unwrap().push(l.to_string()));
+        assert!(none.is_empty());
+        assert_eq!(*seen.lock().unwrap(), ["a", "b"]);
     }
 
     #[test]
