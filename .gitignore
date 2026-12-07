@@ -1,3 +1,4 @@
 target/
 .superpowers/
 launcher.json
+gen/
