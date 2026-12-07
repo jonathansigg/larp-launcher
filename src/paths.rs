@@ -82,6 +82,20 @@ pub fn build_src(update_script: &str) -> Option<String> {
     })
 }
 
+/// Keeps the `sources` entries that parse; a bad one (or a bad map) must not cost the rest of
+/// launcher.json.
+fn lenient_sources<'de, D>(d: D) -> Result<BTreeMap<String, Source>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = serde_json::Value::deserialize(d)?;
+    let serde_json::Value::Object(map) = raw else { return Ok(BTreeMap::new()) };
+    Ok(map
+        .into_iter()
+        .filter_map(|(k, v)| serde_json::from_value::<Source>(v).ok().map(|s| (k, s)))
+        .collect())
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(default)]
 pub struct LauncherState {
@@ -91,7 +105,7 @@ pub struct LauncherState {
     /// UI language (one of `i18n::LANGS`); None until the UI has picked one.
     pub lang: Option<String>,
     /// The install source per larp folder, keyed by `source::install_key`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_sources")]
     pub sources: BTreeMap<String, Source>,
 }
 
@@ -126,14 +140,13 @@ impl LauncherState {
 }
 
 /// The source stored for the larp folder `install`, if any.
-// No caller until the commands of the install-source package.
-#[allow(dead_code)]
+#[allow(dead_code)] // used from Task 5
 pub fn source_for(state: &LauncherState, install: &Path) -> Option<Source> {
     state.sources.get(&crate::source::install_key(install)).cloned()
 }
 
 /// Stores `s` as the source of the larp folder `install`.
-#[allow(dead_code)]
+#[allow(dead_code)] // used from Task 5
 pub fn set_source(state: &mut LauncherState, install: &Path, s: Source) {
     state.sources.insert(crate::source::install_key(install), s);
 }
@@ -337,6 +350,19 @@ mod tests {
         std::fs::write(d.join("bin").join("larp.exe"), "").unwrap();
         assert!(is_larp_dir(&d));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn bad_source_entry_keeps_the_rest_of_the_state() {
+        let st = LauncherState::parse(
+            r#"{"larp_dir":"D:\\larp","series":"s","lang":"fr","sources":{
+                "d:\\bad":{"mode":"foo"},"d:\\good":{"mode":"branch","branch":"dev"},"d:\\worse":7}}"#,
+        );
+        assert_eq!((st.series.as_str(), st.lang(), st.larp_dir.as_deref()), ("s", "fr", Some(r"D:\larp")));
+        assert_eq!(st.sources.len(), 1);
+        assert_eq!(st.sources[r"d:\good"].branch, "dev");
+        let st = LauncherState::parse(r#"{"series":"s","sources":[1,2]}"#);
+        assert_eq!((st.series.as_str(), st.sources.len()), ("s", 0));
     }
 
     #[test]
