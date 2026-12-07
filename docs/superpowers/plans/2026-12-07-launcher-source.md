@@ -1,0 +1,305 @@
+# larp launcher: install source — Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Per larp folder, the user chooses where larp comes from: a GitHub release (downloaded and installed) or a branch of any repo (built on this PC, with extra branches merged in). The launcher installs or builds from that source, shows updates for it, and can restore the previous version.
+
+**Architecture:**
+- Four new Rust modules:
+  - `source.rs`: the model, persistence, migration and the BUILD files.
+  - `releases.rs`: the GitHub releases API and asset choice.
+  - `install.rs`: download, verify, staged extract, back-out.
+  - `build.rs`: git, cargo and the copy step.
+- `main.rs` gets new Tauri commands with progress events. The old `run_update` / `check_updates` path goes away.
+- The UI gets a "Quelle" card (`ui/source.js`), and the existing update banner and log panel are rewired to it.
+
+**Tech Stack:**
+- Rust and Tauri 2, as before.
+- New crates: `ureq` 2.x (rustls, json), `zip` 2.x (deflate only), `sha2`, `tauri-plugin-dialog` 2.
+- Plain JS UI.
+
+**Spec:** `docs/superpowers/specs/2026-12-07-launcher-source-design.md`. Its "Decisions from the builder check" section is binding.
+
+## Global Constraints
+- **Build:** plain `cargo build --release`. No tauri-cli, no npm. `cargo test` and `cargo build --release` must finish with 0 warnings. CI runs on windows-latest with no larp install and no GPU (`.github/workflows/ci.yml`). Tests must not need network access; use fixtures and local temp git repos.
+- **Text:** every user-visible text exists in de, en, es, fr and pt-BR. UI text goes in `ui/i18n.js`, backend text in `src/i18n.rs`. The existing parity tests cover the new keys.
+- **Running game:** nothing is written into the larp folder while `procs::larp_running_strict()` is true. An install or build is refused before any download or build starts, and checked again right before the copy or extract step.
+- **Protected paths:** never written by an install or build. Paths are relative to the larp folder and case-insensitive.
+  - Files: `options.ini`, `controls.ini`, `launcher-options.ini`, `game-dir.txt`, `launcher.json`, `BUILD-LOCAL.txt`, `bin\update-from-git.ps1`, `Update-larp.cmd`, `larp Launcher*.exe`, and the running launcher's own file name.
+  - Folders: `data\`, `cache\`, `mods\`, `logs\`, `launcher-v1-backup\`, `bin\previous\`, `bin\release-*\`.
+  - Exception: from a FULL zip, a file under `data\`, `cache\`, `mods\` or `logs\` is written only if it does not exist yet.
+- **Network:**
+  - `https://api.github.com/repos/<owner>/<repo>/releases`.
+  - Asset downloads from the `browser_download_url` that API returns. Follow redirects only to `github.com`, `objects.githubusercontent.com` and `release-assets.githubusercontent.com`.
+  - `git` against the user's chosen https repo URLs.
+  - User-Agent `larp-launcher/<CARGO_PKG_VERSION>`. No token, no personal data.
+- **Repo URLs:**
+  - Branch mode accepts `https://` only.
+  - Release mode accepts `https://github.com/<owner>/<repo>` with an optional `.git` or trailing `/`.
+  - The default is `https://github.com/larpcity/larp`.
+- **git safety:** never `reset --hard` or `checkout` in a work tree with uncommitted changes (`git status --porcelain` non-empty). Refuse with a translated error. Builds run on a detached HEAD. Never delete, move or rename branches.
+- **State:**
+  - The source config lives in `%APPDATA%\larp-launcher\launcher.json` under `sources`, a map keyed by the canonical larp folder path.
+  - Caches live in `%APPDATA%\larp-launcher\cache\`.
+  - The managed build clones live in `%LOCALAPPDATA%\larp-launcher\build\<first 12 hex of sha256(repo url, lowercased, without .git and trailing /)>`.
+- **Never write under the user's real install during development or tests.** Use `LARP_LAUNCHER_DIR` and temp copies.
+- **Commits** end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+
+## Review Focus
+1. **An interrupted or failed install** (network drop mid-download, a bad checksum, a write error mid-extract) leaves the larp folder exactly as before. Owned by Task 3: `failed_extract_restores_everything`, `bad_checksum_writes_nothing`.
+2. **A zip containing protected files**, such as `options.ini`, `controls.ini`, a `larp Launcher.exe` or `data\...`: none of them overwrite an existing file. Owned by Task 3: `protected_paths_never_overwritten`.
+3. **The migrated user's first update check.** BUILD-LOCAL.txt holds only `Gebaut aus git: 122f313 Merge branch ...`. The check finds the base and extra tips from the merge parents, or it says "after the first build". It never claims "up to date" without knowing. Owned by Tasks 1 and 5: `migrate_from_script_and_merge_parents`, `branch_check_unknown_without_tips`.
+4. **A dirty build folder:** the user has uncommitted edits in `larp-daily`. The build is refused before any git command that changes files. Owned by Task 4: `dirty_worktree_refused`.
+5. **AMD users and test versions:** an AMD GPU with "show test versions" off still lists the `-amd` releases, marked Test. NVIDIA users don't see pre-releases unless the switch is on. Owned by Task 2: `amd_line_ignores_test_switch`.
+
+---
+
+### Task 1: Source model, persistence, BUILD files, migration (`src/source.rs`, `src/paths.rs`)
+
+**Interfaces (produces):**
+- Types:
+  - `#[serde(rename_all="lowercase")] pub enum Mode { Release, Branch }`
+  - `pub enum Line { Nvidia, Amd }`, also lowercase
+- `pub struct Extra { pub repo: String, pub branch: String }`
+- `pub struct Source`, with serde derives and Default via `Source::default_for(vendor)`. Fields:
+  - `repo: String`
+  - `mode: Mode`
+  - `release_tag: Option<String>`
+  - `show_test: bool`
+  - `line: Option<Line>`. `None` means automatic, chosen from the GPU vendor.
+  - `branch: String`. Default `"main"`.
+  - `extras: Vec<Extra>`
+  - `build_dir: Option<String>`. `None` means the managed clone.
+- `pub fn validate_repo(lang, url:&str, mode:Mode) -> Result<String /*normalized*/, String>`
+- `pub fn github_owner_repo(url:&str) -> Option<(String,String)>`
+- `pub fn managed_build_dir(repo:&str) -> PathBuf`
+- `LauncherState` gains `#[serde(default)] pub sources: BTreeMap<String, Source>`. Add `pub fn source_for(state:&LauncherState, install:&Path) -> Option<Source>` and `pub fn set_source(state:&mut LauncherState, install:&Path, s:Source)`. The key is the canonicalized path, lowercased.
+- `pub struct ReleaseBuild { tag: String /*e.g. "v1.2.3"*/, commit: Option<String> }`
+- `pub fn parse_build_txt(text) -> Option<ReleaseBuild>`. It reads the tag from the first line (`LARP v1.2.3 (…)` or `LarpCity v1.2.4 (…)`) and the `Commit:` line.
+- `pub struct LocalBuild { short: String, subject: String, commit: Option<String>, repo: Option<String>, branch: Option<String>, base: Option<String>, extras: Vec<(String /*repo*/, String /*branch*/, String /*tip*/)> }`
+- `pub fn parse_build_local(text) -> Option<LocalBuild>` and `pub fn format_build_local(b:&LocalBuild, built_at:&str) -> String`.
+  - The first line is always `Gebaut aus git: <short> <subject>`.
+  - Then `Commit: `, `Repo: `, `Branch: `, `Base: `, and one `Extra: <repo> <branch> <tip>` line per extra.
+  - Then `Am: <built_at>`.
+  - Lines end in CRLF and the file starts with a UTF-8 BOM, as the script writes it.
+- `pub trait Git { fn run(&self, dir:&Path, args:&[&str]) -> Result<String,String>; }` and `pub struct SystemGit;`. SystemGit uses CREATE_NO_WINDOW and `-c core.quotepath=off`. Task 4 reuses both.
+- `pub fn migrate(lang, install:&Path, git:&dyn Git, vendor) -> Source`. It is called only when no source exists yet for that install.
+  - If `bin\update-from-git.ps1` has `$src` (reuse `paths::build_src`), that folder is a git work tree, and `BUILD-LOCAL.txt` exists:
+    - `mode=Branch`, `branch="main"`
+    - `repo` = `git remote get-url origin`, normalized
+    - `build_dir=$src`
+    - If the script has `$fix = '<name>'`: one Extra, with branch `<name>` and repo = the URL of the remote that `<name>@{upstream}` belongs to. If there is no upstream, skip the Extra.
+  - Otherwise: `mode=Release`, `release_tag` from `BUILD.txt`, default repo.
+- `pub fn tips_from_merge(git, build_dir, short:&str) -> Option<(String /*base*/, Vec<String> /*extra tips*/)>`: `git rev-list --parents -n1 <short>`. If the commit has 2 or more parents, parent 1 is the base and the others are the extra tips, in order.
+
+- [ ] **Step 1: Write the failing tests** in `src/source.rs`:
+  - `validate_repo_rules`:
+    - `https://github.com/larpcity/larp.git/` with Release gives `https://github.com/larpcity/larp`.
+    - `http://…`, `git@github.com:…` and `file://…` give Err in both modes.
+    - `https://gitlab.com/a/b` gives Ok for Branch and Err for Release.
+  - `build_txt_parses_real_file`: the user's BUILD.txt content (copy the 6 lines verbatim from the design's "Facts" section, as a fixture) gives tag `v1.2.3` and commit `eb85fe36…`. `LarpCity v1.2.4 (FULL - Windows NVIDIA (main))` gives `v1.2.4`.
+  - `build_local_roundtrip_and_old_format`:
+    - The old 3-line script file (BOM, `Gebaut aus git: 122f313 Merge branch 'fix/ultrawide-cinematic-bars' into local/daily`, `Am: …`, `Quelle: …`) parses with short `122f313` and base None.
+    - format → parse round-trips every field.
+    - The output starts with BOM plus `Gebaut aus git: `.
+  - `migrate_from_script_and_merge_parents`:
+    - Uses a fake `Git` returning canned output, plus a temp install with the script (contents copied from the design's facts) and BUILD-LOCAL.
+    - Expect Branch, the origin URL, `build_dir`, and one Extra with the fork URL and `fix/ultrawide-cinematic-bars`.
+    - `tips_from_merge` with a canned `rev-list` line `M P1 P2` gives `(P1, [P2])`.
+  - `migrate_without_script_is_release`.
+  - `sources_keyed_per_install`: two installs keep separate sources. An old `launcher.json` without `sources` still loads.
+- [ ] **Step 2:** `cargo test source` fails.
+- [ ] **Step 3:** Implement. Add `mod source;` in main.rs. No new commands yet.
+- [ ] **Step 4:** `cargo test` passes with 0 warnings.
+- [ ] **Step 5:** Commit `feat: source model, BUILD files, migration`.
+
+### Task 2: GitHub releases (`src/releases.rs`, `tests/fixtures/releases-larpcity.json`)
+
+**Interfaces:**
+- **Consumes:** `Source`, `Line`, `github_owner_repo`, `ReleaseBuild` (Task 1); `hardware::Vendor`.
+- **Produces:**
+  - `pub struct Asset { name, url, size: u64, sha256: Option<String> /*from "digest":"sha256:…"*/ }`
+  - `pub struct Release { tag, name, prerelease: bool, published: String, notes: String, full: Option<Asset>, update: Option<Asset>, line: Line, cache_impact: Option<CacheImpact> }`
+  - `pub enum CacheImpact { None, Full }`
+  - `pub fn parse_releases(json:&str) -> Vec<Release>`:
+    - The asset match is `larp-<tag>-windows-FULL.zip` / `-UPDATE.zip` for the NVIDIA line, and `larp-<tag>-windows-amd-FULL.zip` / `-UPDATE.zip` for the AMD line, where `<tag>` is the tag without its leading `v`.
+    - Releases with no FULL match are dropped. Linux assets are never matched.
+    - `cache_impact` comes from the notes text `Shader cache impact: FULL` or `NONE` (case-insensitive, `**` tolerated). The BUILD.txt form `Shader Cache Impact vs vX: NONE` is not needed here.
+  - `pub fn visible(releases:&[Release], line:Line, show_test:bool) -> Vec<&Release>`, newest first:
+    - AMD line: every release of that line.
+    - NVIDIA line: non-pre-releases, plus pre-releases only when `show_test` is on.
+  - `pub fn effective_line(src:&Source, vendor) -> Line`
+  - `pub enum Package { Update, Full }`
+  - `pub fn choose_package(installed:Option<&str>, target:&Release, visible:&[&Release]) -> Package`: Update only when `installed` is the release directly older than `target` in `visible`'s order **and** `target.update` is Some. Otherwise Full.
+  - `pub fn path_cache_impact(installed:Option<&str>, target:&Release, all:&[&Release], local_build:bool) -> (CacheImpact, bool /*certain*/)`:
+    - A direct step gives `(target's impact, true)`.
+    - An upgrade over several steps gives `(Full if any step on the path is Full, certain = all steps known)`.
+    - A downgrade, a local build or an unknown installed version gives `(Full, false)`.
+  - `pub fn newer_than(installed:&str, visible) -> Option<&Release>`: compare dotted numeric versions, ignoring the `v` prefix and the `-amd`/`-linux` suffix. A `-amd.N` point build is newer than `-amd`.
+  - `pub fn fetch_releases(lang, owner, repo) -> Result<(String /*json*/, bool /*fallback used*/), String>`:
+    - `GET /repos/{o}/{r}/releases?per_page=50`, timeout 15 s.
+    - An empty list on a repo other than `larpcity/larp` falls back to `larpcity/larp` with `fallback=true`.
+    - Caching: `cache\releases-<owner>-<repo>.json` with a fetched-at timestamp. It is reused for 10 min, and a fresh fetch failure falls back to the stale cache.
+    - Errors use the translated `err.releases_fetch`, plus the HTTP status for 403 / rate limit.
+
+- [ ] **Step 1: Fixture.**
+  - Save the real API response for `https://api.github.com/repos/larpcity/larp/releases?per_page=30` to `tests/fixtures/releases-larpcity.json`. This is a one-time `curl`, run by the implementer.
+  - Trim each release's `body` to its first 1500 characters, so the fixture stays small and copyright-safe.
+  - Keep at least v1.2.4, v1.2.4-amd, v1.2.4-linux, v1.2.3 and one pre-v1.2.2 release with old asset names.
+- [ ] **Step 2: Write the failing tests** (`#[cfg(test)]` in releases.rs, reading the fixture):
+  - `parses_current_assets`: v1.2.4 NVIDIA has FULL and UPDATE assets with sizes, and `sha256` is Some if the fixture carries `digest`. Linux releases are absent. Old-name releases are dropped.
+  - `cache_impact_from_notes`: v1.2.4 is Full.
+  - `amd_line_ignores_test_switch`: AMD with show_test=false lists `v1.2.4-amd`. NVIDIA with false lists no pre-release.
+  - `update_only_for_direct_step`: v1.2.3 → v1.2.4 gives Update. v1.2.2 → v1.2.4 (if both are in the fixture; otherwise build a synthetic list) gives Full. A downgrade gives Full. Installed None gives Full.
+  - `path_impact_rules`: covers all three cases from the interface.
+  - `version_compare`: `v1.2.10 > v1.2.9`; `v1.2.3-amd.2 > v1.2.3-amd`.
+  - `fork_fallback_flag`: unit-test the decision function with an empty list. Do not test the network call.
+- [ ] **Step 3:** Fails, then implement. Add `ureq` 2 with features `["tls","json"]` (rustls is the default TLS there) and `sha2`. HTTP is only in `fetch_releases`. Keep parsing and choice pure.
+- [ ] **Step 4:** `cargo test` passes with 0 warnings.
+- [ ] **Step 5:** Commit `feat: GitHub releases list and package choice`.
+
+### Task 3: Install engine (`src/install.rs`)
+
+**Interfaces:**
+- **Consumes:** `Asset`, `Package`, `Release` (Task 2); `procs::larp_running_strict`; the Task 1 BUILD helpers.
+- **Produces:**
+  - `pub fn is_protected(rel:&Path, from_full:bool, exists:bool, own_exe_name:&str) -> bool`. This applies the Global Constraints list.
+  - `pub fn download(lang, asset:&Asset, dest:&Path, progress:&dyn Fn(u64,u64), cancel:&AtomicBool) -> Result<(), String>`:
+    - Streams to `dest.part`, then renames it.
+    - Verifies sha256 when `asset.sha256` is Some, and verifies the size always. On a mismatch it deletes the file and returns `err.checksum`.
+    - Checks the redirect host allow-list.
+  - `pub fn zip_root(archive) -> Result<String, String>`: the top-level folder prefix that contains `bin/larp.exe`, or `bin/` for UPDATE zips without larp.exe. Err if it is ambiguous.
+  - `pub struct Manifest { replaced: Vec<String>, added: Vec<String>, build_files: Vec<String> }`, serialized as `bin\previous\manifest.json`.
+  - `pub fn install_zip(lang, install:&Path, zip_path:&Path, from_full:bool, on_line:&dyn Fn(&str)) -> Result<Manifest, String>`:
+    1. Check `larp_running_strict`.
+    2. Extract under the root into `install\.larp-launcher-staging\`.
+    3. Compute the file list minus protected paths.
+    4. Clear `bin\previous\`. Copy every file that will be replaced into it, keeping relative paths. Copy BUILD.txt and BUILD-LOCAL.txt if present. Write the manifest.
+    5. Move the staged files into place.
+    6. On any error during step 5, call `restore` and then return the error.
+    7. Always remove the staging folder.
+  - `pub fn restore(lang, install:&Path) -> Result<(), String>`:
+    - Put the replaced files back and delete the added ones from the manifest.
+    - Restore the BUILD files. A BUILD-LOCAL.txt that was not in the backup is deleted.
+    - Then clear `bin\previous\`.
+    - Err `err.nothing_to_restore` when there is no manifest.
+  - `pub fn backup_files(install:&Path, rels:&[&str], added:&[&str]) -> Result<Manifest,String>`, used by Task 4's build copy.
+  - `pub fn has_previous(install) -> bool`
+  - `pub fn finish_release_install(install:&Path, release:&Release)`: removes `BUILD-LOCAL.txt` (it is backed up already) and records the installed tag in the source state.
+
+- [ ] **Step 1: Write the failing tests.** Build the zips in the tests with the `zip` crate in a temp dir. Never touch a real install.
+  - `zip_root_detects_top_folder`: covers `Larp/bin/larp.exe` and `CNF-Larp-v1.2.4/bin/…`, and Err for two roots.
+  - `protected_paths_never_overwritten`: the zip contains `options.ini`, `controls.ini`, `larp Launcher.exe`, `data/7952987A/settings.ini`, `bin/larp.exe` and `README.txt`. The existing protected files keep their bytes. `bin/larp.exe` and `README.txt` are replaced.
+  - `full_writes_missing_data_files_only`: a FULL zip with `data/x.ini` creates it when it is missing and keeps it when it exists.
+  - `failed_extract_restores_everything`: inject a failure on the Nth move, via a `#[cfg(test)]` hook or by making a target file read-only. Every file is byte-identical to before, no added file remains, and there is no staging folder.
+  - `restore_after_success`: after a successful install, `restore` gives back the exact previous tree, including BUILD-LOCAL.txt.
+  - `bad_checksum_writes_nothing`: call `download`'s verify helper on a wrong hash. The file is deleted and the install folder is untouched. Factor verification into `verify_file(path, size, sha256)` so it can be tested offline.
+  - `refuses_while_running`: use a `#[cfg(test)]` override of the running check (an env var or a function pointer). Nothing is written.
+- [ ] **Step 2:** Fails, then implement. Add `zip` 2 with `default-features=false, features=["deflate"]`.
+- [ ] **Step 3:** `cargo test` passes with 0 warnings.
+- [ ] **Step 4:** Commit `feat: staged release install with full back-out`.
+
+### Task 4: Branch build engine (`src/build.rs`)
+
+**Interfaces:**
+- **Consumes:** `Git`/`SystemGit`, `Source`, `Extra`, `LocalBuild`, `format_build_local`, `managed_build_dir` (Task 1); `install::backup_files` (Task 3).
+- **Produces:**
+  - `pub struct Prereqs { git: bool, cargo: bool, msvc: bool }` and `pub fn check_prereqs() -> Prereqs`. MSVC is found through `%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`, where a non-empty result means present. Results are cached in a `OnceLock` per process, and a `refresh` parameter clears the cache.
+  - `pub fn parse_ls_remote(out:&str) -> Vec<(String /*branch*/, String /*sha*/)>` (refs/heads only) and `pub fn list_branches(lang, git, repo) -> Result<Vec<String>, String>`: `git ls-remote --heads <repo>`, sorted with `main` first.
+  - `pub fn remote_tip(lang, git, repo, branch) -> Result<Option<String>, String>`.
+  - `pub struct BuildPlan { dir: PathBuf, repo, branch, extras: Vec<Extra> }`, made by `pub fn plan(src:&Source) -> BuildPlan`.
+  - `pub fn prepare(lang, git, plan, on_line) -> Result<LocalBuild /*without built_at*/, String>`:
+    1. Clone into the managed dir if it is missing (`git clone --no-checkout <repo> <dir>`; full history).
+    2. For a picked dir, require `git rev-parse --is-inside-work-tree`.
+    3. Refuse if `git status --porcelain` is non-empty (`err.build_dirty`, naming the folder).
+    4. `git fetch --quiet <repo> refs/heads/<branch>`, then `checkout --quiet --detach FETCH_HEAD`, then record the base tip.
+    5. For each extra: fetch it. If `merge-base --is-ancestor <tip> HEAD` succeeds, skip it and log "already included". Otherwise run `merge --no-edit --quiet <tip>`. On failure, run `merge --abort` and log a translated warning, then continue.
+    6. Return the LocalBuild with the commit, subject, base and the extras actually merged.
+  - `pub fn cargo_build(lang, dir, on_line, cancel:&AtomicBool) -> Result<(), String>`: `cargo build --release -p larp`. It streams stdout and stderr with the existing `tail_lines` pattern and kills the process on cancel.
+  - `pub fn copy_outputs(lang, install, dir, build:&LocalBuild, on_line) -> Result<(), String>`:
+    - Check running.
+    - `install::backup_files` for `bin\larp.exe`, every file under `bin\shader-replace\`, and BUILD-LOCAL.txt.
+    - Copy `target\release\larp.exe`. Mirror `target\shader-replace` into `bin\shader-replace`: delete files that are not in the source.
+    - Write BUILD-LOCAL.txt via `format_build_local`.
+    - On a copy error, call `install::restore`.
+
+- [ ] **Step 1: Write the failing tests.** Use real `git` in temp dirs (CI has git): make a bare "remote" repo with branches `main` and `fix`, plus a conflicting branch `bad`.
+  - `parse_ls_remote_heads_only`.
+  - `dirty_worktree_refused`: a clone with an uncommitted file. `prepare` returns Err, HEAD is unchanged, and the file is still there.
+  - `prepare_merges_extras_and_skips_included`: an extra `fix` is merged. An extra that is already an ancestor is skipped. A conflicting `bad` is aborted with a warning, and the build continues without it. Check that the work tree is clean afterwards.
+  - `prepare_never_moves_branches`: the local branch refs are identical before and after.
+  - `copy_outputs_mirrors_and_backs_up`: use a fake `target\` tree. `shader-replace` is mirrored (a stale file is removed), the BUILD-LOCAL format is right, and `restore` brings back the old files.
+  - Do not run cargo in tests. Make `cargo_build`'s command injectable (`#[cfg(test)]`) only if it is needed for a cancel test; otherwise leave it untested.
+- [ ] **Step 2:** Fails, then implement.
+- [ ] **Step 3:** `cargo test` passes with 0 warnings. A manual check against a temp copy of a larp folder is optional.
+- [ ] **Step 4:** Commit `feat: branch build engine (detached, safe merges, mirrored copy)`.
+
+### Task 5: Commands, update check, progress (`src/main.rs`, `src/procs.rs`, `src/i18n.rs`)
+
+**Interfaces:**
+- **Consumes:** Tasks 1 to 4.
+- **Produces** these Tauri commands (async, run on the blocking pool as the existing ones do). They are the only ones the UI uses:
+  - `get_source() -> SourceInfo { source, migrated: bool, installed_tag: Option<String>, local_build: Option<LocalBuild>, prereqs: Prereqs, has_previous: bool, line: Line }`. It runs `migrate` on first call and saves the result.
+  - `set_source(source) -> Result<SourceInfo>`. It validates the repo and saves. Writing launcher.json is allowed while larp runs, because it is not in the larp folder.
+  - `list_releases(refresh: bool) -> Result<ReleaseList { releases: Vec<ReleaseRow { tag, name, prerelease, published, notes_excerpt /*first 600 chars*/, size_update, size_full, package, impact, impact_certain, installed: bool }>, fallback: bool }>`. It uses `visible` plus `choose_package` and `path_cache_impact` for each row.
+  - `list_branches(repo) -> Result<Vec<String>>`.
+  - `start_install(tag) -> Result<bool /*started*/>` and `start_build() -> Result<bool>`:
+    - They share the existing "one job at a time" guard with `app.updating`.
+    - They emit `job-line` (a string), `job-progress { done, total }` and `job-done { ok, msg }`.
+    - They refuse while larp runs.
+    - Install runs download into `cache\dl\`, then `install_zip`, then `finish_release_install`, and saves `release_tag`.
+    - Build runs `prepare`, then `cargo_build`, then `copy_outputs`.
+  - `cancel_job()`. It sets the cancel flag. Once the copy or extract step has started, it is ignored and the UI hides the button.
+  - `restore_previous() -> Result<()>`.
+  - `check_source_updates() -> Result<UpdateInfo { kind: "release"|"branch"|"unknown", newer_tag: Option<String>, commits: Vec<String>, extras_changed: Vec<String>, note: Option<String> }>`:
+    - Release mode: `newer_than` over `visible`.
+    - Branch mode with a known Base: compare `remote_tip` with Base and each Extra tip. When Base differs, `commits` comes from `git log --format=%h %s <base>..<fetched tip>` in the build dir after a fetch.
+    - Branch mode without tips: try `tips_from_merge`. If that fails, return `kind="unknown"` with the note key `update.after_first_build`.
+- Remove these: `check_updates` and `start_update` (the commands), `procs::check_updates`, `procs::run_update`, the related tests, and the i18n keys that become unused. Keep `paths::build_src`, which migration uses.
+- The backend error keys get all 5 languages: `err.releases_fetch`, `err.rate_limit`, `err.checksum`, `err.download`, `err.build_dirty`, `err.not_git`, `err.nothing_to_restore`, `err.repo_https`, `err.repo_github`, and the build and merge warning texts.
+
+- [ ] **Step 1: Write the failing tests.** Test the pure parts in their modules, with the command glue kept thin:
+  - `branch_check_unknown_without_tips`: a LocalBuild with no base, and a fake Git that returns a single-parent commit, gives `kind="unknown"`.
+  - `branch_check_detects_new_base` uses a fake Git.
+  - `release_check_newer`.
+  - i18n parity covers the new keys.
+- [ ] **Step 2:** Fails, then implement. Register the new commands. Delete the old ones and fix the compile errors in the UI references (they are replaced in Task 6). Keep the app usable.
+- [ ] **Step 3:** `cargo test` passes and `cargo build --release` has 0 warnings.
+- [ ] **Step 4:** Commit `feat: source commands, update check and job events`.
+
+### Task 6: UI — "Quelle" card, banner, job panel (`ui/source.js`, `ui/index.html`, `ui/app.js`, `ui/i18n.js`, `ui/style.css`, `Cargo.toml`, `capabilities/default.json`)
+
+- **Card "Quelle"**, placed above Display & HDR. It contains:
+  - The repo URL field with a reset button ("Standard: larpcity/larp") and a validation message.
+  - A Release | Branch segmented control. It uses the Task 7 pattern from package 1: arrows move focus, Enter and Space select.
+  - **Release:**
+    - A list of release rows with tag, date, a "Test" badge, the size of the package that would be used, and "installiert" on the current one.
+    - A "Test-Versionen zeigen" switch, and an NVIDIA / AMD line select with "automatisch (<vendor>)".
+    - The selected row shows the notes excerpt and the cache warning:
+      - impact Full: "Shader-Cache wird neu aufgebaut (einmalig, kann 10–60 min dauern)"
+      - impact not certain: "vermutlich"
+      - None: "Shader-Cache bleibt"
+    - An "Installieren" button.
+    - A fallback note when the fork has no releases.
+  - **Branch:**
+    - A branch select, filled from `list_branches(repo)`, with a search input.
+    - Rows for the extra branches (repo plus branch), with add and remove.
+    - The build folder: "Vom Launcher verwaltet" or a picked folder, via the `tauri-plugin-dialog` folder picker. Add the plugin crate, init it in main.rs, and add the `dialog:allow-open` capability.
+    - Prerequisite rows (git, Rust/cargo, MSVC Build Tools), each with a ✓/✗ and an install link opened via the existing `open_chat`-style fixed-URL opener. Use a new fixed-URL map with git-scm.com/download/win, rustup.rs and visualstudio.microsoft.com/visual-cpp-build-tools/.
+    - "Bauen & installieren" is disabled while any prerequisite is missing.
+  - A "Vorherige Version wiederherstellen" button, shown when `has_previous`, with a confirmation.
+  - An info line with the current build (tag or short commit) and the migration note on first run ("Deine bisherige Update-Einstellung wurde übernommen: …").
+- **Saving:** changes to the source save immediately through `set_source`, debounced for the URL field. The job buttons are disabled while larp runs or a job runs. The reasons are shown.
+- **Update banner:** it uses `check_source_updates`:
+  - "Neue Version v1.2.4" plus a button "Installieren" (the same flow).
+  - "N neue Commits auf main" with Details, plus "Bauen & installieren".
+  - "Erweiterung geändert: <branch>".
+  - The unknown note.
+- **Job panel:** reuse the existing log panel for `job-line`, add a progress bar for `job-progress`, and a Cancel button that hides once the copy or extract starts. It hides on the `job-phase` event `extract` or `copy` from Task 5.
+- Remove the old update-check and start_update UI code and their i18n keys.
+- **Accessibility** matches package 1: labelled controls, keyboard reachable, and focus not lost after actions.
+
+- [ ] **Step 1:** Write a Rust test, `ui_source_keys_exist`. The existing i18n scan likely covers it already; extend the scan if `source.js` needs it.
+- [ ] **Step 2:** Implement. Extend the browser mock used in package 1 with source data: a release list, branches, prerequisites, and a fake job that streams lines.
+- [ ] **Step 3:** `cargo test` and `cargo build --release` pass with 0 warnings. Take screenshots of the card in Release mode, the card in Branch mode, and a job running, at 960 px and 480 px. Save them in the scratchpad `ui-shots` folder as 20-*.png.
+- [ ] **Step 4:** Commit `feat: Quelle card, source update banner and job panel`.
