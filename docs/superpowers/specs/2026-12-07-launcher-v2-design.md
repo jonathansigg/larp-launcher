@@ -30,7 +30,7 @@ v1 is a personal tool. It calls the user's modified `launch.ps1` and his own upd
    - detect missing tools (git, Rust, VS Build Tools) and explain them
 
 ## Non-goals
-Game library, mod management, editing larp's own scripts, a cloud service or account, auto-updating the launcher itself (later, maybe).
+Game library, a mod download catalog, editing larp's own scripts, a cloud service or account, auto-updating the launcher itself (later, maybe).
 
 ## Anti-goals
 - **Never break a stock larp package.** A user can still start a package with its own `series-x.cmd`. So the launcher must not write keys into `options.ini` that the stock `launch.ps1` rejects.
@@ -52,10 +52,10 @@ Whatever is changed in F10 shows up in the launcher, and the other way round. Th
 
 | Option | Stored in (larp's own store) | How larp reads it |
 |---|---|---|
-| Series X / S | `data952987A\menu_style.ini` `console` | `larp run` reads it when `--console` is absent |
+| Series X / S | `data\7952987A\menu_style.ini` `console` | `larp run` reads it when `--console` is absent |
 | input mode: `controls`, `prompts`, `ds_triggers` | `menu_style.ini` | F10 start options (`extra.rs` `Store::Menu`) |
 | display_mode, stream_budget | `menu_style.ini` | same |
-| resolution, hud_placement, frame_rate, upscaler, … | `data952987A\settings.ini` | settings file |
+| resolution, hud_placement, frame_rate, upscaler, … | `data\7952987A\settings.ini` | settings file |
 | sensitivity, invert_y, wheel_invert, vehicle_auto_center, keyboard_driving, bindings | `controls.ini` | `Store::Controls` |
 | hdr, hdr_max_nits, hdr_paper_white, pipeline_wait, intro | `<install>\launcher-options.ini` (larp has no file for these) | env at start |
 
@@ -253,6 +253,14 @@ When larp exits with a code other than 0, the existing failure toast becomes a c
     - It refuses while larp runs.
     - Paths in the zip are checked: no `..`, no absolute paths, only the known files and folders.
   - This uses the same copy logic as "copy from another installation", which is why it lives in package 2.
+- **Mods (user request):** larp loads `.dll` and `.asi` files from `<install>\mods\` at start (docs/controls-and-input.md §4; `LARP_NO_MODS=1` skips them).
+  - A "Mods" section lists every `.dll`/`.asi` in `mods\` with an on/off switch. Switching off moves the file to `mods\disabled\`; the builder verifies that larp does not load subfolders.
+  - "Mod hinzufügen" takes a `.dll`, `.asi` or `.zip` via a file dialog or drag and drop. A zip is extracted safely (no `..`, no absolute paths) and only its `.dll`/`.asi` and their config folders are kept.
+  - "Entfernen" moves the file to the recycle bin.
+  - "Ohne Mods starten" is a one-time start switch that sets `LARP_NO_MODS=1`.
+  - A mod's own settings folder, such as `mods\worldsmith\`, stays with it.
+  - **Safety:** mods are native code. When adding one, the launcher shows a one-line warning ("Nur Mods aus vertrauenswürdigen Quellen") and the file's name, size and SHA-256. There is no built-in download catalog.
+  - Locked while larp runs.
 - **Cache size per installation** is shown, with a "Cache leeren" option.
 - **Forks without releases** use the release base from `larpcity/larp`.
 
