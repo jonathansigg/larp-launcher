@@ -28,9 +28,9 @@ Game library, clearing the cache, diagnostics, installing larp, a community rele
 3. **Electron:** rejected as a large download and runtime for a small window.
 
 ## Decided how
-- **Code:** `C:\Users\Jonat\source\larp-launcher`, a Cargo project built with plain `cargo build --release`. The tauri crate plus tauri-build, no Node bundler. The UI lives in static files under `ui/`.
+- **Code:** `%USERPROFILE%\source\larp-launcher`, a Cargo project built with plain `cargo build --release`. The tauri crate plus tauri-build, no Node bundler. The UI lives in static files under `ui/`.
 - **larp folder:**
-  - Default: `%LOCALAPPDATA%\CNF-Larp-v1.2.3`, resolved through the real path under `Packages\Claude_pzs8sxrjxfjjc\LocalCache\Local` if that exists, otherwise the plain path.
+  - Default: `%LOCALAPPDATA%\CNF-Larp-v1.2.3`, resolved through the real path under `Packages\<package-family>\LocalCache\Local` if that exists, otherwise the plain path.
   - Stored with the last Series choice in a `launcher.json` next to the exe.
 - **Build source for the update check:**
   - Read from the update script's `$src = '...'` line, so there is one source of truth.

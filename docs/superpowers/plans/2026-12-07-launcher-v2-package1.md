@@ -31,9 +31,9 @@
   - Values containing `\r` or `\n` are rejected.
 - **Valid values:**
   - Option values come from larp main.
-  - For `menu_style.ini` and `controls.ini` keys, the source is `C:\Users\Jonat\source\larp-daily\crates\larp-hle\src\settings\extra.rs` (`STARTS`).
+  - For `menu_style.ini` and `controls.ini` keys, the source is `%USERPROFILE%\source\larp-daily\crates\larp-hle\src\settings\extra.rs` (`STARTS`).
   - For key names and actions, it is `crates\larp-hle\src\modules\gameinput\mouse.rs`.
-  - Copy them and cite the file and the commit (`git -C C:\Users\Jonat\source\larp-daily rev-parse --short HEAD`) in a comment.
+  - Copy them and cite the file and the commit (`git -C %USERPROFILE%\source\larp-daily rev-parse --short HEAD`) in a comment.
 - **Paths, relative to the larp folder `<install>`:**
   - `data\7952987A\settings.ini`
   - `data\7952987A\menu_style.ini`
@@ -45,7 +45,7 @@
 - **Launcher state:** stored at `%APPDATA%\larp-launcher\launcher.json`. An existing `launcher.json` beside the exe is migrated once.
 - **A larp folder is valid** when `bin\larp.exe` exists.
 - **No admin rights.** No network access in package 1, except the existing update check.
-- **Never write under** `C:\Users\Jonat\AppData\Local\CNF-Larp-v1.2.3` during development or tests. Use temp copies.
+- **Never write under** `%LOCALAPPDATA%\CNF-Larp-v1.2.3` during development or tests. Use temp copies.
 - **Commits** end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
 ## Review Focus

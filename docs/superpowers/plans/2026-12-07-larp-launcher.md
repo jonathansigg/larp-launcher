@@ -25,7 +25,7 @@
   - stream_budget: default or a number of MB
 - Never save either ini file while `larp.exe` is running.
 - Never reimplement the launch or build logic. Only call the scripts.
-- The larp folder defaults to `%LOCALAPPDATA%\CNF-Larp-v1.2.3`. Prefer the real path `%LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Local\CNF-Larp-v1.2.3` if it exists.
+- The larp folder defaults to `%LOCALAPPDATA%\CNF-Larp-v1.2.3`. Prefer the real path `%LOCALAPPDATA%\Packages\<package-family>\LocalCache\Local\CNF-Larp-v1.2.3` if it exists.
 
 ## Review Focus
 - **settings.ini has a key with no `; Values:` comment** (for example `language = de`): show it as a free text field, don't drop it. Test in Task 1.
@@ -72,7 +72,7 @@
 - `load_state() / save_state(&LauncherState)` use `launcher.json` next to the exe.
 
 - [ ] Tests:
-  - `build_src_reads_line`: reads `$src = 'C:\Users\Jonat\source\larp-daily'`
+  - `build_src_reads_line`: reads `$src = '%USERPROFILE%\source\larp-daily'`
   - `build_src_none` when the line is missing
 - [ ] Run the tests, implement, PASS, commit.
 

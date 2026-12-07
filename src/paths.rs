@@ -50,7 +50,7 @@ pub fn package_check(install: &Path) -> Vec<PackageItem> {
         .collect()
 }
 
-/// Default larp install dir: the Store-package (virtualized) location if it exists,
+/// Default larp install dir: a known packaged-app redirect location, checked only if it exists,
 /// otherwise the plain `%LOCALAPPDATA%` location.
 pub fn default_larp_dir() -> PathBuf {
     let local = std::env::var_os("LOCALAPPDATA")
@@ -203,10 +203,10 @@ mod tests {
 
     #[test]
     fn build_src_reads_line() {
-        let script = "# comment\n$src = 'C:\\Users\\Jonat\\source\\larp-daily'\n$x = 1\n";
+        let script = "# comment\n$src = 'C:\\Users\\example\\source\\larp-daily'\n$x = 1\n";
         assert_eq!(
             build_src(script).as_deref(),
-            Some(r"C:\Users\Jonat\source\larp-daily")
+            Some(r"C:\Users\example\source\larp-daily")
         );
     }
 
