@@ -462,6 +462,13 @@ static TEXTS: &[Row] = &[
         "Il n’y a pas de version précédente à restaurer",
         "Não há versão anterior para restaurar",
     ]),
+    ("err.restore_pending", [
+        "Eine frühere Wiederherstellung ist nicht abgeschlossen – bitte zuerst 'Vorherige Version wiederherstellen'",
+        "An earlier restore did not finish – please use 'Restore previous version' first",
+        "Una restauración anterior no se completó – usa primero 'Restaurar la versión anterior'",
+        "Une restauration précédente n’est pas terminée – utilisez d’abord « Restaurer la version précédente »",
+        "Uma restauração anterior não foi concluída – use primeiro 'Restaurar versão anterior'",
+    ]),
     ("msg.install_extract", [
         "Entpacke das Release …",
         "Extracting the release …",

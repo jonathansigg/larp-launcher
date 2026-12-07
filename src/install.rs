@@ -66,10 +66,17 @@ pub struct Manifest {
 
 #[cfg(test)]
 pub(crate) mod hooks {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     thread_local! {
         /// What the running check answers in tests (tests never ask tasklist).
         pub static RUNNING: Cell<bool> = const { Cell::new(false) };
+        /// Answers for the next running checks, one per call, before `RUNNING` applies.
+        pub static RUNNING_SEQ: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
+        /// Fail the backup after copying the first file.
+        pub static FAIL_BACKUP: Cell<bool> = const { Cell::new(false) };
+        /// Called with the move index right before each move of an install.
+        #[allow(clippy::type_complexity)]
+        pub static BEFORE_MOVE: RefCell<Option<Box<dyn Fn(usize)>>> = const { RefCell::new(None) };
         /// Free bytes to report instead of asking Windows.
         pub static FREE: Cell<Option<u64>> = const { Cell::new(None) };
         /// Fail the move with this index (0-based) during an install.
@@ -80,7 +87,11 @@ pub(crate) mod hooks {
 fn larp_running() -> bool {
     #[cfg(test)]
     {
-        hooks::RUNNING.with(|c| c.get())
+        let next = hooks::RUNNING_SEQ.with(|q| {
+            let mut q = q.borrow_mut();
+            (!q.is_empty()).then(|| q.remove(0))
+        });
+        next.unwrap_or_else(|| hooks::RUNNING.with(|c| c.get()))
     }
     #[cfg(not(test))]
     {
@@ -132,7 +143,7 @@ pub fn is_protected(rel: &Path, from_full: bool, exists: bool, own_exe_name: &st
     if first == "launcher-v1-backup" || first == STAGING {
         return true;
     }
-    if first == "bin" && parts.len() >= 2 && (parts[1] == "previous" || parts[1].starts_with("release-")) {
+    if first == "bin" && parts.len() >= 2 && (["previous", "previous.new", "previous.old"].contains(&parts[1]) || parts[1].starts_with("release-")) {
         return true;
     }
     if DATA_DIRS.contains(&first) {
@@ -154,11 +165,11 @@ fn safe_rel(rel: &str) -> bool {
     }
     rel.split('/').all(|part| {
         let lower = part.to_ascii_lowercase();
-        let stem = lower.split('.').next().unwrap_or("");
+        // `NUL .txt` and `COM¹` are device names too
+        let stem = lower.split('.').next().unwrap_or("").trim_end_matches(' ');
         let device = matches!(stem, "con" | "prn" | "aux" | "nul" | "conin$" | "conout$")
             || ((stem.starts_with("com") || stem.starts_with("lpt"))
-                && stem.len() == 4
-                && stem.as_bytes()[3].is_ascii_digit());
+                && matches!(&stem[3..], "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"));
         let short_alias = part.as_bytes().windows(2).any(|w| w[0] == b'~' && w[1].is_ascii_digit());
         !part.is_empty()
             && part != "."
@@ -176,6 +187,52 @@ fn is_build_file(rel: &str) -> bool {
 
 fn previous_dir(install: &Path) -> PathBuf {
     install.join("bin").join("previous")
+}
+
+fn previous_new(install: &Path) -> PathBuf {
+    install.join("bin").join("previous.new")
+}
+
+fn previous_old(install: &Path) -> PathBuf {
+    install.join("bin").join("previous.old")
+}
+
+/// Written into `bin\previous\` when a restore did not finish; installs wait for a restore.
+const PENDING_MARKER: &str = "RESTORE-PENDING";
+
+/// Whether a restore failed and must be finished before the next install or build copy.
+pub fn restore_pending(install: &Path) -> bool {
+    previous_dir(install).join(PENDING_MARKER).exists()
+}
+
+fn mark_pending(install: &Path) {
+    let prev = previous_dir(install);
+    if prev.is_dir() {
+        let _ = fs::write(prev.join(PENDING_MARKER), b"");
+    }
+}
+
+/// Whether `p` is a symlink, junction or other reparse point.
+fn is_link(p: &Path) -> bool {
+    let Ok(m) = fs::symlink_metadata(p) else { return false };
+    if m.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether a folder between `base` and the file `rel` is a link, so a write would leave `base`.
+fn parent_is_link(base: &Path, rel: &str) -> bool {
+    let parts = parts_of(rel);
+    (1..parts.len()).any(|d| is_link(&join_rel(base, &parts[..d].join("/"))))
 }
 
 fn own_exe_name() -> String {
@@ -541,25 +598,66 @@ fn copy_plain(src: &Path, dst: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Backs up before a change: clears `bin\previous\`, copies each existing file of `rels` into
-/// `bin\previous\files\`, records the missing ones and `added` as added (an `added` file that
-/// exists is backed up instead), copies BUILD.txt and BUILD-LOCAL.txt when present into
-/// `bin\previous\build\`, and writes the manifest last. BUILD files named in `rels` or `added`
-/// are left to the BUILD rule. On an error the half-made backup is removed.
+/// Backs up before a change, see `stage_backup`, and drops the older backup once the new one
+/// is in place. Err `err.restore_pending` while a failed restore waits to be finished.
 pub fn backup_files(lang: &str, install: &Path, rels: &[&str], added: &[&str]) -> Result<Manifest, String> {
-    let prev = previous_dir(install);
-    let r = backup_into(lang, install, &prev, rels, added);
-    if r.is_err() {
-        let _ = fs::remove_dir_all(&prev);
-    }
-    r
+    let m = stage_backup(lang, install, rels, added)?;
+    commit_backup(install);
+    Ok(m)
 }
 
-fn backup_into(lang: &str, install: &Path, prev: &Path, rels: &[&str], added: &[&str]) -> Result<Manifest, String> {
-    if prev.exists() {
-        fs::remove_dir_all(prev).map_err(|e| write_err(lang, prev, &e))?;
+/// Builds the new backup in `bin\previous.new\`: each existing file of `rels` is copied into
+/// `files\`, the missing ones and `added` are recorded as added (an `added` file that exists
+/// is backed up instead), BUILD.txt and BUILD-LOCAL.txt are copied into `build\` when present,
+/// and the manifest is written last. BUILD files named in `rels` or `added` are left to the
+/// BUILD rule. Then it is swapped in by renames: `previous` -> `previous.old`, `previous.new` ->
+/// `previous`. On any error the older backup stays as it was.
+fn stage_backup(lang: &str, install: &Path, rels: &[&str], added: &[&str]) -> Result<Manifest, String> {
+    if restore_pending(install) {
+        return Err(tr(lang, "err.restore_pending").to_string());
     }
-    fs::create_dir_all(prev).map_err(|e| write_err(lang, prev, &e))?;
+    let (prev, new, old) = (previous_dir(install), previous_new(install), previous_old(install));
+    // an interrupted swap or install left `previous.old`: it is the older backup
+    if !prev.exists() && old.exists() {
+        fs::rename(&old, &prev).map_err(|e| write_err(lang, &old, &e))?;
+    }
+    if old.exists() {
+        fs::remove_dir_all(&old).map_err(|e| write_err(lang, &old, &e))?;
+    }
+    if new.exists() {
+        fs::remove_dir_all(&new).map_err(|e| write_err(lang, &new, &e))?;
+    }
+    let m = match backup_into(lang, install, &new, rels, added) {
+        Ok(m) => m,
+        Err(e) => {
+            let _ = fs::remove_dir_all(&new);
+            return Err(e);
+        }
+    };
+    if prev.exists() {
+        if let Err(e) = fs::rename(&prev, &old) {
+            let _ = fs::remove_dir_all(&new);
+            return Err(write_err(lang, &prev, &e));
+        }
+    }
+    if let Err(e) = fs::rename(&new, &prev) {
+        if old.exists() {
+            let _ = fs::rename(&old, &prev);
+        }
+        let _ = fs::remove_dir_all(&new);
+        return Err(write_err(lang, &new, &e));
+    }
+    Ok(m)
+}
+
+/// Drops the older backup kept by `stage_backup`.
+fn commit_backup(install: &Path) {
+    let _ = fs::remove_dir_all(previous_old(install));
+}
+
+fn backup_into(lang: &str, install: &Path, dir: &Path, rels: &[&str], added: &[&str]) -> Result<Manifest, String> {
+    fs::create_dir_all(dir).map_err(|e| write_err(lang, dir, &e))?;
+    let own = own_exe_name();
     let mut m = Manifest::default();
     let mut seen = HashSet::new();
     for rel in rels.iter().chain(added) {
@@ -570,20 +668,31 @@ fn backup_into(lang: &str, install: &Path, prev: &Path, rels: &[&str], added: &[
         if is_build_file(&rel) || !seen.insert(rel.to_lowercase()) {
             continue;
         }
+        if parent_is_link(install, &rel) {
+            return Err(trf(lang, "err.install_conflict", &[("file", &rel)]));
+        }
         let src = join_rel(install, &rel);
         match fs::symlink_metadata(&src) {
             Ok(meta) if meta.is_file() => {
-                copy_plain(&src, &join_rel(&prev.join("files"), &rel)).map_err(|e| write_err(lang, &src, &e))?;
+                // a backed-up file is put back by a restore, so it must not be a protected one
+                if is_protected(Path::new(&rel), false, true, &own) {
+                    return Err(trf(lang, "err.install_conflict", &[("file", &rel)]));
+                }
+                copy_plain(&src, &join_rel(&dir.join("files"), &rel)).map_err(|e| write_err(lang, &src, &e))?;
                 m.replaced.push(rel);
+                #[cfg(test)]
+                if hooks::FAIL_BACKUP.with(|c| c.get()) {
+                    return Err("injected backup failure".to_string());
+                }
             }
             Ok(_) => return Err(trf(lang, "err.install_conflict", &[("file", &rel)])),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 // the folders this file needs that do not exist yet
                 let parts = parts_of(&rel);
                 for depth in 1..parts.len() {
-                    let dir = parts[..depth].join("/");
-                    if !join_rel(install, &dir).exists() && !m.added_dirs.contains(&dir) {
-                        m.added_dirs.push(dir);
+                    let d = parts[..depth].join("/");
+                    if !join_rel(install, &d).exists() && !m.added_dirs.contains(&d) {
+                        m.added_dirs.push(d);
                     }
                 }
                 m.added.push(rel);
@@ -594,22 +703,25 @@ fn backup_into(lang: &str, install: &Path, prev: &Path, rels: &[&str], added: &[
     for name in BUILD_FILES {
         let src = install.join(name);
         if src.is_file() {
-            copy_plain(&src, &prev.join("build").join(name)).map_err(|e| write_err(lang, &src, &e))?;
+            copy_plain(&src, &dir.join("build").join(name)).map_err(|e| write_err(lang, &src, &e))?;
             m.build_files.push(name.to_string());
         }
     }
-    let json = serde_json::to_string_pretty(&m).map_err(|e| write_err(lang, prev, &e))?;
-    let tmp = prev.join("manifest.json.tmp");
+    let json = serde_json::to_string_pretty(&m).map_err(|e| write_err(lang, dir, &e))?;
+    let tmp = dir.join("manifest.json.tmp");
     fs::write(&tmp, json).map_err(|e| write_err(lang, &tmp, &e))?;
-    fs::rename(&tmp, prev.join("manifest.json")).map_err(|e| write_err(lang, &tmp, &e))?;
+    fs::rename(&tmp, dir.join("manifest.json")).map_err(|e| write_err(lang, &tmp, &e))?;
     Ok(m)
 }
 
-/// The manifest in `bin\previous\`, when it exists, parses and names only safe paths.
+/// The manifest in `bin\previous\`, when it exists, parses, names only safe paths and backs up
+/// no protected file (a restore would overwrite the user's file with it).
 fn read_manifest(install: &Path) -> Option<Manifest> {
     let text = fs::read_to_string(previous_dir(install).join("manifest.json")).ok()?;
     let m: Manifest = serde_json::from_str(&text).ok()?;
+    let own = own_exe_name();
     let all_safe = m.replaced.iter().chain(&m.added).chain(&m.added_dirs).all(|r| safe_rel(r))
+        && !m.replaced.iter().any(|r| is_protected(Path::new(r), false, true, &own))
         && m.build_files.iter().all(|b| is_build_file(b));
     all_safe.then_some(m)
 }
@@ -625,7 +737,7 @@ pub fn restore(lang: &str, install: &Path) -> Result<(), String> {
     if larp_running() {
         return Err(tr(lang, "err.running").to_string());
     }
-    restore_inner(lang, install)
+    restore_inner(lang, install, None)
 }
 
 /// Copies `src` over `dst` unless `dst` already has the same bytes (which also leaves an
@@ -648,24 +760,48 @@ fn remove_if_there(p: &Path) -> io::Result<()> {
 
 /// Puts the replaced files back, deletes the added ones (and their folders once empty),
 /// restores the BUILD files (a BUILD-LOCAL.txt that was not backed up is deleted), then clears
-/// `bin\previous\`. When a step fails the rest still runs and the backup is kept.
-fn restore_inner(lang: &str, install: &Path) -> Result<(), String> {
+/// `bin\previous\` and brings back an older backup kept in `bin\previous.old\`.
+/// - An added file under a protected path (`data\` etc.) is never deleted: the user may have
+///   written to it since. A default file left behind is harmless.
+/// - `moved`: after a failed install, only these added files are deleted; the others were
+///   never written by the install.
+/// - Nothing is written through a linked folder.
+///
+/// When a step fails the rest still runs, the backup is kept and marked `RESTORE-PENDING`.
+fn restore_inner(lang: &str, install: &Path, moved: Option<&HashSet<String>>) -> Result<(), String> {
     let m = read_manifest(install).ok_or_else(|| tr(lang, "err.nothing_to_restore").to_string())?;
     let prev = previous_dir(install);
+    let own = own_exe_name();
     let mut errs: Vec<String> = Vec::new();
     for rel in &m.replaced {
-        if let Err(e) = put_back(&join_rel(&prev.join("files"), rel), &join_rel(install, rel)) {
+        let r = if parent_is_link(install, rel) {
+            Err(io::Error::other("linked folder"))
+        } else {
+            put_back(&join_rel(&prev.join("files"), rel), &join_rel(install, rel))
+        };
+        if let Err(e) = r {
             errs.push(format!("{rel}: {e}"));
         }
     }
     for rel in &m.added {
-        if let Err(e) = remove_if_there(&join_rel(install, rel)) {
+        if is_protected(Path::new(rel), false, true, &own) || moved.is_some_and(|mv| !mv.contains(rel)) {
+            continue;
+        }
+        let r = if parent_is_link(install, rel) {
+            Err(io::Error::other("linked folder"))
+        } else {
+            remove_if_there(&join_rel(install, rel))
+        };
+        if let Err(e) = r {
             errs.push(format!("{rel}: {e}"));
         }
     }
     let mut dirs = m.added_dirs.clone();
     dirs.sort_by_key(|d| std::cmp::Reverse(parts_of(d).len()));
     for d in dirs {
+        if is_protected(Path::new(&d), false, true, &own) || parent_is_link(install, &d) || is_link(&join_rel(install, &d)) {
+            continue;
+        }
         let _ = fs::remove_dir(join_rel(install, &d)); // only succeeds when empty
     }
     for name in BUILD_FILES {
@@ -682,22 +818,32 @@ fn restore_inner(lang: &str, install: &Path) -> Result<(), String> {
         }
     }
     if !errs.is_empty() {
+        mark_pending(install);
         return Err(trf(lang, "err.restore_failed", &[("e", &errs.join("; "))]));
     }
-    fs::remove_dir_all(&prev).map_err(|e| trf(lang, "err.restore_failed", &[("e", &e.to_string())]))
+    if let Err(e) = fs::remove_dir_all(&prev) {
+        mark_pending(install);
+        return Err(trf(lang, "err.restore_failed", &[("e", &e.to_string())]));
+    }
+    let old = previous_old(install);
+    if old.exists() {
+        let _ = fs::rename(&old, &prev);
+    }
+    Ok(())
 }
 
 /// Runs the restore when dropped during a panic while armed.
 struct RestoreOnPanic<'a> {
     lang: &'a str,
     install: &'a Path,
+    moved: HashSet<String>,
     armed: bool,
 }
 
 impl Drop for RestoreOnPanic<'_> {
     fn drop(&mut self) {
         if self.armed && std::thread::panicking() {
-            let _ = restore_inner(self.lang, self.install);
+            let _ = restore_inner(self.lang, self.install, Some(&self.moved));
         }
     }
 }
@@ -712,12 +858,16 @@ struct Planned {
 }
 
 /// Installs a release zip into `install`:
-/// 1. refuses while larp runs; reads the zip, finds its root folder and checks every entry;
+/// 1. refuses while larp runs or a failed restore waits; reads the zip, finds its root folder
+///    and checks every entry;
 /// 2. plans the files to write, leaving out protected paths (`from_full`: the FULL zip, which
-///    may add missing files under `data\` etc.), and checks the free space;
+///    may add missing files under `data\` etc.) and paths below a linked folder, and checks the
+///    free space;
 /// 3. extracts the planned files into `install\.larp-launcher-staging\`;
-/// 4. checks again that larp is not running, then backs up into `bin\previous\`;
-/// 5. moves the staged files into place; when a move fails, everything is restored.
+/// 4. checks again that larp is not running, then backs up into `bin\previous\` (the older
+///    backup is kept until the install has succeeded);
+/// 5. moves the staged files into place; when a move fails, everything is restored, the older
+///    backup included.
 ///
 /// The staging folder is removed on every path, a panic included.
 pub fn install_zip(
@@ -732,6 +882,9 @@ pub fn install_zip(
     }
     if !install.is_dir() {
         return Err(trf(lang, "err.dir_not_found", &[("p", &install.display().to_string())]));
+    }
+    if restore_pending(install) {
+        return Err(tr(lang, "err.restore_pending").to_string());
     }
     let invalid = |e: &dyn std::fmt::Display| trf(lang, "err.zip_invalid", &[("e", &e.to_string())]);
     let file = fs::File::open(zip_path).map_err(|e| {
@@ -759,6 +912,9 @@ pub fn install_zip(
         if is_protected(Path::new(&rel), from_full, exists, &own) {
             continue;
         }
+        if parent_is_link(install, &rel) {
+            return Err(trf(lang, "err.install_conflict", &[("file", &rel)]));
+        }
         plan.push(Planned { index, rel, size, exists });
     }
     let backup_bytes: u64 = plan.iter().filter(|p| p.exists).map(|p| file_len(&join_rel(install, &p.rel))).sum::<u64>()
@@ -768,6 +924,9 @@ pub fn install_zip(
 
     // stage
     let staging = install.join(STAGING);
+    if is_link(&staging) {
+        return Err(trf(lang, "err.install_conflict", &[("file", STAGING)]));
+    }
     if staging.exists() {
         fs::remove_dir_all(&staging).map_err(|e| write_err(lang, &staging, &e))?;
     }
@@ -795,35 +954,47 @@ pub fn install_zip(
     on_line(tr(lang, "msg.install_backup"));
     let replaced: Vec<&str> = plan.iter().filter(|p| p.exists).map(|p| p.rel.as_str()).collect();
     let added: Vec<&str> = plan.iter().filter(|p| !p.exists).map(|p| p.rel.as_str()).collect();
-    let manifest = backup_files(lang, install, &replaced, &added)?;
+    let manifest = stage_backup(lang, install, &replaced, &added)?;
 
     // move into place
     on_line(tr(lang, "msg.install_apply"));
-    let mut panic_guard = RestoreOnPanic { lang, install, armed: true };
+    let mut guard = RestoreOnPanic { lang, install, moved: HashSet::new(), armed: true };
     for (i, p) in plan.iter().enumerate() {
         if let Err(e) = move_one(lang, &staging, install, p, i) {
-            panic_guard.armed = false;
+            guard.armed = false;
             on_line(tr(lang, "msg.install_restoring"));
-            return Err(match restore_inner(lang, install) {
+            return Err(match restore_inner(lang, install, Some(&guard.moved)) {
                 Ok(()) => trf(lang, "err.install_failed", &[("e", &e)]),
                 Err(re) => trf(lang, "err.install_restore_failed", &[("e", &e), ("restore", &re)]),
             });
         }
+        guard.moved.insert(p.rel.clone());
     }
-    panic_guard.armed = false;
+    guard.armed = false;
+    commit_backup(install);
     Ok(manifest)
 }
 
 fn move_one(lang: &str, staging: &Path, install: &Path, p: &Planned, index: usize) -> Result<(), String> {
     #[cfg(test)]
-    if hooks::FAIL_AT_MOVE.with(|c| c.get()) == Some(index) {
-        return Err("injected failure".to_string());
+    {
+        hooks::BEFORE_MOVE.with(|h| {
+            if let Some(f) = h.borrow().as_ref() {
+                f(index)
+            }
+        });
+        if hooks::FAIL_AT_MOVE.with(|c| c.get()) == Some(index) {
+            return Err("injected failure".to_string());
+        }
     }
     let _ = index;
     let src = join_rel(staging, &p.rel);
     let dst = join_rel(install, &p.rel);
     // a file that appeared since the plan has no backup: do not replace it
     if !p.exists && fs::symlink_metadata(&dst).is_ok() {
+        return Err(trf(lang, "err.install_conflict", &[("file", &p.rel)]));
+    }
+    if parent_is_link(install, &p.rel) {
         return Err(trf(lang, "err.install_conflict", &[("file", &p.rel)]));
     }
     if let Some(dir) = dst.parent() {

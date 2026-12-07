@@ -114,6 +114,9 @@ impl Hooks {
         hooks::RUNNING.with(|c| c.set(false));
         hooks::FREE.with(|c| c.set(None));
         hooks::FAIL_AT_MOVE.with(|c| c.set(None));
+        hooks::RUNNING_SEQ.with(|q| q.borrow_mut().clear());
+        hooks::FAIL_BACKUP.with(|c| c.set(false));
+        hooks::BEFORE_MOVE.with(|h| *h.borrow_mut() = None);
     }
 }
 impl Drop for Hooks {
@@ -171,6 +174,10 @@ fn unsafe_entries_rejected() {
         "Larp/bin/nul.txt",
         "Larp/bin\\x.txt",
         "Larp//x.txt",
+        "Larp/bin/COM¹.txt",
+        "Larp/bin/lpt³",
+        "Larp/bin/NUL .txt",
+        "Larp/bin/com0",
     ] {
         make_zip(&z, &[("Larp/bin/larp.exe", b"new"), (bad, b"evil")]);
         let e = install_zip("en", &inst, &z, true, &no_ui).unwrap_err();
@@ -214,6 +221,8 @@ fn protected_paths_rules() {
         "launcher-v1-backup/x.exe",
         "bin/previous/manifest.json",
         "bin/previous",
+        "bin/previous.new/manifest.json",
+        "bin/Previous.Old/files/x",
         "bin/release-1.2.3/larp.exe",
         "bin\\Release-x\\a\\b",
         ".larp-launcher-staging/x",
@@ -294,10 +303,18 @@ fn full_writes_missing_data_files_only() {
 #[test]
 fn failed_extract_restores_everything() {
     let _h = Hooks::new();
-    for fail_at in [0, 1, 3] {
-        let d = tmp(&format!("fail-{fail_at}"));
+    for (fail_at, with_previous) in [(0, false), (1, false), (3, false), (0, true), (3, true)] {
+        let d = tmp(&format!("fail-{fail_at}-{with_previous}"));
         let inst = d.join("larp");
         fake_install(&inst);
+        hooks::FAIL_AT_MOVE.with(|c| c.set(None));
+        if with_previous {
+            // an older backup from an earlier install must come through unchanged
+            let z0 = d.join("first.zip");
+            make_zip(&z0, &[("Larp/bin/larp.exe", b"first larp"), ("Larp/first.txt", b"f")]);
+            install_zip("en", &inst, &z0, true, &no_ui).unwrap();
+            assert!(has_previous(&inst));
+        }
         let before = tree(&inst);
         let before_dirs = dirs(&inst);
         let z = d.join("a.zip");
@@ -315,7 +332,8 @@ fn failed_extract_restores_everything() {
         assert_eq!(tree(&inst), before, "fail at {fail_at}");
         assert_eq!(dirs(&inst), before_dirs, "fail at {fail_at}");
         assert!(!inst.join(STAGING).exists());
-        assert!(!has_previous(&inst));
+        assert_eq!(has_previous(&inst), with_previous);
+        assert!(!inst.join("bin/previous.new").exists() && !inst.join("bin/previous.old").exists());
         assert!(lines.borrow().iter().any(|l| l == tr("en", "msg.install_restoring")));
         let _ = fs::remove_dir_all(&d);
     }
@@ -629,4 +647,183 @@ fn manifest_with_unsafe_paths_is_ignored() {
 fn sizes_read_well() {
     assert_eq!(fmt_size(500 * 1024 * 1024), "500 MB");
     assert_eq!(fmt_size(3 * 1024 * 1024 * 1024 / 2), "1.5 GB");
+}
+
+// ---------------------------------------------------------------- fix round 1
+
+#[test]
+fn restore_keeps_user_data_added_by_full() {
+    let _h = Hooks::new();
+    let d = tmp("keepdata");
+    let inst = d.join("larp");
+    fake_install(&inst);
+    let z = d.join("a.zip");
+    make_zip(&z, &[("Larp/bin/larp.exe", b"new"), ("Larp/data/x.ini", b"default x"), ("Larp/logs/new/l.txt", b"l")]);
+    let m = install_zip("en", &inst, &z, true, &no_ui).unwrap();
+    assert!(m.added.contains(&"data/x.ini".to_string()));
+    // the user plays and the game writes into the file
+    fs::write(inst.join("data/x.ini"), b"user x").unwrap();
+    restore("en", &inst).unwrap();
+    assert_eq!(fs::read(inst.join("data/x.ini")).unwrap(), b"user x");
+    // an unchanged default file is left too (harmless), and so is its folder
+    assert!(inst.join("logs/new/l.txt").exists());
+    assert_eq!(fs::read(inst.join("bin/larp.exe")).unwrap(), b"old larp");
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn tampered_manifest_cannot_touch_protected_files() {
+    let _h = Hooks::new();
+    let d = tmp("tamper");
+    let inst = d.join("larp");
+    fake_install(&inst);
+    // a manifest that would put an old options.ini back is not accepted
+    let m = Manifest { replaced: vec!["options.ini".into()], ..Manifest::default() };
+    put(&inst, "bin/previous/files/options.ini", b"evil");
+    put(&inst, "bin/previous/manifest.json", serde_json::to_string(&m).unwrap().as_bytes());
+    assert!(!has_previous(&inst));
+    assert!(restore("en", &inst).is_err());
+    assert_eq!(fs::read(inst.join("options.ini")).unwrap(), b"user options");
+    // one that lists it as added does not get it deleted
+    let m = Manifest { added: vec!["options.ini".into(), "controls.ini".into(), "data/7952987A/settings.ini".into()], ..Manifest::default() };
+    put(&inst, "bin/previous/manifest.json", serde_json::to_string(&m).unwrap().as_bytes());
+    restore("en", &inst).unwrap();
+    assert_eq!(fs::read(inst.join("options.ini")).unwrap(), b"user options");
+    assert_eq!(fs::read(inst.join("controls.ini")).unwrap(), b"user controls");
+    assert_eq!(fs::read(inst.join("data/7952987A/settings.ini")).unwrap(), b"user settings");
+    // backup_files refuses to back up a protected file
+    assert!(backup_files("en", &inst, &["options.ini"], &[]).is_err());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn foreign_file_appearing_before_its_move_survives() {
+    let _h = Hooks::new();
+    let d = tmp("foreign");
+    let inst = d.join("larp");
+    fake_install(&inst);
+    let z = d.join("a.zip");
+    make_zip(&z, &[("Larp/bin/larp.exe", b"new"), ("Larp/added.txt", b"from zip"), ("Larp/later.txt", b"later")]);
+    let target = inst.join("added.txt");
+    let t2 = target.clone();
+    let later = inst.join("later.txt");
+    let l2 = later.clone();
+    hooks::BEFORE_MOVE.with(|h| {
+        *h.borrow_mut() = Some(Box::new(move |i| {
+            if i == 1 {
+                // someone else writes both files after the plan was made
+                fs::write(&t2, b"foreign").unwrap();
+                fs::write(&l2, b"foreign later").unwrap();
+            }
+        }))
+    });
+    let e = install_zip("en", &inst, &z, true, &no_ui).unwrap_err();
+    assert!(e.contains("cannot be replaced"), "{e}");
+    assert_eq!(fs::read(&target).unwrap(), b"foreign");
+    assert_eq!(fs::read(&later).unwrap(), b"foreign later");
+    assert_eq!(fs::read(inst.join("bin/larp.exe")).unwrap(), b"old larp");
+    assert!(!has_previous(&inst));
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn previous_survives_a_backup_failure() {
+    let _h = Hooks::new();
+    let d = tmp("prevsurvive");
+    let inst = d.join("larp");
+    fake_install(&inst);
+    let z = d.join("a.zip");
+    make_zip(&z, &[("Larp/bin/larp.exe", b"v2"), ("Larp/README.txt", b"r2")]);
+    install_zip("en", &inst, &z, true, &no_ui).unwrap();
+    let before = tree(&inst);
+    assert!(before.contains_key("bin/previous/files/bin/larp.exe"));
+    make_zip(&z, &[("Larp/bin/larp.exe", b"v3"), ("Larp/README.txt", b"r3")]);
+    hooks::FAIL_BACKUP.with(|c| c.set(true));
+    assert!(install_zip("en", &inst, &z, true, &no_ui).unwrap_err().contains("injected"));
+    assert!(backup_files("en", &inst, &["bin/larp.exe"], &[]).is_err());
+    assert_eq!(tree(&inst), before);
+    assert!(!inst.join("bin/previous.new").exists());
+    assert!(!inst.join(STAGING).exists());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn failed_restore_blocks_installs_until_restored() {
+    let _h = Hooks::new();
+    let d = tmp("pending");
+    let inst = d.join("larp");
+    fake_install(&inst);
+    let original = fs::read(inst.join("bin/larp.exe")).unwrap();
+    let z = d.join("a.zip");
+    make_zip(&z, &[("Larp/bin/larp.exe", b"new")]);
+    install_zip("en", &inst, &z, true, &no_ui).unwrap();
+    assert!(!restore_pending(&inst));
+    // something is in the way of putting larp.exe back
+    fs::remove_file(inst.join("bin/larp.exe")).unwrap();
+    put(&inst, "bin/larp.exe/blocker", b"x");
+    assert!(restore("en", &inst).is_err());
+    assert!(restore_pending(&inst));
+    assert!(has_previous(&inst));
+    let refused = tr("en", "err.restore_pending").to_string();
+    assert_eq!(install_zip("en", &inst, &z, true, &no_ui), Err(refused.clone()));
+    assert_eq!(backup_files("en", &inst, &["README.txt"], &[]), Err(refused));
+    assert!(has_previous(&inst), "the backup is still there");
+    // the user clears the way and restores: done, marker gone
+    fs::remove_dir_all(inst.join("bin/larp.exe")).unwrap();
+    restore("en", &inst).unwrap();
+    assert!(!restore_pending(&inst));
+    assert!(!inst.join("bin/previous").exists());
+    assert_eq!(fs::read(inst.join("bin/larp.exe")).unwrap(), original);
+    install_zip("en", &inst, &z, true, &no_ui).unwrap();
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn second_running_check_refuses() {
+    let _h = Hooks::new();
+    let d = tmp("running2");
+    let inst = d.join("larp");
+    fake_install(&inst);
+    let before = tree(&inst);
+    let z = d.join("a.zip");
+    make_zip(&z, &[("Larp/bin/larp.exe", b"new"), ("Larp/added.txt", b"a")]);
+    // not running at the start, started while the zip was extracted
+    hooks::RUNNING_SEQ.with(|q| *q.borrow_mut() = vec![false, true]);
+    assert_eq!(install_zip("en", &inst, &z, true, &no_ui), Err(tr("en", "err.running").to_string()));
+    assert!(hooks::RUNNING_SEQ.with(|q| q.borrow().is_empty()), "both checks ran");
+    assert_eq!(tree(&inst), before);
+    assert!(!inst.join("bin/previous").exists());
+    assert!(!inst.join(STAGING).exists());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[cfg(windows)]
+#[test]
+fn linked_parent_folder_refused() {
+    let _h = Hooks::new();
+    let d = tmp("junction");
+    let inst = d.join("larp");
+    fake_install(&inst);
+    let outside = d.join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    let ok = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(inst.join("linked"))
+        .arg(&outside)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !ok {
+        eprintln!("mklink /J not available, skipped");
+        return;
+    }
+    let z = d.join("a.zip");
+    make_zip(&z, &[("Larp/bin/larp.exe", b"new"), ("Larp/linked/x.txt", b"escaped")]);
+    assert!(install_zip("en", &inst, &z, true, &no_ui).is_err());
+    assert!(fs::read_dir(&outside).unwrap().next().is_none(), "nothing written through the junction");
+    assert_eq!(fs::read(inst.join("bin/larp.exe")).unwrap(), b"old larp");
+    assert!(backup_files("en", &inst, &[], &["linked/y.txt"]).is_err());
+    let _ = fs::remove_dir(inst.join("linked")); // removes the junction only
+    let _ = fs::remove_dir_all(&d);
 }
