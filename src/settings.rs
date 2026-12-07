@@ -51,8 +51,12 @@ pub fn validate_game_value(s: &Setting, value: &str) -> Result<(), String> {
         return Ok(());
     }
     if let Some((min, max)) = s.range {
+        // as larp's choices are written: "0", or an optional minus and no leading zero
         let digits = value.strip_prefix('-').unwrap_or(value);
-        let integer = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
+        let integer = value == "0"
+            || (!digits.is_empty()
+                && digits.bytes().all(|b| b.is_ascii_digit())
+                && !digits.starts_with('0'));
         return match value.parse::<i64>() {
             Ok(n) if integer && n as f64 >= min && n as f64 <= max => Ok(()),
             _ => Err(format!(
@@ -192,6 +196,13 @@ mod tests {
         assert!(validate_game_value(&s, "15.5").is_err());
         assert!(validate_game_value(&s, "15.0").is_err());
         assert!(validate_game_value(&s, "1e1").is_err());
+        assert!(validate_game_value(&s, "007").is_err());
+        assert!(validate_game_value(&s, "05").is_err());
+        assert!(validate_game_value(&s, "-0").is_err());
+        assert!(validate_game_value(&s, "+5").is_err());
+        let neg = setting("offset", &["default"], Some((-5.0, 5.0)));
+        assert!(validate_game_value(&neg, "-5").is_ok());
+        assert!(validate_game_value(&neg, "-05").is_err());
         assert!(validate_game_value(&s, "31").is_err());
         assert!(validate_game_value(&s, "-1").is_err());
         assert!(validate_game_value(&s, "abc").is_err());

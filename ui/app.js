@@ -39,6 +39,7 @@ const app = {
   cur: new Map(), // id -> value as edited
   bad: new Set(), // ids with an invalid entry
   fields: new Map(), // id -> field element
+  settings: new Map(), // id -> setting as loaded
   saving: false,
 };
 
@@ -54,7 +55,8 @@ function toast(text, isErr = false) {
   t.classList.toggle("err", isErr);
   t.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove("show"), isErr ? 6000 : 2600);
+  const ms = isErr ? (text.length > 120 ? 12000 : 6000) : 2600;
+  toastTimer = setTimeout(() => t.classList.remove("show"), ms);
 }
 
 const errText = (e) => (typeof e === "string" ? e : (e && e.message) || String(e));
@@ -67,6 +69,7 @@ async function refreshState() {
   polling = true;
   try {
     const st = await invoke("get_state");
+    const ended = app.running && !st.running;
     app.running = st.running;
     app.updating = st.updating;
     app.larpDir = st.larp_dir;
@@ -77,6 +80,8 @@ async function refreshState() {
     $("dir-view").title = st.larp_dir;
     if (!seriesTouched) setSeries(st.series, false);
     renderRunState();
+    // the F10 menu writes settings.ini during a session: reload it unless edits are pending
+    if (ended && changedIds().length === 0 && !app.saving) loadSettings();
   } catch (e) {
     console.error(e);
   } finally {
@@ -98,7 +103,7 @@ function renderRunState() {
       : starting
         ? "Spiel wird gestartet …"
         : "";
-  $("update-btn").disabled = app.running || app.updating;
+  $("update-btn").disabled = app.running || app.updating || starting;
   updateSaveState();
 }
 
@@ -132,6 +137,14 @@ async function play() {
     renderRunState();
     toast(errText(e), true);
   }
+}
+
+// launch.ps1 exited non-zero: a failed start (its stderr) or the game's own exit code.
+function playFailed(msg) {
+  app.startingUntil = 0;
+  renderRunState();
+  toast(String(msg || "Start fehlgeschlagen"), true);
+  refreshState();
 }
 
 /* ---------- updates ---------- */
@@ -201,7 +214,18 @@ function appendLog(line) {
   log.scrollTop = log.scrollHeight;
 }
 
+const UPDATING_TEXT = "Update läuft – bitte warten";
+
 async function startUpdate() {
+  // kept to put back if an update is already running (its log stays as it was)
+  const before = {
+    nodes: [...$("log").childNodes],
+    lines: logLines,
+    head: $("log-head").className,
+    status: $("log-status").textContent,
+    closeHidden: $("log-close").classList.contains("hidden"),
+    wrapHidden: $("log-wrap").classList.contains("hidden"),
+  };
   $("log").replaceChildren();
   logLines = 0;
   $("log-head").className = "log-head";
@@ -213,6 +237,17 @@ async function startUpdate() {
   try {
     await invoke("start_update");
   } catch (e) {
+    if (errText(e) === UPDATING_TEXT) {
+      $("log").replaceChildren(...before.nodes);
+      logLines = before.lines;
+      $("log-head").className = before.head;
+      $("log-status").textContent = before.status;
+      $("log-close").classList.toggle("hidden", before.closeHidden);
+      $("log-wrap").classList.toggle("hidden", before.wrapHidden);
+      toast(UPDATING_TEXT, true);
+      refreshState();
+      return;
+    }
     app.updating = false;
     renderRunState();
     $("log-head").className = "log-head err";
@@ -281,11 +316,8 @@ function makeControl(s, id) {
     const checkNum = () => {
       const v = num.value.trim();
       const n = Number(v);
-      // whole numbers only (larp's ranged keys are integer lists); options.ini also
-      // takes no leading zero
-      const noLeadingZero = id.startsWith("o|");
-      const ok =
-        /^-?\d+$/.test(v) && n >= min && n <= max && (!noLeadingZero || /^[1-9]\d*$/.test(v));
+      // whole numbers without leading zeros, as larp's integer choices are written
+      const ok = /^(0|-?[1-9]\d*)$/.test(v) && n >= min && n <= max;
       num.classList.toggle("bad", !ok);
       set(v, ok);
     };
@@ -327,6 +359,7 @@ function makeControl(s, id) {
 function makeField(s, id, label, showHelp) {
   app.orig.set(id, s.value);
   app.cur.set(id, s.value);
+  app.settings.set(id, s);
   const f = document.createElement("div");
   f.className = "field";
   const l = document.createElement("label");
@@ -348,8 +381,23 @@ function makeField(s, id, label, showHelp) {
 function markChanged(id) {
   const f = app.fields.get(id);
   if (f) f.classList.toggle("changed", app.cur.get(id) !== app.orig.get(id));
-  if (id === optId("hdr")) applyHdrVisibility();
+  if (id === optId("hdr")) {
+    // hidden fields keep no edits: back to the loaded value, so nothing hidden is saved
+    if (app.cur.get(id) !== "on") HDR_ONLY.forEach((k) => resetField(optId(k)));
+    applyHdrVisibility();
+  }
   updateSaveState();
+}
+
+// Puts a field back to its loaded value (new control, no change, not invalid).
+function resetField(id) {
+  const s = app.settings.get(id);
+  const f = app.fields.get(id);
+  if (!s || !f) return;
+  app.cur.set(id, app.orig.get(id));
+  app.bad.delete(id);
+  f.replaceChild(makeControl(s, id), f.querySelector(".ctl"));
+  f.classList.remove("changed");
 }
 
 function applyHdrVisibility() {
@@ -381,6 +429,7 @@ function renderSettings() {
   app.cur.clear();
   app.bad.clear();
   app.fields.clear();
+  app.settings.clear();
 
   const quick = $("quick");
   quick.replaceChildren();
@@ -537,6 +586,7 @@ function init() {
 
   tauri.event.listen("update-line", (e) => appendLog(String(e.payload)));
   tauri.event.listen("update-done", (e) => updateDone(e.payload || {}));
+  tauri.event.listen("play-failed", (e) => playFailed(e.payload));
 
   refreshState().then(() => editDir(false));
   loadSettings();

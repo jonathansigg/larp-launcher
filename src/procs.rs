@@ -20,18 +20,23 @@ fn command(program: &str) -> Command {
     cmd
 }
 
-/// Parses `tasklist /FI "IMAGENAME eq larp.exe" /NH` output: true if a line starts with `larp.exe`.
-/// "INFO: No tasks are running ..." (or its localized variant) yields false.
+/// Image names that count as "larp runs" (the update script checks both).
+const LARP_IMAGES: [&str; 2] = ["larp.exe", "larp-probe.exe"];
+
+/// Parses `tasklist /FI "IMAGENAME eq larp*" /NH` output: true if a line's image name is
+/// `larp.exe` or `larp-probe.exe`. "INFO: No tasks are running ..." (or its localized
+/// variant) yields false.
 pub fn tasklist_has(out: &str) -> bool {
     out.lines().any(|l| {
-        let l = l.trim_start();
-        l.len() >= 8 && l.is_char_boundary(8) && l[..8].eq_ignore_ascii_case("larp.exe")
+        l.split_whitespace()
+            .next()
+            .is_some_and(|name| LARP_IMAGES.iter().any(|i| name.eq_ignore_ascii_case(i)))
     })
 }
 
 pub fn larp_running() -> bool {
     command("tasklist")
-        .args(["/FI", "IMAGENAME eq larp.exe", "/NH"])
+        .args(["/FI", "IMAGENAME eq larp*", "/NH"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
@@ -53,6 +58,7 @@ fn parse_log(out: &str) -> Vec<String> {
 pub fn check_updates(src: &str) -> Result<Vec<String>, String> {
     let fetch = command("git")
         .args(["-C", src, "fetch", "--quiet", "origin"])
+        .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
         .output()
         .map_err(|e| {
@@ -67,6 +73,7 @@ pub fn check_updates(src: &str) -> Result<Vec<String>, String> {
     }
     let log = command("git")
         .args(["-C", src, "log", "--format=%h %s", "HEAD..origin/main"])
+        .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("git konnte nicht gestartet werden: {e}"))?;
@@ -101,14 +108,58 @@ fn powershell_script(larp_dir: &Path, script: &str) -> Command {
     cmd
 }
 
-/// Starts `bin/launch.ps1` (with `-SeriesS` for series S) without waiting for it.
-pub fn launch(larp_dir: &Path, series_s: bool) -> io::Result<()> {
+/// Most stderr lines of launch.ps1 kept for a failure message.
+pub const PLAY_TAIL_LINES: usize = 20;
+
+/// Starts `bin/launch.ps1` (with `-SeriesS` for series S) without waiting for it. A thread
+/// waits for the script (which lasts the whole game session) and, on a non-zero exit, calls
+/// `on_failure` with `play_failure_message`'s text.
+pub fn launch<F>(larp_dir: &Path, series_s: bool, on_failure: F) -> io::Result<()>
+where
+    F: FnOnce(String) + Send + 'static,
+{
     let mut cmd = powershell_script(larp_dir, "launch.ps1");
     if series_s {
         cmd.arg("-SeriesS");
     }
-    cmd.stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    let mut child = cmd.stdout(Stdio::null()).stderr(Stdio::piped()).spawn()?;
+    let stderr = child.stderr.take();
+    thread::spawn(move || {
+        let tail = stderr.map(|e| tail_lines(e, PLAY_TAIL_LINES)).unwrap_or_default();
+        match child.wait() {
+            Ok(status) if status.success() => {}
+            Ok(status) => on_failure(play_failure_message(status.code(), &tail)),
+            Err(e) => on_failure(format!("Warten auf das Spiel fehlgeschlagen: {e}")),
+        }
+    });
     Ok(())
+}
+
+/// The last `cap` non-empty lines of `reader` (lossy decoded, CR/LF trimmed).
+pub fn tail_lines<R: Read>(reader: R, cap: usize) -> Vec<String> {
+    let lines = std::sync::Mutex::new(std::collections::VecDeque::with_capacity(cap));
+    pump_lines(reader, &|line| {
+        let mut l = lines.lock().unwrap();
+        if l.len() == cap {
+            l.pop_front();
+        }
+        l.push_back(line);
+    });
+    lines.into_inner().unwrap().into()
+}
+
+/// German text for a non-zero exit of launch.ps1: with stderr lines the script failed before
+/// the game ran (it throws, e.g. no game-dir.txt); without, the game itself ended with that
+/// code (launch.ps1 sends the game's own stderr to logs\play.log).
+pub fn play_failure_message(code: Option<i32>, stderr_tail: &[String]) -> String {
+    if !stderr_tail.is_empty() {
+        format!("Start fehlgeschlagen: {}", stderr_tail.join("\n"))
+    } else {
+        match code {
+            Some(c) => format!("Spiel beendet mit Code {c}"),
+            None => "Spiel beendet (abgebrochen)".into(),
+        }
+    }
 }
 
 /// Sends every non-empty line of `reader` (lossy decoded, trailing CR/LF trimmed) to `on_line`.
@@ -193,6 +244,67 @@ mod tests {
         let out = "larp.exe                     12345 Console                    1    210.000 K\r\n";
         assert!(tasklist_has(out));
         assert!(tasklist_has("\r\nLARP.EXE 1 Console 1 1 K\r\n"));
+    }
+
+    #[test]
+    fn tasklist_probe_line_is_true() {
+        assert!(tasklist_has("larp-probe.exe               4242 Console    1     10.000 K\r\n"));
+        assert!(tasklist_has("LARP-PROBE.EXE 1 Console 1 1 K\r\n"));
+        assert!(!tasklist_has("larp-probe.exe.bak 1 Console 1 1 K\r\n"));
+    }
+
+    #[test]
+    fn tail_keeps_last_lines() {
+        let input: String = (1..=30).map(|i| format!("line {i}\r\n\r\n")).collect();
+        let t = tail_lines(input.as_bytes(), 20);
+        assert_eq!(t.len(), 20);
+        assert_eq!(t.first().unwrap(), "line 11");
+        assert_eq!(t.last().unwrap(), "line 30");
+        assert!(tail_lines(&b""[..], 20).is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn launch_reports_script_failure() {
+        let d = temp_dir("launch-fail");
+        fs::create_dir_all(d.join("bin")).unwrap();
+        fs::write(
+            d.join("bin").join("launch.ps1"),
+            "$ErrorActionPreference = 'Stop'\r\nthrow 'no game-dir.txt: run configure.cmd first'\r\n",
+        )
+        .unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        launch(&d, false, move |msg| tx.send(msg).unwrap()).unwrap();
+        let msg = rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
+        println!("{msg}");
+        assert!(msg.starts_with("Start fehlgeschlagen: "), "{msg}");
+        assert!(msg.contains("no game-dir.txt"), "{msg}");
+        assert!(msg.lines().count() <= PLAY_TAIL_LINES);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn launch_reports_game_exit_code() {
+        let d = temp_dir("launch-code");
+        fs::create_dir_all(d.join("bin")).unwrap();
+        fs::write(d.join("bin").join("launch.ps1"), "Write-Host 'game'\r\nexit 3\r\n").unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        launch(&d, true, move |msg| tx.send(msg).unwrap()).unwrap();
+        let msg = rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
+        assert_eq!(msg, "Spiel beendet mit Code 3");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn play_failure_wording() {
+        let lines = vec!["no game-dir.txt: run configure.cmd first".to_string(), "At line:1".to_string()];
+        assert_eq!(
+            play_failure_message(Some(1), &lines),
+            "Start fehlgeschlagen: no game-dir.txt: run configure.cmd first\nAt line:1"
+        );
+        assert_eq!(play_failure_message(Some(3), &[]), "Spiel beendet mit Code 3");
+        assert_eq!(play_failure_message(None, &[]), "Spiel beendet (abgebrochen)");
     }
 
     #[test]

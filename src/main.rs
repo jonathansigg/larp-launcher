@@ -83,8 +83,12 @@ fn set_larp_dir(p: String) -> Result<(), String> {
     if p.is_empty() {
         st.larp_dir = None;
     } else {
-        if !PathBuf::from(p).is_dir() {
+        let dir = PathBuf::from(p);
+        if !dir.is_dir() {
             return Err(format!("Ordner nicht gefunden: {p}"));
+        }
+        if !dir.join("bin").join("launch.ps1").is_file() {
+            return Err(format!("Kein larp-Ordner (bin\\launch.ps1 fehlt): {p}"));
         }
         st.larp_dir = Some(p.to_string());
     }
@@ -110,13 +114,23 @@ struct UpdateDone {
     msg: String,
 }
 
+/// Clears `UPDATING` when dropped, also on an early return or a panic.
+struct UpdatingGuard;
+
+impl Drop for UpdatingGuard {
+    fn drop(&mut self) {
+        UPDATING.store(false, Ordering::SeqCst);
+    }
+}
+
 #[tauri::command]
 async fn start_update(app: AppHandle) -> Result<(), String> {
-    if blocking(procs::larp_running).await? {
-        return Err(RUNNING_MSG.into());
-    }
     if UPDATING.swap(true, Ordering::SeqCst) {
         return Err(UPDATING_MSG.into());
+    }
+    let guard = UpdatingGuard;
+    if blocking(procs::larp_running).await? {
+        return Err(RUNNING_MSG.into());
     }
     let dir = current_dir();
     tauri::async_runtime::spawn_blocking(move || {
@@ -124,7 +138,7 @@ async fn start_update(app: AppHandle) -> Result<(), String> {
         let result = procs::run_update(&dir, move |line| {
             let _ = lines.emit("update-line", line);
         });
-        UPDATING.store(false, Ordering::SeqCst);
+        drop(guard);
         let done = match result {
             Ok(()) => UpdateDone { ok: true, msg: "Fertig – larp ist aktuell".into() },
             Err(msg) => UpdateDone { ok: false, msg },
@@ -134,9 +148,10 @@ async fn start_update(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Stores the series choice, then starts the game.
+/// Stores the series choice, then starts the game. A non-zero exit of launch.ps1 (a failed
+/// start or the game's own exit code) is reported later as a `play-failed` event.
 #[tauri::command]
-async fn play(series: String) -> Result<(), String> {
+async fn play(app: AppHandle, series: String) -> Result<(), String> {
     blocking(move || {
         store_series(&series)?;
         if UPDATING.load(Ordering::SeqCst) {
@@ -145,7 +160,9 @@ async fn play(series: String) -> Result<(), String> {
         if procs::larp_running() {
             return Err(RUNNING_MSG.into());
         }
-        procs::launch(&current_dir(), series == "s")
+        procs::launch(&current_dir(), series == "s", move |msg| {
+            let _ = app.emit("play-failed", msg);
+        })
             .map_err(|e| format!("Spiel konnte nicht gestartet werden: {e}"))
     })
     .await?
