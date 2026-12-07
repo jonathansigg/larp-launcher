@@ -138,6 +138,7 @@ async function refreshState() {
     crashRunState(st.running, ended);
     // the F10 menu writes larp's files during a session: reload them unless edits are pending
     if (ended && changedIds().length === 0 && !app.saving) loadSettings();
+    if (ended && !ctlDirty() && !app.saving) loadControls();
   } catch (e) {
     console.error(e);
   } finally {
@@ -228,8 +229,10 @@ function renderHero() {
     };
     setI18n(detail, mode === "custom" ? "input.custom" : "input.detail", args);
   } else setRaw(detail, "");
-  // Task 8's key mapping is for Automatisch and Maus & Tastatur only
-  $("controls-card").dataset.allowed = String(mode === "auto" || mode === "mnk");
+  // the key mapping (controls.js) is for Automatisch, Maus & Tastatur and a custom mode, not
+  // for the controller modes
+  $("controls-card").dataset.allowed = String(mode === "auto" || mode === "mnk" || mode === "custom");
+  ctlRunState();
 
   const intro = $("intro");
   intro.checked = startVal("intro") === "on";
@@ -642,16 +645,19 @@ function changedIds() {
 }
 
 // The floating save bar: shown while edits are pending.
+// Pending edits of the settings cards and the controls card (controls.js) count alike.
 function updateSaveState() {
-  const changed = changedIds().length > 0;
+  const changed = changedIds().length > 0 || ctlDirty();
+  const bad = app.bad.size > 0 || ctl.badSens;
   const hint = $("save-hint");
   let key = "";
   if (app.running && changed) key = "settings.running";
-  else if (app.bad.size) key = "settings.invalid";
+  else if (app.updating && changed) key = "update.busy";
+  else if (bad) key = "settings.invalid";
   if (key) setI18n(hint, key);
   else setRaw(hint, "");
-  $("savebar").classList.toggle("show", changed || app.bad.size > 0);
-  $("save").disabled = !changed || app.running || app.bad.size > 0 || app.saving;
+  $("savebar").classList.toggle("show", changed || bad);
+  $("save").disabled = !changed || app.running || app.updating || bad || app.saving;
   $("discard").disabled = app.saving;
 }
 
@@ -777,12 +783,19 @@ async function save() {
   }
   app.saving = true;
   updateSaveState();
+  let settingsSaved = false;
   try {
-    await invoke("save_settings", { changes });
+    if (changes.length) {
+      await invoke("save_settings", { changes });
+      settingsSaved = true;
+    }
+    if (ctlDirty()) await saveControls();
     toast(t("settings.saved"));
-    await loadSettings();
   } catch (e) {
     toast(errText(e), true);
+  }
+  try {
+    if (settingsSaved) await loadSettings();
   } finally {
     app.saving = false;
     renderRunState();
@@ -813,6 +826,7 @@ async function saveDir() {
     editDir(false);
     toast(t("dir.saved"));
     loadSettings();
+    loadControls();
     checkUpdates();
     refreshSysCheck();
   } catch (e) {
@@ -829,6 +843,7 @@ function setLang(code, store) {
   renderLangButton();
   for (const id of app.fields.keys()) labelField(id);
   applySearch();
+  if (ctl.saved || ctl.error) ctlRender();
   renderRunState();
   renderSysCheck();
   renderCrash();
@@ -884,6 +899,7 @@ async function init() {
   initRecommend();
   initCrash();
   initSysCheck();
+  initControls();
 
   const consoleSeg = $("console-seg");
   const pickConsole = (b) => saveNow({ console: b.dataset.console });
@@ -910,7 +926,10 @@ async function init() {
   $("banner-toggle").addEventListener("click", toggleCommits);
   $("log-close").addEventListener("click", () => $("log-wrap").classList.add("hidden"));
   $("save").addEventListener("click", save);
-  $("discard").addEventListener("click", renderSettings);
+  $("discard").addEventListener("click", () => {
+    renderSettings();
+    ctlDiscard();
+  });
   $("search").addEventListener("input", applySearch);
   $("drawer-toggle").addEventListener("click", () => {
     const open = $("drawer").classList.toggle("hidden") === false;
@@ -934,6 +953,7 @@ async function init() {
   await initLang();
   refreshState().then(() => editDir(false));
   loadSettings();
+  loadControls();
   loadHardware();
   refreshSysCheck();
   checkUpdates();

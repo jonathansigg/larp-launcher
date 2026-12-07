@@ -1159,4 +1159,70 @@ mod tests {
         assert_eq!(op, ControlOp::Unbind { action: "walk".into() });
         assert!(serde_json::from_str::<ControlOp>(r#"{"op":"set_profile","profile":"x"}"#).is_err());
     }
+
+    // ---- ui/controls.js ----
+
+    fn controls_js() -> String {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join("controls.js");
+        std::fs::read_to_string(path).expect("ui/controls.js")
+    }
+
+    /// The text between `start` and the next `end` in `src`, once (the table must be unique).
+    fn js_block<'a>(src: &'a str, start: &str, end: &str) -> &'a str {
+        let at = src.find(start).unwrap_or_else(|| panic!("{start} missing in ui/controls.js"));
+        assert_eq!(src.matches(start).count(), 1, "{start} twice in ui/controls.js");
+        let body = &src[at + start.len()..];
+        &body[..body.find(end).unwrap_or_else(|| panic!("{start} not closed by {end}"))]
+    }
+
+    /// The double-quoted string literals of a JS snippet (no escapes are used in the tables,
+    /// except `\` for the backslash).
+    fn js_strings(block: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut rest = block;
+        while let Some(open) = rest.find('"') {
+            let tail = &rest[open + 1..];
+            let close = tail.find('"').expect("unclosed string");
+            out.push(tail[..close].replace("\\\\", "\\"));
+            rest = &tail[close + 1..];
+        }
+        out
+    }
+
+    /// ui/controls.js's `KEY_NAMES` is controls::KEY_NAMES: same names, same order.
+    #[test]
+    fn ui_key_names_match() {
+        let src = controls_js();
+        let names = js_strings(js_block(&src, "const KEY_NAMES = [", "];"));
+        assert_eq!(names, KEY_NAMES.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    }
+
+    /// Every name of KEY_NAMES can be captured: a browser key code or mouse button gives it
+    /// (`CODE_NAMES`, `MOUSE_NAMES`, `EXTRA_NAMES` for keys the overlay binds by a button), or
+    /// it is what larp makes of one (LShift → Shift). Every name the tables give is a KEY_NAMES
+    /// entry.
+    #[test]
+    fn ui_capture_reaches_every_key_name() {
+        let src = controls_js();
+        let codes = js_block(&src, "const CODE_NAMES = {", "};");
+        // `Code: "Name",` pairs: the values are every second literal after a colon
+        let mut given: Vec<String> = Vec::new();
+        for line in codes.lines() {
+            for pair in line.split(',') {
+                if let Some((_, v)) = pair.split_once(':') {
+                    given.extend(js_strings(v));
+                }
+            }
+        }
+        assert!(given.len() > 90, "only {} codes parsed", given.len());
+        given.extend(js_strings(js_block(&src, "const MOUSE_NAMES = [", "];")));
+        given.extend(js_strings(js_block(&src, "const EXTRA_NAMES = [", "];")));
+        for g in &given {
+            assert!(KEY_NAMES.contains(&g.as_str()), "{g} is no larp key name");
+        }
+        let reached: std::collections::HashSet<String> =
+            given.iter().flat_map(|g| [g.clone(), normalize_key(g).unwrap()]).collect();
+        let missing: Vec<_> = KEY_NAMES.iter().filter(|n| !reached.contains(**n)).collect();
+        assert!(missing.is_empty(), "not capturable: {missing:?}");
+    }
 }

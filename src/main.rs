@@ -388,6 +388,9 @@ struct ControlsInfo {
     key_names: &'static [&'static str],
     sensitivity_range: (f64, f64),
     auto_center_values: &'static [&'static str],
+    /// The Classic preset (`[key, keys]` pairs), so the editor can show a profile change
+    /// before it is saved.
+    classic: &'static [(&'static str, &'static str)],
 }
 
 /// Reads controls.ini; a missing file is not created.
@@ -404,6 +407,7 @@ async fn load_controls() -> Result<ControlsInfo, String> {
             key_names: controls::KEY_NAMES,
             sensitivity_range: controls::SENSITIVITY_RANGE,
             auto_center_values: controls::AUTO_CENTER_VALUES,
+            classic: controls::CLASSIC,
         })
     })
     .await?

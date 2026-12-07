@@ -138,7 +138,7 @@
       </div>
     </section>
 
-    <!-- Task 8: the key-mapping editor (shown for Automatisch and Maus & Tastatur). -->
+    <!-- The key-mapping editor (controls.js): shown for Automatisch, Maus & Tastatur and a custom input mode. -->
     <section id="controls-card" class="card hidden"></section>
 
     <div id="settings-error" class="error hidden"></div>
@@ -220,6 +220,34 @@
     </div>
   </div>
 
+  <div id="ctl-capture" class="modal capture hidden" role="dialog" aria-modal="true" aria-labelledby="ctl-cap-title" aria-describedby="ctl-cap-text">
+    <div class="modal-card capture-card">
+      <h2 id="ctl-cap-title"></h2>
+      <div id="ctl-cap-text" class="muted small" data-i18n="ctl.capture.text"></div>
+      <div id="ctl-cap-zone" class="cap-zone" tabindex="0" data-i18n-aria-label="ctl.capture.zone">
+        <span class="cap-keys" aria-hidden="true"><span class="kchip">W</span><span class="kchip">Mouse1</span><span class="kchip">Space</span></span>
+        <span data-i18n="ctl.capture.zone"></span>
+      </div>
+      <div id="ctl-cap-hint" class="hint cap-hint" aria-live="assertive"></div>
+      <div class="modal-actions">
+        <button id="ctl-cap-esc" class="btn ghost" type="button" data-i18n="ctl.capture.esc"></button>
+        <span class="spacer"></span>
+        <button id="ctl-cap-cancel" class="btn" type="button" data-i18n="ctl.cancel"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="ctl-confirm" class="modal hidden" role="alertdialog" aria-modal="true" aria-labelledby="ctl-confirm-title" aria-describedby="ctl-confirm-text">
+    <div class="modal-card confirm-card">
+      <h2 id="ctl-confirm-title" data-i18n="ctl.confirm.title"></h2>
+      <div id="ctl-confirm-text" class="confirm-text"></div>
+      <div class="modal-actions">
+        <button id="ctl-confirm-cancel" class="btn ghost" type="button" data-i18n="ctl.cancel"></button>
+        <button id="ctl-confirm-ok" class="btn primary" type="button" data-i18n="ctl.confirm.ok"></button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
   <script src="i18n.js"></script>
   <script src="flags.js"></script>
@@ -227,6 +255,7 @@
   <script src="recommend.js"></script>
   <script src="crash.js"></script>
   <script src="syscheck.js"></script>
+  <script src="controls.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
