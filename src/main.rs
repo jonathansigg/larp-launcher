@@ -5,6 +5,8 @@
 mod ini;
 #[allow(dead_code)]
 mod paths;
+#[allow(dead_code)]
+mod procs;
 
 fn main() {
     tauri::Builder::default()
