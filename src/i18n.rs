@@ -711,6 +711,57 @@ mod tests {
         }
     }
 
+    /// The `{name}` placeholders of every UI text, per language.
+    fn ui_placeholders() -> BTreeMap<String, BTreeMap<String, BTreeSet<String>>> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join("i18n.js");
+        let text = std::fs::read_to_string(path).unwrap();
+        let mut out: BTreeMap<String, BTreeMap<String, BTreeSet<String>>> = BTreeMap::new();
+        let mut current: Option<String> = None;
+        for line in text.lines() {
+            if let Some(cur) = &current {
+                let t = line.trim();
+                if t == "}," || t == "}" {
+                    current = None;
+                } else if let Some(rest) = line.strip_prefix("    \"") {
+                    let end = rest.find('"').unwrap();
+                    let (key, value) = (&rest[..end], &rest[end + 1..]);
+                    let mut names = BTreeSet::new();
+                    let mut v = value;
+                    while let Some(open) = v.find('{') {
+                        let tail = &v[open + 1..];
+                        match tail.find('}') {
+                            Some(close) if tail[..close].bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') => {
+                                names.insert(tail[..close].to_string());
+                                v = &tail[close + 1..];
+                            }
+                            _ => v = tail,
+                        }
+                    }
+                    out.get_mut(cur).unwrap().insert(key.to_string(), names);
+                }
+            } else if let Some(head) = line.strip_prefix("  ").and_then(|l| l.strip_suffix(": {")) {
+                let lang = head.trim_matches('"');
+                if LANGS.contains(&lang) {
+                    out.insert(lang.to_string(), BTreeMap::new());
+                    current = Some(lang.to_string());
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn ui_placeholders_match_across_languages() {
+        let all = ui_placeholders();
+        let de = &all["de"];
+        assert!(de.values().filter(|p| !p.is_empty()).count() > 5, "too few placeholders parsed");
+        for lang in LANGS {
+            for (key, names) in de {
+                assert_eq!(all[lang].get(key), Some(names), "{lang}: placeholders of {key}");
+            }
+        }
+    }
+
     /// The controls editor's labels: one per action and group, translated (not English copies,
     /// except where the word is the same, as key names are).
     #[test]
@@ -749,10 +800,18 @@ mod tests {
         for (key, label) in crate::recommend::LABELS {
             assert!(en.contains(label), "label of recommendation {key}: {label}");
         }
-        // literals in app.js / index.html that look like keys of a known group
+        // literals in every UI script and page (besides i18n.js) that look like keys of a
+        // known group
         let groups: BTreeSet<_> = en.iter().map(|k| k.split('.').next().unwrap()).collect();
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
-        for file in ["app.js", "index.html"] {
+        let mut files: Vec<String> = std::fs::read_dir(&root)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|f| (f.ends_with(".js") || f.ends_with(".html")) && f != "i18n.js")
+            .collect();
+        files.sort();
+        assert!(files.len() >= 2 && files.contains(&"app.js".to_string()), "{files:?}");
+        for file in &files {
             let src = std::fs::read_to_string(root.join(file)).unwrap();
             for (pos, _) in src.match_indices('"') {
                 let rest = &src[pos + 1..];
@@ -761,7 +820,8 @@ mod tests {
                 let Some((group, tail)) = lit.split_once('.') else { continue };
                 let keyish = !tail.is_empty()
                     && lit.bytes().all(|b| b.is_ascii_lowercase() || b == b'.' || b == b'_');
-                if keyish && groups.contains(group) {
+                // a script's own name (index.html loads crash.js) is no key
+                if keyish && groups.contains(group) && !files.iter().any(|f| f == lit) {
                     assert!(en.contains(lit), "{file}: unknown key {lit}");
                 }
             }

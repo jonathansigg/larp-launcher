@@ -27,6 +27,9 @@ static UPDATING: AtomicBool = AtomicBool::new(false);
 /// Keys the options.ini migration moved since the launcher started.
 static MIGRATED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// Why the last options.ini migration failed; None after one that did not fail.
+static MIGRATION_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
 /// The larp folder: `LARP_LAUNCHER_DIR` if set, else launcher.json's, else the default.
 fn larp_dir(state: &paths::LauncherState) -> PathBuf {
     paths::larp_dir_override().unwrap_or_else(|| {
@@ -59,7 +62,6 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 #[derive(Serialize)]
 struct StateInfo {
     larp_dir: String,
-    series: String,
     /// None until the UI has picked a language.
     lang: Option<String>,
     build: String,
@@ -75,28 +77,12 @@ async fn get_state() -> Result<StateInfo, String> {
         StateInfo {
             build: procs::current_build(&dir),
             larp_dir: dir.to_string_lossy().into_owned(),
-            series: st.series,
             lang: st.lang,
             running: procs::larp_running(),
             updating: UPDATING.load(Ordering::SeqCst),
         }
     })
     .await
-}
-
-fn store_series(series: &str) -> Result<(), String> {
-    let mut st = paths::load_state();
-    if series != "x" && series != "s" {
-        return Err(trf(st.lang(), "err.unknown_series", &[("series", series)]));
-    }
-    st.series = series.to_string();
-    paths::save_state(&st)
-        .map_err(|e| trf(st.lang(), "err.save_choice", &[("e", &e.to_string())]))
-}
-
-#[tauri::command]
-fn set_series(s: String) -> Result<(), String> {
-    store_series(&s)
 }
 
 /// Stores the UI language: one of `i18n::LANGS`.
@@ -194,13 +180,11 @@ static RUN: AtomicU64 = AtomicU64::new(0);
 /// the next start.
 static LAST_CRASH: Mutex<Option<(u64, crash::CrashContext)>> = Mutex::new(None);
 
-/// Starts the game. `series` is accepted for the current UI and ignored: the console comes
-/// from larp's menu_style.ini. A non-zero exit of larp (a failed start or the game's own exit
+/// Starts the game; the console comes from larp's menu_style.ini. A non-zero exit of larp (a failed start or the game's own exit
 /// code) is reported later as a `play-failed` event; its context is kept for `crash_report`
 /// first.
 #[tauri::command]
-async fn play(app: AppHandle, series: String) -> Result<(), String> {
-    let _ = series;
+async fn play(app: AppHandle) -> Result<(), String> {
     blocking(move || {
         let (dir, lang) = current();
         if UPDATING.load(Ordering::SeqCst) {
@@ -268,12 +252,14 @@ async fn open_chat(site: String) -> Result<(), String> {
 
 /// Moves a v1 options.ini's keys into their stores and, once, its frame_rate into settings.ini (never while larp runs or when that cannot
 /// be checked) and notes the moved keys for the UI. A failed migration does not stop
-/// loading: it is retried next time.
+/// loading: its message is kept for the UI, and it is retried next time.
 fn migrate(dir: &std::path::Path) {
     if procs::larp_running_strict() {
         return;
     }
-    match stores::migrate_options(dir) {
+    let result = stores::migrate_options(dir);
+    *MIGRATION_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = result.as_ref().err().cloned();
+    match result {
         Ok(Some(keys)) => {
             let mut all = MIGRATED.lock().unwrap_or_else(|e| e.into_inner());
             for k in keys {
@@ -298,6 +284,7 @@ async fn load_settings() -> Result<AllSettings, String> {
         migrate(&dir);
         let mut all = settings::load_all(&lang, &dir)?;
         all.migrated = MIGRATED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        all.migration_error = MIGRATION_ERROR.lock().unwrap_or_else(|e| e.into_inner()).clone();
         Ok(all)
     })
     .await?
@@ -365,6 +352,22 @@ async fn apply_recommendations(recs: Vec<recommend::Rec>) -> Result<(), String> 
     .await?
 }
 
+/// Which parts of the larp package the larp folder has (system check).
+#[tauri::command]
+async fn package_check() -> Result<Vec<paths::PackageItem>, String> {
+    blocking(|| paths::package_check(&current().0)).await
+}
+
+/// The game's exe that game-dir.txt points to, or why it is not found (system check).
+#[tauri::command]
+async fn game_check() -> Result<String, String> {
+    blocking(|| {
+        let (dir, lang) = current();
+        launch::game_exe(&lang, &dir).map(|p| p.to_string_lossy().into_owned())
+    })
+    .await?
+}
+
 /// controls.ini for the key-mapping editor, with what the editor needs to show it.
 #[derive(Serialize)]
 struct ControlsInfo {
@@ -427,7 +430,6 @@ fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             get_state,
-            set_series,
             set_lang,
             set_larp_dir,
             check_updates,
@@ -436,6 +438,8 @@ fn main() {
             load_settings,
             save_settings,
             hardware_info,
+            package_check,
+            game_check,
             preview_recommendations,
             apply_recommendations,
             load_controls,

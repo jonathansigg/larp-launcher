@@ -27,6 +27,9 @@ pub struct AllSettings {
     pub game_available: bool,
     /// Keys the options.ini migration moved since the launcher started (for a note in the UI).
     pub migrated: Vec<String>,
+    /// Why the last options.ini migration failed (English, from `stores::migrate_options`);
+    /// None after a run that did not fail. It is retried at every load and start.
+    pub migration_error: Option<String>,
 }
 
 fn no_newline(lang: &str, key: &str, value: &str) -> Result<(), String> {
@@ -128,6 +131,7 @@ pub fn load_all(lang: &str, install: &Path) -> Result<AllSettings, String> {
         game_available: game_text.is_some(),
         game: game_text.map(|t| ini::parse(&t)).unwrap_or_default(),
         migrated: Vec::new(),
+        migration_error: None,
     })
 }
 
@@ -434,6 +438,7 @@ mod tests {
         assert!(!all.game_available);
         assert!(all.game.is_empty());
         assert!(all.migrated.is_empty());
+        assert_eq!(all.migration_error, None);
         let v = |k: &str| all.start.iter().find(|s| s.setting.key == k).unwrap().setting.value.clone();
         assert_eq!(v("console"), "series-x");
         assert_eq!(v("hdr"), "off");

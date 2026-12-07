@@ -25,6 +25,31 @@ pub fn is_larp_dir(p: &Path) -> bool {
     p.join("bin").join("larp.exe").is_file()
 }
 
+/// One part of a complete larp package, for the system check.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct PackageItem {
+    /// The path inside the larp folder, as shown (e.g. `bin\larp.exe`).
+    pub item: String,
+    pub ok: bool,
+}
+
+/// What a larp package needs: `bin\larp.exe` (a file) and the shader-replace, DLSS and FSR
+/// folders beside it.
+const PACKAGE_PARTS: &[(&str, bool)] =
+    &[("larp.exe", true), ("shader-replace", false), ("dlss", false), ("fsr", false)];
+
+/// Which parts of a larp package `install` has.
+pub fn package_check(install: &Path) -> Vec<PackageItem> {
+    let bin = install.join("bin");
+    PACKAGE_PARTS
+        .iter()
+        .map(|&(name, file)| {
+            let p = bin.join(name);
+            PackageItem { item: format!("bin\\{name}"), ok: if file { p.is_file() } else { p.is_dir() } }
+        })
+        .collect()
+}
+
 /// Default larp install dir: the Store-package (virtualized) location if it exists,
 /// otherwise the plain `%LOCALAPPDATA%` location.
 pub fn default_larp_dir() -> PathBuf {
@@ -150,6 +175,31 @@ pub fn save_state(state: &LauncherState) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn package_check_lists_each_part() {
+        let d = std::env::temp_dir().join(format!("larp-launcher-pkg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("bin").join("dlss")).unwrap();
+        // a file where a folder belongs does not count
+        std::fs::write(d.join("bin").join("fsr"), "").unwrap();
+        let ok = |items: &[PackageItem]| items.iter().map(|i| (i.item.clone(), i.ok)).collect::<Vec<_>>();
+        assert_eq!(
+            ok(&package_check(&d)),
+            [
+                ("bin\\larp.exe".to_string(), false),
+                ("bin\\shader-replace".to_string(), false),
+                ("bin\\dlss".to_string(), true),
+                ("bin\\fsr".to_string(), false),
+            ]
+        );
+        std::fs::write(d.join("bin").join("larp.exe"), "").unwrap();
+        std::fs::create_dir_all(d.join("bin").join("shader-replace")).unwrap();
+        std::fs::remove_file(d.join("bin").join("fsr")).unwrap();
+        std::fs::create_dir_all(d.join("bin").join("fsr")).unwrap();
+        assert!(package_check(&d).iter().all(|i| i.ok));
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn build_src_reads_line() {
