@@ -15,18 +15,21 @@
 //!   no upscaler, frame generator or frame_generation, as frame generation needs DLSS or FSR.
 //! - With a monitor found: its resolution if larp lists it, else `default`; HUD `centered` when
 //!   wider than 16:9; hdr `on` or `off` as Windows HDR is on that monitor.
-//! - display_mode `borderless`, frame_rate `60`; keep_graphics_pipelines `on` with 64 GB RAM.
+//! - display_mode `borderless`, frame_rate `60`; keep_graphics_pipelines `on` with 64 GB RAM,
+//!   in the section the file has it in (top or [layer]), else added under [layer].
 //! - Without settings.ini (before larp's first start) every Settings value is left out.
 //!
 //! Every value is one of the key's values in larp v1.2.3's settings.ini and in larp main
-//! (checked against a copy of the real file in `tests/fixtures`). The preview also leaves out
-//! a Settings key the installed file does not have or whose values do not take the
+//! (checked against the user's file and larp v1.2.3's default file in `tests/fixtures`). The
+//! preview leaves out a Settings key the installed file does not have (except hud_placement
+//! and keep_graphics_pipelines, which are added) or whose values do not take the
 //! recommendation, so applying never fails on an older larp.
 
 use crate::hardware::{Hardware, Vendor, VramTier};
 use crate::i18n::trf;
 use crate::settings::{self, AllSettings, Change};
-use crate::stores::Store;
+use crate::ini;
+use crate::stores::{self, Store};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -51,6 +54,54 @@ pub struct Preview {
 
 /// The settings.ini section of the picture settings.
 const PICTURE: &str = "picture";
+/// The settings.ini section of the layer's own keys.
+const LAYER: &str = "layer";
+/// larp reads this key in any section, the last line winning (`layer_value_in`): larp writes
+/// it under [layer], older files have it in the top section.
+const PIPELINES: &str = "keep_graphics_pipelines";
+
+/// settings.ini keys a recommendation may add when the file lacks them: the section they go
+/// to and their values. Both exist since larp v1.2.3 (eb85fe3: `crates/larp-game/src/settings.rs`
+/// "hud_placement"; `crates/larp-hle/src/settings/file.rs` `default_text`, [layer]); a file
+/// written by an older larp can lack them.
+const APPENDABLE: &[(&str, &str, &[&str])] = &[
+    (PICTURE, "hud_placement", &["default", "centered", "screen edges"]),
+    (LAYER, PIPELINES, &["default", "off", "on"]),
+];
+
+fn appendable(key: &str) -> Option<(&'static str, &'static str, &'static [&'static str])> {
+    APPENDABLE.iter().find(|(_, k, _)| *k == key).copied()
+}
+
+/// The line of `game` that `rec` changes: the same section and key, the last one winning. For
+/// keep_graphics_pipelines (a recommendation for the top section or [layer]) the last line of
+/// the key in either.
+fn locate<'a>(game: &'a [ini::Setting], rec: &Rec) -> Option<&'a ini::Setting> {
+    let pipelines = rec.key == PIPELINES && (rec.section.is_empty() || rec.section == LAYER);
+    game.iter().rev().find(|s| {
+        s.key == rec.key && (s.section == rec.section || (pipelines && (s.section.is_empty() || s.section == LAYER)))
+    })
+}
+
+/// The setting a Settings recommendation writes: the file's own line, or for an APPENDABLE key
+/// the file lacks a new line in its section (its value `default`, as larp reads a missing key).
+/// None for any other missing key.
+fn resolve(game: &[ini::Setting], rec: &Rec) -> Option<ini::Setting> {
+    if let Some(s) = locate(game, rec) {
+        return Some(s.clone());
+    }
+    let (section, _, values) = appendable(&rec.key)?;
+    let section_ok = rec.section == section || (rec.key == PIPELINES && rec.section.is_empty());
+    section_ok.then(|| ini::Setting {
+        section: section.to_string(),
+        key: rec.key.clone(),
+        value: "default".to_string(),
+        title: String::new(),
+        help: String::new(),
+        choices: values.iter().map(|v| v.to_string()).collect(),
+        range: None,
+    })
+}
 
 /// The output sizes larp lists for `resolution` that a monitor can have natively (larp main,
 /// larp-daily commit ffc3e9c, `crates/larp-game/src/settings.rs` `SETTINGS` "resolution";
@@ -129,24 +180,27 @@ pub fn recommend(hw: &Hardware, game_available: bool) -> Vec<Rec> {
         }
     }
     add(Store::Settings, PICTURE, "texture_detail", textures);
-    // 64 GB as Windows reports it (a little under 64 GiB)
+    // 64 GB installed (a little under 64 GiB when only the usable memory could be read)
     if hw.ram_gib >= 63.5 {
-        add(Store::Settings, "", "keep_graphics_pipelines", "on");
+        add(Store::Settings, LAYER, PIPELINES, "on");
     }
     out
 }
 
 /// The recommendations that would change a value of `all`, each with the value it replaces.
-/// A Settings recommendation for a key settings.ini does not have, or whose values do not take
-/// it, is left out (so `apply` never fails on an older larp).
+/// A Settings recommendation takes the section its key is in (keep_graphics_pipelines: the top
+/// section or [layer]). One for a key settings.ini does not have (except APPENDABLE's, shown
+/// from `default`), or whose values do not take it, is left out, so `apply` never fails on an
+/// older larp.
 pub fn preview(all: &AllSettings, recs: Vec<Rec>) -> Vec<Preview> {
     recs.into_iter()
-        .filter_map(|rec| {
+        .filter_map(|mut rec| {
             let label_key = label_key(&rec.key)?;
             let current = if rec.store == Store::Settings {
-                let s = all.game.iter().rev().find(|s| s.section == rec.section && s.key == rec.key)?;
-                settings::validate_game_value(crate::i18n::FALLBACK, s, &rec.value).ok()?;
-                s.value.clone()
+                let s = resolve(&all.game, &rec)?;
+                settings::validate_game_value(crate::i18n::FALLBACK, &s, &rec.value).ok()?;
+                rec.section = s.section;
+                s.value
             } else {
                 all.start.iter().find(|s| s.store == rec.store && s.setting.key == rec.key)?.setting.value.clone()
             };
@@ -155,18 +209,37 @@ pub fn preview(all: &AllSettings, recs: Vec<Rec>) -> Vec<Preview> {
         .collect()
 }
 
-/// Writes the confirmed recommendations through `settings::save`: every value is validated
-/// first, and nothing is written when one is invalid or not a recommendation's key. The caller
-/// checks that larp does not run.
+/// Writes the confirmed recommendations through `settings::save_with`: every value is
+/// validated first, and nothing is written when one is invalid or not a recommendation's key.
+/// Settings keys are looked up as in `preview`; an APPENDABLE key the file lacks is added to
+/// its section. The caller checks that larp does not run.
 pub fn apply(lang: &str, install: &Path, recs: &[Rec]) -> Result<(), String> {
     if let Some(r) = recs.iter().find(|r| label_key(&r.key).is_none()) {
         return Err(trf(lang, "err.unknown_option", &[("key", &r.key)]));
     }
-    let changes: Vec<Change> = recs
-        .iter()
-        .map(|r| Change { store: r.store, section: r.section.clone(), key: r.key.clone(), value: r.value.clone() })
-        .collect();
-    settings::save(lang, install, &changes)
+    let game = if recs.iter().any(|r| r.store == Store::Settings) {
+        let path = stores::store_path(install, Store::Settings);
+        let text = stores::read_or_empty(&path)
+            .map_err(|e| stores::file_err(lang, "err.read_file", Store::Settings.file_name(), e))?;
+        ini::parse(&text)
+    } else {
+        Vec::new()
+    };
+    let mut added = Vec::new();
+    let mut changes = Vec::new();
+    for r in recs {
+        let mut c = Change { store: r.store, section: r.section.clone(), key: r.key.clone(), value: r.value.clone() };
+        if r.store == Store::Settings {
+            if let Some(s) = resolve(&game, r) {
+                c.section = s.section.clone();
+                if locate(&game, r).is_none() {
+                    added.push(s);
+                }
+            }
+        }
+        changes.push(c);
+    }
+    settings::save_with(lang, install, &changes, &added)
 }
 
 #[cfg(test)]
@@ -179,8 +252,12 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
-    /// A copy of larp v1.2.3's settings.ini as larp wrote it on the user's PC.
+    /// A copy of the settings.ini on the user's PC (an older larp layout: keep_graphics_pipelines
+    /// at the top, no hud_placement, resolution without values).
     const REAL_SETTINGS: &str = include_str!("../tests/fixtures/settings-v1.2.3.ini");
+    /// larp v1.2.3's settings.ini as it writes it when there is none: the output of `default_text`
+    /// (larp eb85fe3 `crates/larp-hle/src/settings/file.rs`, with `crates/larp-game/src/settings.rs`).
+    const DEFAULT_SETTINGS: &str = include_str!("../tests/fixtures/settings-v1.2.3-default.ini");
 
     fn hw(name: &str, vendor: Vendor, vram_gib: f64, ram_gib: f64, monitor: Option<(u32, u32, bool)>) -> Hardware {
         Hardware {
@@ -230,7 +307,7 @@ mod tests {
                 pic("frame_generator", "dlss"),
                 pic("reflex", "on"),
                 pic("texture_detail", "default"),
-                r(Store::Settings, "", "keep_graphics_pipelines", "on"),
+                r(Store::Settings, "layer", "keep_graphics_pipelines", "on"),
             ]
         );
     }
@@ -303,7 +380,7 @@ mod tests {
         h.ram_gib = 63.5;
         assert_eq!(
             recommend(&h, true).last(),
-            Some(&r(Store::Settings, "", "keep_graphics_pipelines", "on"))
+            Some(&r(Store::Settings, "layer", "keep_graphics_pipelines", "on"))
         );
         h.ram_gib = 31.9;
         assert_eq!(find(&recommend(&h, true), "keep_graphics_pipelines"), None);
@@ -350,31 +427,42 @@ mod tests {
         out
     }
 
-    /// Keys larp main has that v1.2.3's settings.ini does not: the preview leaves them out.
-    const ABSENT_IN_V1_2_3: &[&str] = &["hud_placement"];
-
-    /// The hard rule: a Settings value is one of the real file's `Values:` for that key.
+    /// The hard rule: a Settings value is one of the real file's `Values:` for that key, in the
+    /// section the preview resolves it to. The user's file lacks hud_placement (the preview adds
+    /// it from APPENDABLE, checked against the default file's values here too); larp's default
+    /// file has every key.
     #[test]
     fn every_settings_rec_is_valid_against_real_values() {
-        let real = ini::parse(REAL_SETTINGS);
-        assert!(real.iter().any(|s| s.key == "upscaler" && s.choices.contains(&"dlss".to_string())));
-        let mut checked = 0;
-        for h in profiles() {
-            for rec in recommend(&h, true).iter().filter(|x| x.store == Store::Settings) {
-                match real.iter().find(|s| s.section == rec.section && s.key == rec.key) {
-                    Some(s) => {
-                        settings::validate_game_value("en", s, &rec.value)
-                            .unwrap_or_else(|e| panic!("{} {rec:?}: {e}", h.gpu_name));
-                        if !s.choices.is_empty() {
-                            assert!(s.choices.contains(&rec.value), "{rec:?} not in {:?}", s.choices);
+        let default = ini::parse(DEFAULT_SETTINGS);
+        for (text, absent) in [(DEFAULT_SETTINGS, &[][..]), (REAL_SETTINGS, &["hud_placement"][..])] {
+            let real = ini::parse(text);
+            assert!(real.iter().any(|s| s.key == "upscaler" && s.choices.contains(&"dlss".to_string())));
+            let mut checked = 0;
+            for h in profiles() {
+                for rec in recommend(&h, true).iter().filter(|x| x.store == Store::Settings) {
+                    let s = match locate(&real, rec) {
+                        Some(s) => s,
+                        None => {
+                            assert!(absent.contains(&rec.key.as_str()), "{rec:?} not in the file");
+                            let (section, _, values) = appendable(&rec.key).unwrap();
+                            let d = default.iter().find(|s| s.section == section && s.key == rec.key).unwrap();
+                            assert_eq!(d.choices, values, "APPENDABLE {} matches larp's file", rec.key);
+                            d
                         }
-                        checked += 1;
+                    };
+                    settings::validate_game_value("en", s, &rec.value)
+                        .unwrap_or_else(|e| panic!("{} {rec:?}: {e}", h.gpu_name));
+                    if text == DEFAULT_SETTINGS {
+                        assert!(!s.choices.is_empty(), "{rec:?} has values in larp's file");
                     }
-                    None => assert!(ABSENT_IN_V1_2_3.contains(&rec.key.as_str()), "{rec:?} not in the file"),
+                    if !s.choices.is_empty() {
+                        assert!(s.choices.contains(&rec.value), "{rec:?} not in {:?}", s.choices);
+                    }
+                    checked += 1;
                 }
             }
+            assert!(checked > 50, "only {checked} checked");
         }
-        assert!(checked > 50, "only {checked} checked");
     }
 
     fn temp_install(name: &str) -> PathBuf {
@@ -396,13 +484,15 @@ mod tests {
             .iter()
             .map(|x| (x.rec.key.as_str(), x.current.as_str(), x.rec.value.as_str(), x.label_key))
             .collect();
-        // v1.2.3 file: frame_rate 60, frame_generation 2x, frame_generator dlss,
-        // texture_detail default and keep_graphics_pipelines on already; no hud_placement key
+        // the user's file: frame_rate 60, frame_generation 2x, frame_generator dlss,
+        // texture_detail default and keep_graphics_pipelines on (top section) already; no
+        // hud_placement key, so it is offered from its default
         assert_eq!(
             got,
             [
                 ("display_mode", "windowed", "borderless", "opt.display_mode"),
                 ("resolution", "default", "5120x1440", "opt.resolution"),
+                ("hud_placement", "default", "centered", "opt.hud_placement"),
                 ("upscaler", "default", "dlss", "quick.upscaler"),
                 ("upscaler_mode", "balanced", "quality", "quick.upscaler_mode"),
                 ("reflex", "boost", "on", "quick.reflex"),
@@ -413,7 +503,58 @@ mod tests {
         assert_eq!(json["rec"]["key"], "display_mode");
         assert_eq!(json["current"], "windowed");
         assert_eq!(json["label_key"], "opt.display_mode");
+        assert_eq!(p[2].rec.section, "picture");
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn preview_on_larps_default_file() {
+        let d = temp_install("preview-default");
+        fs::write(store_path(&d, Store::Settings), DEFAULT_SETTINGS).unwrap();
+        let all = settings::load_all("en", &d).unwrap();
+        let p = preview(&all, recommend(&rtx5080(), true));
+        let settings_keys: Vec<(&str, &str)> = p
+            .iter()
+            .filter(|x| x.rec.store == Store::Settings)
+            .map(|x| (x.rec.section.as_str(), x.rec.key.as_str()))
+            .collect();
+        assert_eq!(
+            settings_keys,
+            [
+                ("picture", "resolution"),
+                ("picture", "hud_placement"),
+                ("picture", "frame_rate"),
+                ("picture", "upscaler"),
+                ("picture", "upscaler_mode"),
+                ("picture", "frame_generation"),
+                ("picture", "frame_generator"),
+                ("picture", "reflex"),
+                // texture_detail is default already
+                ("layer", "keep_graphics_pipelines"),
+            ]
+        );
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// keep_graphics_pipelines is read in any section (larp: the last line wins); the preview
+    /// takes the section it is in, the top one or [layer].
+    #[test]
+    fn pipelines_key_found_in_top_section_or_layer() {
+        let top = "; Values: default (off), off, on.\nkeep_graphics_pipelines = off\n[picture]\n";
+        let both = "keep_graphics_pipelines = off\n[layer]\n; Values: default (off), off, on.\nkeep_graphics_pipelines = default\n";
+        let on_top = "; Values: default (off), off, on.\nkeep_graphics_pipelines = on\n";
+        let none = "[picture]\n; Values: default, 30, 40, 60.\nframe_rate = 60\n";
+        let rec = |t: &str| {
+            let all = AllSettings { start: Vec::new(), game: ini::parse(t), game_available: true, migrated: Vec::new() };
+            preview(&all, vec![r(Store::Settings, "layer", "keep_graphics_pipelines", "on")])
+                .into_iter()
+                .map(|p| (p.rec.section, p.current))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(rec(top), [("".to_string(), "off".to_string())]);
+        assert_eq!(rec(both), [("layer".to_string(), "default".to_string())]);
+        assert_eq!(rec(on_top), []);
+        assert_eq!(rec(none), [("layer".to_string(), "default".to_string())]);
     }
 
     #[test]
@@ -451,6 +592,38 @@ mod tests {
         // only keys a recommendation can hold
         let other = [r(Store::Menu, "", "controls", "pad")];
         assert!(apply("en", &d, &other).is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// The user's file lacks hud_placement: apply adds it under [picture]. A file without
+    /// keep_graphics_pipelines gets it under [layer]; one with it at the top keeps it there.
+    #[test]
+    fn apply_appends_hud_and_pipelines() {
+        let d = temp_install("apply-append");
+        let path = store_path(&d, Store::Settings);
+        fs::write(&path, REAL_SETTINGS).unwrap();
+        apply("en", &d, &[pic("hud_placement", "centered"), r(Store::Settings, "layer", "keep_graphics_pipelines", "off")])
+            .unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        let parsed = ini::parse(&text);
+        let get = |sec: &str, key: &str| parsed.iter().find(|s| s.section == sec && s.key == key).map(|s| s.value.clone());
+        assert_eq!(get("picture", "hud_placement").as_deref(), Some("centered"));
+        assert_eq!(get("", "keep_graphics_pipelines").as_deref(), Some("off"), "stays in the top section");
+        assert_eq!(get("layer", "keep_graphics_pipelines"), None);
+        assert_eq!(text.lines().filter(|l| l.starts_with("[picture]")).count(), 1);
+
+        let without = REAL_SETTINGS.replace("keep_graphics_pipelines = on\n", "");
+        fs::write(&path, &without).unwrap();
+        apply("en", &d, &[r(Store::Settings, "layer", "keep_graphics_pipelines", "on")]).unwrap();
+        let parsed = ini::parse(&fs::read_to_string(&path).unwrap());
+        let k = parsed.iter().find(|s| s.key == "keep_graphics_pipelines").unwrap();
+        assert_eq!((k.section.as_str(), k.value.as_str()), ("layer", "on"));
+
+        // an appended key takes only its listed values; other missing keys are refused
+        let before = fs::read_to_string(&path).unwrap();
+        assert!(apply("en", &d, &[pic("hud_placement", "left")]).is_err());
+        assert!(apply("en", &d, &[pic("frame_rate", "60"), r(Store::Settings, "picture", "keep_graphics_pipelines", "on")]).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
         let _ = fs::remove_dir_all(&d);
     }
 }

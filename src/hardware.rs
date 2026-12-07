@@ -33,7 +33,8 @@ pub struct Hardware {
     pub vram_gib: f64,
     /// NVIDIA RTX series (20, 30, 40, 50) from the name; None for anything else.
     pub gpu_gen: Option<u32>,
-    /// Installed physical memory in GiB, as Windows reports it.
+    /// Installed physical memory in GiB (the modules' size; what Windows can use when that is
+    /// unknown).
     pub ram_gib: f64,
     /// Logical processors.
     pub cores: u32,
@@ -98,17 +99,24 @@ pub fn vram_tier(gib: f64) -> VramTier {
     }
 }
 
-/// The RTX series of an NVIDIA GPU name: "RTX 5080" gives 50, "RTX 3060 Ti" 30. A name without
-/// "RTX " followed by a four-digit model of the 20 series or later gives None.
+/// The GeForce RTX series of an NVIDIA GPU name: "RTX 5080" gives 50, "RTX 3060 Ti" 30,
+/// "TITAN RTX" 20. Only consumer models count: "RTX " and four digits of the 20, 30, 40 or 50
+/// series ending in x050 to x090. Workstation cards give None (Quadro RTX 4000-8000 are Turing,
+/// "RTX 5000 Ada Generation", "RTX A4000", "RTX PRO 6000"), as their numbers do not tell
+/// the generation.
 pub fn rtx_gen(name: &str) -> Option<u32> {
     let upper = name.to_ascii_uppercase();
-    let rest = &upper[upper.find("RTX ")? + 4..];
-    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-    if digits.len() != 4 {
+    if upper.contains("QUADRO") {
         return None;
     }
-    let gen: u32 = digits[..2].parse().ok()?;
-    (gen >= 20).then_some(gen)
+    if upper.contains("TITAN RTX") {
+        return Some(20);
+    }
+    let rest = &upper[upper.find("RTX ")? + 4..];
+    let digits: Vec<u32> = rest.chars().map_while(|c| c.to_digit(10)).collect();
+    let [a, b, tier, 0] = digits[..] else { return None };
+    let gen = a * 10 + b;
+    ([20, 30, 40, 50].contains(&gen) && tier >= 5).then_some(gen)
 }
 
 /// The hardware of this PC. Never panics: what cannot be read stays at its default.
@@ -201,7 +209,7 @@ mod win {
         RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
     };
     use windows::Win32::System::SystemInformation::{
-        GetNativeSystemInfo, GlobalMemoryStatusEx, MEMORYSTATUSEX, PROCESSOR_ARCHITECTURE_AMD64, SYSTEM_INFO,
+        GetNativeSystemInfo, GetPhysicallyInstalledSystemMemory, GlobalMemoryStatusEx, MEMORYSTATUSEX, PROCESSOR_ARCHITECTURE_AMD64, SYSTEM_INFO,
     };
 
     pub fn fill(hw: &mut Hardware) {
@@ -283,7 +291,14 @@ mod win {
         Some(Monitor { width: width as u32, height: height as u32, refresh_hz, hdr_on: o.hdr_on })
     }
 
+    /// Installed RAM: `GetPhysicallyInstalledSystemMemory` (the modules, so 64 GB gives 64),
+    /// else `GlobalMemoryStatusEx` (what Windows can use, a little less).
     fn ram_gib() -> f64 {
+        let mut kb = 0u64;
+        // SAFETY: writes one u64.
+        if unsafe { GetPhysicallyInstalledSystemMemory(&mut kb) }.is_ok() && kb > 0 {
+            return kb as f64 / (1024.0 * 1024.0);
+        }
         let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
         // SAFETY: `m` is a MEMORYSTATUSEX with its length set.
         match unsafe { GlobalMemoryStatusEx(&mut m) } {
@@ -405,6 +420,18 @@ mod tests {
         assert_eq!(rtx_gen("AMD Radeon RX 7900 XTX"), None);
         assert_eq!(rtx_gen("NVIDIA RTX A4000"), None);
         assert_eq!(rtx_gen(""), None);
+        // Turing workstation cards: no DLSS frame generation
+        for name in ["Quadro RTX 4000", "Quadro RTX 5000", "NVIDIA Quadro RTX 6000", "Quadro RTX 8000"] {
+            assert_eq!(rtx_gen(name), None, "{name}");
+        }
+        // Ada / Blackwell workstation cards
+        for name in ["NVIDIA RTX 5000 Ada Generation", "NVIDIA RTX 2000 Ada Generation", "NVIDIA RTX 4500 Ada Generation",
+            "NVIDIA RTX 5880 Ada Generation", "NVIDIA RTX PRO 6000 Blackwell Workstation Edition"] {
+            assert_eq!(rtx_gen(name), None, "{name}");
+        }
+        assert_eq!(rtx_gen("NVIDIA TITAN RTX"), Some(20));
+        assert_eq!(rtx_gen("NVIDIA GeForce RTX 3050"), Some(30));
+        assert_eq!(rtx_gen("NVIDIA GeForce RTX 5090"), Some(50));
     }
 
     fn adapter(name: &str, vram_gib: u64, software: bool, outputs: Vec<Output>) -> Adapter {

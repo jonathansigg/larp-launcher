@@ -89,11 +89,20 @@ fn to_tuples(changes: &[&Change]) -> Vec<(String, String, String)> {
 }
 
 /// The new settings.ini text, or None when nothing changes. Only keys the file has are taken.
-pub fn prepare_game(lang: &str, text: &str, changes: &[&Change]) -> Result<Option<String>, String> {
+#[cfg(test)]
+fn prepare_game(lang: &str, text: &str, changes: &[&Change]) -> Result<Option<String>, String> {
+    prepare_game_with(lang, text, changes, &[])
+}
+
+/// The new settings.ini text, or None when nothing changes. Only keys the file has are taken,
+/// and the keys of `added` (validated by their values) when the file lacks them; set_values
+/// appends those to their section.
+fn prepare_game_with(lang: &str, text: &str, changes: &[&Change], added: &[Setting]) -> Result<Option<String>, String> {
     let current = ini::parse(text);
     for c in changes {
         let s = current
             .iter()
+            .chain(added)
             .find(|s| s.section == c.section && s.key == c.key)
             .ok_or_else(|| trf(lang, "err.unknown_game_setting", &[("key", &c.key)]))?;
         validate_game_value(lang, s, &c.value)?;
@@ -143,6 +152,12 @@ fn prepare_start(lang: &str, store: Store, text: &str, changes: &[&Change]) -> R
 /// menu_style.ini or launcher-options.ini is created; settings.ini never is). Messages are in
 /// `lang`.
 pub fn save(lang: &str, install: &Path, changes: &[Change]) -> Result<(), String> {
+    save_with(lang, install, changes, &[])
+}
+
+/// `save`, where settings.ini may also get the keys of `added` (with their section and values)
+/// that it lacks.
+pub fn save_with(lang: &str, install: &Path, changes: &[Change], added: &[Setting]) -> Result<(), String> {
     if let Some(c) = changes.iter().find(|c| c.store == Store::Controls) {
         // controls.ini gets its own editor later
         return Err(trf(lang, "err.unknown_option", &[("key", &c.key)]));
@@ -163,7 +178,7 @@ pub fn save(lang: &str, install: &Path, changes: &[Change]) -> Result<(), String
                 }
                 Err(e) => return Err(file_err(lang, "err.read_file", file, e)),
             };
-            prepare_game(lang, &text, &mine)?
+            prepare_game_with(lang, &text, &mine, added)?
         } else {
             let text = read_or_empty(&path).map_err(|e| file_err(lang, "err.read_file", file, e))?;
             prepare_start(lang, store, &text, &mine)?
