@@ -58,6 +58,9 @@ const QUICK_START = ["stream_budget"];
 // Start options set by the start card's own controls (saved at once), not shown as fields.
 const HERO_KEYS = new Set(["console", "controls", "prompts", "ds_triggers", "intro"]);
 const GAME_LABELS = { resolution: "opt.resolution", hud_placement: "opt.hud_placement", frame_rate: "opt.frame_rate" };
+// Drawer fields with a translated label of their own (any section; the others show
+// settings.ini's title). keep_graphics_pipelines' title there is a long English sentence.
+const DRAWER_LABELS = { keep_graphics_pipelines: "rec.keep_graphics_pipelines" };
 const HDR_ONLY = ["hdr_max_nits", "hdr_paper_white"];
 const SECTION_KEYS = { picture: "section.picture", untested: "section.untested", "": "section.general" };
 const NUM = "__num";
@@ -723,7 +726,7 @@ function renderSettings() {
     else h.textContent = section;
     const grid = document.createElement("div");
     grid.className = "grid";
-    for (const s of list) grid.append(makeField(s, gameId(s), null, true));
+    for (const s of list) grid.append(makeField(s, gameId(s), DRAWER_LABELS[s.key] || null, true));
     g.append(h, grid);
     groups.append(g);
   }

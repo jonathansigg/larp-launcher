@@ -707,6 +707,9 @@ input.bad { border-color: var(--err); }
 .rec-list li + li { border-top: 1px solid var(--line); }
 .rec-list li:nth-child(even) { background: rgba(255, 255, 255, 0.015); }
 .rec-label { flex: 1; color: var(--text-2); min-width: 0; }
+.rec-check { flex: 1; min-width: 0; width: auto; }
+.rec-list li.off .rec-change { opacity: 0.45; }
+.rec-list li.off .rec-to { background: none; }
 .rec-change { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; flex-wrap: wrap; justify-content: flex-end; }
 .rec-from { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(138, 144, 160, 0.5); }
 .rec-arrow { color: var(--accent-b); }

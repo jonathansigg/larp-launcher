@@ -249,6 +249,10 @@ pub struct ControlsView {
     /// One of `AUTO_CENTER_VALUES`.
     pub vehicle_auto_center: String,
     pub keyboard_driving: bool,
+    /// controls.ini's `enabled` as larp reads it (mouse.rs `Settings::load`): off for `0`,
+    /// `false` or `off` (any case), else on, also when the key is missing. larp heeds it only
+    /// with `controls = auto`; there it then plays with the controller alone.
+    pub enabled: bool,
     /// Every action of `ACTIONS`, in its order.
     pub bindings: Vec<Binding>,
 }
@@ -565,6 +569,7 @@ pub fn load(text: &str) -> ControlsView {
         wheel_invert: e.get("wheel_invert").is_some_and(|v| on_off(v)),
         vehicle_auto_center: e.get("vehicle_auto_center").and_then(|v| auto_center(v)).unwrap_or("1").into(),
         keyboard_driving: e.get("keyboard_driving").map_or(profile == Profile::Classic, |v| on_off(v)),
+        enabled: e.get("enabled").is_none_or(|v| !(v == "0" || v.eq_ignore_ascii_case("false") || v.eq_ignore_ascii_case("off"))),
         bindings,
     }
 }
@@ -622,8 +627,11 @@ fn decimal(v: &str) -> Option<f64> {
     (digits(int) && digits(frac)).then(|| v.parse().ok()).flatten()
 }
 
-/// Sets one of the options (sensitivity 0.05–10; invert_y, wheel_invert, keyboard_driving 0 or
-/// 1; vehicle_auto_center 1, auto or 0). The profile stays. Err (in `lang`) otherwise.
+/// Sets one of the options (sensitivity 0.05–10; invert_y, wheel_invert, keyboard_driving,
+/// enabled 0 or 1; vehicle_auto_center 1, auto or 0). The profile stays. Err (in `lang`)
+/// otherwise. `enabled` is written as larp's F10 toggle writes it (`set_live_enabled`: 1 or 0);
+/// lines of the key in other case or under a section go, so the written line is the one larp
+/// reads.
 pub fn set_option(lang: &str, text: &str, key: &str, value: &str) -> Result<String, String> {
     let allowed: &[&str] = match key {
         "sensitivity" => {
@@ -638,18 +646,26 @@ pub fn set_option(lang: &str, text: &str, key: &str, value: &str) -> Result<Stri
             let out = ini::remove_key_lines(text, |_, k| k.eq_ignore_ascii_case("mouse_sensitivity"));
             return Ok(set(&out, &[(key, value)]));
         }
-        "invert_y" | "wheel_invert" | "keyboard_driving" => &["0", "1"],
+        "invert_y" | "wheel_invert" | "keyboard_driving" | "enabled" => &["0", "1"],
         "vehicle_auto_center" => AUTO_CENTER_VALUES,
         _ => return Err(trf(lang, "err.unknown_option", &[("key", key)])),
     };
     if !allowed.contains(&value) {
         return Err(trf(lang, "err.invalid_allowed", &[("key", key), ("value", value), ("allowed", &allowed.join(", "))]));
     }
-    Ok(set(text, &[(key, value)]))
+    let out = if key == "enabled" {
+        // larp ignores sections: a line under one would come later and win
+        ini::remove_key_lines(text, |sec, k| k.eq_ignore_ascii_case(key) && (k != key || !sec.is_empty()))
+    } else {
+        text.to_string()
+    };
+    Ok(set(&out, &[(key, value)]))
 }
 
 /// The other actions of `action`'s layer that `key` is bound to (sides folded: LShift meets
-/// Shift).
+/// Shift). The editor's `ctlConflicts` (ui/controls.js) does the same on the shown view; this
+/// is its reference for the tests (both presets free of conflicts).
+#[cfg(test)]
 pub fn conflicts(view: &ControlsView, action: &str, key: &str) -> Vec<&'static str> {
     let (Some(a), Some(k)) = (self::action(action), normalize_key(key)) else {
         return Vec::new();
@@ -1224,5 +1240,47 @@ mod tests {
             given.iter().flat_map(|g| [g.clone(), normalize_key(g).unwrap()]).collect();
         let missing: Vec<_> = KEY_NAMES.iter().filter(|n| !reached.contains(**n)).collect();
         assert!(missing.is_empty(), "not capturable: {missing:?}");
+    }
+
+    /// controls.ini `enabled` as larp's mouse.rs reads it, and set through set_option as its
+    /// F10 toggle writes it (1 or 0).
+    #[test]
+    fn enabled_read_and_set_as_larp_does() {
+        assert!(load("").enabled);
+        for off in ["0", "false", "OFF", "Off ; F10"] {
+            assert!(!load(&format!("enabled = {off}\n")).enabled, "{off}");
+        }
+        for on in ["1", "true", "on", "yes"] {
+            assert!(load(&format!("enabled = {on}\n")).enabled, "{on}");
+        }
+        assert!(!load("Enabled = 0\n").enabled, "keys are case-insensitive");
+        // the user's file: turned on in place, the rest kept
+        let user = "# Mouse & Keyboard controls for larp (editable live via F10 -> Controls)\nvehicle_auto_center = 1\nenabled = 0";
+        let out = set_option("en", user, "enabled", "1").unwrap();
+        assert_eq!(out, user.replace("enabled = 0", "enabled = 1"));
+        assert!(load(&out).enabled);
+        assert!(!load(&set_option("en", &out, "enabled", "0").unwrap()).enabled);
+        // other-case lines and lines under a section go, so larp reads the written one
+        let out = set_option("en", "Enabled = 0\n[x]\nENABLED = off\n", "enabled", "1").unwrap();
+        assert_eq!(out, "enabled = 1\n[x]\n");
+        assert!(load(&out).enabled);
+        for bad in ["true", "on", "2", ""] {
+            assert!(set_option("en", user, "enabled", bad).is_err(), "{bad}");
+        }
+        // through save: the view follows, the profile stays
+        let d = std::env::temp_dir().join(format!("larp-launcher-ctl-enabled-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let path = stores::store_path(&d, Store::Controls);
+        std::fs::write(&path, user).unwrap();
+        let (v, _) = load_file("en", &d).unwrap();
+        assert!(!v.enabled);
+        let v = save("en", &d, &[ControlOp::SetOption { key: "enabled".into(), value: "1".into() }]).unwrap();
+        assert!(v.enabled);
+        assert_eq!(v.profile, load(user).profile);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.lines().any(|l| l == "enabled = 1"), "{text}");
+        assert!(!text.lines().any(|l| l == "enabled = 0"), "{text}");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

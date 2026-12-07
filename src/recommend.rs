@@ -23,7 +23,10 @@
 //! (checked against the user's file and larp v1.2.3's default file in `tests/fixtures`). The
 //! preview leaves out a Settings key the installed file does not have (except hud_placement
 //! and keep_graphics_pipelines, which are added) or whose values do not take the
-//! recommendation, so applying never fails on an older larp.
+//! recommendation, so applying never fails on an older larp. It also leaves out a recommendation
+//! that would weaken a stronger choice of the user (reflex boost, frame_generation 3x and up,
+//! hdr on; see `satisfied` and `weakens_switch`). The user ticks the rows to apply, and
+//! `apply_selected` takes them from a fresh preview.
 
 use crate::hardware::{Hardware, Vendor, VramTier};
 use crate::i18n::trf;
@@ -71,6 +74,14 @@ const APPENDABLE: &[(&str, &str, &[&str])] = &[
 
 fn appendable(key: &str) -> Option<(&'static str, &'static str, &'static [&'static str])> {
     APPENDABLE.iter().find(|(_, k, _)| *k == key).copied()
+}
+
+/// The values of an APPENDABLE key in `section` (keep_graphics_pipelines: the top section or
+/// [layer], as larp reads it in any), for a line of it that lists none.
+pub fn known_values(section: &str, key: &str) -> Option<&'static [&'static str]> {
+    let (sec, _, values) = appendable(key)?;
+    let in_place = section == sec || (key == PIPELINES && section.is_empty());
+    in_place.then_some(values)
 }
 
 /// The line of `game` that `rec` changes: the same section and key, the last one winning. For
@@ -123,7 +134,7 @@ pub fn missing_appendable(game: &[ini::Setting]) -> Vec<ini::Setting> {
 /// The output sizes larp lists for `resolution` that a monitor can have natively (larp main,
 /// larp-daily commit ffc3e9c, `crates/larp-game/src/settings.rs` `SETTINGS` "resolution";
 /// left out: its 1664x936 and 1280x720).
-const RESOLUTIONS: &[(u32, u32)] = &[(5120, 1440), (3440, 1440), (3840, 2160), (2560, 1440), (1920, 1080)];
+pub const RESOLUTIONS: &[(u32, u32)] = &[(5120, 1440), (3440, 1440), (3840, 2160), (2560, 1440), (1920, 1080)];
 
 /// Every key a recommendation can set, with the UI key of its label (ui/i18n.js).
 pub const LABELS: &[(&str, &str)] = &[
@@ -204,12 +215,55 @@ pub fn recommend(hw: &Hardware, game_available: bool) -> Vec<Rec> {
     out
 }
 
+/// The multiplier of a frame_generation value (`2x` → 2); None for `default`, `off` or
+/// anything else.
+fn multiplier(v: &str) -> Option<u32> {
+    v.strip_suffix('x').and_then(|n| n.parse().ok())
+}
+
+/// Whether the user's `current` value already gives what `rec` asks for, or more, so the
+/// recommendation would only weaken it. Only where larp's values have an unambiguous order:
+/// - reflex `boost` is `on` plus the card held at its highest clock;
+/// - frame_generation `3x` and up generate more pictures than `2x`, when the frame generator is
+///   the recommended one already (`generator_kept`), as FSR makes one picture whatever the
+///   multiplier;
+/// - upscaler_mode `native` and `ultra quality` render larger than `quality` (larp main's
+///   values), where `quality` is the recommendation (the tiers with VRAM to spare). The
+///   smaller modes of the lower tiers are recommended to save VRAM, so a larger one there is no
+///   stronger choice and its row stays.
+///
+/// Every other key's values (console, stream_budget, texture_detail, upscaler, frame_generator,
+/// resolution, ...) have no such order, and their rows stay.
+fn satisfied(rec: &Rec, current: &str, generator_kept: bool) -> bool {
+    match (rec.key.as_str(), rec.value.as_str()) {
+        ("reflex", "on") => current == "boost",
+        ("frame_generation", "2x") => generator_kept && multiplier(current).is_some_and(|n| n >= 2),
+        ("upscaler_mode", "quality") => matches!(current, "native" | "ultra quality"),
+        _ => false,
+    }
+}
+
+/// A recommendation that would turn a launcher on/off setting off while it is on (hdr: Windows
+/// HDR off right now): never proposed, as the user turned it on (as keep_graphics_pipelines is
+/// only ever recommended `on`). Turning one on is proposed.
+fn weakens_switch(rec: &Rec, current: &str) -> bool {
+    rec.store == Store::Launcher && current == "on" && rec.value == "off"
+}
+
 /// The recommendations that would change a value of `all`, each with the value it replaces.
 /// A Settings recommendation takes the section its key is in (keep_graphics_pipelines: the top
 /// section or [layer]). One for a key settings.ini does not have (except APPENDABLE's, shown
 /// from `default`), or whose values do not take it, is left out, so `apply` never fails on an
-/// older larp.
+/// older larp. One that would weaken a stronger choice of the user (`satisfied`,
+/// `weakens_switch`) is left out too.
 pub fn preview(all: &AllSettings, recs: Vec<Rec>) -> Vec<Preview> {
+    let game_value = |key: &str| {
+        all.game.iter().rev().find(|s| s.section == PICTURE && s.key == key).map(|s| s.value.as_str())
+    };
+    let generator_kept = recs
+        .iter()
+        .find(|r| r.key == "frame_generator")
+        .is_some_and(|r| game_value("frame_generator") == Some(r.value.as_str()));
     recs.into_iter()
         .filter_map(|mut rec| {
             let label_key = label_key(&rec.key)?;
@@ -221,9 +275,33 @@ pub fn preview(all: &AllSettings, recs: Vec<Rec>) -> Vec<Preview> {
             } else {
                 all.start.iter().find(|s| s.store == rec.store && s.setting.key == rec.key)?.setting.value.clone()
             };
-            (current != rec.value).then_some(Preview { rec, current, label_key })
+            let keep = current == rec.value || satisfied(&rec, &current, generator_kept) || weakens_switch(&rec, &current);
+            (!keep).then_some(Preview { rec, current, label_key })
         })
         .collect()
+}
+
+/// The recommendations of `previews` the user ticked, by key. Err (in `lang`) for a key that
+/// is not one of them (the settings changed since the dialog opened, or not a recommendation
+/// at all), so nothing outside the fresh preview is ever applied.
+pub fn select(lang: &str, previews: Vec<Preview>, keys: &[String]) -> Result<Vec<Rec>, String> {
+    if let Some(k) = keys.iter().find(|k| !previews.iter().any(|p| &p.rec.key == *k)) {
+        return Err(trf(lang, "err.rec_stale", &[("key", k)]));
+    }
+    Ok(previews.into_iter().filter(|p| keys.contains(&p.rec.key)).map(|p| p.rec).collect())
+}
+
+/// Applies the ticked recommendations (`keys`) for `hw`: a fresh preview of `install`'s files
+/// is taken and only its recommendations among `keys` are written (`select`, `apply`). The
+/// caller checks that larp does not run.
+pub fn apply_selected(lang: &str, install: &Path, hw: &Hardware, keys: &[String]) -> Result<(), String> {
+    let all = settings::load_all(lang, install)?;
+    let previews = preview(&all, recommend(hw, all.game_available));
+    let recs = select(lang, previews, keys)?;
+    if recs.is_empty() {
+        return Ok(());
+    }
+    apply(lang, install, &recs)
 }
 
 /// Writes the confirmed recommendations through `settings::save_with`: every value is
@@ -513,7 +591,7 @@ mod tests {
                 ("hud_placement", "default", "centered", "opt.hud_placement"),
                 ("upscaler", "default", "dlss", "quick.upscaler"),
                 ("upscaler_mode", "balanced", "quality", "quick.upscaler_mode"),
-                ("reflex", "boost", "on", "quick.reflex"),
+                // reflex boost is on and more: no row
             ]
         );
         let json = serde_json::to_value(&p[0]).unwrap();
@@ -680,6 +758,117 @@ hud_placement = centered
         assert!(apply("en", &d, &[pic("hud_placement", "left")]).is_err());
         assert!(apply("en", &d, &[pic("frame_rate", "60"), r(Store::Settings, "picture", "keep_graphics_pipelines", "on")]).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), before);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// An install with the user's settings.ini (`settings`), menu_style.ini and
+    /// launcher-options.ini.
+    fn install_with(name: &str, settings: &str, launcher: &str) -> PathBuf {
+        let d = temp_install(name);
+        fs::write(store_path(&d, Store::Settings), settings).unwrap();
+        fs::write(store_path(&d, Store::Menu), "console = series-x\nstyle = classic\n").unwrap();
+        fs::write(store_path(&d, Store::Launcher), launcher).unwrap();
+        d
+    }
+
+    fn preview_keys(d: &Path, h: &Hardware) -> Vec<(String, String, String)> {
+        let all = settings::load_all("en", d).unwrap();
+        preview(&all, recommend(h, all.game_available))
+            .into_iter()
+            .map(|p| (p.rec.key, p.current, p.rec.value))
+            .collect()
+    }
+
+    fn row<'a>(rows: &'a [(String, String, String)], key: &str) -> Option<(&'a str, &'a str)> {
+        rows.iter().find(|r| r.0 == key).map(|r| (r.1.as_str(), r.2.as_str()))
+    }
+
+    /// The user's real case: upscaler default, upscaler_mode balanced, reflex boost and
+    /// launcher hdr on, while Windows HDR is off. Reflex boost is stronger than on, and HDR is
+    /// never turned off: neither row is shown; the others are.
+    #[test]
+    fn preview_never_weakens_the_users_choices() {
+        let d = install_with("weaken", REAL_SETTINGS, "hdr = on\n");
+        let mut h = rtx5080();
+        h.monitor = Some(Monitor { width: 5120, height: 1440, refresh_hz: 240, hdr_on: false });
+        let rows = preview_keys(&d, &h);
+        assert_eq!(row(&rows, "reflex"), None, "{rows:?}");
+        assert_eq!(row(&rows, "hdr"), None, "{rows:?}");
+        assert_eq!(row(&rows, "upscaler"), Some(("default", "dlss")));
+        assert_eq!(row(&rows, "upscaler_mode"), Some(("balanced", "quality")));
+        // reflex off or default is still raised to on
+        for v in ["off", "default"] {
+            fs::write(store_path(&d, Store::Settings), REAL_SETTINGS.replace("reflex = boost", &format!("reflex = {v}"))).unwrap();
+            assert_eq!(row(&preview_keys(&d, &h), "reflex"), Some((v, "on")));
+        }
+        // HDR off while Windows HDR is on is still proposed
+        fs::write(store_path(&d, Store::Launcher), "hdr = off\n").unwrap();
+        assert_eq!(row(&preview_keys(&d, &rtx5080()), "hdr"), Some(("off", "on")));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// RTX 50 with frame_generation 4x (DLSS multi frame generation): more than the 2x
+    /// recommended, kept while the generator is DLSS already.
+    #[test]
+    fn preview_keeps_higher_frame_generation() {
+        let d = install_with("fg", &REAL_SETTINGS.replace("frame_generation = 2x", "frame_generation = 4x"), "hdr = on\n");
+        let rows = preview_keys(&d, &rtx5080());
+        assert_eq!(row(&rows, "frame_generation"), None, "{rows:?}");
+        assert_eq!(row(&rows, "frame_generator"), None, "{rows:?}");
+        fs::write(store_path(&d, Store::Settings), REAL_SETTINGS.replace("frame_generation = 2x", "frame_generation = 3x")).unwrap();
+        assert_eq!(row(&preview_keys(&d, &rtx5080()), "frame_generation"), None);
+        // another generator: FSR makes one picture whatever the multiplier, so both rows stay
+        let fsr = REAL_SETTINGS.replace("frame_generation = 2x", "frame_generation = 4x").replace("frame_generator = dlss", "frame_generator = fsr");
+        fs::write(store_path(&d, Store::Settings), fsr).unwrap();
+        let rows = preview_keys(&d, &rtx5080());
+        assert_eq!(row(&rows, "frame_generation"), Some(("4x", "2x")));
+        assert_eq!(row(&rows, "frame_generator"), Some(("fsr", "dlss")));
+        // off is raised to 2x
+        fs::write(store_path(&d, Store::Settings), REAL_SETTINGS.replace("frame_generation = 2x", "frame_generation = off")).unwrap();
+        assert_eq!(row(&preview_keys(&d, &rtx5080()), "frame_generation"), Some(("off", "2x")));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// larp main's upscaler_mode native and ultra quality render larger than quality: kept
+    /// where quality is recommended; a lower tier's VRAM-saving recommendation still shows.
+    #[test]
+    fn preview_keeps_larger_upscaler_mode_on_quality_tiers() {
+        for v in ["native", "ultra quality"] {
+            let text = DEFAULT_SETTINGS.replace("upscaler_mode = default", &format!("upscaler_mode = {v}"));
+            assert!(text.contains(&format!("upscaler_mode = {v}")));
+            let d = install_with("mode", &text, "hdr = on\n");
+            assert_eq!(row(&preview_keys(&d, &rtx5080()), "upscaler_mode"), None, "{v}");
+            let low = hw("NVIDIA GeForce RTX 3070", Vendor::Nvidia, 7.8, 31.9, Some((2560, 1440, false)));
+            assert_eq!(row(&preview_keys(&d, &low), "upscaler_mode"), Some((v, "balanced")));
+            let _ = fs::remove_dir_all(&d);
+        }
+    }
+
+    /// Apply writes only the ticked rows, taken from a fresh preview; a key that is not in it
+    /// (no recommendation, or none any more) refuses the whole apply.
+    #[test]
+    fn apply_selected_writes_the_ticked_rows_only() {
+        let d = install_with("subset", REAL_SETTINGS, "hdr = on\n");
+        let path = store_path(&d, Store::Settings);
+        let keys = |k: &[&str]| k.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        apply_selected("en", &d, &rtx5080(), &keys(&["upscaler"])).unwrap();
+        let after = fs::read_to_string(&path).unwrap();
+        assert_eq!(after, REAL_SETTINGS.replace("upscaler = default", "upscaler = dlss"));
+        assert_eq!(fs::read_to_string(store_path(&d, Store::Menu)).unwrap(), "console = series-x\nstyle = classic\n");
+        // reflex (boost kept, no row), controls (no recommendation), upscaler (done): refused,
+        // nothing written
+        for bad in [&["upscaler_mode", "reflex"][..], &["controls"], &["upscaler"]] {
+            let e = apply_selected("en", &d, &rtx5080(), &keys(bad)).unwrap_err();
+            assert!(e.contains("no longer applies"), "{e}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), after);
+        }
+        // nothing ticked: nothing written
+        apply_selected("en", &d, &rtx5080(), &[]).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), after);
+        // the rest
+        apply_selected("en", &d, &rtx5080(), &keys(&["display_mode", "upscaler_mode", "hud_placement"])).unwrap();
+        let rows = preview_keys(&d, &rtx5080());
+        assert_eq!(rows.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), ["resolution"]);
         let _ = fs::remove_dir_all(&d);
     }
 }

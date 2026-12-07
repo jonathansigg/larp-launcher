@@ -150,6 +150,13 @@ static TEXTS: &[Row] = &[
         "Option inconnue : {key}",
         "Opção desconhecida: {key}",
     ]),
+    ("err.rec_stale", [
+        "Die Empfehlung für {key} gilt nicht mehr – bitte die Empfehlungen neu öffnen",
+        "The recommendation for {key} no longer applies – please open the recommendations again",
+        "La recomendación para {key} ya no es válida – vuelve a abrir las recomendaciones",
+        "La recommandation pour {key} ne s’applique plus – rouvre les recommandations",
+        "A recomendação para {key} não vale mais – abra as recomendações de novo",
+    ]),
     ("err.unknown_game_setting", [
         "Unbekannte Spiel-Einstellung: {key}",
         "Unknown game setting: {key}",

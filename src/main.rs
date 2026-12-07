@@ -348,15 +348,16 @@ async fn preview_recommendations() -> Result<Vec<recommend::Preview>, String> {
     .await?
 }
 
-/// Writes the recommendations the user confirmed; never while larp runs (strict check).
+/// Writes the recommendations the user ticked (by key), taken from a fresh preview so that
+/// nothing outside it is written; never while larp runs (strict check).
 #[tauri::command]
-async fn apply_recommendations(recs: Vec<recommend::Rec>) -> Result<(), String> {
+async fn apply_recommendations(keys: Vec<String>) -> Result<(), String> {
     blocking(move || {
         let (dir, lang) = current();
         if procs::larp_running_strict() {
             return Err(tr(&lang, "err.running").into());
         }
-        recommend::apply(&lang, &dir, &recs)
+        recommend::apply_selected(&lang, &dir, &hardware_cached().hw, &keys)
     })
     .await?
 }
@@ -413,18 +414,6 @@ async fn load_controls() -> Result<ControlsInfo, String> {
     .await?
 }
 
-/// The other actions of `action`'s layer that `key` is bound to now (for the capture's
-/// conflict warning).
-#[tauri::command]
-async fn control_conflicts(action: String, key: String) -> Result<Vec<&'static str>, String> {
-    blocking(move || {
-        let (dir, lang) = current();
-        let (view, _) = controls::load_file(&lang, &dir)?;
-        Ok(controls::conflicts(&view, &action, &key))
-    })
-    .await?
-}
-
 /// Applies the editor's edits to controls.ini (never while larp runs, strict check) and
 /// returns the new view.
 #[tauri::command]
@@ -456,7 +445,6 @@ fn main() {
             preview_recommendations,
             apply_recommendations,
             load_controls,
-            control_conflicts,
             save_controls,
             crash_report,
             open_chat

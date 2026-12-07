@@ -83,6 +83,63 @@ pub fn validate_game_value(lang: &str, s: &Setting, value: &str) -> Result<(), S
     ))
 }
 
+/// The output sizes larp lists for `resolution` (larp main's `Values:`, the v1 options.ini
+/// rule in `options.rs`): `default`, the native sizes of `recommend::RESOLUTIONS`, then 1664x936
+/// and 1280x720, without repeats.
+pub fn resolution_choices() -> Vec<String> {
+    let mut out = vec!["default".to_string()];
+    let sizes = crate::recommend::RESOLUTIONS.iter().map(|(w, h)| format!("{w}x{h}"));
+    for v in sizes.chain(["1664x936".to_string(), "1280x720".to_string()]) {
+        if !out.contains(&v) {
+            out.push(v);
+        }
+    }
+    out
+}
+
+/// Fills in the values of keys larp knows that an older settings.ini, or a line the launcher
+/// appended, lists without a `Values:` line, which would else be free text that larp ignores
+/// when mistyped: [picture] `resolution` (v1.2.3 has it under "Untested", with larp's sizes),
+/// and the keys `recommend::APPENDABLE` may add (hud_placement as the options.ini migration
+/// appends it, keep_graphics_pipelines). The file's own value stays one of the choices even
+/// when it is not in the list, so it shows and is kept.
+fn add_known_choices(game: &mut [Setting]) {
+    for s in game.iter_mut() {
+        if !s.choices.is_empty() || s.range.is_some() {
+            continue;
+        }
+        let known = if s.section == "picture" && s.key == "resolution" {
+            Some(resolution_choices())
+        } else {
+            crate::recommend::known_values(&s.section, &s.key).map(|v| v.iter().map(|c| c.to_string()).collect())
+        };
+        if let Some(choices) = known {
+            s.choices = choices;
+            if !s.value.trim().is_empty() && !s.choices.contains(&s.value) {
+                s.choices.push(s.value.clone());
+            }
+        }
+    }
+}
+
+/// settings.ini's text parsed, with `add_known_choices`.
+pub fn parse_game(text: &str) -> Vec<Setting> {
+    let mut game = ini::parse(text);
+    add_known_choices(&mut game);
+    game
+}
+
+/// settings.ini's text without a UTF-8 byte order mark (as `stores::read_or_empty` reads the
+/// other stores), and whether it had one, so that a save writes it back: a file that does not
+/// change stays byte-identical. Err for a missing file as for any read error.
+fn read_game(path: &Path) -> std::io::Result<(String, bool)> {
+    let text = std::fs::read_to_string(path)?;
+    Ok(match text.strip_prefix('\u{feff}') {
+        Some(rest) => (rest.to_string(), true),
+        None => (text, false),
+    })
+}
+
 /// The (section, key, value) triples of `changes` for `ini::set_values`.
 fn to_tuples(changes: &[&Change]) -> Vec<(String, String, String)> {
     changes
@@ -101,7 +158,7 @@ fn prepare_game(lang: &str, text: &str, changes: &[&Change]) -> Result<Option<St
 /// and the keys of `added` (validated by their values) when the file lacks them; set_values
 /// appends those to their section.
 fn prepare_game_with(lang: &str, text: &str, changes: &[&Change], added: &[Setting]) -> Result<Option<String>, String> {
-    let current = ini::parse(text);
+    let current = parse_game(text);
     for c in changes {
         let s = current
             .iter()
@@ -121,15 +178,15 @@ fn prepare_game_with(lang: &str, text: &str, changes: &[&Change], added: &[Setti
 /// options) or no game settings with `game_available` false.
 pub fn load_all(lang: &str, install: &Path) -> Result<AllSettings, String> {
     let start = stores::load_start(lang, install)?;
-    let game_text = match std::fs::read_to_string(stores::store_path(install, Store::Settings)) {
-        Ok(t) => Some(t),
+    let game_text = match read_game(&stores::store_path(install, Store::Settings)) {
+        Ok((t, _)) => Some(t),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(file_err(lang, "err.read_file", Store::Settings.file_name(), e)),
     };
     Ok(AllSettings {
         start,
         game_available: game_text.is_some(),
-        game: game_text.map(|t| ini::parse(&t)).unwrap_or_default(),
+        game: game_text.map(|t| parse_game(&t)).unwrap_or_default(),
         migrated: Vec::new(),
         migration_error: None,
     })
@@ -176,14 +233,15 @@ pub fn save_with(lang: &str, install: &Path, changes: &[Change], added: &[Settin
         let path = stores::store_path(install, store);
         let file = store.file_name();
         let new = if store == Store::Settings {
-            let text = match std::fs::read_to_string(&path) {
+            let (text, bom) = match read_game(&path) {
                 Ok(t) => t,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                     return Err(trf(lang, "err.game_settings_missing", &[]));
                 }
                 Err(e) => return Err(file_err(lang, "err.read_file", file, e)),
             };
-            prepare_game_with(lang, &text, &mine, added)?
+            // a file with a BOM keeps it
+            prepare_game_with(lang, &text, &mine, added)?.map(|t| if bom { format!("\u{feff}{t}") } else { t })
         } else {
             let text = read_or_empty(&path).map_err(|e| file_err(lang, "err.read_file", file, e))?;
             prepare_start(lang, store, &text, &mine)?
@@ -474,5 +532,99 @@ mod tests {
             prepare_game("pt-BR", GAME, &[&gchange("picture", "nope", "1")]).unwrap_err(),
             "Configuração do jogo desconhecida: nope"
         );
+    }
+
+    /// The user's settings.ini lists resolution without values: the launcher offers larp's
+    /// sizes (the v1 options.ini rule) and refuses anything else on save.
+    #[test]
+    fn resolution_without_values_gets_larps_sizes() {
+        assert_eq!(
+            resolution_choices(),
+            ["default", "5120x1440", "3440x1440", "3840x2160", "2560x1440", "1920x1080", "1664x936", "1280x720"]
+        );
+        for c in resolution_choices() {
+            crate::options::validate_option("en", "resolution", &c).unwrap();
+        }
+        let real = include_str!("../tests/fixtures/settings-v1.2.3.ini");
+        let d = temp_larp("resolution");
+        let path = store_path(&d, Store::Settings);
+        fs::write(&path, real).unwrap();
+        let all = load_all("en", &d).unwrap();
+        let res = all.game.iter().find(|s| s.key == "resolution").unwrap();
+        assert_eq!((res.section.as_str(), res.value.as_str()), ("picture", "default"));
+        assert_eq!(res.choices, resolution_choices());
+        for bad in ["5120×1440", "1024x768", "5120x1440 "] {
+            assert!(save("en", &d, &[gchange("picture", "resolution", bad)]).is_err(), "{bad}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), real);
+        }
+        save("en", &d, &[gchange("picture", "resolution", "5120x1440")]).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), real.replace("resolution = default", "resolution = 5120x1440"));
+
+        // a value outside the list shows and is kept: still a choice, saved back unchanged,
+        // and the file is not touched by a save of another key
+        let odd = real.replace("resolution = default", "resolution = 1024x768");
+        fs::write(&path, &odd).unwrap();
+        let all = load_all("en", &d).unwrap();
+        let res = all.game.iter().find(|s| s.key == "resolution").unwrap();
+        assert_eq!(res.value, "1024x768");
+        assert_eq!(res.choices.last().map(String::as_str), Some("1024x768"));
+        save("en", &d, &[gchange("picture", "resolution", "1024x768"), gchange("picture", "reflex", "on")]).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), odd.replace("reflex = boost", "reflex = on"));
+        // larp's newer file has its own values (the same sizes): left as they are
+        let default = parse_game(include_str!("../tests/fixtures/settings-v1.2.3-default.ini"));
+        let res = default.iter().find(|s| s.key == "resolution").unwrap();
+        assert_eq!(res.choices[1], "3840x2160", "the file's own order");
+        let mut own = res.choices.clone();
+        own.sort();
+        let mut ours = resolution_choices();
+        ours.sort();
+        assert_eq!(own, ours);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// settings.ini with a UTF-8 BOM: its first key is read, a save keeps the BOM, and a save
+    /// that changes nothing leaves the file byte-identical.
+    #[test]
+    fn settings_ini_with_bom() {
+        let d = temp_larp("bom");
+        let path = store_path(&d, Store::Settings);
+        let text = "\u{feff}keep_graphics_pipelines = on\n[picture]\n; Values: default, off, on, boost. y\nreflex = boost\n";
+        fs::write(&path, text).unwrap();
+        let all = load_all("en", &d).unwrap();
+        let k = all.game.iter().find(|s| s.key == "keep_graphics_pipelines").expect("first key behind the BOM");
+        assert_eq!((k.section.as_str(), k.value.as_str()), ("", "on"));
+        let mtime = || fs::metadata(&path).unwrap().modified().unwrap();
+        let before = mtime();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        save("en", &d, &[gchange("picture", "reflex", "boost"), gchange("", "keep_graphics_pipelines", "on")]).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), text.as_bytes());
+        assert_eq!(mtime(), before);
+        save("en", &d, &[gchange("", "keep_graphics_pipelines", "off")]).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), text.replace("pipelines = on", "pipelines = off"));
+        // without a BOM none is added
+        fs::write(&path, &text['\u{feff}'.len_utf8()..]).unwrap();
+        save("en", &d, &[gchange("picture", "reflex", "on")]).unwrap();
+        assert!(fs::read_to_string(&path).unwrap().starts_with("keep_graphics_pipelines = on\n"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// hud_placement as the options.ini migration appends it (no `Values:` line) and a
+    /// keep_graphics_pipelines line without one get larp's values; other keys stay free text.
+    #[test]
+    fn appended_keys_without_values_get_theirs() {
+        let text = "keep_graphics_pipelines = on\n[picture]\nresolution = 5120x1440\nlanguage = de\nhud_placement = centered\n";
+        let game = parse_game(text);
+        let get = |k: &str| game.iter().find(|s| s.key == k).unwrap().choices.clone();
+        assert_eq!(get("hud_placement"), ["default", "centered", "screen edges"]);
+        assert_eq!(get("keep_graphics_pipelines"), ["default", "off", "on"]);
+        assert_eq!(get("resolution"), resolution_choices());
+        assert!(get("language").is_empty());
+        let d = temp_larp("hudvalues");
+        let path = store_path(&d, Store::Settings);
+        fs::write(&path, text).unwrap();
+        assert!(save("en", &d, &[gchange("picture", "hud_placement", "left")]).is_err());
+        save("en", &d, &[gchange("picture", "hud_placement", "screen edges")]).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), text.replace("= centered", "= screen edges"));
+        let _ = fs::remove_dir_all(&d);
     }
 }

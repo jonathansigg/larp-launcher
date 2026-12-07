@@ -62,7 +62,9 @@ const FOLD = { LShift: "Shift", RShift: "Shift", LCtrl: "Ctrl", RCtrl: "Ctrl", L
 
 const PROFILES = ["modern", "classic", "custom"];
 const CENTER_KEYS = { 1: "ctl.center.on", auto: "ctl.center.auto", 0: "ctl.center.off" };
-const BOOL_OPTIONS = ["invert_y", "wheel_invert", "keyboard_driving"];
+// "enabled": controls.ini's master switch, which larp heeds with controls = auto only (there
+// enabled = 0 leaves the controller alone); its field shows in that mode only.
+const BOOL_OPTIONS = ["enabled", "invert_y", "wheel_invert", "keyboard_driving"];
 
 const ctl = {
   info: null, // load_controls(): actions, groups, key_names, sensitivity_range, ...
@@ -224,8 +226,20 @@ function ctlRunState() {
   for (const el of card.querySelectorAll("button, input, select")) el.disabled = locked;
   const note = card.querySelector(".ctl-running");
   if (note) note.classList.toggle("hidden", !locked);
+  ctlEnabledState();
   if (locked && ctl.capture) closeCapture(null);
   if (locked && ctl.confirm) closeConfirm(false);
+}
+
+// In controls = auto, larp turns mouse and keyboard off when controls.ini says enabled = 0:
+// the card says so (and offers the switch, which matters in that mode only).
+function ctlEnabledState() {
+  const card = $("controls-card");
+  const auto = startVal("controls") === "auto";
+  const field = card.querySelector(".ctl-enabled");
+  if (field) field.classList.toggle("hidden", !auto);
+  const note = card.querySelector(".ctl-disabled");
+  if (note) note.classList.toggle("hidden", !auto || !ctl.view || ctl.view.enabled);
 }
 
 function ctlEl(tag, cls, text) {
@@ -255,6 +269,7 @@ function ctlCheckbox(key) {
   box.addEventListener("change", () => {
     ctlPush({ op: "set_option", key, value: box.checked ? "1" : "0" });
     wrap.closest(".field").classList.toggle("changed", ctl.view[key] !== ctl.saved[key]);
+    ctlEnabledState();
     updateSaveState();
   });
   const mark = ctlEl("span", "box");
@@ -332,7 +347,7 @@ function ctlOptions() {
   grid.append(centerField);
 
   for (const key of BOOL_OPTIONS) {
-    const f = ctlEl("div", "field ctl-check");
+    const f = ctlEl("div", key === "enabled" ? "field ctl-check ctl-enabled" : "field ctl-check");
     f.append(ctlCheckbox(key).wrap);
     f.classList.toggle("changed", v[key] !== s[key]);
     grid.append(f);
@@ -430,7 +445,10 @@ function renderControls() {
     setI18n(intro, ctl.fileExists ? "ctl.intro" : "ctl.new_file");
     const running = ctlEl("div", "soft-warn ctl-running hidden");
     setI18n(running, "ctl.running");
-    parts.push(intro, running, ctlOptions(), ctlBindings());
+    const disabled = ctlEl("div", "soft-warn ctl-disabled hidden");
+    disabled.setAttribute("role", "note");
+    setI18n(disabled, "ctl.disabled_note");
+    parts.push(intro, running, disabled, ctlOptions(), ctlBindings());
   }
   card.replaceChildren(...parts);
   ctlRunState();
