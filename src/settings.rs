@@ -159,7 +159,7 @@ pub fn save(lang: &str, install: &Path, changes: &[Change]) -> Result<(), String
 /// that it lacks.
 pub fn save_with(lang: &str, install: &Path, changes: &[Change], added: &[Setting]) -> Result<(), String> {
     if let Some(c) = changes.iter().find(|c| c.store == Store::Controls) {
-        // controls.ini gets its own editor later
+        // controls.ini has its own editor (controls::save)
         return Err(trf(lang, "err.unknown_option", &[("key", &c.key)]));
     }
     let mut writes = Vec::new();

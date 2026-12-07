@@ -265,6 +265,23 @@ pub fn remove_keys(text: &str, section: &str, keys: &[&str]) -> String {
         .collect()
 }
 
+/// `text` without the key lines for which `drop(section, key)` is true. Unlike `remove_keys`,
+/// comments stay (as larp's F10 removes binding lines from controls.ini); every other line
+/// stays as it is, line endings included.
+pub fn remove_key_lines(text: &str, drop: impl Fn(&str, &str) -> bool) -> String {
+    let mut section = String::new();
+    let mut out = String::with_capacity(text.len());
+    for raw in text.split_inclusive('\n') {
+        match classify(strip_eol(raw)) {
+            Line::Section(name) => section = name.to_string(),
+            Line::Key(key, _) if drop(&section, key) => continue,
+            _ => {}
+        }
+        out.push_str(raw);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -427,5 +444,17 @@ nvapi_cvv = on
         assert_eq!(remove_keys(input, "x", &["a"]), "a = 1\n[x]\n");
         assert_eq!(remove_keys(input, "", &["zz"]), input);
         assert_eq!(remove_keys("", "", &["a"]), "");
+    }
+
+    #[test]
+    fn remove_key_lines_keeps_comments() {
+        let input = "; Movement\r\nmove_up = W\r\n; note\r\nJump = SPACE\r\n[s]\r\nmove_up = X\r\nsensitivity = 1\r\n";
+        let out = remove_key_lines(input, |_, k| k.eq_ignore_ascii_case("move_up") || k.eq_ignore_ascii_case("jump"));
+        assert_eq!(out, "; Movement\r\n; note\r\n[s]\r\nsensitivity = 1\r\n");
+        // the section is passed along
+        let out = remove_key_lines(input, |s, k| s == "s" && k == "move_up");
+        assert_eq!(out, input.replace("[s]\r\nmove_up = X\r\n", "[s]\r\n"));
+        assert_eq!(remove_key_lines(input, |_, _| false), input);
+        assert_eq!(remove_key_lines("a = 1", |_, _| true), "");
     }
 }

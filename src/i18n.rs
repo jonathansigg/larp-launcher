@@ -285,6 +285,28 @@ static TEXTS: &[Row] = &[
         "Échec de la mise à jour (interrompue)",
         "Falha na atualização (interrompida)",
     ]),
+    // ---- controls.ini ----
+    ("err.unknown_action", [
+        "Unbekannte Aktion: {action}",
+        "Unknown action: {action}",
+        "Acción desconocida: {action}",
+        "Action inconnue : {action}",
+        "Ação desconhecida: {action}",
+    ]),
+    ("err.invalid_key", [
+        "Unbekannte Taste: „{key}“",
+        "Unknown key: “{key}”",
+        "Tecla desconocida: «{key}»",
+        "Touche inconnue : « {key} »",
+        "Tecla desconhecida: “{key}”",
+    ]),
+    ("err.invalid_decimal_range", [
+        "{key}: „{value}“ ist ungültig (eine Zahl von {min} bis {max})",
+        "{key}: “{value}” is invalid (a number from {min} to {max})",
+        "{key}: «{value}» no es válido (un número de {min} a {max})",
+        "{key} : « {value} » n’est pas valide (un nombre de {min} à {max})",
+        "{key}: “{value}” é inválido (um número de {min} a {max})",
+    ]),
 ];
 
 /// The code itself if it is a supported language, else None.
@@ -469,6 +491,33 @@ mod tests {
             assert_eq!(set.len(), keys.len(), "duplicate key in {lang}");
             assert_eq!(set, de, "keys of {lang} differ from de");
         }
+    }
+
+    /// The controls editor's labels: one per action and group, translated (not English copies,
+    /// except where the word is the same, as key names are).
+    #[test]
+    fn ui_covers_controls_labels() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join("i18n.js");
+        let text = std::fs::read_to_string(path).unwrap();
+        let ui = ui_keys();
+        let wanted: Vec<String> = crate::controls::ACTIONS
+            .iter()
+            .map(|a| format!("ctl.action.{}", a.key))
+            .chain(crate::controls::GROUPS.iter().map(|g| format!("ctl.group.{g}")))
+            .collect();
+        for key in &wanted {
+            for lang in LANGS {
+                assert!(ui[lang].contains(key), "{lang}: {key}");
+            }
+        }
+        // the German labels differ from the English ones for most keys
+        let line = |lang_start: &str, key: &str| {
+            let block = &text[text.find(lang_start).unwrap()..];
+            let l = block.lines().find(|l| l.trim_start().starts_with(&format!("\"{key}\":"))).unwrap();
+            l.trim().to_string()
+        };
+        let same = wanted.iter().filter(|k| line("  de: {", k) == line("  en: {", k)).count();
+        assert!(same * 10 < wanted.len(), "{same} German labels equal the English ones");
     }
 
     #[test]

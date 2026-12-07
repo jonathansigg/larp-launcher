@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod controls;
 mod hardware;
 mod i18n;
 mod ini;
@@ -306,6 +307,64 @@ async fn apply_recommendations(recs: Vec<recommend::Rec>) -> Result<(), String> 
     .await?
 }
 
+/// controls.ini for the key-mapping editor, with what the editor needs to show it.
+#[derive(Serialize)]
+struct ControlsInfo {
+    view: controls::ControlsView,
+    /// False until the first save creates controls.ini.
+    file_exists: bool,
+    actions: &'static [controls::Action],
+    groups: &'static [&'static str],
+    key_names: &'static [&'static str],
+    sensitivity_range: (f64, f64),
+    auto_center_values: &'static [&'static str],
+}
+
+/// Reads controls.ini; a missing file is not created.
+#[tauri::command]
+async fn load_controls() -> Result<ControlsInfo, String> {
+    blocking(|| {
+        let (dir, lang) = current();
+        let (view, file_exists) = controls::load_file(&lang, &dir)?;
+        Ok(ControlsInfo {
+            view,
+            file_exists,
+            actions: controls::ACTIONS,
+            groups: controls::GROUPS,
+            key_names: controls::KEY_NAMES,
+            sensitivity_range: controls::SENSITIVITY_RANGE,
+            auto_center_values: controls::AUTO_CENTER_VALUES,
+        })
+    })
+    .await?
+}
+
+/// The other actions of `action`'s layer that `key` is bound to now (for the capture's
+/// conflict warning).
+#[tauri::command]
+async fn control_conflicts(action: String, key: String) -> Result<Vec<&'static str>, String> {
+    blocking(move || {
+        let (dir, lang) = current();
+        let (view, _) = controls::load_file(&lang, &dir)?;
+        Ok(controls::conflicts(&view, &action, &key))
+    })
+    .await?
+}
+
+/// Applies the editor's edits to controls.ini (never while larp runs, strict check) and
+/// returns the new view.
+#[tauri::command]
+async fn save_controls(ops: Vec<controls::ControlOp>) -> Result<controls::ControlsView, String> {
+    blocking(move || {
+        let (dir, lang) = current();
+        if procs::larp_running_strict() {
+            return Err(tr(&lang, "err.running").into());
+        }
+        controls::save(&lang, &dir, &ops)
+    })
+    .await?
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -320,7 +379,10 @@ fn main() {
             save_settings,
             hardware_info,
             preview_recommendations,
-            apply_recommendations
+            apply_recommendations,
+            load_controls,
+            control_conflicts,
+            save_controls
         ])
         .run(tauri::generate_context!())
         .expect(tr(&lang(), "err.app_start"));
