@@ -63,12 +63,12 @@ const SECTION_KEYS = { picture: "section.picture", untested: "section.untested",
 const NUM = "__num";
 
 // Input modes → menu_style.ini values (spec, "Input mode UI"); the mode is read back from
-// controls + prompts only. ds_triggers is written for PlayStation only ("1" = on).
+// controls + prompts only. ds_triggers is on ("1") for PlayStation and back to auto otherwise.
 const INPUT_MODES = {
-  auto: { controls: "auto", prompts: "auto" },
-  xbox: { controls: "pad", prompts: "xbox" },
+  auto: { controls: "auto", prompts: "auto", ds_triggers: "auto" },
+  xbox: { controls: "pad", prompts: "xbox", ds_triggers: "auto" },
   playstation: { controls: "pad", prompts: "playstation", ds_triggers: "1" },
-  mnk: { controls: "mnk", prompts: "keys" },
+  mnk: { controls: "mnk", prompts: "keys", ds_triggers: "auto" },
 };
 
 const app = {
@@ -194,7 +194,9 @@ function setRadio(btn, on) {
 }
 
 function renderHero() {
-  const locked = app.running || app.updating || app.saving || !app.loaded;
+  // not locked by app.saving: disabling the focused control would drop the keyboard focus
+  // (saveNow ignores picks while a save runs)
+  const locked = app.running || app.updating || !app.loaded;
   // console: a missing key reads as larp's default, series-x; nothing is written until a click
   const cons = startVal("console") || "series-x";
   const recd = recommendedConsole();
@@ -254,8 +256,9 @@ async function saveNow(values) {
   }
 }
 
-// Arrow keys move the choice inside a segmented control, as in a radio group.
-function segmentedKeys(seg, pick) {
+// Arrow keys move the focus inside a segmented control (roving tabindex); only a click,
+// Enter or Space picks, so passing over a choice writes nothing.
+function segmentedKeys(seg) {
   seg.addEventListener("keydown", (e) => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
     if (!step) return;
@@ -263,8 +266,8 @@ function segmentedKeys(seg, pick) {
     const i = btns.indexOf(document.activeElement);
     const next = btns[(i + step + btns.length) % btns.length];
     e.preventDefault();
+    for (const b of btns) b.tabIndex = b === next ? 0 : -1;
     next.focus();
-    if (!next.disabled) pick(next);
   });
 }
 
@@ -885,11 +888,11 @@ async function init() {
   const consoleSeg = $("console-seg");
   const pickConsole = (b) => saveNow({ console: b.dataset.console });
   consoleSeg.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => pickConsole(b)));
-  segmentedKeys(consoleSeg, pickConsole);
+  segmentedKeys(consoleSeg);
   const inputSeg = $("input-seg");
   const pickMode = (b) => saveNow(INPUT_MODES[b.dataset.mode]);
   inputSeg.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => pickMode(b)));
-  segmentedKeys(inputSeg, pickMode);
+  segmentedKeys(inputSeg);
   $("intro").addEventListener("change", (e) => saveNow({ intro: e.target.checked ? "on" : "off" }));
   $("console-info").addEventListener("click", () => togglePopover());
   document.addEventListener("mousedown", (e) => {

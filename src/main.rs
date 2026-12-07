@@ -283,6 +283,11 @@ async fn load_settings() -> Result<AllSettings, String> {
         let (dir, lang) = current();
         migrate(&dir);
         let mut all = settings::load_all(&lang, &dir)?;
+        if all.game_available {
+            // keys larp adds since v1.2.3 that an older file lacks: offered, appended on save
+            let missing = recommend::missing_appendable(&all.game);
+            all.game.extend(missing);
+        }
         all.migrated = MIGRATED.lock().unwrap_or_else(|e| e.into_inner()).clone();
         all.migration_error = MIGRATION_ERROR.lock().unwrap_or_else(|e| e.into_inner()).clone();
         Ok(all)
@@ -297,7 +302,11 @@ async fn save_settings(changes: Vec<Change>) -> Result<(), String> {
         if procs::larp_running_strict() {
             return Err(tr(&lang, "err.running").into());
         }
-        settings::save(&lang, &dir, &changes)
+        // settings.ini keys the file lacks that load_settings offers (missing_appendable)
+        let text = stores::read_or_empty(&stores::store_path(&dir, stores::Store::Settings))
+            .map_err(|e| stores::file_err(&lang, "err.read_file", stores::Store::Settings.file_name(), e))?;
+        let added = recommend::missing_appendable(&ini::parse(&text));
+        settings::save_with(&lang, &dir, &changes, &added)
     })
     .await?
 }

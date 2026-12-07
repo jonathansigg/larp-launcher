@@ -103,6 +103,23 @@ fn resolve(game: &[ini::Setting], rec: &Rec) -> Option<ini::Setting> {
     })
 }
 
+/// The APPENDABLE keys `game` (settings.ini, parsed) lacks, as the settings they would be
+/// (value `default`, in their section): the UI offers them as fields, and a save appends them
+/// through `settings::save_with`.
+pub fn missing_appendable(game: &[ini::Setting]) -> Vec<ini::Setting> {
+    APPENDABLE
+        .iter()
+        .filter_map(|&(section, key, _)| {
+            let rec = Rec { store: Store::Settings, section: section.into(), key: key.into(), value: String::new() };
+            if locate(game, &rec).is_some() {
+                None
+            } else {
+                resolve(game, &rec)
+            }
+        })
+        .collect()
+}
+
 /// The output sizes larp lists for `resolution` that a monitor can have natively (larp main,
 /// larp-daily commit ffc3e9c, `crates/larp-game/src/settings.rs` `SETTINGS` "resolution";
 /// left out: its 1664x936 and 1280x720).
@@ -269,6 +286,7 @@ mod tests {
             cores: 16,
             windows: "Windows 11 Pro 10.0.26300".into(),
             x64: true,
+            windows_major: 10,
             monitor: monitor.map(|(width, height, hdr_on)| Monitor { width, height, refresh_hz: 144, hdr_on }),
         }
     }
@@ -567,6 +585,44 @@ mod tests {
         // console series-x and stream_budget default are the defaults already
         assert_eq!(keys, ["display_mode", "hdr"]);
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn missing_appendable_lists_absent_keys_only() {
+        let keys = |t: &str| {
+            missing_appendable(&ini::parse(t)).into_iter().map(|s| (s.section, s.key, s.value)).collect::<Vec<_>>()
+        };
+        // the user's file lacks hud_placement
+        assert_eq!(keys(REAL_SETTINGS), [("picture".to_string(), "hud_placement".to_string(), "default".to_string())]);
+        assert!(keys(DEFAULT_SETTINGS).is_empty());
+        // keep_graphics_pipelines counts in the top section too
+        assert_eq!(keys("keep_graphics_pipelines = on
+[picture]
+hud_placement = centered
+"), []);
+        let all = missing_appendable(&[]);
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].choices, ["default", "centered", "screen edges"]);
+    }
+
+    /// A save from the UI appends hud_placement when the file lacks it, and nothing else.
+    #[test]
+    fn ui_save_appends_missing_hud_placement() {
+        let d = std::env::temp_dir().join(format!("larp-launcher-uihud-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("data").join("7952987A")).unwrap();
+        let path = stores::store_path(&d, Store::Settings);
+        std::fs::write(&path, REAL_SETTINGS).unwrap();
+        let added = missing_appendable(&ini::parse(REAL_SETTINGS));
+        let c = |key: &str, value: &str| Change { store: Store::Settings, section: "picture".into(), key: key.into(), value: value.into() };
+        assert!(settings::save_with("en", &d, &[c("hud_placement", "left")], &added).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), REAL_SETTINGS);
+        settings::save_with("en", &d, &[c("hud_placement", "screen edges")], &added).unwrap();
+        let game = ini::parse(&std::fs::read_to_string(&path).unwrap());
+        let hud = game.iter().find(|s| s.key == "hud_placement").unwrap();
+        assert_eq!((hud.section.as_str(), hud.value.as_str()), ("picture", "screen edges"));
+        assert!(missing_appendable(&game).iter().all(|s| s.key != "hud_placement"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

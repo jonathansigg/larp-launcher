@@ -154,7 +154,8 @@ fn prepare_start(lang: &str, store: Store, text: &str, changes: &[&Change]) -> R
 
 /// Validates every change, then writes each store file that changes (a missing
 /// menu_style.ini or launcher-options.ini is created; settings.ini never is). Messages are in
-/// `lang`.
+/// `lang`. The app saves through `save_with` (with the keys settings.ini may get appended).
+#[cfg(test)]
 pub fn save(lang: &str, install: &Path, changes: &[Change]) -> Result<(), String> {
     save_with(lang, install, changes, &[])
 }

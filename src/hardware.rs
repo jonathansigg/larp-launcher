@@ -42,6 +42,8 @@ pub struct Hardware {
     pub windows: String,
     /// A 64-bit x86 Windows.
     pub x64: bool,
+    /// Windows' major version: 10 for Windows 10 and 11, 6 for Vista to 8.1; 0 when unknown.
+    pub windows_major: u32,
     pub monitor: Option<Monitor>,
 }
 
@@ -56,6 +58,7 @@ impl Default for Hardware {
             cores: 1,
             windows: "Windows".into(),
             x64: cfg!(target_arch = "x86_64"),
+            windows_major: 0,
             monitor: None,
         }
     }
@@ -180,6 +183,15 @@ fn monitor_output<'a>(adapters: &'a [Adapter], main: Option<&'a Adapter>) -> Opt
         .or_else(|| adapters.iter().flat_map(|a| &a.outputs).next())
 }
 
+/// Windows' major version from the registry: `CurrentMajorVersionNumber` (Windows 10 and
+/// later), else the major part of `CurrentVersion` ("6.1" on Windows 7, "6.3" on 8.1; Windows 10
+/// and 11 also keep "6.3" there, but they have the first value). 0 when neither is readable.
+fn windows_major(major_number: Option<u32>, current_version: Option<&str>) -> u32 {
+    major_number
+        .or_else(|| current_version?.split('.').next()?.trim().parse().ok())
+        .unwrap_or(0)
+}
+
 /// "Windows 11 Pro 10.0.26300" from the registry's ProductName, version numbers and build.
 /// ProductName still says "Windows 10" on Windows 11 (build 22000 and later).
 fn windows_name(product: &str, major: u32, minor: u32, build: u32) -> String {
@@ -223,6 +235,10 @@ mod win {
         hw.monitor = monitor_output(&adapters, main).and_then(monitor);
         hw.ram_gib = ram_gib();
         hw.windows = windows_version();
+        hw.windows_major = super::windows_major(
+            reg_dword("CurrentMajorVersionNumber"),
+            reg_string("CurrentVersion").as_deref(),
+        );
         hw.x64 = x64();
     }
 
@@ -361,7 +377,10 @@ mod win {
 
     fn windows_version() -> String {
         let product = reg_string("ProductName").unwrap_or_default();
-        let major = reg_dword("CurrentMajorVersionNumber").unwrap_or(10);
+        let major = super::windows_major(
+            reg_dword("CurrentMajorVersionNumber"),
+            reg_string("CurrentVersion").as_deref(),
+        );
         let minor = reg_dword("CurrentMinorVersionNumber").unwrap_or(0);
         let build = reg_string("CurrentBuildNumber")
             .or_else(|| reg_string("CurrentBuild"))
@@ -482,6 +501,17 @@ mod tests {
     }
 
     #[test]
+    fn windows_major_from_registry() {
+        // Windows 10 and 11 have CurrentMajorVersionNumber (CurrentVersion stays "6.3")
+        assert_eq!(windows_major(Some(10), Some("6.3")), 10);
+        // Windows 7 and 8.1 only have CurrentVersion
+        assert_eq!(windows_major(None, Some("6.1")), 6);
+        assert_eq!(windows_major(None, Some("6.3")), 6);
+        assert_eq!(windows_major(None, None), 0);
+        assert_eq!(windows_major(None, Some("")), 0);
+    }
+
+    #[test]
     fn hardware_serializes() {
         let json = serde_json::to_value(Hardware::default()).unwrap();
         assert_eq!(json["vendor"], "other");
@@ -496,5 +526,7 @@ mod tests {
         assert!(hw.vram_gib > 0.0 || hw.vendor == Vendor::Other, "{hw:?}");
         assert!(hw.cores >= 1);
         assert!(!hw.windows.is_empty());
+        #[cfg(windows)]
+        assert!(hw.windows_major >= 6, "{hw:?}");
     }
 }

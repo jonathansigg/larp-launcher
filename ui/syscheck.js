@@ -19,8 +19,10 @@ function sysRows() {
   const rows = [];
   const hw = app.hw;
   if (hw) {
+    // Windows 10/11 64-bit; an unknown version (0) is not held against it
+    const oldWindows = hw.windows_major > 0 && hw.windows_major < 10;
     rows.push(
-      hw.x64
+      hw.x64 && !oldWindows
         ? { level: "ok", label: "sys.windows", detail: hw.windows }
         : { level: "err", label: "sys.windows", detailKey: "sys.windows_bad", args: { os: hw.windows } },
     );
