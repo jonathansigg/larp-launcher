@@ -950,7 +950,7 @@ fn cancel_stops_clone_and_fetch() {
     local_repos();
     let (root, remote) = remote("cancel");
     let cancel = AtomicBool::new(true);
-    let cancelled = tr("en", "err.build_cancelled").to_string();
+    let cancelled = cancelled_text("en");
     // the managed clone: nothing is left behind
     let dir = root.join("build").join("abc");
     let mut p = plan_for(&dir, &remote, &[]);

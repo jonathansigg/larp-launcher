@@ -963,11 +963,11 @@ fn run_build(lang: &str, dir: &Path, src: &Source, r: &BuildRun) -> Result<JobOk
     // a cancel stops a running clone or fetch (`Git::run_net`)
     let built = build::prepare_cancellable(lang, r.git, &plan, recorded.as_deref(), r.on_line, r.cancel)?;
     if cancelled() {
-        return Err(tr(lang, "err.build_cancelled").into());
+        return Err(build::cancelled_text(lang));
     }
     (r.cargo)(&plan.dir)?;
     if cancelled() {
-        return Err(tr(lang, "err.build_cancelled").into());
+        return Err(build::cancelled_text(lang));
     }
     (r.copying)();
     let commit_warning = build::copy_outputs(lang, dir, &plan.dir, &built, r.on_line)?;
@@ -978,31 +978,44 @@ fn run_build(lang: &str, dir: &Path, src: &Source, r: &BuildRun) -> Result<JobOk
     Ok(JobOk { msg: trf(lang, "msg.build_done", &[("commit", commit.trim())]), warnings, commit_warning })
 }
 
+/// What a first install with Branch installs: the base release `tag`, the `branch` built on
+/// top, in the larp folder `dir`.
+struct FirstBranch<'a> {
+    tag: &'a str,
+    branch: &'a str,
+    dir: &'a Path,
+}
+
 /// The job of a first install with Branch chosen, in one go:
 /// 1. `install_base`: the FULL package of the base release `tag` (the first install of
 ///    `run_install`); a failure or cancel here is the first install's own, nothing stays;
 /// 2. `build`: the branch built and copied on top; a failure or cancel here keeps the release
 ///    install and ends with `err.first_branch_failed` / `err.first_branch_cancelled`, which
-///    name the release and the way to try the build again;
+///    name the release and the way to try the build again. The cause goes in without its "nothing
+///    in the larp folder changed" note (`build::without_unchanged`): the release is in it now.
+///    A copy step whose restore failed (a restore pending in `dir`) reports its own error, which
+///    `spawn_job` turns into the interrupted-install text;
 /// 3. `save_branch`: the source saved as Branch, only after the build succeeded (until then it
 ///    is Release, as the first install left it). A failed save is a warning.
 fn run_first_branch(
     lang: &str,
-    tag: &str,
-    branch: &str,
+    job: &FirstBranch,
     on_line: &dyn Fn(&str),
     install_base: impl FnOnce() -> Result<JobOk, String>,
     build: impl FnOnce() -> Result<JobOk, String>,
     save_branch: impl FnOnce() -> Result<(), String>,
 ) -> Result<JobOk, String> {
+    let tag = job.tag;
     on_line(&trf(lang, "msg.first_branch_base", &[("tag", tag)]));
     let base = install_base()?;
-    on_line(&trf(lang, "msg.first_branch_build", &[("branch", branch)]));
+    on_line(&trf(lang, "msg.first_branch_build", &[("branch", job.branch)]));
     let built = build().map_err(|e| {
-        if e == tr(lang, "err.build_cancelled") {
+        if install::restore_pending(job.dir) {
+            e
+        } else if e == build::cancelled_text(lang) {
             trf(lang, "err.first_branch_cancelled", &[("tag", tag)])
         } else {
-            trf(lang, "err.first_branch_failed", &[("tag", tag), ("e", &e)])
+            trf(lang, "err.first_branch_failed", &[("tag", tag), ("e", &build::without_unchanged(lang, &e))])
         }
     })?;
     let mut warnings = base.warnings;
@@ -1082,8 +1095,7 @@ async fn start_build(app: AppHandle, first: Option<bool>) -> Result<bool, String
         };
         run_first_branch(
             &lang,
-            &release.tag,
-            &src.branch,
+            &FirstBranch { tag: &release.tag, branch: &src.branch, dir: &dir },
             &line,
             || run_install(app, &lang, &dir, &release, &asset, true, Some(&held)),
             build,
@@ -2152,8 +2164,7 @@ mod tests {
         let line = |l: &str| lines.borrow_mut().push(l.to_string());
         let r = run_first_branch(
             "en",
-            "v1.2.4",
-            &src.branch,
+            &FirstBranch { tag: "v1.2.4", branch: &src.branch, dir },
             &line,
             || {
                 install::install_first("en", dir, zip, true, &mut || {}, &line)?;
@@ -2209,9 +2220,9 @@ mod tests {
             let cargo = |_: &Path| {
                 if cancelled {
                     cancel.store(true, Ordering::SeqCst);
-                    Err(tr("en", "err.build_cancelled").to_string())
+                    Err(build::cancelled_text("en"))
                 } else {
-                    Err(trf("en", "err.cargo_failed", &[("code", "101")]))
+                    Err(build::with_unchanged("en", &trf("en", "err.cargo_failed", &[("code", "101")])))
                 }
             };
             let (r, _, saved) = first_branch_job(&dir, &zip, &src, &cancel, &cargo);
@@ -2219,8 +2230,10 @@ mod tests {
             if cancelled {
                 assert_eq!(e, trf("en", "err.first_branch_cancelled", &[("tag", "v1.2.4")]));
             } else {
+                // only the cause: the release is in the folder now, "nothing changed" would be wrong
                 let cargo_e = trf("en", "err.cargo_failed", &[("code", "101")]);
                 assert_eq!(e, trf("en", "err.first_branch_failed", &[("tag", "v1.2.4"), ("e", &cargo_e)]));
+                assert!(!e.contains(tr("en", "err.larp_unchanged")), "{e}");
             }
             assert!(e.contains("v1.2.4"));
             // the release install stays, working, and the source is not saved as Branch
@@ -2235,14 +2248,54 @@ mod tests {
     }
 
     #[test]
+    fn a_plain_build_says_the_folder_is_unchanged_and_a_first_install_does_not() {
+        for lang in i18n::LANGS {
+            let cargo = trf(lang, "err.cargo_failed", &[("code", "101")]);
+            let plain = build::with_unchanged(lang, &cargo);
+            // a plain build that stopped before its copy step: nothing changed, and it says so
+            assert!(plain.starts_with(&cargo) && plain.ends_with(tr(lang, "err.larp_unchanged")), "{plain}");
+            assert!(build::cancelled_text(lang).ends_with(tr(lang, "err.larp_unchanged")));
+            // a first install: only the cause
+            assert_eq!(build::without_unchanged(lang, &plain), cargo);
+            let other = tr(lang, "err.running").to_string();
+            assert_eq!(build::without_unchanged(lang, &other), other, "other causes stay as they are");
+        }
+    }
+
+    #[test]
+    fn a_branch_build_whose_restore_failed_reports_the_pending_restore() {
+        let root = tmp("first-branch-pending");
+        let dir = root.join("Larp");
+        make_larp(&dir);
+        let r = run_first_branch(
+            "en",
+            &FirstBranch { tag: "v1.2.4", branch: "main", dir: &dir },
+            &|_| {},
+            || Ok(JobOk { msg: String::new(), warnings: Vec::new(), commit_warning: None }),
+            || {
+                // the copy failed and so did its restore: bin\previous stays pending
+                let prev = dir.join("bin").join("previous");
+                std::fs::create_dir_all(&prev).unwrap();
+                std::fs::write(prev.join("manifest.json"), r#"{"replaced":["bin/larp.exe"],"added":[],"build_files":[]}"#).unwrap();
+                std::fs::write(prev.join("RESTORE-PENDING"), b"").unwrap();
+                Err(tr("en", "err.restore_pending").to_string())
+            },
+            || Ok(()),
+        );
+        // unwrapped, so spawn_job shows the interrupted-install text for it
+        assert!(install::restore_pending(&dir));
+        assert_eq!(r.err(), Some(tr("en", "err.restore_pending").to_string()));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_failed_base_install_stops_the_job_before_the_build() {
         let lines = std::cell::RefCell::new(Vec::<String>::new());
         let built = std::cell::Cell::new(false);
         let saved = std::cell::Cell::new(false);
         let r = run_first_branch(
             "de",
-            "v1.2.4",
-            "main",
+            &FirstBranch { tag: "v1.2.4", branch: "main", dir: Path::new("C:/not-there") },
             &|l| lines.borrow_mut().push(l.to_string()),
             || Err(tr("de", "err.download_cancelled").to_string()),
             || {

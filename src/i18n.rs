@@ -707,19 +707,28 @@ static TEXTS: &[Row] = &[
         "Impossible de lancer cargo : {e}",
         "Não foi possível iniciar o cargo: {e}",
     ]),
+    // the build's own failure; `build::cargo_build` adds `err.larp_unchanged` for a plain build
     ("err.cargo_failed", [
-        "Der Build ist fehlgeschlagen (cargo-Code {code}). Am larp-Ordner wurde nichts geändert.",
-        "The build failed (cargo exit code {code}). Nothing in the larp folder was changed.",
-        "La compilación falló (código de salida de cargo {code}). No se cambió nada en la carpeta de larp.",
-        "La compilation a échoué (code de sortie de cargo {code}). Rien n’a été modifié dans le dossier larp.",
-        "A compilação falhou (código de saída do cargo {code}). Nada foi alterado na pasta do larp.",
+        "Der Build ist fehlgeschlagen (cargo-Code {code}).",
+        "The build failed (cargo exit code {code}).",
+        "La compilación falló (código de salida de cargo {code}).",
+        "La compilation a échoué (code de sortie de cargo {code}).",
+        "A compilação falhou (código de saída do cargo {code}).",
     ]),
+    // the cancel alone; `build::cancelled_text` adds `err.larp_unchanged`
     ("err.build_cancelled", [
-        "Build abgebrochen. Am larp-Ordner wurde nichts geändert.",
-        "Build cancelled. Nothing in the larp folder was changed.",
-        "Compilación cancelada. No se cambió nada en la carpeta de larp.",
-        "Compilation annulée. Rien n’a été modifié dans le dossier larp.",
-        "Compilação cancelada. Nada foi alterado na pasta do larp.",
+        "Build abgebrochen.",
+        "Build cancelled.",
+        "Compilación cancelada.",
+        "Compilation annulée.",
+        "Compilação cancelada.",
+    ]),
+    ("err.larp_unchanged", [
+        "Am larp-Ordner wurde nichts geändert.",
+        "Nothing in the larp folder was changed.",
+        "No se cambió nada en la carpeta de larp.",
+        "Rien n’a été modifié dans le dossier larp.",
+        "Nada foi alterado na pasta do larp.",
     ]),
     ("err.build_output_missing", [
         "Das Build-Ergebnis fehlt: {file}",

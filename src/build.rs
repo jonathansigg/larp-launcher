@@ -266,7 +266,7 @@ pub fn prepare(
 /// last installed build. The LocalBuild names the commit, the base tip and the extras merged.
 ///
 /// `cancel`: the clone and the fetches stop when it is set (`Git::run_net`), and prepare checks
-/// it between its steps; then Err is `err.build_cancelled`.
+/// it between its steps; then Err is `cancelled_text`.
 pub fn prepare_cancellable(
     lang: &str,
     git: &dyn Git,
@@ -287,7 +287,7 @@ pub fn prepare_cancellable(
     let shown = dir.display().to_string();
     let run = |step: &str, args: &[&str]| git.run(dir, args).map_err(|e| git_err(lang, step, &e));
     let cancelled = || cancel.load(Ordering::SeqCst);
-    let cancelled_err = || tr(lang, "err.build_cancelled").to_string();
+    let cancelled_err = || cancelled_text(lang);
     // a network step that failed because of a cancel reports the cancel
     let net_err = |step: &str, e: &str| if cancelled() { cancelled_err() } else { git_err(lang, step, e) };
 
@@ -553,7 +553,7 @@ fn clone_managed(
     let target = partial.to_string_lossy().into_owned();
     let r = git
         .run_net(parent, &["clone", "--quiet", "--no-checkout", "--", repo, &target], cancel)
-        .map_err(|e| if cancel.load(Ordering::SeqCst) { tr(lang, "err.build_cancelled").to_string() } else { git_err(lang, "clone", &e) })
+        .map_err(|e| if cancel.load(Ordering::SeqCst) { cancelled_text(lang) } else { git_err(lang, "clone", &e) })
         .and_then(|_| {
             git.run(&partial, &["checkout", "--quiet", "--detach"]).map(|_| ()).map_err(|e| git_err(lang, "checkout", &e))
         })
@@ -585,9 +585,29 @@ pub fn cargo_build(lang: &str, dir: &Path, on_line: &dyn Fn(&str), cancel: &Atom
     // cargo's own lines, marked as raw tool output
     run_streamed(cmd, &|l| on_line(&crate::procs::raw_line(l)), cancel).map_err(|end| match end {
         RunEnd::Spawn(e) => trf(lang, "err.cargo_start", &[("e", &e)]),
-        RunEnd::Code(c) => trf(lang, "err.cargo_failed", &[("code", &c.map_or("?".to_string(), |c| c.to_string()))]),
-        RunEnd::Cancelled => tr(lang, "err.build_cancelled").to_string(),
+        RunEnd::Code(c) => {
+            with_unchanged(lang, &trf(lang, "err.cargo_failed", &[("code", &c.map_or("?".to_string(), |c| c.to_string()))]))
+        }
+        RunEnd::Cancelled => cancelled_text(lang),
     })
+}
+
+/// `text` with the note that the larp folder was not touched (`err.larp_unchanged`): a build
+/// that stops before its copy step.
+pub fn with_unchanged(lang: &str, text: &str) -> String {
+    format!("{text} {}", tr(lang, "err.larp_unchanged"))
+}
+
+/// `text` without the note of `with_unchanged`: for a first install with Branch, whose folder
+/// holds the base release by the time the build runs.
+pub fn without_unchanged(lang: &str, text: &str) -> String {
+    let note = format!(" {}", tr(lang, "err.larp_unchanged"));
+    text.strip_suffix(&note).unwrap_or(text).to_string()
+}
+
+/// What a cancelled build reports: `err.build_cancelled`, nothing in the larp folder changed.
+pub fn cancelled_text(lang: &str) -> String {
+    with_unchanged(lang, tr(lang, "err.build_cancelled"))
 }
 
 /// Kills `child` and its descendants (cargo leaves rustc running otherwise).
