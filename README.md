@@ -4,6 +4,14 @@ A small Windows desktop launcher for [larp](https://github.com/larpcity/larp), a
 
 > **Community tool.** This is an independent community project. It is not official, and it is not affiliated with or endorsed by LarpCity.
 
+## Screenshots
+
+![Start page: console, input mode and Play](docs/images/start.png)
+
+![Source page: larp folder, Release or Branch, extensions and prerequisites](docs/images/source.png)
+
+![Controls page: key mapping for mouse and keyboard](docs/images/controls.png)
+
 ## What it does
 
 - **First install.** No larp yet? Start the launcher, pick a version and click **Install larp**. It downloads the full package into a new folder (`%LOCALAPPDATA%\Larp` unless you choose another empty one), finds your game folder for you and is ready to play. If a virus scanner removed `bin\larp.exe` from an existing larp folder, the launcher says so and offers **Repair larp** (the full package into that folder; settings, mods and the game folder stay).
@@ -78,6 +86,8 @@ Bug reports, translations and pull requests are welcome. See [CONTRIBUTING.md](C
 ## Deutsch
 
 Der larp Launcher ist ein inoffizielles Community-Werkzeug für [larp](https://github.com/larpcity/larp) und steht in keiner Verbindung zu LarpCity. Unter „Quelle“ wählst du, woher larp kommt: ein fertiges Release von GitHub oder ein Branch, den der Launcher mit git und Rust auf deinem PC baut (auf Wunsch mit zusätzlichen Branches). Im Branch-Modus wird der Code der gewählten Repos gebaut und ausgeführt, wähle also nur Repos, denen du vertraust. Vor jeder Installation sichert er, was er ersetzt; „Vorherige Version wiederherstellen“ holt es zurück. Deine Einstellungsdateien und die Ordner `data`, `cache`, `mods`, `mfg` und `logs` werden nie überschrieben. Ein Hinweis meldet neue Releases oder neue Commits; lange Downloads und Builds lassen sich abbrechen. Unter „Mods“ lassen sich auf Wunsch zwei Mods mit einem Klick installieren, aktualisieren oder löschen: WorldSmith Trainer VI und MFG Unlocker (nur NVIDIA, unter larp experimentell). Der Launcher lädt die Datei von GitHub, prüft sie per sha256 und schreibt nur eine DLL: `mods\worldsmith.dll` oder `mfg\winmm.dll` (MFG Unlocker; die erste Installation schaltet F10 → Start → MFG Unlocker ein, Updates lassen die Option, wie du sie gesetzt hast; auf RTX 40/50 hat larp diesen Unlocker schon eingebaut, die DLL ersetzt ihn dann, daher fragt der Launcher dort vorher). Er führt nie Skripte eines Mods aus und löscht nur eigene, unveränderte Dateien. Eine Datei, die er nicht geschrieben hat oder die seither geändert wurde, ersetzt er nur nach Rückfrage und behält die alte als `.bak`. Mods sind Sache ihrer Autoren, prüfe sie selbst. „Ohne Mods starten“ lässt `mods\` für einen Start weg, MFG Unlocker aber nicht (dafür gilt die F10-Option). Außerdem startet er das Spiel, zeigt die Spieleinstellungen in deiner Sprache mit ihrem Standardwert und einem Knopf zum Zurücksetzen, übernimmt empfohlene Einstellungen mit einem Klick, prüft dein System, hilft nach Abstürzen (Prompt für einen KI-Chat, der nie automatisch gesendet wird) und enthält einen Editor für die Steuerung. Er nutzt dieselben Einstellungsdateien wie das F10-Menü im Spiel und ist auf Deutsch, Englisch, Spanisch, Französisch und brasilianischem Portugiesisch verfügbar.
+
+Screenshots: siehe [oben](#screenshots).
 
 Download: [Releases](https://github.com/jonathansigg/larp-launcher/releases). Voraussetzung: Windows 10/11 (x64) mit WebView2 und das installierte Spiel; larp selbst installiert der Launcher beim ersten Start (Version wählen, „larp installieren“, Spielordner übernehmen, spielen – der erste Start kompiliert die Shader und kann 10–60 Minuten dauern). Für den Branch-Modus zusätzlich git, Rust und die MSVC Build Tools. Selbst bauen: `cargo build --release`. Lizenz: GPL-3.0-or-later.
 
