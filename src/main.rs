@@ -4,6 +4,7 @@ mod controls;
 mod build;
 mod crash;
 mod durable;
+mod firststart;
 mod gamedir;
 mod hardware;
 mod i18n;
@@ -98,6 +99,8 @@ struct StateInfo {
     /// None until the UI has picked a language.
     lang: Option<String>,
     build: String,
+    /// The sidebar pill's short text (`procs::build_label`); `build` is its tooltip.
+    build_short: String,
     running: bool,
     updating: bool,
     /// The larp folder has `bin\larp.exe`; false before a first install.
@@ -129,6 +132,7 @@ fn state_of(st: &paths::LauncherState, dir: &Path, running: bool) -> StateInfo {
     let installed = paths::is_larp_dir(dir);
     StateInfo {
         build: procs::current_build(dir),
+        build_short: procs::build_label(dir),
         larp_dir: dir.to_string_lossy().into_owned(),
         // during a job the folder is its working state (a first install fills it)
         target_error: if installed || UPDATING.load(Ordering::SeqCst) { None } else { paths::check_target(st.lang(), dir).err() },
@@ -1672,7 +1676,7 @@ async fn preview_recommendations() -> Result<Vec<recommend::Preview>, String> {
     blocking(|| {
         let (dir, lang) = current();
         let all = settings::load_all(&lang, &dir)?;
-        let recs = recommend::recommend(&hardware_cached().hw, all.game_available);
+        let recs = recommend::recommend(&hardware_cached().hw, !all.game.is_empty());
         Ok(recommend::preview(&all, recs))
     })
     .await?

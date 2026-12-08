@@ -1,6 +1,7 @@
 //! Loading and saving every store the launcher edits: validation of every change first,
 //! then a line-preserving write of only the files that change.
 
+use crate::firststart::{self, Outcome};
 use crate::i18n::trf;
 use crate::ini::{self, Setting};
 use crate::stores::{self, file_err, read_or_empty, StartSetting, Store};
@@ -21,10 +22,15 @@ pub struct Change {
 pub struct AllSettings {
     /// The start options (Menu and Launcher stores).
     pub start: Vec<StartSetting>,
-    /// settings.ini's keys; empty while it does not exist.
+    /// settings.ini's keys. While larp has not written it (it is missing, or is the launcher's
+    /// own file of just the changed keys) larp's key table with those values (`firststart`).
     pub game: Vec<Setting>,
-    /// Whether settings.ini exists (larp writes it at its first start).
+    /// Whether larp's own settings.ini exists (larp writes it at its first start).
     pub game_available: bool,
+    /// `game` is the key table before larp's first start, not a file larp wrote.
+    pub game_defaults: bool,
+    /// `"section|key"` of the keys of `game` that stay disabled until larp's first start.
+    pub first_start_only: Vec<String>,
     /// Keys the options.ini migration moved since the launcher started (for a note in the UI).
     pub migrated: Vec<String>,
     /// Why the last options.ini migration failed (English, from `stores::migrate_options`);
@@ -183,10 +189,19 @@ pub fn load_all(lang: &str, install: &Path) -> Result<AllSettings, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(file_err(lang, "err.read_file", Store::Settings.file_name(), e)),
     };
+    // no file, or the launcher's own (no comments): larp's key table, over which the file's values lie
+    let defaults = game_text.as_deref().is_none_or(firststart::is_minimal);
+    let game = match &game_text {
+        Some(t) if !defaults => parse_game(t),
+        Some(t) => firststart::overlay(t),
+        None => firststart::known_game(),
+    };
     Ok(AllSettings {
         start,
-        game_available: game_text.is_some(),
-        game: game_text.map(|t| parse_game(&t)).unwrap_or_default(),
+        game_available: !defaults,
+        first_start_only: if defaults { firststart::first_start_keys(&game) } else { Vec::new() },
+        game_defaults: defaults,
+        game,
         migrated: Vec::new(),
         migration_error: None,
     })
@@ -210,7 +225,8 @@ fn prepare_start(lang: &str, store: Store, text: &str, changes: &[&Change]) -> R
 }
 
 /// Validates every change, then writes each store file that changes (a missing
-/// menu_style.ini or launcher-options.ini is created; settings.ini never is). Messages are in
+/// menu_style.ini or launcher-options.ini is created, and before larp's first start a settings.ini
+/// of just the changed keys, see `firststart`). Messages are in
 /// `lang`. The app saves through `save_with` (with the keys settings.ini may get appended).
 #[cfg(test)]
 pub fn save(lang: &str, install: &Path, changes: &[Change]) -> Result<(), String> {
@@ -233,24 +249,39 @@ pub fn save_with(lang: &str, install: &Path, changes: &[Change], added: &[Settin
         let path = stores::store_path(install, store);
         let file = store.file_name();
         let new = if store == Store::Settings {
-            let (text, bom) = match read_game(&path) {
-                Ok(t) => t,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    return Err(trf(lang, "err.game_settings_missing", &[]));
-                }
+            let existing = match read_game(&path) {
+                Ok(t) => Some(t),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
                 Err(e) => return Err(file_err(lang, "err.read_file", file, e)),
             };
-            // a file with a BOM keeps it
-            prepare_game_with(lang, &text, &mine, added)?.map(|t| if bom { format!("\u{feff}{t}") } else { t })
+            match existing {
+                // larp's own file: its lines are edited in place; a file with a BOM keeps it
+                Some((text, bom)) if !firststart::is_minimal(&text) => prepare_game_with(lang, &text, &mine, added)?
+                    .map(|t| Some(if bom { format!("\u{feff}{t}") } else { t })),
+                // before larp's first start: the launcher's file of just the changed keys
+                other => {
+                    let text = other.as_ref().map_or("", |(t, _)| t.as_str());
+                    match firststart::prepare(lang, text, other.is_some(), &mine)? {
+                        Outcome::Keep => None,
+                        Outcome::Write(t) => Some(Some(t)),
+                        Outcome::Remove => Some(None),
+                    }
+                }
+            }
         } else {
             let text = read_or_empty(&path).map_err(|e| file_err(lang, "err.read_file", file, e))?;
-            prepare_start(lang, store, &text, &mine)?
+            prepare_start(lang, store, &text, &mine)?.map(Some)
         };
         if let Some(t) = new {
             writes.push((path, file, t));
         }
     }
     for (path, file, text) in writes {
+        let Some(text) = text else {
+            // the launcher's file lost its last key: back to no file, as larp expects it
+            std::fs::remove_file(&path).map_err(|e| file_err(lang, "err.write_file", file, e))?;
+            continue;
+        };
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| file_err(lang, "err.write_file", file, e))?;
         }
@@ -508,12 +539,80 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
+    /// Before larp's first start: the page lists larp's keys at their defaults, a save creates
+    /// settings.ini with just the changed keys, and the launcher's own parser reads them back.
     #[test]
-    fn save_settings_without_settings_ini_fails() {
-        let d = temp_larp("nogame");
-        let e = save("en", &d, &[gchange("picture", "gamma", "3")]).unwrap_err();
-        assert!(e.contains("settings.ini"), "{e}");
-        assert!(!store_path(&d, Store::Settings).exists());
+    fn before_first_start_known_keys_are_listed_and_saved() {
+        let d = temp_larp("firststart");
+        let path = store_path(&d, Store::Settings);
+        let all = load_all("de", &d).unwrap();
+        assert!(!all.game_available && all.game_defaults);
+        assert_eq!(all.game.len(), 105);
+        assert!(all.game.iter().all(|s| s.value == "default"));
+        let reflex = all.game.iter().find(|s| s.key == "reflex").unwrap();
+        assert_eq!((reflex.section.as_str(), reflex.choices.len()), ("picture", 4));
+        assert_eq!(all.first_start_only, ["layer|pipeline_cache_dir"]);
+        assert!(!path.exists(), "loading creates nothing");
+
+        save("de", &d, &[gchange("picture", "reflex", "on")]).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[picture]\nreflex = on\n");
+        // the launcher's parser (larp's own key = value reading) gets the value
+        let parsed = parse_game(&fs::read_to_string(&path).unwrap());
+        assert_eq!(parsed.len(), 1);
+        assert_eq!((parsed[0].section.as_str(), parsed[0].key.as_str(), parsed[0].value.as_str()), ("picture", "reflex", "on"));
+
+        // the page still lists every key, now with that value, and still waits for the first start
+        let all = load_all("de", &d).unwrap();
+        assert!(!all.game_available && all.game_defaults);
+        assert_eq!(all.game.len(), 105);
+        assert_eq!(all.game.iter().filter(|s| s.value != "default").count(), 1);
+        assert_eq!(all.game.iter().find(|s| s.key == "reflex").unwrap().value, "on");
+
+        // more keys, in larp's section order
+        save("de", &d, &[gchange("layer", "keep_graphics_pipelines", "on"), gchange("picture", "frame_rate", "60")]).unwrap();
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "[picture]\nframe_rate = 60\nreflex = on\n\n[layer]\nkeep_graphics_pipelines = on\n"
+        );
+        // reset: the keys leave the file, and the file when none is left
+        save("de", &d, &[gchange("picture", "frame_rate", "default"), gchange("layer", "keep_graphics_pipelines", "default")]).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[picture]\nreflex = on\n");
+        save("de", &d, &[gchange("picture", "reflex", "default")]).unwrap();
+        assert!(!path.exists());
+        // a save of only defaults creates nothing
+        save("de", &d, &[gchange("picture", "reflex", "default")]).unwrap();
+        assert!(!path.exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn before_first_start_refuses_what_needs_the_first_start() {
+        let d = temp_larp("firstonly");
+        let path = store_path(&d, Store::Settings);
+        let e = save("en", &d, &[gchange("picture", "reflex", "on"), gchange("layer", "pipeline_cache_dir", "D:/x")]).unwrap_err();
+        assert!(e.contains("pipeline_cache_dir"), "{e}");
+        for bad in [gchange("picture", "nope", "1"), gchange("picture", "reflex", "turbo"), gchange("", "reflex", "on")] {
+            assert!(save("en", &d, &[gchange("picture", "gamma", "3"), bad]).is_err());
+        }
+        assert!(!path.exists(), "nothing is written when one change is refused");
+        // even in a file the launcher made
+        fs::write(&path, "[picture]\ngamma = 3\n").unwrap();
+        assert!(save("en", &d, &[gchange("layer", "pipeline_cache_dir", "x")]).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[picture]\ngamma = 3\n");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// larp's own file (with its comments) is never taken for the launcher's: edited in place.
+    #[test]
+    fn larps_file_is_edited_in_place_not_regenerated() {
+        let d = temp_larp("larpsfile");
+        let path = store_path(&d, Store::Settings);
+        fs::write(&path, GAME).unwrap();
+        let all = load_all("de", &d).unwrap();
+        assert!(all.game_available && !all.game_defaults && all.first_start_only.is_empty());
+        assert_eq!(all.game.len(), 3);
+        save("de", &d, &[gchange("picture", "reflex", "default")]).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), GAME.replace("reflex = boost", "reflex = default"));
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -543,7 +642,7 @@ mod tests {
         let d = temp_larp("load");
         let all = load_all("de", &d).unwrap();
         assert!(!all.game_available);
-        assert!(all.game.is_empty());
+        assert!(all.game_defaults);
         assert!(all.migrated.is_empty());
         assert_eq!(all.migration_error, None);
         let v = |k: &str| all.start.iter().find(|s| s.setting.key == k).unwrap().setting.value.clone();
