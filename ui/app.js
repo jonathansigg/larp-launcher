@@ -881,6 +881,7 @@ function editDir(on) {
   $("dir-view").classList.toggle("hidden", on);
   $("dir-input").classList.toggle("hidden", !on);
   $("dir-edit").classList.toggle("hidden", on);
+  $("dir-open").classList.toggle("hidden", on);
   $("dir-save").classList.toggle("hidden", !on);
   $("dir-cancel").classList.toggle("hidden", !on);
   if (on) {
@@ -1018,6 +1019,7 @@ async function init() {
     if (open) $("search").focus();
   });
   $("dir-edit").addEventListener("click", () => editDir(true));
+  $("dir-open").addEventListener("click", () => invoke("open_install_folder").catch((e) => toast(errText(e), true)));
   $("dir-cancel").addEventListener("click", () => editDir(false));
   $("dir-save").addEventListener("click", saveDir);
   $("dir-input").addEventListener("keydown", (e) => {

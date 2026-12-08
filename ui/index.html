@@ -155,6 +155,15 @@
         <h2 id="src-heading" tabindex="-1" data-i18n="src.heading"></h2>
         <span id="src-current" class="muted small src-current"></span>
       </div>
+      <div class="dir-row">
+        <span id="dir-label-text" class="dir-label" data-i18n="dir.label"></span>
+        <span id="dir-view" class="dir"></span>
+        <input id="dir-input" class="dir-input hidden" type="text" spellcheck="false" data-i18n-placeholder="dir.placeholder" aria-labelledby="dir-label-text">
+        <button id="dir-open" class="link" type="button" data-i18n="src.open_folder"></button>
+        <button id="dir-edit" class="link" type="button" data-i18n="dir.edit"></button>
+        <button id="dir-save" class="link hidden" type="button" data-i18n="dir.apply"></button>
+        <button id="dir-cancel" class="link hidden" type="button" data-i18n="dir.cancel"></button>
+      </div>
       <div id="src-load-error" class="error hidden"></div>
       <div id="src-migrated" class="src-note muted small hidden"></div>
 
@@ -331,14 +340,6 @@
       </div>
     </section>
 
-    <footer class="foot">
-      <span class="muted" data-i18n="dir.label"></span>
-      <span id="dir-view" class="dir"></span>
-      <input id="dir-input" class="dir-input hidden" type="text" spellcheck="false" data-i18n-placeholder="dir.placeholder">
-      <button id="dir-edit" class="link" type="button" data-i18n="dir.edit"></button>
-      <button id="dir-save" class="link hidden" type="button" data-i18n="dir.apply"></button>
-      <button id="dir-cancel" class="link hidden" type="button" data-i18n="dir.cancel"></button>
-    </footer>
   </div>
 
   <div id="savebar" class="savebar" aria-live="polite">
