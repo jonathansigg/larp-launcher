@@ -14,6 +14,9 @@
 - Safer writes: backups, installed files and `launcher.json` are flushed to disk and replaced in one step.
 - A data folder that is a link (for example a moved `cache` folder) is skipped during a full install instead of stopping it.
 - The old update script is no longer run by the launcher; it stays in your larp folder for your own use.
+- The larp folder is now shown at the top of the Source card, with "Open folder".
+- The window title shows the launcher version.
+- The launcher log is in your language; output of git and cargo is shown dimmed as the tools write it.
 
 ## 0.2.0
 
