@@ -189,7 +189,8 @@ function renderSource() {
   // current build and the migration note
   const cur = $("src-current");
   if (info.local_build) {
-    setI18n(cur, "src.current_build", { commit: info.local_build.short, branch: info.local_build.branch || "?" });
+    if (info.local_build.branch) setI18n(cur, "src.current_build", { commit: info.local_build.short, branch: info.local_build.branch });
+    else setI18n(cur, "src.current_build_nobranch", { commit: info.local_build.short });
   } else if (info.installed_tag) {
     setI18n(cur, "src.current_release", { tag: info.installed_tag });
   } else setI18n(cur, "src.current_unknown");
