@@ -637,8 +637,8 @@ fn prepare_fresh(lang: &str, dir: &Path, mut guard: UpdatingGuard) -> Result<Upd
 
 /// What every install and build checks before it starts: larp not running (strict), a larp
 /// folder, nothing interrupted. Also tidies the leftover trash folders. `allow_fresh` (release
-/// installs): a place for a first install (`paths::check_target`) is fine too. Ok(true): it is
-/// one.
+/// installs, and a build asked for as a first install, see `build_precheck_dir`): a place for a
+/// first install (`paths::check_target`) is fine too. Ok(true): it is one.
 fn job_precheck(lang: &str, dir: &Path, allow_fresh: bool) -> Result<bool, String> {
     if procs::larp_running_strict() {
         return Err(tr(lang, "err.running").into());
@@ -871,57 +871,224 @@ async fn start_install(app: AppHandle, tag: String) -> Result<bool, String> {
     Ok(true)
 }
 
+/// The prerequisites of a branch build, checked again when the cached answer misses one
+/// (installed since the last check?).
+fn current_prereqs() -> build::Prereqs {
+    let p = build::check_prereqs(false);
+    if p.git && p.cargo && p.msvc {
+        p
+    } else {
+        build::check_prereqs(true)
+    }
+}
+
+/// Why a branch build cannot run with the prerequisites `p`: the first missing tool, or None.
+fn prereq_refusal(lang: &str, p: build::Prereqs) -> Option<String> {
+    let key = if !p.git {
+        "err.git_missing"
+    } else if !p.cargo {
+        "err.cargo_missing"
+    } else if !p.msvc {
+        "err.msvc_missing"
+    } else {
+        return None;
+    };
+    Some(tr(lang, key).to_string())
+}
+
+/// What a build checks before it starts (`job_precheck_dir`, without the running check). A plain
+/// build needs a larp folder. `first` (Branch chosen before the first install): a place for a
+/// first install is fine too, Ok(true): the job installs the base release first. A damaged larp
+/// folder is no first install: a release install repairs it, a build cannot.
+fn build_precheck_dir(lang: &str, dir: &Path, first: bool) -> Result<bool, String> {
+    if first && !paths::is_larp_dir(dir) && paths::check_target(lang, dir)? == paths::Target::Damaged {
+        return Err(trf(lang, "err.not_larp_dir", &[("p", &dir.display().to_string())]));
+    }
+    job_precheck_dir(lang, dir, first)
+}
+
+/// What a first install with Branch checks before anything is downloaded or created: the build
+/// prerequisites `p`, then that the branch exists in the repo. Only then `base` (resolving the
+/// base release, which leads to its download) runs.
+fn first_branch_ready<T>(
+    lang: &str,
+    p: build::Prereqs,
+    git: &dyn Git,
+    src: &Source,
+    base: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    if let Some(e) = prereq_refusal(lang, p) {
+        return Err(e);
+    }
+    if build::remote_tip(lang, git, &src.repo, &src.branch)?.is_none() {
+        return Err(trf(lang, "err.branch_missing", &[("branch", &src.branch)]));
+    }
+    base()
+}
+
+/// The release whose FULL package a first install with Branch puts in first: the newest
+/// release of the source's line that is no test release (`releases::visible` without them).
+fn base_release(lang: &str, dir: &Path) -> Result<(releases::Release, releases::Asset, bool), String> {
+    let (src, _) = source_of(lang, dir);
+    let (all, _) = releases_of(lang, &src, false)?;
+    let line = releases::effective_line(&src, vendor());
+    let tag = releases::visible(&all, line, false).first().map(|r| r.tag.clone()).ok_or_else(|| {
+        let name = match line {
+            source::Line::Nvidia => "NVIDIA",
+            source::Line::Amd => "AMD",
+        };
+        trf(lang, "err.no_base_release", &[("line", name)])
+    })?;
+    resolve_release(lang, dir, &tag, true)
+}
+
+/// How a build job runs, besides what it builds.
+struct BuildRun<'a> {
+    git: &'a dyn Git,
+    /// Stops a running clone, fetch or cargo run; ignored from the copy step on.
+    cancel: &'a AtomicBool,
+    on_line: &'a dyn Fn(&str),
+    /// Called right before the copy step, from which on a cancel is ignored.
+    copying: &'a dyn Fn(),
+    /// Builds in the given folder: `build::cargo_build` (tests: a stand-in).
+    cargo: &'a dyn Fn(&Path) -> Result<(), String>,
+}
+
+/// Builds the branch of `src` and copies it into the larp folder `dir`. An extra branch that
+/// could not be fetched or merged gives a warning.
+fn run_build(lang: &str, dir: &Path, src: &Source, r: &BuildRun) -> Result<JobOk, String> {
+    let cancelled = || r.cancel.load(Ordering::SeqCst);
+    let plan = build::plan(src);
+    let recorded = build::recorded_commit(dir);
+    // a cancel stops a running clone or fetch (`Git::run_net`)
+    let built = build::prepare_cancellable(lang, r.git, &plan, recorded.as_deref(), r.on_line, r.cancel)?;
+    if cancelled() {
+        return Err(tr(lang, "err.build_cancelled").into());
+    }
+    (r.cargo)(&plan.dir)?;
+    if cancelled() {
+        return Err(tr(lang, "err.build_cancelled").into());
+    }
+    (r.copying)();
+    let commit_warning = build::copy_outputs(lang, dir, &plan.dir, &built, r.on_line)?;
+    let mut warnings: Vec<String> =
+        built.skipped.iter().map(|b| trf(lang, "msg.build_without", &[("branch", b)])).collect();
+    warnings.extend(commit_warning.iter().cloned());
+    let commit = format!("{} {}", built.short, built.subject);
+    Ok(JobOk { msg: trf(lang, "msg.build_done", &[("commit", commit.trim())]), warnings, commit_warning })
+}
+
+/// The job of a first install with Branch chosen, in one go:
+/// 1. `install_base`: the FULL package of the base release `tag` (the first install of
+///    `run_install`); a failure or cancel here is the first install's own, nothing stays;
+/// 2. `build`: the branch built and copied on top; a failure or cancel here keeps the release
+///    install and ends with `err.first_branch_failed` / `err.first_branch_cancelled`, which
+///    name the release and the way to try the build again;
+/// 3. `save_branch`: the source saved as Branch, only after the build succeeded (until then it
+///    is Release, as the first install left it). A failed save is a warning.
+fn run_first_branch(
+    lang: &str,
+    tag: &str,
+    branch: &str,
+    on_line: &dyn Fn(&str),
+    install_base: impl FnOnce() -> Result<JobOk, String>,
+    build: impl FnOnce() -> Result<JobOk, String>,
+    save_branch: impl FnOnce() -> Result<(), String>,
+) -> Result<JobOk, String> {
+    on_line(&trf(lang, "msg.first_branch_base", &[("tag", tag)]));
+    let base = install_base()?;
+    on_line(&trf(lang, "msg.first_branch_build", &[("branch", branch)]));
+    let built = build().map_err(|e| {
+        if e == tr(lang, "err.build_cancelled") {
+            trf(lang, "err.first_branch_cancelled", &[("tag", tag)])
+        } else {
+            trf(lang, "err.first_branch_failed", &[("tag", tag), ("e", &e)])
+        }
+    })?;
+    let mut warnings = base.warnings;
+    warnings.extend(built.warnings);
+    if let Err(e) = save_branch() {
+        warnings.push(e);
+    }
+    Ok(JobOk {
+        msg: trf(lang, "msg.first_branch_done", &[("build", &built.msg), ("tag", tag)]),
+        warnings,
+        commit_warning: built.commit_warning.or(base.commit_warning),
+    })
+}
+
 /// Builds the source's branch and copies it into the current larp folder as a job (see
-/// `start_install`). An extra branch that could not be fetched or merged gives a warning.
+/// `start_install`). `first`: Branch was chosen before the first install; when the larp folder
+/// is still a place for one, the same job first installs the base files from the newest release
+/// (`run_first_branch`). Without it a build needs a larp folder.
 #[tauri::command]
-async fn start_build(app: AppHandle) -> Result<bool, String> {
+async fn start_build(app: AppHandle, first: Option<bool>) -> Result<bool, String> {
+    let first = first.unwrap_or(false);
     let (dir, lang) = blocking(current).await?;
     let (d, l) = (dir.clone(), lang.clone());
     let Some(guard) = blocking(move || take_slot(&l, &d)).await?? else { return Ok(false) };
     CANCEL.store(false, Ordering::SeqCst);
     let (d, l) = (dir.clone(), lang.clone());
-    let src = blocking(move || {
-        job_precheck(&l, &d, false)?;
-        let mut p = build::check_prereqs(false);
-        if !(p.git && p.cargo && p.msvc) {
-            p = build::check_prereqs(true); // installed since the last check?
+    let (src, base) = blocking(move || {
+        if procs::larp_running_strict() {
+            return Err(tr(&l, "err.running").to_string());
         }
-        let missing = if !p.git {
-            Some("err.git_missing")
-        } else if !p.cargo {
-            Some("err.cargo_missing")
-        } else if !p.msvc {
-            Some("err.msvc_missing")
-        } else {
-            None
-        };
-        if let Some(key) = missing {
-            return Err(tr(&l, key).to_string());
+        let fresh = build_precheck_dir(&l, &d, first)?;
+        let src = source_of(&l, &d).0;
+        if fresh {
+            // nothing is downloaded or created before the build could run
+            let base = first_branch_ready(&l, current_prereqs(), &UiGit(&l), &src, || base_release(&l, &d))?;
+            return Ok((src, Some(base)));
         }
-        Ok(source_of(&l, &d).0)
+        match prereq_refusal(&l, current_prereqs()) {
+            Some(e) => Err(e),
+            None => Ok((src, None)),
+        }
     })
     .await??;
+    let Some((release, asset, _)) = base else {
+        let _ = app.emit("job-cancellable", true);
+        spawn_job(app, guard, lang.clone(), dir.clone(), move |app| {
+            let line = |l: &str| emit_line(app, l);
+            let copying = || {
+                let _ = app.emit("job-cancellable", false);
+            };
+            let cargo = |d: &Path| build::cargo_build(&lang, d, &line, &CANCEL);
+            let run = BuildRun { git: &UiGit(&lang), cancel: &CANCEL, on_line: &line, copying: &copying, cargo: &cargo };
+            run_build(&lang, &dir, &src, &run)
+        });
+        return Ok(true);
+    };
+    // the folder is created and locked now, after the checks
+    let (d, l) = (dir.clone(), lang.clone());
+    let guard = blocking(move || prepare_fresh(&l, &d, guard)).await??;
+    let held = guard.folder_lock.clone();
     let _ = app.emit("job-cancellable", true);
     spawn_job(app, guard, lang.clone(), dir.clone(), move |app| {
         let line = |l: &str| emit_line(app, l);
-        let plan = build::plan(&src);
-        let recorded = build::recorded_commit(&dir);
-        // a cancel stops a running clone or fetch (`Git::run_net`)
-        let built = build::prepare_cancellable(&lang, &UiGit(&lang), &plan, recorded.as_deref(), &line, &CANCEL)?;
-        if CANCEL.load(Ordering::SeqCst) {
-            return Err(tr(&lang, "err.build_cancelled").into());
-        }
-        build::cargo_build(&lang, &plan.dir, &line, &CANCEL)?;
-        if CANCEL.load(Ordering::SeqCst) {
-            return Err(tr(&lang, "err.build_cancelled").into());
-        }
-        let _ = app.emit("job-cancellable", false);
-        let commit_warning = build::copy_outputs(&lang, &dir, &plan.dir, &built, &line)?;
-        let mut warnings: Vec<String> =
-            built.skipped.iter().map(|b| trf(&lang, "msg.build_without", &[("branch", b)])).collect();
-        warnings.extend(commit_warning.iter().cloned());
-        let commit = format!("{} {}", built.short, built.subject);
-        Ok(JobOk { msg: trf(&lang, "msg.build_done", &[("commit", commit.trim())]), warnings, commit_warning })
+        let build = || {
+            // the first install takes the lock again in the new folder (best effort): the build
+            // needs it
+            if lock(&held).is_none() {
+                *lock(&held) = Some(folder_lock(&lang, &dir)?);
+            }
+            let _ = app.emit("job-cancellable", true);
+            let copying = || {
+                let _ = app.emit("job-cancellable", false);
+            };
+            let cargo = |d: &Path| build::cargo_build(&lang, d, &line, &CANCEL);
+            let run = BuildRun { git: &UiGit(&lang), cancel: &CANCEL, on_line: &line, copying: &copying, cargo: &cargo };
+            run_build(&lang, &dir, &src, &run)
+        };
+        run_first_branch(
+            &lang,
+            &release.tag,
+            &src.branch,
+            &line,
+            || run_install(app, &lang, &dir, &release, &asset, true, Some(&held)),
+            build,
+            || update_source(&lang, &dir, |s| s.mode = source::Mode::Branch).map(|_| ()),
+        )
     });
     Ok(true)
 }
@@ -1815,6 +1982,282 @@ mod tests {
         let shown = damaged.display().to_string();
         assert_eq!(job_precheck_dir("en", &damaged, false), Err(trf("en", "err.not_larp_dir", &[("p", &shown)])));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_build_asked_for_as_a_first_install_takes_a_fresh_target_only() {
+        let root = tmp("build-precheck");
+        let fresh = root.join("Larp");
+        let shown = |p: &Path| p.display().to_string();
+        // Branch chosen before the first install: the combined job
+        assert_eq!(build_precheck_dir("en", &fresh, true), Ok(true));
+        // a plain build on a missing folder is still refused
+        assert_eq!(build_precheck_dir("en", &fresh, false), Err(trf("en", "err.not_larp_dir", &[("p", &shown(&fresh))])));
+        assert!(!fresh.exists(), "the checks create nothing");
+        // a larp folder: a plain build either way
+        let larp = root.join("Old");
+        make_larp(&larp);
+        assert_eq!(build_precheck_dir("en", &larp, true), Ok(false));
+        assert_eq!(build_precheck_dir("en", &larp, false), Ok(false));
+        // a damaged larp folder is no first install: repaired by a release install first
+        let damaged = root.join("Damaged");
+        make_larp(&damaged);
+        std::fs::create_dir_all(damaged.join("bin").join("previous")).unwrap();
+        std::fs::remove_file(damaged.join("bin").join("larp.exe")).unwrap();
+        for first in [true, false] {
+            assert_eq!(build_precheck_dir("en", &damaged, first), Err(trf("en", "err.not_larp_dir", &[("p", &shown(&damaged))])));
+        }
+        // a folder with other files
+        let docs = root.join("Docs");
+        std::fs::create_dir_all(&docs).unwrap();
+        std::fs::write(docs.join("a.txt"), b"").unwrap();
+        assert!(build_precheck_dir("en", &docs, true).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// git that answers `ls-remote` with `heads` (or fails with `fail`) and records every call.
+    struct FakeRemote {
+        heads: &'static str,
+        fail: bool,
+        calls: std::cell::RefCell<Vec<String>>,
+    }
+
+    impl Git for FakeRemote {
+        fn run(&self, _dir: &Path, args: &[&str]) -> Result<String, String> {
+            self.calls.borrow_mut().push(args.join(" "));
+            if self.fail {
+                Err("fatal: unable to access".into())
+            } else {
+                Ok(self.heads.to_string())
+            }
+        }
+    }
+
+    #[test]
+    fn a_first_branch_install_checks_tools_and_branch_before_any_download() {
+        let root = tmp("first-ready");
+        let dir = root.join("Larp");
+        let src = Source { mode: source::Mode::Branch, branch: "fix".into(), ..Source::default_for(hardware::Vendor::Nvidia) };
+        let all = build::Prereqs { git: true, cargo: true, msvc: true };
+        let tip = format!("{}\trefs/heads/fix\n", "a".repeat(40));
+        let heads: &'static str = Box::leak(tip.into_boxed_str());
+        let git = |heads: &'static str, fail: bool| FakeRemote { heads, fail, calls: Default::default() };
+        let downloads = std::cell::Cell::new(0);
+        let base = || {
+            downloads.set(downloads.get() + 1);
+            Ok::<_, String>("v1.2.4")
+        };
+        // a missing tool: refused with the prerequisite's own text, before git and the download
+        for (p, key) in [
+            (build::Prereqs { git: false, ..all }, "err.git_missing"),
+            (build::Prereqs { cargo: false, ..all }, "err.cargo_missing"),
+            (build::Prereqs { msvc: false, ..all }, "err.msvc_missing"),
+        ] {
+            let g = git(heads, false);
+            assert_eq!(first_branch_ready("de", p, &g, &src, base), Err(tr("de", key).to_string()));
+            assert!(g.calls.borrow().is_empty());
+        }
+        // the branch is gone, or the remote cannot be asked
+        let g = git("", false);
+        assert_eq!(first_branch_ready("en", all, &g, &src, base), Err(trf("en", "err.branch_missing", &[("branch", "fix")])));
+        assert!(first_branch_ready("en", all, &git(heads, true), &src, base).is_err());
+        assert_eq!(downloads.get(), 0, "nothing was downloaded");
+        assert!(!dir.exists(), "no folder was created");
+        // everything there: the base release is resolved (and then downloaded)
+        let g = git(heads, false);
+        assert_eq!(first_branch_ready("en", all, &g, &src, base), Ok("v1.2.4"));
+        assert_eq!(downloads.get(), 1);
+        assert!(g.calls.borrow()[0].starts_with("ls-remote --heads"), "{:?}", g.calls.borrow());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// git for a test setup, with an identity.
+    fn sh(dir: &Path, args: &[&str]) -> String {
+        let mut all = vec![
+            "-c", "user.name=test", "-c", "user.email=test@localhost",
+            "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", "-c", "core.autocrlf=false",
+        ];
+        all.extend_from_slice(args);
+        SystemGit.run(dir, &all).unwrap_or_else(|e| panic!("git {args:?}: {e}"))
+    }
+
+    /// Everything a first install with Branch needs, on disk: a bare remote with `main`, a work
+    /// tree cloned from it (the picked build folder), the base release's FULL zip and the
+    /// source. Returns (root, larp folder, zip, source).
+    fn first_branch_setup(name: &str) -> (PathBuf, PathBuf, PathBuf, Source) {
+        build::hooks::LOCAL_REPOS.with(|c| c.set(true));
+        let root = tmp(name);
+        let remote = root.join("remote.git");
+        let seed = root.join("seed");
+        sh(&root, &["init", "-q", "--bare", &remote.to_string_lossy()]);
+        sh(&root, &["init", "-q", &seed.to_string_lossy()]);
+        std::fs::write(seed.join("Cargo.toml"), "[workspace]\n").unwrap();
+        std::fs::write(seed.join(".gitignore"), "target/\n").unwrap();
+        sh(&seed, &["add", "."]);
+        sh(&seed, &["commit", "-qm", "the branch"]);
+        sh(&seed, &["push", "-q", &remote.to_string_lossy(), "main"]);
+        let work = root.join("work");
+        sh(&root, &["clone", "-q", &remote.to_string_lossy(), &work.to_string_lossy()]);
+        let zip = root.join("Larp-v1.2.4-full.zip");
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+        let opt = zip::write::SimpleFileOptions::default();
+        for (name, data) in [
+            ("Larp/bin/larp.exe", "release exe"),
+            ("Larp/bin/configure.cmd", "configure"),
+            ("Larp/bin/D3D12/D3D12Core.dll", "dll"),
+            ("Larp/bin/shader-replace/a.hlsl", "release a"),
+            ("Larp/BUILD.txt", "LARP v1.2.4 (FULL - Windows NVIDIA (main))\r\n"),
+            ("Larp/data/defaults.ini", "defaults"),
+        ] {
+            w.start_file(name, opt).unwrap();
+            std::io::Write::write_all(&mut w, data.as_bytes()).unwrap();
+        }
+        w.finish().unwrap();
+        let src = Source {
+            repo: remote.to_string_lossy().into_owned(),
+            mode: source::Mode::Branch,
+            branch: "main".into(),
+            build_dir: Some(work.to_string_lossy().into_owned()),
+            ..Source::default_for(hardware::Vendor::Nvidia)
+        };
+        let dir = root.join("Larp");
+        (root, dir, zip, src)
+    }
+
+    /// cargo's stand-in: the outputs a real build leaves in `<dir>\target`, or `fail`.
+    fn fake_cargo(dir: &Path, fail: Option<&str>) -> Result<(), String> {
+        if let Some(e) = fail {
+            return Err(e.to_string());
+        }
+        let t = dir.join("target");
+        std::fs::create_dir_all(t.join("release")).unwrap();
+        std::fs::create_dir_all(t.join("shader-replace")).unwrap();
+        std::fs::write(t.join("release").join("larp.exe"), "built exe").unwrap();
+        std::fs::write(t.join("shader-replace").join("a.hlsl"), "built a").unwrap();
+        Ok(())
+    }
+
+    /// `run_first_branch` with the real engines: `install::install_first` from the zip, the
+    /// branch prepared with real git, `cargo` as given, copied by `build::copy_outputs`. Returns
+    /// the result, the log lines and the mode the source was saved with (None: not saved).
+    fn first_branch_job(
+        dir: &Path,
+        zip: &Path,
+        src: &Source,
+        cancel: &AtomicBool,
+        cargo: &dyn Fn(&Path) -> Result<(), String>,
+    ) -> (Result<JobOk, String>, Vec<String>, Option<source::Mode>) {
+        let lines = std::cell::RefCell::new(Vec::<String>::new());
+        let saved = std::cell::Cell::new(None);
+        let line = |l: &str| lines.borrow_mut().push(l.to_string());
+        let r = run_first_branch(
+            "en",
+            "v1.2.4",
+            &src.branch,
+            &line,
+            || {
+                install::install_first("en", dir, zip, true, &mut || {}, &line)?;
+                Ok(JobOk { msg: String::new(), warnings: Vec::new(), commit_warning: None })
+            },
+            || {
+                let run = BuildRun { git: &SystemGit, cancel, on_line: &line, copying: &|| {}, cargo };
+                run_build("en", dir, src, &run)
+            },
+            || {
+                saved.set(Some(source::Mode::Branch));
+                Ok(())
+            },
+        );
+        (r, lines.into_inner(), saved.get())
+    }
+
+    #[test]
+    fn a_first_install_with_branch_installs_the_release_and_builds_on_top() {
+        let (root, dir, zip, src) = first_branch_setup("first-branch-ok");
+        let cancel = AtomicBool::new(false);
+        let (r, lines, saved) = first_branch_job(&dir, &zip, &src, &cancel, &|d| fake_cargo(d, None));
+        let ok = r.unwrap();
+        // the release's files, larp.exe and the shaders from the build
+        let read = |rel: &str| std::fs::read_to_string(dir.join(rel)).unwrap();
+        assert_eq!(read("bin/configure.cmd"), "configure");
+        assert_eq!(read("bin/D3D12/D3D12Core.dll"), "dll");
+        assert_eq!(read("data/defaults.ini"), "defaults");
+        assert!(read("BUILD.txt").contains("v1.2.4"));
+        assert_eq!(read("bin/larp.exe"), "built exe");
+        assert_eq!(read("bin/shader-replace/a.hlsl"), "built a");
+        let built = local_build_of(&dir).expect("BUILD-LOCAL.txt");
+        assert_eq!(built.branch.as_deref(), Some("main"));
+        assert!(paths::is_larp_dir(&dir));
+        assert!(!install::new_dir_of(&dir).unwrap().exists(), "the folder beside it is gone");
+        // saved as Branch, after the build
+        assert_eq!(saved, Some(source::Mode::Branch));
+        assert!(ok.msg.contains("v1.2.4") && ok.msg.contains(&built.short), "{}", ok.msg);
+        // both phases in the log, in order
+        let step1 = lines.iter().position(|l| *l == trf("en", "msg.first_branch_base", &[("tag", "v1.2.4")])).unwrap();
+        let step2 = lines.iter().position(|l| *l == trf("en", "msg.first_branch_build", &[("branch", "main")])).unwrap();
+        let extract = lines.iter().position(|l| l == tr("en", "msg.install_extract")).unwrap();
+        let copy = lines.iter().position(|l| l == tr("en", "msg.build_copy")).unwrap();
+        assert!(step1 < extract && extract < step2 && step2 < copy, "{lines:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_failed_or_cancelled_branch_build_keeps_the_release_install() {
+        for cancelled in [false, true] {
+            let (root, dir, zip, src) = first_branch_setup(if cancelled { "first-branch-cancel" } else { "first-branch-fail" });
+            let cancel = AtomicBool::new(false);
+            let cargo = |_: &Path| {
+                if cancelled {
+                    cancel.store(true, Ordering::SeqCst);
+                    Err(tr("en", "err.build_cancelled").to_string())
+                } else {
+                    Err(trf("en", "err.cargo_failed", &[("code", "101")]))
+                }
+            };
+            let (r, _, saved) = first_branch_job(&dir, &zip, &src, &cancel, &cargo);
+            let e = r.err().unwrap();
+            if cancelled {
+                assert_eq!(e, trf("en", "err.first_branch_cancelled", &[("tag", "v1.2.4")]));
+            } else {
+                let cargo_e = trf("en", "err.cargo_failed", &[("code", "101")]);
+                assert_eq!(e, trf("en", "err.first_branch_failed", &[("tag", "v1.2.4"), ("e", &cargo_e)]));
+            }
+            assert!(e.contains("v1.2.4"));
+            // the release install stays, working, and the source is not saved as Branch
+            assert!(paths::is_larp_dir(&dir));
+            assert_eq!(std::fs::read_to_string(dir.join("bin/larp.exe")).unwrap(), "release exe");
+            assert_eq!(std::fs::read_to_string(dir.join("bin/configure.cmd")).unwrap(), "configure");
+            assert!(!dir.join("BUILD-LOCAL.txt").exists());
+            assert!(!install::restore_pending(&dir));
+            assert_eq!(saved, None);
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+
+    #[test]
+    fn a_failed_base_install_stops_the_job_before_the_build() {
+        let lines = std::cell::RefCell::new(Vec::<String>::new());
+        let built = std::cell::Cell::new(false);
+        let saved = std::cell::Cell::new(false);
+        let r = run_first_branch(
+            "de",
+            "v1.2.4",
+            "main",
+            &|l| lines.borrow_mut().push(l.to_string()),
+            || Err(tr("de", "err.download_cancelled").to_string()),
+            || {
+                built.set(true);
+                Ok(JobOk { msg: String::new(), warnings: Vec::new(), commit_warning: None })
+            },
+            || {
+                saved.set(true);
+                Ok(())
+            },
+        );
+        // the first install's own error, as Task 8 reports it
+        assert_eq!(r.err(), Some(tr("de", "err.download_cancelled").to_string()));
+        assert!(!built.get() && !saved.get());
+        assert_eq!(lines.into_inner(), vec![trf("de", "msg.first_branch_base", &[("tag", "v1.2.4")])]);
     }
 
     #[test]

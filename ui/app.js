@@ -231,7 +231,9 @@ async function refreshState() {
     app.updating = st.updating;
     app.larpDir = st.larp_dir;
     const wasInstalled = app.installed;
-    app.installed = st.installed !== false;
+    // a first install's job keeps the fresh state until it ends (a first install with Branch has
+    // larp in the folder already while the branch builds); jobEnded asks again
+    app.installed = st.installed !== false && !(SRC.job && SRC.job.fresh);
     const wasDamaged = app.damaged;
     app.damaged = !!st.damaged;
     if (wasDamaged !== app.damaged && wasInstalled === app.installed) applyInstalled();

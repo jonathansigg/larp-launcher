@@ -4,9 +4,11 @@
 // panel (the log of an install or build, its download progress and Cancel). Loaded before
 // app.js, which calls initSource() and the render hooks (sourceRunState, renderSource).
 //
-// Before the first install (app.installed false) the card is the main place: Release only
-// (Branch needs an installed larp), the newest non-test release preselected, "Install larp"
-// (always the FULL package), and the banner welcomes instead of checking for updates.
+// Before the first install (app.installed false) the card is the main place: Release with the
+// newest non-test release preselected, or Branch; either way one "Install larp" job (Release:
+// the FULL package; Branch: the base files from the newest release, then the branch built on
+// top, main.rs start_build). The banner welcomes instead of checking for updates. A damaged
+// larp folder (app.damaged) is repaired by a release install; Branch waits for that.
 
 const DEFAULT_REPO = "https://github.com/larpcity/larp";
 // prerequisite (SourceInfo.prereqs field), its label, its fixed download page (open_prereq_link)
@@ -41,12 +43,14 @@ const SRC = {
   checkTimer: 0,
   confirm: null, // { resolve, lastFocus } while the dialog is open
   busy: false, // restore or discard in flight
-  freshModeSwitched: false, // a Branch source was switched to Release for a first install
+  freshModeSwitched: false, // a Branch source was switched to Release for a repair
   logLines: 0,
   rawNoted: false, // the job log's note on raw tool output is shown once per job
 };
 
 const srcInfo = () => SRC.info && SRC.info.source;
+// No larp in the folder yet, and none to repair: a job installs it first.
+const isFresh = () => !app.installed && !app.damaged;
 
 // Hides (or shows) `el`; when it held the keyboard focus, the focus moves to `to` first
 // (an element with tabindex -1 or a control), so it never falls back to the page.
@@ -231,22 +235,25 @@ function renderSource() {
   else setRaw(msg, "");
   $("src-repo-reset").classList.toggle("hidden", s.repo === DEFAULT_REPO && repo.value.trim() === DEFAULT_REPO);
 
-  // mode; Branch waits for a first release install
+  // mode; Branch on a damaged folder waits for its repair (a release install)
   for (const b of $("src-mode").querySelectorAll("button")) {
     setRadio(b, b.dataset.mode === s.mode);
-    if (b.dataset.mode === "branch") setBlocked(b, null, app.installed ? null : ["fresh.branch_note"]);
+    if (b.dataset.mode === "branch") setBlocked(b, null, app.damaged ? ["damaged.branch_note"] : null);
   }
   const help = $("src-mode-help");
-  if (!app.installed) setI18n(help, "fresh.branch_note");
+  if (app.damaged) setI18n(help, "damaged.branch_note");
   else setI18n(help, s.mode === "branch" ? "src.mode_branch_help" : "src.mode_release_help");
-  // a source stored in Branch mode for this folder (an install moved away): Release for the
-  // first install
-  if (!app.installed && s.mode === "branch" && !SRC.freshModeSwitched) {
+  // a source stored in Branch mode for a damaged folder: Release for the repair
+  if (app.damaged && s.mode === "branch" && !SRC.freshModeSwitched) {
     SRC.freshModeSwitched = true;
     saveSource({ mode: "release" });
   }
   $("src-release").classList.toggle("hidden", s.mode !== "release");
   $("src-branch").classList.toggle("hidden", s.mode !== "branch");
+  // Branch before the first install: where the rest of larp comes from
+  const base = $("src-branch-base");
+  base.classList.toggle("hidden", !isFresh());
+  if (isFresh()) setI18n(base, "fresh.branch_base", { line: LINE_NAMES[info.line] || "NVIDIA" });
 
   // release filters
   $("src-show-test").checked = s.show_test;
@@ -528,7 +535,7 @@ function jobBlock(kind) {
   if (!SRC.info) return ["src.reason_loading"];
   if (SRC.info.interrupted) return ["src.reason_interrupted"];
   if (!app.installed && app.targetError) return ["src.reason_target", { e: app.targetError }];
-  if (kind === "build" && !app.installed) return ["fresh.branch_note"];
+  if (kind === "build" && app.damaged) return ["damaged.branch_note"];
   if (kind === "build") {
     const miss = missingPrereqs();
     if (miss.length) return ["src.reason_prereqs", { list: miss.join(", ") }];
@@ -560,6 +567,8 @@ function sourceRunState() {
   setBlocked($("src-install"), $("src-install-why"), inst);
   setI18n($("src-install"), app.installed ? "src.install" : app.damaged ? "damaged.install" : "fresh.install");
   setBlocked($("src-build"), $("src-build-why"), jobBlock("build"));
+  // before the first install Branch installs larp too, in the same job
+  setI18n($("src-build"), isFresh() ? "fresh.install" : "src.build");
   const showRestore = !!info && info.has_previous && !info.interrupted;
   $("src-restore-row").classList.toggle("hidden", !showRestore);
   const restoreBlock = runBlock();
@@ -575,14 +584,16 @@ async function startJob(kind, tag) {
   const s = srcInfo();
   // Cancel appears with the backend's job-cancellable, once the job has really started and
   // can still stop
-  // fresh: a first install, which ends in afterFreshInstall (app.js); a repair of a damaged
-  // folder ends like an update
-  const job = { kind, cancellable: false, cancelling: false, fresh: kind === "install" && !app.installed && !app.damaged };
+  // fresh: a first install (Release, or Branch built on the newest release's files), which ends
+  // in afterFreshInstall (app.js); a repair of a damaged folder ends like an update
+  const job = { kind, cancellable: false, cancelling: false, fresh: isFresh() };
   SRC.job = job;
-  openLog(kind === "install" ? ["job.install", { tag }] : ["job.build", { branch: s ? s.branch : "" }]);
+  const branch = s ? s.branch : "";
+  if (kind === "install") openLog(["job.install", { tag }]);
+  else openLog(job.fresh ? ["job.first_branch", { branch }] : ["job.build", { branch }]);
   renderRunState();
   try {
-    const ok = kind === "install" ? await invoke("start_install", { tag }) : await invoke("start_build");
+    const ok = kind === "install" ? await invoke("start_install", { tag }) : await invoke("start_build", { first: job.fresh });
     if (!ok && SRC.job === job) jobEnded(false, t("job.not_started"), []);
   } catch (e) {
     // refused before anything started (larp runs, interrupted install, ...)
@@ -665,6 +676,9 @@ function jobProgress(p) {
 
 function jobCancellable(on) {
   if (!SRC.job) return;
+  // cancellable again: the next phase of a first install with Branch (the build after the
+  // base release); its download is done
+  if (on && !SRC.job.cancellable && SRC.job.fresh) $("job-progress").classList.add("hidden");
   SRC.job.cancellable = !!on;
   renderJob();
   if (on && document.activeElement === $("log")) $("job-cancel").focus({ preventScroll: true });
@@ -687,16 +701,21 @@ function jobEnded(ok, msg, warnings) {
   if (msg) appendLog(msg);
   for (const w of warnings) appendLog(w);
   $("log-head").className = `log-head ${ok ? "ok" : "err"}`;
-  const status = ok ? "job.done" : cancelled ? "job.cancelled" : "job.failed";
+  // a first install had no earlier version to keep (Branch: its error says what is installed)
+  const failed = fresh ? "job.first_failed" : "job.failed";
+  const stopped = fresh ? "job.first_cancelled" : "job.cancelled";
+  const status = ok ? "job.done" : cancelled ? stopped : failed;
   setI18n($("log-status"), status);
   if (ok) toast(msg || t("job.done"));
-  else if (cancelled) toast(t("job.cancelled"));
-  else toast(msg ? `${t("job.failed")}: ${msg}` : t("job.failed"), true);
+  else if (cancelled) toast(msg && fresh ? msg : t(stopped));
+  else toast(msg ? `${t(failed)}: ${msg}` : t(failed), true);
   if (ok && fresh) {
     afterFreshInstall();
     renderRunState();
     return;
   }
+  // a first install with Branch whose build failed leaves larp installed as a release: the
+  // state poll sees it now (no longer held, app.js refreshState) and reloads everything
   refreshState();
   SRC.releasesFor = ""; // the installed row changed
   loadSource();
