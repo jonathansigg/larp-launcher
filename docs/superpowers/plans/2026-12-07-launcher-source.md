@@ -562,3 +562,18 @@ larp's loader (`apps/larp/src/mods.rs`) loads every `.dll`/`.asi` directly in `<
 - When newer: the sidebar version line shows "Update verfügbar: v<X.Y.Z>" and an "Aktualisieren" button; a confirm shows the version and a link to its release notes on GitHub.
 - Update: download to `<exe dir>\.larp-launcher-update.exe` (https://github.com only, size cap, sha256 checked), refuse while a launcher job or larp runs, then rename the running exe to `<name>.old` (allowed on Windows), rename the download onto the original name, start it, and close this instance. On startup the launcher deletes a `<own name>.old` next to itself. Any failure before the swap leaves the current exe untouched; a failure during the swap renames the .old back. If the exe dir is not writable, open the release page in the browser instead and say so.
 - Tests: semver compare (0.3.0 < 0.3.1 < 0.10.0, prerelease ignored); asset pair required; sha mismatch → no offer; swap logic on temp dir files (success, failure mid-swap restores); `.old` cleanup only removes the file with the launcher's own name + `.old`.
+
+#### Task 14 addendum — VISE as a curated bundle mod
+
+VISE (https://github.com/letilav0/VISE, MIT) is a script extender, not a single dll, so it gets its own catalogue entry type `bundle` next to the existing single-file mods.
+
+- Source: newest non-prerelease of `letilav0/VISE`, asset `VISE-Runner-Bundle-<X.Y.Z>-windows-x64.zip` plus `SHA256SUMS.txt`. The zip must match its line in SHA256SUMS.txt and the GitHub `digest` when present; otherwise not offered.
+- Inside the zip everything is under one top folder `VISE-Runner-Bundle-<X.Y.Z>-windows-x64/`; it has `vise-bundle.json` (`schema: vise.bundle_manifest.v1`, `entry_proxy`, `core_library`, `bundled_plugins`, `preserved_user_files`). Read it; refuse an unknown schema.
+- Install target: `<larp>\bin\` (next to larp.exe). Install exactly: `xinput1_4.dll`, `vise_core.dll`, `vise.ini`, `plugins\*.asi`, `profiles\*`, `scripts\**`, `mods\**`, `licenses\*`, `README.md`. Skip `Install-VISE.cmd`, `tools\`, `sdk\`, `SHA256SUMS.txt` (never run any of them). Each file is checked against the inner SHA256SUMS.txt before it is written; reject paths with `..`, absolute paths or drive letters.
+- Record every written path + sha256 in launcher.json under the bundle entry.
+- `preserved_user_files` (vise.ini, plugins/vise-menu-settings.json, plugins/vise-mnk.ini) and any file under `scripts\` or `mods\` whose current hash differs from the recorded one are user changes: kept on update and on removal (removal says which files stayed).
+- A `xinput1_4.dll` in bin\ that is not recorded as ours: install only after a confirm, moving it to `xinput1_4.dll.vise-bak`; removal puts it back.
+- larp release updates and source builds must not delete or overwrite recorded bundle files (extend the existing keep-list used for mods\/mfg\).
+- UI: card text says it adds Luau scripts, a menu (F4 or Insert in game), and that "Ohne Mods starten" does NOT switch it off (it loads through xinput1_4.dll); the card has its own on/off switch which renames `xinput1_4.dll` ↔ `xinput1_4.dll.off`. Links: GitHub repo and https://portwatch-vi.xyz/mods/ (mod catalogue).
+- Update check: same as other mods (version from the release tag vs. recorded version).
+- Tests (temp dirs, a fixture zip built in the test): install writes the listed files only; traversal path rejected; sha mismatch aborts with nothing written; update keeps a changed vise.ini and replaces an unchanged one; foreign xinput1_4.dll → .vise-bak and restored on removal; on/off switch rename; release-update keep-list includes recorded bundle files.
