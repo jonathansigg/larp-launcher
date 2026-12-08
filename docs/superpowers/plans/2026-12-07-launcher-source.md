@@ -415,9 +415,11 @@ This replaces the v2 design's "no built-in download catalog" for these two mods 
    - an install recipe
 2. **Install recipes.** They are data-driven, not scripts. The launcher never runs a mod's .cmd, .ps1 or .exe.
    - **worldsmith:** release asset `worldsmith.dll` → `<install>\mods\worldsmith.dll`. Verify it against the API's `digest` sha256. The mod keeps its settings in `%LOCALAPPDATA%\worldsmith`, which the launcher never touches.
-   - **mfg-unlocker:** release asset `MFGUnlocker-v*.zip`. Verify the zip against its `digest`, and against `SHA256SUMS.txt` when present. Extract only `MFGUnlocker.dll`, and any config, language or data files that sit beside it in the zip, into `<install>\mods\`. Check the zip layout once during development (download into a temp dir and list it), then write it down in a code comment.
-     - MFG Unlocker's docs describe loading through a proxy name beside the game exe. Under larp it is loaded from `mods\`. Mark it **experimental** in the UI ("Experimentell unter larp"), because its docs do not list larp.
-     - Never rename it to `version.dll` or `winmm.dll`, and never copy it next to `larp.exe` or into the game folder.
+   - **mfg-unlocker:** the release asset `MFGUnlocker-v*.zip`. Verify the zip against its `digest`, and also against `SHA256SUMS.txt` when that file is present. Find `MFGUnlocker.dll` at any depth in the zip and write it as **`<install>\mods\winmm.dll`**. Copy nothing else. This follows the community practice set by AmericasLauncher (GPL-3.0, `MainWindow.MfgUnlocker.cs`), where the zip's DLL becomes `winmm.dll` in the runner's mods folder.
+     - If a `winmm.dll` is already in `mods\` and was not recorded as ours, refuse with a translated message. Never overwrite a foreign file.
+     - The docs of MFG Unlocker do not list larp, so mark it **experimental** in the UI ("Experimentell unter larp").
+     - Never copy it next to `larp.exe` or into the game folder.
+   - **Older versions:** each mod also offers "Ältere Version …", a select of up to 30 releases that have the matching asset, so a user can step back. This idea also comes from AmericasLauncher's "Install old".
    - Downloads reuse the release download code: github.com only, host allow-list, size and sha256 checks. Zip extraction is zip-slip safe.
 3. **State.** Per install key, in launcher.json: the installed mod id, the release tag and the list of files written, with their sha256.
    - **Delete** removes exactly those files, and only if their sha256 still matches. A changed file is kept and reported.
