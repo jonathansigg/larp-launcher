@@ -259,6 +259,33 @@ pub fn save_with(lang: &str, install: &Path, changes: &[Change], added: &[Settin
     Ok(())
 }
 
+/// Menu store keys the launcher sets without offering a field for them, with their values
+/// (larp-hle `settings/extra.rs` `STARTS`): `mfg_unlocker` is F10's "MFG Unlocker" start option
+/// (`off`/`on`, `LARP_MFG_UNLOCKER`), turned on by the Mods card's MFG Unlocker install.
+const MENU_FLAGS: &[(&str, &[&str])] = &[("mfg_unlocker", &["off", "on"])];
+
+/// Sets the menu_style.ini key `key` (one of `MENU_FLAGS`) to `value` with the same
+/// line-preserving write as `save_with` (and F10): the other lines stay, a missing file is
+/// created. Ok(true) when the file changed, Ok(false) when it already held that value.
+pub fn set_menu_flag(lang: &str, install: &Path, key: &str, value: &str) -> Result<bool, String> {
+    let known = MENU_FLAGS.iter().any(|(k, values)| *k == key && values.contains(&value));
+    if !known {
+        return Err(trf(lang, "err.unknown_option", &[("key", key)]));
+    }
+    let path = stores::store_path(install, Store::Menu);
+    let file = Store::Menu.file_name();
+    let text = read_or_empty(&path).map_err(|e| file_err(lang, "err.read_file", file, e))?;
+    let new = ini::set_values(&text, &[(String::new(), key.to_string(), value.to_string())]);
+    if new == text {
+        return Ok(false);
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| file_err(lang, "err.write_file", file, e))?;
+    }
+    std::fs::write(&path, new).map_err(|e| file_err(lang, "err.write_file", file, e))?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -433,6 +460,26 @@ mod tests {
         fs::remove_dir_all(d.join("data")).unwrap();
         save("de", &d, &[menu("display_mode", "borderless")]).unwrap();
         assert_eq!(fs::read_to_string(store_path(&d, Store::Menu)).unwrap(), "display_mode = borderless\n");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn menu_flag_mfg_unlocker() {
+        let d = temp_larp("menuflag");
+        let p = store_path(&d, Store::Menu);
+        // a missing file (and data folder) is created with just the key
+        fs::remove_dir_all(d.join("data")).unwrap();
+        assert!(set_menu_flag("de", &d, "mfg_unlocker", "on").unwrap());
+        assert_eq!(fs::read_to_string(&p).unwrap(), "mfg_unlocker = on\n");
+        // the other lines stay; set again: nothing changes
+        fs::write(&p, "console = series-s\r\nmfg_unlocker = off\r\nstyle = classic\r\n").unwrap();
+        assert!(set_menu_flag("de", &d, "mfg_unlocker", "on").unwrap());
+        assert_eq!(fs::read_to_string(&p).unwrap(), "console = series-s\r\nmfg_unlocker = on\r\nstyle = classic\r\n");
+        assert!(!set_menu_flag("de", &d, "mfg_unlocker", "on").unwrap());
+        // only known keys and values
+        assert!(set_menu_flag("de", &d, "console", "series-x").is_err());
+        assert!(set_menu_flag("de", &d, "mfg_unlocker", "yes").is_err());
+        assert!(set_menu_flag("de", &d, "mfg_unlocker", "on\nconsole = series-x").is_err());
         let _ = fs::remove_dir_all(&d);
     }
 

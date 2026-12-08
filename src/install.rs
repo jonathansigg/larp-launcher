@@ -38,7 +38,7 @@ const PROTECTED_FILES: [&str; 8] = [
 ];
 
 /// User-data folders: a FULL zip may add a file there that does not exist yet, nothing else.
-const DATA_DIRS: [&str; 4] = ["data", "cache", "mods", "logs"];
+const DATA_DIRS: [&str; 5] = ["data", "cache", "mods", "mfg", "logs"];
 
 /// Hosts a download may be redirected to. The first URL must be on `github.com`.
 const REDIRECT_HOSTS: [&str; 3] = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
@@ -179,7 +179,7 @@ pub fn is_protected(rel: &Path, from_full: bool, exists: bool, own_exe_name: &st
 /// folder and names the same file on every Windows file system: no `..`, no absolute path, no
 /// drive letter or stream (`:`), no backslash, no empty part, no part ending in a dot or space,
 /// no device name and no 8.3 alias (`NAME~1`), which could all point at a protected file.
-fn safe_rel(rel: &str) -> bool {
+pub(crate) fn safe_rel(rel: &str) -> bool {
     if rel.is_empty() || rel.starts_with('/') {
         return false;
     }

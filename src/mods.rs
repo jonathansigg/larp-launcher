@@ -1,5 +1,9 @@
-//! The Mods card: a fixed catalog of two mods the user may install into `<install>\mods\`,
-//! which larp loads at start (`.dll` and `.asi`; `LARP_NO_MODS=1` skips them).
+//! The Mods card: a fixed catalog of two mods the user may install into the larp folder.
+//! larp loads them at start (larp `apps/larp/src/mods.rs`):
+//! - `<install>\mods\`: every `.dll` and `.asi` there (`LARP_NO_MODS=1` skips them);
+//! - `<install>\mfg\winmm.dll`: the external MFG Unlocker DLL, loaded only while MFG Unlocker is
+//!   asked for (`LARP_MFG_UNLOCKER=1` or menu_style.ini `mfg_unlocker = on`, F10's "MFG
+//!   Unlocker" start option); `LARP_NO_MODS` does not touch it.
 //!
 //! Each mod has a data-driven install recipe: the launcher downloads a release asset from
 //! GitHub (`install::download`: github.com only, size and sha256), takes one DLL from it and
@@ -21,6 +25,10 @@ use std::path::{Path, PathBuf};
 /// The folder larp loads mods from, inside the larp folder.
 pub const MODS_DIR: &str = "mods";
 
+/// The folder larp looks for an external MFG Unlocker DLL in, inside the larp folder (larp
+/// `apps/larp/src/mods.rs` `mfg_candidates`: `<larp-root>\mfg\winmm.dll`).
+pub const MFG_DIR: &str = "mfg";
+
 /// At most this many releases are offered under "Older version …".
 pub const MAX_RELEASES: usize = 30;
 
@@ -31,11 +39,12 @@ const MAX_DLL_BYTES: u64 = 128 * 1024 * 1024;
 /// How a mod is installed from one of its releases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Recipe {
-    /// The release asset named `asset` is the DLL; it is written as `mods\<target>`.
+    /// The release asset named `asset` is the DLL; it is written as `<dir>\<target>`.
     Dll { asset: &'static str, target: &'static str },
-    /// The release asset `<asset_prefix>*.zip` holds the DLL `dll` (at any folder depth); only
-    /// that file is taken, written as `mods\<target>`. The asset `sums` (a `SHA256SUMS.txt`), when
-    /// the release has it, must list the zip with the same sha256 (and the DLL, if it lists it).
+    /// The release asset `<asset_prefix><digits and dots>.zip` (exactly one per release) holds
+    /// the DLL `dll` (at any folder depth); only that file is taken, written as
+    /// `<dir>\<target>`. The asset `sums` (a `SHA256SUMS.txt`), when the release has it, must
+    /// list the zip with the same sha256 (and the DLL, if it lists it).
     ZipDll { asset_prefix: &'static str, dll: &'static str, target: &'static str, sums: &'static str },
 }
 
@@ -58,15 +67,30 @@ pub struct ModEntry {
     /// (winmm.dll, a name other mods use too) a file that is not recorded as ours is never
     /// touched.
     pub own_name: bool,
+    /// The folder of the larp folder the target goes into (`MODS_DIR` or `MFG_DIR`).
+    pub dir: &'static str,
+    /// After the install, menu_style.ini gets this key set to `on` (larp only loads the
+    /// external MFG Unlocker DLL while its start option is on).
+    pub menu_key: Option<&'static str>,
     pub recipe: Recipe,
 }
 
 impl ModEntry {
-    /// The file name the mod gets in `mods\`.
+    /// The file name the mod gets in its folder (`dir`).
     pub fn target(&self) -> &'static str {
         match self.recipe {
             Recipe::Dll { target, .. } | Recipe::ZipDll { target, .. } => target,
         }
+    }
+
+    /// `name` in the mod's folder as the user reads it: `mods\worldsmith.dll`.
+    pub fn shown(&self, name: &str) -> String {
+        format!("{}\\{name}", self.dir)
+    }
+
+    /// The target as the user reads it: `mfg\winmm.dll`.
+    pub fn shown_target(&self) -> String {
+        self.shown(self.target())
     }
 
     /// The repo's page, `https://github.com/<owner>/<name>`.
@@ -91,7 +115,11 @@ pub static CATALOG: &[ModEntry] = &[
         nvidia_only: false,
         experimental: false,
         own_name: true,
-        // its settings live in %LOCALAPPDATA%\worldsmith, which the launcher never touches
+        // larp's mods.rs loads every .dll/.asi in <larp-root>\mods, <exe-dir>\mods and
+        // %LOCALAPPDATA%\larp\mods; the launcher uses the first. Its settings live in
+        // %LOCALAPPDATA%\worldsmith, which the launcher never touches.
+        dir: MODS_DIR,
+        menu_key: None,
         recipe: Recipe::Dll { asset: "worldsmith.dll", target: "worldsmith.dll" },
     },
     ModEntry {
@@ -103,8 +131,11 @@ pub static CATALOG: &[ModEntry] = &[
         nvidia_only: true,
         experimental: true,
         own_name: false,
-        // the zip's DLL as winmm.dll in the mods folder, as AmericasLauncher does it; never
-        // beside larp.exe or into the game folder
+        // the zip's DLL as <larp-root>\mfg\winmm.dll, one of the places larp's mods.rs
+        // (`mfg_candidates`) loads it from while MFG Unlocker is on; never into mods\ (larp
+        // would load it there on every start), beside larp.exe or into the game folder
+        dir: MFG_DIR,
+        menu_key: Some("mfg_unlocker"),
         recipe: Recipe::ZipDll {
             asset_prefix: "MFGUnlocker-v",
             dll: "MFGUnlocker.dll",
@@ -156,14 +187,10 @@ struct RawRelease {
     assets: Vec<RawAsset>,
 }
 
-/// A plain file name, safe as a download name: no folder, no device-like or odd characters.
+/// A plain file name, safe as a download name and as a recorded name: one part by the rules of
+/// `install::safe_rel` (no folder, no device name, no 8.3 alias, no odd characters).
 fn plain_name(name: &str) -> bool {
-    !name.is_empty()
-        && name != "."
-        && name != ".."
-        && !name.ends_with('.')
-        && !name.ends_with(' ')
-        && !name.chars().any(|c| c.is_control() || "/\\:*?\"<>|".contains(c))
+    !name.contains('/') && crate::install::safe_rel(name)
 }
 
 fn to_asset(a: &RawAsset) -> Asset {
@@ -179,23 +206,33 @@ fn to_asset(a: &RawAsset) -> Asset {
 fn recipe_asset(recipe: Recipe, name: &str) -> bool {
     match recipe {
         Recipe::Dll { asset, .. } => name.eq_ignore_ascii_case(asset),
+        // exactly `^<prefix>[0-9.]+\.zip$` (case-insensitive), so a variant build such as
+        // `MFGUnlocker-v1.8.0-debug.zip` is never taken
         Recipe::ZipDll { asset_prefix, .. } => {
             let lower = name.to_ascii_lowercase();
-            lower.starts_with(&asset_prefix.to_ascii_lowercase()) && lower.ends_with(".zip")
+            lower
+                .strip_prefix(&asset_prefix.to_ascii_lowercase())
+                .and_then(|rest| rest.strip_suffix(".zip"))
+                .is_some_and(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.'))
         }
     }
 }
 
 /// The releases of `entry` from the API's list `json`, newest first (by publication), at most
-/// `MAX_RELEASES`: not drafts, not pre-releases, and only those with the recipe's asset (under a
-/// plain file name). Broken JSON gives an empty list.
+/// `MAX_RELEASES`: not drafts, not pre-releases, and only those with exactly one recipe asset
+/// (under a plain file name) that has a sha256 (`digest`), as Install requires one; a release
+/// with two matching assets is left out rather than guessed. Broken JSON gives an empty list.
 pub fn parse_releases(entry: &ModEntry, json: &str) -> Vec<ModRelease> {
     let raw: Vec<RawRelease> = serde_json::from_str(json.trim_start_matches('\u{feff}')).unwrap_or_default();
     let mut out: Vec<ModRelease> = raw
         .iter()
         .filter(|r| !r.draft && !r.prerelease)
         .filter_map(|r| {
-            let asset = r.assets.iter().find(|a| plain_name(&a.name) && recipe_asset(entry.recipe, &a.name))?;
+            let hits: Vec<&RawAsset> = r.assets.iter().filter(|a| recipe_asset(entry.recipe, &a.name)).collect();
+            let [asset] = hits.as_slice() else { return None };
+            if !plain_name(&asset.name) || sha256_of_digest(asset.digest.as_deref()).is_none() {
+                return None;
+            }
             let sums = match entry.recipe {
                 Recipe::ZipDll { sums, .. } => r.assets.iter().find(|a| a.name.eq_ignore_ascii_case(sums)).map(to_asset),
                 Recipe::Dll { .. } => None,
@@ -293,10 +330,10 @@ pub fn dll_from_zip(lang: &str, zip_path: &Path, dll: &str) -> Result<Vec<u8>, S
 
 // ---------------------------------------------------------------- state on disk
 
-/// One file the launcher wrote into `mods\`.
+/// One file the launcher wrote into a mod's folder (`ModEntry::dir`).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct ModFile {
-    /// The file name in `mods\` (no folder).
+    /// The file name in the mod's folder (no folder).
     pub name: String,
     /// Lowercase hex.
     pub sha256: String,
@@ -317,12 +354,13 @@ pub struct ModState {
     pub tag: Option<String>,
     /// Installed by hand (own_name only): the version is unknown.
     pub manual: bool,
-    /// Recorded files that were changed since (they stay on Delete).
+    /// Recorded files that were changed since (they stay on Delete; Install may repair them).
     pub changed: Vec<String>,
 }
 
-fn mods_dir(install: &Path) -> PathBuf {
-    install.join(MODS_DIR)
+/// The mod's folder in the larp folder `install`.
+fn entry_dir(install: &Path, entry: &ModEntry) -> PathBuf {
+    install.join(entry.dir)
 }
 
 /// A file that `symlink_metadata` says is a plain file (not a link, not a folder).
@@ -332,35 +370,54 @@ fn is_plain_file(p: &Path) -> bool {
 
 /// The recorded files that name a plain file name (a hand-edited launcher.json cannot point
 /// anywhere else) and exist.
-fn present_files<'a>(install: &Path, rec: &'a ModRecord) -> Vec<&'a ModFile> {
-    rec.files.iter().filter(|f| plain_name(&f.name) && is_plain_file(&mods_dir(install).join(&f.name))).collect()
+fn present_files<'a>(install: &Path, entry: &ModEntry, rec: &'a ModRecord) -> Vec<&'a ModFile> {
+    let dir = entry_dir(install, entry);
+    rec.files.iter().filter(|f| plain_name(&f.name) && is_plain_file(&dir.join(&f.name))).collect()
 }
 
 /// The state of `entry` in the larp folder `install`, from its record: installed when every
 /// recorded file exists. Without one (or with its files gone) a file under an `own_name` target
 /// is a manual install.
 pub fn mod_state(install: &Path, entry: &ModEntry, rec: Option<&ModRecord>) -> ModState {
+    let dir = entry_dir(install, entry);
     if let Some(r) = rec {
-        let present = present_files(install, r);
+        let present = present_files(install, entry, r);
         if !r.files.is_empty() && present.len() == r.files.len() {
             let changed = present
                 .iter()
-                .filter(|f| sha256_file(&mods_dir(install).join(&f.name)).ok().as_deref() != Some(f.sha256.as_str()))
+                .filter(|f| sha256_file(&dir.join(&f.name)).ok().as_deref() != Some(f.sha256.as_str()))
                 .map(|f| f.name.clone())
                 .collect();
             return ModState { installed: true, tag: Some(r.tag.clone()), manual: false, changed };
         }
     }
-    if entry.own_name && is_plain_file(&mods_dir(install).join(entry.target())) {
+    if entry.own_name && is_plain_file(&dir.join(entry.target())) {
         return ModState { installed: true, tag: None, manual: true, changed: Vec::new() };
     }
     ModState::default()
 }
 
+/// Whether `c` is a control or format character (Unicode `Cc`, `Cf`): bidi overrides and
+/// invisible marks could make a file name read as another one.
+fn hidden_char(c: char) -> bool {
+    c.is_control()
+        || matches!(c as u32,
+            0xAD | 0x600..=0x605 | 0x61C | 0x6DD | 0x70F | 0x890..=0x891 | 0x8E2 | 0x180E
+            | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x2064 | 0x2066..=0x206F | 0xFEFF
+            | 0xFFF9..=0xFFFB | 0x110BD | 0x110CD | 0x13430..=0x1343F | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A | 0xE0001 | 0xE0020..=0xE007F)
+}
+
+/// A file name as the card shows it: control and format characters become `�`.
+pub fn display_name(name: &str) -> String {
+    name.chars().map(|c| if hidden_char(c) { '\u{FFFD}' } else { c }).collect()
+}
+
 /// The `.dll` and `.asi` files in `mods\` that no catalog mod accounts for (`managed`: the file
-/// names the states cover), sorted. Not managed, only listed.
+/// names in `mods\` the states cover), sorted, as shown (`display_name`). Not managed, only
+/// listed.
 pub fn other_mod_files(install: &Path, managed: &[String]) -> Vec<String> {
-    let Ok(entries) = fs::read_dir(mods_dir(install)) else { return Vec::new() };
+    let Ok(entries) = fs::read_dir(install.join(MODS_DIR)) else { return Vec::new() };
     let mut out: Vec<String> = entries
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
@@ -369,14 +426,18 @@ pub fn other_mod_files(install: &Path, managed: &[String]) -> Vec<String> {
             let lower = n.to_ascii_lowercase();
             (lower.ends_with(".dll") || lower.ends_with(".asi")) && !managed.iter().any(|m| m.eq_ignore_ascii_case(n))
         })
+        .map(|n| display_name(&n))
         .collect();
     out.sort_by_key(|n| n.to_ascii_lowercase());
     out
 }
 
 /// The file names in `mods\` a state accounts for: the recorded files, or the target of a
-/// manual install.
+/// manual install. Empty for a mod in another folder (`mfg\`).
 pub fn managed_names(entry: &ModEntry, state: &ModState, rec: Option<&ModRecord>) -> Vec<String> {
+    if entry.dir != MODS_DIR {
+        return Vec::new();
+    }
     match (state.installed, state.manual, rec) {
         (true, false, Some(r)) => r.files.iter().map(|f| f.name.clone()).collect(),
         (true, true, _) => vec![entry.target().to_string()],
@@ -384,14 +445,24 @@ pub fn managed_names(entry: &ModEntry, state: &ModState, rec: Option<&ModRecord>
     }
 }
 
-/// `mods\` as a plain folder, created when missing. Err when it is a link (junction or
-/// symlink) or a file: the launcher writes only into a real folder of the larp folder.
-fn ensure_mods_dir(lang: &str, install: &Path) -> Result<PathBuf, String> {
-    let dir = mods_dir(install);
+/// The mod's folder when it is a plain folder or missing (Ok(None)). Err `err.mod_dir` when it
+/// is a link (junction or symlink) or a file: the launcher writes and deletes only inside a
+/// real folder of the larp folder.
+fn real_dir(lang: &str, install: &Path, entry: &ModEntry) -> Result<Option<PathBuf>, String> {
+    let dir = entry_dir(install, entry);
     match fs::symlink_metadata(&dir) {
-        Ok(m) if m.file_type().is_dir() => Ok(dir),
+        Ok(m) if m.file_type().is_dir() => Ok(Some(dir)),
         Ok(_) => Err(trf(lang, "err.mod_dir", &[("p", &dir.display().to_string())])),
-        Err(_) => {
+        Err(_) => Ok(None),
+    }
+}
+
+/// The mod's folder as a plain folder, created when missing (see `real_dir`).
+fn ensure_dir(lang: &str, install: &Path, entry: &ModEntry) -> Result<PathBuf, String> {
+    match real_dir(lang, install, entry)? {
+        Some(dir) => Ok(dir),
+        None => {
+            let dir = entry_dir(install, entry);
             fs::create_dir(&dir).map_err(|e| write_err(lang, &dir, &e))?;
             Ok(dir)
         }
@@ -403,11 +474,12 @@ fn write_err(lang: &str, p: &Path, e: &dyn std::fmt::Display) -> String {
 }
 
 /// Whether the launcher may write `entry`'s target now: Err `err.mod_foreign_file` when a file
-/// is there that is neither recorded as ours (unchanged) nor, for an `own_name` target, the
-/// mod's own name. A folder or link under that name is always refused.
-pub fn target_check(lang: &str, install: &Path, entry: &ModEntry, rec: Option<&ModRecord>) -> Result<(), String> {
-    let target = mods_dir(install).join(entry.target());
-    let foreign = || trf(lang, "err.mod_foreign_file", &[("file", &format!("{MODS_DIR}\\{}", entry.target()))]);
+/// is there that is neither recorded as ours (unchanged, or changed when `repair`: the user
+/// asked to reinstall over it after a confirmation naming the file) nor, for an `own_name`
+/// target, the mod's own name. A folder or link under that name is always refused.
+pub fn target_check(lang: &str, install: &Path, entry: &ModEntry, rec: Option<&ModRecord>, repair: bool) -> Result<(), String> {
+    let target = entry_dir(install, entry).join(entry.target());
+    let foreign = || trf(lang, "err.mod_foreign_file", &[("file", &entry.shown_target())]);
     let Ok(meta) = fs::symlink_metadata(&target) else { return Ok(()) };
     if !meta.file_type().is_file() {
         return Err(foreign());
@@ -417,7 +489,7 @@ pub fn target_check(lang: &str, install: &Path, entry: &ModEntry, rec: Option<&M
     }
     let ours = rec
         .and_then(|r| r.files.iter().find(|f| f.name.eq_ignore_ascii_case(entry.target())))
-        .is_some_and(|f| sha256_file(&target).ok().as_deref() == Some(f.sha256.as_str()));
+        .is_some_and(|f| repair || sha256_file(&target).ok().as_deref() == Some(f.sha256.as_str()));
     if ours {
         Ok(())
     } else {
@@ -436,18 +508,31 @@ pub struct Downloaded<'a> {
     pub sums: Option<&'a str>,
 }
 
-/// Installs a downloaded release of `entry` (`dl`) into `install\mods\` and returns the record
-/// to store. For a zip: the zip must be listed in `sums` with its sha256 (when `sums` is given),
-/// only the recipe's DLL is taken, and it must match `sums` too when listed there. The target is
-/// written atomically (`<target>.tmp`, then a rename) after `target_check`. `on_line` gets the
-/// steps for the job log.
+/// The install record around an install: the record before it, whether a changed file of it may
+/// be replaced (`target_check`'s `repair`), and how a record is stored (Some) or forgotten
+/// (None) in launcher.json.
+pub struct Recording<'a> {
+    pub old: Option<&'a ModRecord>,
+    pub repair: bool,
+    pub save: &'a dyn Fn(Option<&ModRecord>) -> Result<(), String>,
+}
+
+/// Installs a downloaded release of `entry` (`dl`) into its folder and returns the record it
+/// stored. For a zip: the zip must be listed in `sums` with its sha256 (when `sums` is given),
+/// only the recipe's DLL is taken, and it must match `sums` too when listed there.
+///
+/// No file is left unrecorded: after `target_check` the bytes are written and flushed to
+/// `<target>.new`, then the new record is saved, then `.new` is renamed over the target. A
+/// failed save removes `.new` (the target is untouched); a failed rename removes it and saves
+/// the old record again. Either way the error is returned. `on_line` gets the steps for the
+/// job log.
 pub fn install_downloaded(
     lang: &str,
     install: &Path,
     entry: &ModEntry,
-    rec: Option<&ModRecord>,
     tag: &str,
     dl: &Downloaded,
+    recording: &Recording,
     on_line: &dyn Fn(&str),
 ) -> Result<ModRecord, String> {
     let Downloaded { path: downloaded, asset_name, sums } = *dl;
@@ -462,7 +547,7 @@ pub fn install_downloaded(
                 }
                 on_line(&trf(lang, "msg.mod_sums_ok", &[("name", asset_name)]));
             }
-            on_line(&trf(lang, "msg.mod_extract", &[("dll", dll), ("file", entry.target())]));
+            on_line(&trf(lang, "msg.mod_extract", &[("dll", dll), ("file", &entry.shown_target())]));
             let bytes = dll_from_zip(lang, downloaded, dll)?;
             if let Some(want) = listed.as_ref().and_then(|l| l.get(&dll.to_ascii_lowercase())) {
                 if &sha256_hex(&bytes) != want {
@@ -473,15 +558,26 @@ pub fn install_downloaded(
             bytes
         }
     };
-    let dir = ensure_mods_dir(lang, install)?;
-    target_check(lang, install, entry, rec)?;
+    let dir = ensure_dir(lang, install, entry)?;
+    target_check(lang, install, entry, recording.old, recording.repair)?;
     let target = dir.join(entry.target());
-    on_line(&trf(lang, "msg.mod_write", &[("file", &format!("{MODS_DIR}\\{}", entry.target()))]));
-    crate::durable::write_atomic(&target, &bytes).map_err(|e| write_err(lang, &target, &e))?;
-    Ok(ModRecord {
+    let staged = dir.join(format!("{}.new", entry.target()));
+    on_line(&trf(lang, "msg.mod_write", &[("file", &entry.shown_target())]));
+    crate::durable::write_atomic(&staged, &bytes).map_err(|e| write_err(lang, &staged, &e))?;
+    let rec = ModRecord {
         tag: tag.to_string(),
         files: vec![ModFile { name: entry.target().to_string(), sha256: sha256_hex(&bytes) }],
-    })
+    };
+    if let Err(e) = (recording.save)(Some(&rec)) {
+        let _ = fs::remove_file(&staged);
+        return Err(e);
+    }
+    if let Err(e) = fs::rename(&staged, &target) {
+        let _ = fs::remove_file(&staged);
+        let _ = (recording.save)(recording.old);
+        return Err(write_err(lang, &target, &e));
+    }
+    Ok(rec)
 }
 
 /// What a Delete did.
@@ -492,21 +588,22 @@ pub struct Deleted {
     pub kept: Vec<String>,
 }
 
-/// Deletes `entry` from `install\mods\`: with a record, exactly the recorded files whose sha256
-/// still matches (a changed file is kept and reported, a missing one is skipped); without one
+/// Deletes `entry` from its folder: with a record, exactly the recorded files whose sha256
+/// still matches (a changed one is kept and reported, a missing one is skipped); without one
 /// (or with none of its files left), the manual install of an `own_name` target. Err
-/// `err.mod_not_installed` when there is nothing of this mod.
+/// `err.mod_not_installed` when there is nothing of this mod, `err.mod_dir` when its folder is a
+/// link or a file.
 pub fn delete(lang: &str, install: &Path, entry: &ModEntry, rec: Option<&ModRecord>, on_line: &dyn Fn(&str)) -> Result<Deleted, String> {
-    let dir = mods_dir(install);
+    let not_installed = || trf(lang, "err.mod_not_installed", &[("name", entry.name)]);
+    let Some(dir) = real_dir(lang, install, entry)? else { return Err(not_installed()) };
     let mut out = Deleted::default();
-    let present = rec.map(|r| present_files(install, r)).unwrap_or_default();
+    let present = rec.map(|r| present_files(install, entry, r)).unwrap_or_default();
     if !present.is_empty() {
         for f in present {
             let p = dir.join(&f.name);
-            let shown = format!("{MODS_DIR}\\{}", f.name);
             if sha256_file(&p).ok().as_deref() == Some(f.sha256.as_str()) {
                 fs::remove_file(&p).map_err(|e| write_err(lang, &p, &e))?;
-                on_line(&trf(lang, "msg.mod_removed", &[("file", &shown)]));
+                on_line(&trf(lang, "msg.mod_removed", &[("file", &entry.shown(&f.name))]));
                 out.removed.push(f.name.clone());
             } else {
                 out.kept.push(f.name.clone());
@@ -517,11 +614,11 @@ pub fn delete(lang: &str, install: &Path, entry: &ModEntry, rec: Option<&ModReco
     let target = dir.join(entry.target());
     if entry.own_name && is_plain_file(&target) {
         fs::remove_file(&target).map_err(|e| write_err(lang, &target, &e))?;
-        on_line(&trf(lang, "msg.mod_removed", &[("file", &format!("{MODS_DIR}\\{}", entry.target()))]));
+        on_line(&trf(lang, "msg.mod_removed", &[("file", &entry.shown_target())]));
         out.removed.push(entry.target().to_string());
         return Ok(out);
     }
-    Err(trf(lang, "err.mod_not_installed", &[("name", entry.name)]))
+    Err(not_installed())
 }
 
 /// `err.mod_no_checksum` unless the asset has a sha256: a mod is native code, so it is never

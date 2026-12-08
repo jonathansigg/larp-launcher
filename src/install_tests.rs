@@ -241,7 +241,7 @@ fn protected_paths_rules() {
         assert!(p(s, true, false), "{s} full/missing");
         assert!(p(s, false, true), "{s} update/exists");
     }
-    for s in ["data/x.ini", "cache/a/b", "mods/m.pak", "logs/l.txt", "Data\\X.ini"] {
+    for s in ["data/x.ini", "cache/a/b", "mods/m.pak", "mfg/winmm.dll", "logs/l.txt", "Data\\X.ini"] {
         assert!(p(s, true, true), "{s}");
         assert!(p(s, false, false), "{s}");
         assert!(p(s, false, true), "{s}");

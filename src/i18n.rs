@@ -1058,11 +1058,11 @@ static TEXTS: &[Row] = &[
         "{file} não pertence a este mod (outro mod ou substituído à mão) – não é sobrescrito. Remova ou renomeie o arquivo você mesmo se não precisar dele.",
     ]),
     ("err.mod_dir", [
-        "Der mods-Ordner ist kein normaler Ordner (Verknüpfung oder Datei): {p}",
-        "The mods folder is not a plain folder (a link or a file): {p}",
-        "La carpeta mods no es una carpeta normal (un enlace o un archivo): {p}",
-        "Le dossier mods n’est pas un dossier normal (un lien ou un fichier) : {p}",
-        "A pasta mods não é uma pasta comum (um link ou um arquivo): {p}",
+        "Der Mod-Ordner ist kein normaler Ordner (Verknüpfung oder Datei): {p}",
+        "The mod folder is not a plain folder (a link or a file): {p}",
+        "La carpeta del mod no es una carpeta normal (un enlace o un archivo): {p}",
+        "Le dossier du mod n’est pas un dossier normal (un lien ou un fichier) : {p}",
+        "A pasta do mod não é uma pasta comum (um link ou um arquivo): {p}",
     ]),
     ("err.mod_not_installed", [
         "{name} ist nicht installiert",
@@ -1126,6 +1126,34 @@ static TEXTS: &[Row] = &[
         "{name} eliminado",
         "{name} supprimé",
         "{name} excluído",
+    ]),
+    ("msg.mod_option_on", [
+        "menu_style.ini: {key} = on gesetzt (F10 → Start → MFG Unlocker), damit larp den Mod lädt",
+        "menu_style.ini: set {key} = on (F10 → Start → MFG Unlocker), so that larp loads the mod",
+        "menu_style.ini: {key} = on activado (F10 → Start → MFG Unlocker), para que larp cargue el mod",
+        "menu_style.ini : {key} = on défini (F10 → Start → MFG Unlocker), pour que larp charge le mod",
+        "menu_style.ini: {key} = on definido (F10 → Start → MFG Unlocker), para que o larp carregue o mod",
+    ]),
+    ("msg.mod_option_was_on", [
+        "menu_style.ini: {key} ist schon on (F10 → Start → MFG Unlocker)",
+        "menu_style.ini: {key} is already on (F10 → Start → MFG Unlocker)",
+        "menu_style.ini: {key} ya está en on (F10 → Start → MFG Unlocker)",
+        "menu_style.ini : {key} est déjà sur on (F10 → Start → MFG Unlocker)",
+        "menu_style.ini: {key} já está em on (F10 → Start → MFG Unlocker)",
+    ]),
+    ("msg.mod_option_not_set", [
+        "larp läuft: menu_style.ini {key} wurde nicht gesetzt. Schalte in larp F10 → Start → MFG Unlocker ein, sonst lädt larp den Mod nicht.",
+        "larp is running: menu_style.ini {key} was not set. Turn on F10 → Start → MFG Unlocker in larp, or larp does not load the mod.",
+        "larp se está ejecutando: no se cambió {key} en menu_style.ini. Activa F10 → Start → MFG Unlocker en larp; si no, larp no carga el mod.",
+        "larp est en cours d’exécution : {key} n’a pas été défini dans menu_style.ini. Activez F10 → Start → MFG Unlocker dans larp, sinon larp ne charge pas le mod.",
+        "O larp está em execução: {key} não foi definido no menu_style.ini. Ative F10 → Start → MFG Unlocker no larp; senão o larp não carrega o mod.",
+    ]),
+    ("msg.mod_mfg_deleted_hint", [
+        "Die Option F10 → Start → MFG Unlocker bleibt, wie sie ist. Auf RTX 40/50 arbeitet larps eingebauter Unlocker weiter; auf RTX 20/30 nutzt Frame Generation wieder larps eigenen Weg.",
+        "The option F10 → Start → MFG Unlocker stays as it is. On RTX 40/50 larp’s built-in unlocker keeps working; on RTX 20/30 frame generation falls back to larp’s own path.",
+        "La opción F10 → Start → MFG Unlocker se queda como está. En RTX 40/50 el desbloqueador integrado de larp sigue funcionando; en RTX 20/30 la generación de fotogramas vuelve a la vía propia de larp.",
+        "L’option F10 → Start → MFG Unlocker reste telle quelle. Sur RTX 40/50, le déverrouilleur intégré de larp continue de fonctionner ; sur RTX 20/30, la génération d’images revient à la voie propre de larp.",
+        "A opção F10 → Start → MFG Unlocker fica como está. Nas RTX 40/50 o desbloqueador embutido do larp continua funcionando; nas RTX 20/30 a geração de quadros volta ao caminho próprio do larp.",
     ]),
 ];
 

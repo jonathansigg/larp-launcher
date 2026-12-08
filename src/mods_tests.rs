@@ -42,6 +42,20 @@ fn dl<'a>(path: &'a Path, asset_name: &'a str, sums: Option<&'a str>) -> Downloa
     Downloaded { path, asset_name, sums }
 }
 
+fn no_save(_: Option<&ModRecord>) -> Result<(), String> {
+    Ok(())
+}
+
+/// `install_downloaded` without a repair, with a record store that always works.
+fn inst(lang: &str, install: &Path, entry: &ModEntry, rec: Option<&ModRecord>, tag: &str, d: &Downloaded, on_line: &dyn Fn(&str)) -> Result<ModRecord, String> {
+    install_downloaded(lang, install, entry, tag, d, &Recording { old: rec, repair: false, save: &no_save }, on_line)
+}
+
+/// `target_check` without a repair.
+fn tc(lang: &str, install: &Path, entry: &ModEntry, rec: Option<&ModRecord>) -> Result<(), String> {
+    target_check(lang, install, entry, rec, false)
+}
+
 fn files_in(dir: &Path) -> Vec<String> {
     let mut v: Vec<String> = fs::read_dir(dir).map(|es| es.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
     v.sort();
@@ -69,6 +83,7 @@ fn catalog_is_sane() {
     assert_eq!((w.name, w.repo, w.license), ("WorldSmith Trainer VI", "worldsmithh/WorldSmithTrainerVI", "GPL-3.0"));
     assert_eq!(w.recipe, Recipe::Dll { asset: "worldsmith.dll", target: "worldsmith.dll" });
     assert!(!w.nvidia_only && !w.experimental && w.own_name);
+    assert_eq!((w.dir, w.menu_key, w.shown_target().as_str()), (MODS_DIR, None, "mods\\worldsmith.dll"));
     let m = mfg();
     assert_eq!((m.name, m.repo, m.license), ("MFG Unlocker", "dashdogy/MFG-Unlocker", "MIT"));
     assert_eq!(
@@ -76,6 +91,8 @@ fn catalog_is_sane() {
         Recipe::ZipDll { asset_prefix: "MFGUnlocker-v", dll: "MFGUnlocker.dll", target: "winmm.dll", sums: "SHA256SUMS.txt" }
     );
     assert!(m.nvidia_only && m.experimental && !m.own_name);
+    // larp loads it from <larp-root>\mfg\winmm.dll while menu_style.ini mfg_unlocker is on
+    assert_eq!((m.dir, m.menu_key, m.shown_target().as_str()), (MFG_DIR, Some("mfg_unlocker"), "mfg\\winmm.dll"));
     assert!(find("other").is_none());
 }
 
@@ -109,8 +126,9 @@ fn worldsmith_release_from_the_fixture() {
 fn mfg_release_from_the_fixture() {
     let rs = parse_releases(mfg(), include_str!("../tests/fixtures/releases-mfg-unlocker.json"));
     let tags: Vec<&str> = rs.iter().map(|r| r.tag.as_str()).collect();
-    // the older RTXMFG / Universal zips are other packages: not offered
-    assert_eq!(tags, ["v1.7.3", "v1.7.2", "v1.7.1", "v1.7.0", "v1.6.1", "v1.6.0", "v1.5.0-hotfix.1", "v1.5.0"]);
+    // the older RTXMFG / Universal zips are other packages, and `MFGUnlocker-v1.5.0-hotfix.1.zip`
+    // is not `MFGUnlocker-v<digits and dots>.zip`: not offered
+    assert_eq!(tags, ["v1.7.3", "v1.7.2", "v1.7.1", "v1.7.0", "v1.6.1", "v1.6.0", "v1.5.0"]);
     let newest = &rs[0];
     assert_eq!(newest.asset.name, "MFGUnlocker-v1.7.3.zip");
     assert_eq!(newest.asset.size, 5365303);
@@ -119,7 +137,8 @@ fn mfg_release_from_the_fixture() {
     let sums = newest.sums.as_ref().unwrap();
     assert_eq!((sums.name.as_str(), sums.size), ("SHA256SUMS.txt", 171));
     assert!(sums.sha256.is_some());
-    assert_eq!(rs[6].asset.name, "MFGUnlocker-v1.5.0-hotfix.1.zip");
+    assert_eq!(rs[6].asset.name, "MFGUnlocker-v1.5.0.zip");
+    assert!(rs.iter().all(|r| r.asset.sha256.is_some()));
 }
 
 #[test]
@@ -149,6 +168,84 @@ fn drafts_prereleases_and_broken_json_are_left_out() {
     // an asset under an odd name never matches
     let odd = r#"[{"tag_name":"v1","published_at":"2026-01-01T00:00:00Z","assets":[{"name":"..\\MFGUnlocker-v1.zip","size":1,"browser_download_url":"https://github.com/a","digest":null}]}]"#;
     assert!(parse_releases(mfg(), odd).is_empty());
+}
+
+/// A release JSON with the given (asset name, digest) pairs.
+fn release_with(tag: &str, assets: &[(&str, Option<&str>)]) -> String {
+    let list: Vec<String> = assets
+        .iter()
+        .map(|(name, digest)| {
+            let digest = digest.map_or("null".to_string(), |d| format!("\"sha256:{d}\""));
+            format!(r#"{{"name":"{name}","size":1,"browser_download_url":"https://github.com/x/y/releases/download/{tag}/{name}","digest":{digest}}}"#)
+        })
+        .collect();
+    format!(r#"{{"tag_name":"{tag}","published_at":"2026-01-01T00:00:00Z","assets":[{}]}}"#, list.join(","))
+}
+
+/// The MFG zip is matched exactly (`^MFGUnlocker-v[0-9.]+\.zip$`), and a release with two such
+/// zips is left out rather than guessed.
+#[test]
+fn mfg_zip_name_is_exact_and_unique() {
+    let one = |name: &str| parse_releases(mfg(), &format!("[{}]", release_with("v1", &[(name, Some("ab"))])));
+    for good in ["MFGUnlocker-v1.8.0.zip", "mfgunlocker-v2.zip", "MFGUnlocker-v1.8.0.ZIP"] {
+        assert_eq!(one(good).len(), 1, "{good}");
+    }
+    for bad in [
+        "MFGUnlocker-v1.8.0-debug.zip",
+        "MFGUnlocker-v1.8.0-OptiScaler.zip",
+        "MFGUnlocker-v.zip",
+        "MFGUnlocker-1.8.0.zip",
+        "MFGUnlocker-v1.8.0.zip.exe",
+        "xMFGUnlocker-v1.8.0.zip",
+        "MFGUnlocker-v1 8.zip",
+    ] {
+        assert!(one(bad).is_empty(), "{bad}");
+    }
+    // two exact matches: skipped; one exact match beside a variant: taken
+    let two = release_with("v2", &[("MFGUnlocker-v1.8.0.zip", Some("ab")), ("MFGUnlocker-v1.8.zip", Some("cd"))]);
+    let fine = release_with("v1", &[("MFGUnlocker-v1.7.0.zip", Some("ab")), ("MFGUnlocker-v1.7.0-debug.zip", Some("cd"))]);
+    let rs = parse_releases(mfg(), &format!("[{two},{fine}]"));
+    assert_eq!(rs.iter().map(|r| r.tag.as_str()).collect::<Vec<_>>(), ["v1"]);
+    assert_eq!(rs[0].asset.name, "MFGUnlocker-v1.7.0.zip");
+    // the same for a plain DLL asset: two names that match case-insensitively are not guessed
+    let ws_two = release_with("v3", &[("worldsmith.dll", Some("ab")), ("WorldSmith.dll", Some("cd"))]);
+    assert!(parse_releases(ws(), &format!("[{ws_two}]")).is_empty());
+}
+
+/// Install needs a sha256, so a release whose asset has no digest is not offered at all.
+#[test]
+fn releases_without_a_digest_are_not_offered() {
+    let json = format!(
+        "[{},{},{}]",
+        release_with("v3", &[("worldsmith.dll", None)]),
+        release_with("v2", &[("worldsmith.dll", Some(""))]),
+        release_with("v1", &[("worldsmith.dll", Some("AB12"))]),
+    );
+    let rs = parse_releases(ws(), &json);
+    assert_eq!(rs.iter().map(|r| r.tag.as_str()).collect::<Vec<_>>(), ["v1"]);
+    assert!(rs.iter().all(|r| need_checksum("en", &r.asset).is_ok()));
+    let mfg_json = format!("[{}]", release_with("v1", &[("MFGUnlocker-v1.0.zip", None), ("SHA256SUMS.txt", Some("ab"))]));
+    assert!(parse_releases(mfg(), &mfg_json).is_empty());
+}
+
+/// Recorded and asset names follow `install::safe_rel` for one part: no device names, no 8.3
+/// aliases, no folders.
+#[test]
+fn plain_names_are_safe_single_parts() {
+    for ok in ["worldsmith.dll", "winmm.dll", "MFGUnlocker-v1.7.3.zip", "SHA256SUMS.txt"] {
+        assert!(plain_name(ok), "{ok}");
+    }
+    for bad in ["", ".", "..", "a/b.dll", "..\\x.dll", "C:x.dll", "NUL", "nul.dll", "COM1.dll", "lpt9", "WORLDS~1.DLL", "x.dll.", "x.dll ", "a\u{7}.dll", "a:b"] {
+        assert!(!plain_name(bad), "{bad:?}");
+    }
+}
+
+#[test]
+fn shown_names_hide_control_and_format_characters() {
+    // U+202E (right-to-left override) would show `evil\u{202E}lld.asi` as `evilisa.dll`
+    assert_eq!(display_name("evil\u{202E}lld.asi"), "evil\u{FFFD}lld.asi");
+    assert_eq!(display_name("a\u{200B}b\u{7}.dll"), "a\u{FFFD}b\u{FFFD}.dll");
+    assert_eq!(display_name("Ünïcode-名前.dll"), "Ünïcode-名前.dll");
 }
 
 #[test]
@@ -210,14 +307,28 @@ fn a_zip_slip_entry_refuses_the_whole_zip() {
     let root = tmp("slip");
     let install = larp(&root);
     let z = root.join("MFGUnlocker-v9.zip");
-    for evil in ["../winmm.dll", "/abs/x.dll", "a/../../x.dll", "C:/x.dll"] {
+    for evil in ["../winmm.dll", "/abs/x.dll", "a/../../x.dll", "C:/x.dll", "..\\winmm.dll", "sub\\..\\..\\x.dll"] {
         make_zip(&z, &[("MFGUnlocker.dll", b"DLL"), (evil, b"evil")]);
         let e = dll_from_zip("en", &z, "MFGUnlocker.dll").unwrap_err();
         assert_eq!(e, trf("en", "err.zip_unsafe", &[("name", evil)]), "{evil}");
-        let r = install_downloaded("en", &install, mfg(), None, "v9", &dl(&z, "MFGUnlocker-v9.zip", None), &no_line);
+        let r = inst("en", &install, mfg(), None, "v9", &dl(&z, "MFGUnlocker-v9.zip", None), &no_line);
         assert!(r.is_err(), "{evil}");
-        assert!(!install.join("mods").join("winmm.dll").exists());
+        assert!(!install.join("mfg").join("winmm.dll").exists());
         assert!(!root.join("winmm.dll").exists() && !root.join("x.dll").exists());
+    }
+    // a symlink entry, even one named like the DLL, refuses the whole zip
+    for link in ["MFGUnlocker.dll", "other/link"] {
+        let mut w = zip::ZipWriter::new(fs::File::create(&z).unwrap());
+        let opt = SimpleFileOptions::default();
+        if link != "MFGUnlocker.dll" {
+            w.start_file("MFGUnlocker.dll", opt).unwrap();
+            w.write_all(b"DLL").unwrap();
+        }
+        w.add_symlink(link, "C:/Windows/System32/winmm.dll", opt).unwrap();
+        w.finish().unwrap();
+        assert!(dll_from_zip("en", &z, "MFGUnlocker.dll").is_err(), "{link}");
+        assert!(inst("en", &install, mfg(), None, "v9", &dl(&z, "MFGUnlocker-v9.zip", None), &no_line).is_err());
+        assert!(!install.join("mfg").join("winmm.dll").exists());
     }
     let _ = fs::remove_dir_all(&root);
 }
@@ -231,7 +342,7 @@ fn worldsmith_installs_into_mods_and_is_recorded() {
     let file = root.join("worldsmith.dll");
     fs::write(&file, b"worldsmith v1").unwrap();
     let lines = std::cell::RefCell::new(Vec::new());
-    let rec = install_downloaded("de", &install, ws(), None, "v2026.12.06", &dl(&file, "worldsmith.dll", None), &|l| {
+    let rec = inst("de", &install, ws(), None, "v2026.12.06", &dl(&file, "worldsmith.dll", None), &|l| {
         lines.borrow_mut().push(l.to_string())
     })
     .unwrap();
@@ -250,7 +361,7 @@ fn worldsmith_installs_into_mods_and_is_recorded() {
     assert_eq!(state, ModState { installed: true, tag: Some("v2026.12.06".into()), manual: false, changed: vec![] });
     // an update replaces it
     fs::write(&file, b"worldsmith v2").unwrap();
-    let rec2 = install_downloaded("de", &install, ws(), Some(&rec), "v2026.12.07", &dl(&file, "worldsmith.dll", None), &no_line).unwrap();
+    let rec2 = inst("de", &install, ws(), Some(&rec), "v2026.12.07", &dl(&file, "worldsmith.dll", None), &no_line).unwrap();
     assert_eq!(fs::read(&target).unwrap(), b"worldsmith v2");
     assert_eq!(rec2.tag, "v2026.12.07");
     // forgetting the record
@@ -267,27 +378,28 @@ fn mfg_installs_as_winmm_dll_checked_against_sha256sums() {
     make_zip(&z, &[("MFGUnlocker.dll", b"MFG"), ("docs/readme.md", b"r")]);
     let zip_sha = sha256_file(&z).unwrap();
     let sums = format!("{}  MFGUnlocker-v9.zip\n{}  MFGUnlocker.dll\n", zip_sha.to_uppercase(), sha256_hex(b"MFG").to_uppercase());
-    let rec = install_downloaded("en", &install, mfg(), None, "v9", &dl(&z, "MFGUnlocker-v9.zip", Some(&sums)), &no_line).unwrap();
-    assert_eq!(files_in(&install.join("mods")), ["winmm.dll"], "only the DLL, as winmm.dll");
-    assert_eq!(fs::read(install.join("mods").join("winmm.dll")).unwrap(), b"MFG");
+    let rec = inst("en", &install, mfg(), None, "v9", &dl(&z, "MFGUnlocker-v9.zip", Some(&sums)), &no_line).unwrap();
+    assert_eq!(files_in(&install.join("mfg")), ["winmm.dll"], "only the DLL, as winmm.dll");
+    assert_eq!(fs::read(install.join("mfg").join("winmm.dll")).unwrap(), b"MFG");
+    assert!(!install.join("mods").exists(), "never into mods\\, which larp loads on every start");
     assert_eq!(rec.files, [ModFile { name: "winmm.dll".into(), sha256: sha256_hex(b"MFG") }]);
     assert!(!install.join("bin").join("winmm.dll").exists(), "never beside larp.exe");
     // the zip does not match the list: nothing changes
     let bad = format!("{}  MFGUnlocker-v9.zip\n", "0".repeat(64));
-    fs::remove_file(install.join("mods").join("winmm.dll")).unwrap();
-    let e = install_downloaded("en", &install, mfg(), None, "v9", &dl(&z, "MFGUnlocker-v9.zip", Some(&bad)), &no_line);
+    fs::remove_file(install.join("mfg").join("winmm.dll")).unwrap();
+    let e = inst("en", &install, mfg(), None, "v9", &dl(&z, "MFGUnlocker-v9.zip", Some(&bad)), &no_line);
     assert_eq!(e, Err(trf("en", "err.mod_sums", &[("name", "MFGUnlocker-v9.zip")])));
     // a list without the zip is no proof either
-    let e = install_downloaded("en", &install, mfg(), None, "v9", &dl(&z, "MFGUnlocker-v9.zip", Some("")), &no_line);
+    let e = inst("en", &install, mfg(), None, "v9", &dl(&z, "MFGUnlocker-v9.zip", Some("")), &no_line);
     assert!(e.is_err());
     // the DLL does not match the list
     let bad_dll = format!("{zip_sha}  MFGUnlocker-v9.zip\n{}  MFGUnlocker.dll\n", "1".repeat(64));
-    let e = install_downloaded("en", &install, mfg(), None, "v9", &dl(&z, "MFGUnlocker-v9.zip", Some(&bad_dll)), &no_line);
+    let e = inst("en", &install, mfg(), None, "v9", &dl(&z, "MFGUnlocker-v9.zip", Some(&bad_dll)), &no_line);
     assert_eq!(e, Err(trf("en", "err.mod_sums", &[("name", "MFGUnlocker.dll")])));
-    assert!(!install.join("mods").join("winmm.dll").exists());
+    assert!(!install.join("mfg").join("winmm.dll").exists());
     // without a list (an older release): the zip's digest was checked by the download
-    install_downloaded("en", &install, mfg(), None, "v9", &dl(&z, "MFGUnlocker-v9.zip", None), &no_line).unwrap();
-    assert!(install.join("mods").join("winmm.dll").is_file());
+    inst("en", &install, mfg(), None, "v9", &dl(&z, "MFGUnlocker-v9.zip", None), &no_line).unwrap();
+    assert!(install.join("mfg").join("winmm.dll").is_file());
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -295,33 +407,92 @@ fn mfg_installs_as_winmm_dll_checked_against_sha256sums() {
 fn a_foreign_winmm_dll_is_never_overwritten() {
     let root = tmp("foreign");
     let install = larp(&root);
+    let mfg_dir = install.join("mfg");
+    fs::create_dir_all(&mfg_dir).unwrap();
+    fs::write(mfg_dir.join("winmm.dll"), b"another unlocker").unwrap();
+    let z = root.join("MFGUnlocker-v9.zip");
+    make_zip(&z, &[("MFGUnlocker.dll", b"MFG")]);
+    let foreign: Result<(), String> = Err(trf("de", "err.mod_foreign_file", &[("file", "mfg\\winmm.dll")]));
+    assert_eq!(tc("de", &install, mfg(), None), foreign);
+    // a repair is only for a file recorded as ours
+    assert_eq!(target_check("de", &install, mfg(), None, true), foreign);
+    let e = inst("de", &install, mfg(), None, "v9", &dl(&z, "MFGUnlocker-v9.zip", None), &no_line);
+    assert_eq!(e.err(), foreign.clone().err());
+    assert_eq!(fs::read(mfg_dir.join("winmm.dll")).unwrap(), b"another unlocker");
+    assert_eq!(files_in(&mfg_dir), ["winmm.dll"], "no staged file left");
+    assert_eq!(mod_state(&install, mfg(), None), ModState::default());
+    // a winmm.dll in mods\ is another mod's (larp loads it on every start): listed, never touched
     let mods = install.join("mods");
     fs::create_dir_all(&mods).unwrap();
     fs::write(mods.join("winmm.dll"), b"another mod").unwrap();
-    let z = root.join("MFGUnlocker-v9.zip");
-    make_zip(&z, &[("MFGUnlocker.dll", b"MFG")]);
-    let foreign: Result<(), String> = Err(trf("de", "err.mod_foreign_file", &[("file", "mods\\winmm.dll")]));
-    assert_eq!(target_check("de", &install, mfg(), None), foreign);
-    let e = install_downloaded("de", &install, mfg(), None, "v9", &dl(&z, "MFGUnlocker-v9.zip", None), &no_line);
-    assert_eq!(e.err(), foreign.clone().err());
+    fs::remove_file(mfg_dir.join("winmm.dll")).unwrap();
+    let rec = inst("de", &install, mfg(), None, "v9", &dl(&z, "MFGUnlocker-v9.zip", None), &no_line).unwrap();
     assert_eq!(fs::read(mods.join("winmm.dll")).unwrap(), b"another mod");
-    // not shown as MFG Unlocker either: it is one of the other files
-    assert_eq!(mod_state(&install, mfg(), None), ModState::default());
+    let state = mod_state(&install, mfg(), Some(&rec));
+    assert!(state.installed);
+    assert!(managed_names(mfg(), &state, Some(&rec)).is_empty(), "mfg\\ is not mods\\");
     assert_eq!(other_mod_files(&install, &[]), ["winmm.dll"]);
     // ours (recorded, unchanged): an update may replace it
-    fs::remove_file(mods.join("winmm.dll")).unwrap();
-    let rec = install_downloaded("de", &install, mfg(), None, "v9", &dl(&z, "MFGUnlocker-v9.zip", None), &no_line).unwrap();
-    assert_eq!(target_check("de", &install, mfg(), Some(&rec)), Ok(()));
-    install_downloaded("de", &install, mfg(), Some(&rec), "v10", &dl(&z, "MFGUnlocker-v9.zip", None), &no_line).unwrap();
-    // ours but changed since (replaced by hand): refused
-    fs::write(mods.join("winmm.dll"), b"changed").unwrap();
-    assert_eq!(target_check("de", &install, mfg(), Some(&rec)), foreign);
-    // a folder under the name is refused for any mod
-    fs::remove_file(mods.join("winmm.dll")).unwrap();
-    fs::create_dir(mods.join("winmm.dll")).unwrap();
-    assert!(target_check("de", &install, mfg(), Some(&rec)).is_err());
+    assert_eq!(tc("de", &install, mfg(), Some(&rec)), Ok(()));
+    let rec = inst("de", &install, mfg(), Some(&rec), "v10", &dl(&z, "MFGUnlocker-v9.zip", None), &no_line).unwrap();
+    // ours but changed since (replaced by hand): refused, unless the user asked for a repair
+    fs::write(mfg_dir.join("winmm.dll"), b"changed").unwrap();
+    assert_eq!(mod_state(&install, mfg(), Some(&rec)).changed, ["winmm.dll"]);
+    assert_eq!(tc("de", &install, mfg(), Some(&rec)), foreign);
+    assert_eq!(target_check("de", &install, mfg(), Some(&rec), true), Ok(()));
+    let repaired = install_downloaded(
+        "de",
+        &install,
+        mfg(),
+        "v10",
+        &dl(&z, "MFGUnlocker-v9.zip", None),
+        &Recording { old: Some(&rec), repair: true, save: &no_save },
+        &no_line,
+    )
+    .unwrap();
+    assert_eq!(fs::read(mfg_dir.join("winmm.dll")).unwrap(), b"MFG");
+    assert!(mod_state(&install, mfg(), Some(&repaired)).changed.is_empty());
+    // a folder under the name is refused for any mod, repair or not
+    fs::remove_file(mfg_dir.join("winmm.dll")).unwrap();
+    fs::create_dir(mfg_dir.join("winmm.dll")).unwrap();
+    assert!(target_check("de", &install, mfg(), Some(&rec), true).is_err());
     fs::create_dir(mods.join("worldsmith.dll")).unwrap();
-    assert!(target_check("de", &install, ws(), None).is_err());
+    assert!(tc("de", &install, ws(), None).is_err());
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// The record is saved before the file is renamed into place: when the save fails, the target
+/// is untouched and nothing unrecorded is left.
+#[test]
+fn a_failed_record_save_leaves_no_unrecorded_file() {
+    let root = tmp("nosave");
+    let install = larp(&root);
+    let z = root.join("MFGUnlocker-v9.zip");
+    make_zip(&z, &[("MFGUnlocker.dll", b"MFG")]);
+    let failing = |_: Option<&ModRecord>| Err("disk full".to_string());
+    let rec_none = Recording { old: None, repair: false, save: &failing };
+    let e = install_downloaded("en", &install, mfg(), "v9", &dl(&z, "MFGUnlocker-v9.zip", None), &rec_none, &no_line);
+    assert_eq!(e, Err("disk full".to_string()));
+    assert!(files_in(&install.join("mfg")).is_empty(), "no winmm.dll, no staged file");
+    // an update whose save fails keeps the old file, which still matches the old record
+    let rec = inst("en", &install, mfg(), None, "v9", &dl(&z, "MFGUnlocker-v9.zip", None), &no_line).unwrap();
+    make_zip(&z, &[("MFGUnlocker.dll", b"MFG v10")]);
+    let update = Recording { old: Some(&rec), repair: false, save: &failing };
+    assert!(install_downloaded("en", &install, mfg(), "v10", &dl(&z, "MFGUnlocker-v9.zip", None), &update, &no_line).is_err());
+    assert_eq!(files_in(&install.join("mfg")), ["winmm.dll"]);
+    assert_eq!(fs::read(install.join("mfg").join("winmm.dll")).unwrap(), b"MFG");
+    assert!(mod_state(&install, mfg(), Some(&rec)).changed.is_empty());
+    // the order: the new record is saved while the target still holds the old bytes
+    let seen = std::cell::RefCell::new(Vec::new());
+    let watch = |r: Option<&ModRecord>| {
+        let on_disk = fs::read(install.join("mfg").join("winmm.dll")).unwrap();
+        seen.borrow_mut().push((r.map(|r| r.tag.clone()), on_disk));
+        Ok(())
+    };
+    let ok = Recording { old: Some(&rec), repair: false, save: &watch };
+    install_downloaded("en", &install, mfg(), "v10", &dl(&z, "MFGUnlocker-v9.zip", None), &ok, &no_line).unwrap();
+    assert_eq!(*seen.borrow(), [(Some("v10".to_string()), b"MFG".to_vec())]);
+    assert_eq!(fs::read(install.join("mfg").join("winmm.dll")).unwrap(), b"MFG v10");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -332,8 +503,17 @@ fn mods_must_be_a_plain_folder() {
     fs::write(install.join("mods"), b"a file").unwrap();
     let file = root.join("worldsmith.dll");
     fs::write(&file, b"w").unwrap();
-    let e = install_downloaded("en", &install, ws(), None, "v1", &dl(&file, "worldsmith.dll", None), &no_line);
+    let e = inst("en", &install, ws(), None, "v1", &dl(&file, "worldsmith.dll", None), &no_line);
     assert_eq!(e, Err(trf("en", "err.mod_dir", &[("p", &install.join("mods").display().to_string())])));
+    // the same for mfg\, on install and on delete
+    fs::write(install.join("mfg"), b"a file").unwrap();
+    let z = root.join("MFGUnlocker-v9.zip");
+    make_zip(&z, &[("MFGUnlocker.dll", b"MFG")]);
+    let mfg_dir_err = Err(trf("en", "err.mod_dir", &[("p", &install.join("mfg").display().to_string())]));
+    assert_eq!(inst("en", &install, mfg(), None, "v9", &dl(&z, "MFGUnlocker-v9.zip", None), &no_line), mfg_dir_err.clone());
+    let rec = ModRecord { tag: "v9".into(), files: vec![ModFile { name: "winmm.dll".into(), sha256: sha256_hex(b"MFG") }] };
+    assert_eq!(delete("en", &install, mfg(), Some(&rec), &no_line).err(), mfg_dir_err.err());
+    assert_eq!(fs::read(install.join("mfg")).unwrap(), b"a file");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -346,7 +526,7 @@ fn delete_removes_only_recorded_unchanged_files() {
     let mods = install.join("mods");
     let file = root.join("worldsmith.dll");
     fs::write(&file, b"w").unwrap();
-    let rec = install_downloaded("en", &install, ws(), None, "v1", &dl(&file, "worldsmith.dll", None), &no_line).unwrap();
+    let rec = inst("en", &install, ws(), None, "v1", &dl(&file, "worldsmith.dll", None), &no_line).unwrap();
     fs::write(mods.join("other.asi"), b"o").unwrap();
     fs::write(mods.join("worldsmith.ini"), b"cfg").unwrap();
     let lines = std::cell::RefCell::new(Vec::new());
@@ -355,7 +535,7 @@ fn delete_removes_only_recorded_unchanged_files() {
     assert_eq!(*lines.borrow(), [trf("en", "msg.mod_removed", &[("file", "mods\\worldsmith.dll")])]);
     assert_eq!(files_in(&mods), ["other.asi", "worldsmith.ini"], "nothing else touched");
     // a changed file is kept and reported
-    let rec = install_downloaded("en", &install, ws(), None, "v1", &dl(&file, "worldsmith.dll", None), &no_line).unwrap();
+    let rec = inst("en", &install, ws(), None, "v1", &dl(&file, "worldsmith.dll", None), &no_line).unwrap();
     fs::write(mods.join("worldsmith.dll"), b"edited").unwrap();
     assert_eq!(mod_state(&install, ws(), Some(&rec)).changed, ["worldsmith.dll"]);
     let d = delete("en", &install, ws(), Some(&rec), &no_line).unwrap();
@@ -393,7 +573,7 @@ fn a_manual_worldsmith_dll_is_detected_and_can_be_deleted() {
     let managed = managed_names(ws(), &manual, None);
     assert_eq!(other_mod_files(&install, &managed), ["winmm.dll"]);
     // an install may replace a manual worldsmith.dll (the mod's own name)
-    assert_eq!(target_check("en", &install, ws(), None), Ok(()));
+    assert_eq!(tc("en", &install, ws(), None), Ok(()));
     let d = delete("en", &install, ws(), None, &no_line).unwrap();
     assert_eq!(d.removed, ["worldsmith.dll"]);
     assert_eq!(files_in(&mods), ["winmm.dll"]);
@@ -466,10 +646,12 @@ fn live_download_and_verify_each_mod() {
             crate::install::download("en", a, &p, &|_, _| {}, &never).unwrap();
             fs::read_to_string(&p).unwrap()
         });
-        let rec = install_downloaded("en", &install, m, None, &r.tag, &dl(&file, &r.asset.name, sums.as_deref()), &|l| println!("{l}")).unwrap();
+        let rec = inst("en", &install, m, None, &r.tag, &dl(&file, &r.asset.name, sums.as_deref()), &|l| println!("{l}")).unwrap();
         assert_eq!(rec.files[0].name, m.target());
         println!("{} {} ok: {}", m.id, r.tag, rec.files[0].sha256);
     }
-    assert_eq!(files_in(&install.join("mods")), ["winmm.dll", "worldsmith.dll"]);
+    assert_eq!(files_in(&install.join("mods")), ["worldsmith.dll"]);
+    assert_eq!(files_in(&install.join("mfg")), ["winmm.dll"], "MFG Unlocker goes into mfg");
+    println!("mfg: {}", install.join("mfg").join("winmm.dll").display());
     let _ = fs::remove_dir_all(&root);
 }

@@ -1026,8 +1026,10 @@ struct ModRow {
     desc_key: &'static str,
     nvidia_only: bool,
     experimental: bool,
-    /// The file name in `mods\`.
+    /// The file name in its folder.
     target: &'static str,
+    /// The target with its folder, as the user reads it: `mods\worldsmith.dll`, `mfg\winmm.dll`.
+    file: String,
     #[serde(flatten)]
     state: mods::ModState,
     /// Why Install is refused on this PC (an NVIDIA-only mod on another GPU); None when it may.
@@ -1088,6 +1090,7 @@ async fn list_mods() -> Result<ModsInfo, String> {
                     nvidia_only: m.nvidia_only,
                     experimental: m.experimental,
                     target: m.target(),
+                    file: m.shown_target(),
                     state,
                     gpu_block: mods::gpu_check(&lang, m, vendor).err(),
                 }
@@ -1146,8 +1149,16 @@ fn mod_download(app: &AppHandle, lang: &str, dl: &Path, id: &str, asset: &releas
     Ok(dest)
 }
 
-/// The mod install job: download (sha256 required), checks, write, record.
-fn run_mod_install(app: &AppHandle, lang: &str, dir: &Path, entry: &'static mods::ModEntry, release: &mods::ModRelease) -> Result<JobOk, String> {
+/// The mod install job: download (sha256 required), checks, write and record (no file is left
+/// unrecorded: `mods::install_downloaded`), then the mod's menu_style.ini start option.
+fn run_mod_install(
+    app: &AppHandle,
+    lang: &str,
+    dir: &Path,
+    entry: &'static mods::ModEntry,
+    release: &mods::ModRelease,
+    repair: bool,
+) -> Result<JobOk, String> {
     let dl = paths::cache_dir().ok_or_else(|| tr(lang, "err.state_path").to_string())?.join("dl");
     std::fs::create_dir_all(&dl)
         .map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
@@ -1170,18 +1181,34 @@ fn run_mod_install(app: &AppHandle, lang: &str, dir: &Path, entry: &'static mods
     }
     let rec = mod_record_of(dir, entry.id);
     let dl = mods::Downloaded { path: &file, asset_name: &release.asset.name, sums: sums.as_deref() };
-    let new = mods::install_downloaded(lang, dir, entry, rec.as_ref(), &release.tag, &dl, &|l| emit_line(app, l))?;
+    let save = |r: Option<&mods::ModRecord>| save_mod_record(lang, dir, entry.id, r.cloned());
+    let recording = mods::Recording { old: rec.as_ref(), repair, save: &save };
+    mods::install_downloaded(lang, dir, entry, &release.tag, &dl, &recording, &|l| emit_line(app, l))?;
     let _ = std::fs::remove_file(&file);
-    let warnings: Vec<String> = save_mod_record(lang, dir, entry.id, Some(new)).err().into_iter().collect();
+    let mut warnings = Vec::new();
+    if let Some(key) = entry.menu_key {
+        // larp loads the external DLL only while its start option is on (F10's own write)
+        if procs::larp_running_strict() {
+            warnings.push(trf(lang, "msg.mod_option_not_set", &[("key", key)]));
+        } else {
+            match settings::set_menu_flag(lang, dir, key, "on") {
+                Ok(true) => emit_line(app, &trf(lang, "msg.mod_option_on", &[("key", key)])),
+                Ok(false) => emit_line(app, &trf(lang, "msg.mod_option_was_on", &[("key", key)])),
+                Err(e) => warnings.push(e),
+            }
+        }
+    }
     Ok(JobOk { msg: trf(lang, "msg.mod_installed", &[("name", entry.name), ("tag", &release.tag)]), warnings, commit_warning: None })
 }
 
-/// Installs the mod `id` (its newest release, or `tag`) into `mods\` of the current larp folder,
-/// as a job like `start_install` (job-line, job-progress, job-cancellable, job-done). Ok(false): a
+/// Installs the mod `id` (its newest release, or `tag`) into its folder of the current larp
+/// folder, as a job like `start_install` (job-line, job-progress, job-cancellable, job-done).
+/// `repair`: the user confirmed replacing a recorded file that was changed since. Ok(false): a
 /// job already runs. Err: refused before anything started (larp runs, NVIDIA-only on another
 /// GPU, a foreign file under the target name, no such release, no sha256, ...).
 #[tauri::command]
-async fn start_mod_install(app: AppHandle, id: String, tag: Option<String>) -> Result<bool, String> {
+async fn start_mod_install(app: AppHandle, id: String, tag: Option<String>, repair: Option<bool>) -> Result<bool, String> {
+    let repair = repair.unwrap_or(false);
     let (dir, lang) = blocking(current).await?;
     let (d, l) = (dir.clone(), lang.clone());
     let Some(guard) = blocking(move || take_slot(&l, &d)).await?? else { return Ok(false) };
@@ -1191,7 +1218,7 @@ async fn start_mod_install(app: AppHandle, id: String, tag: Option<String>) -> R
         job_precheck(&l, &d, false)?;
         let entry = mod_entry(&l, &id)?;
         mods::gpu_check(&l, entry, known_vendor())?;
-        mods::target_check(&l, &d, entry, mod_record_of(&d, entry.id).as_ref())?;
+        mods::target_check(&l, &d, entry, mod_record_of(&d, entry.id).as_ref(), repair)?;
         let list = mod_releases_of(&l, entry, false)?;
         let release = match tag.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
             Some(t) => list
@@ -1205,13 +1232,14 @@ async fn start_mod_install(app: AppHandle, id: String, tag: Option<String>) -> R
     })
     .await??;
     let _ = app.emit("job-cancellable", true);
-    spawn_job(app, guard, lang.clone(), dir.clone(), move |app| run_mod_install(app, &lang, &dir, entry, &release));
+    spawn_job(app, guard, lang.clone(), dir.clone(), move |app| run_mod_install(app, &lang, &dir, entry, &release, repair));
     Ok(true)
 }
 
-/// Deletes the mod `id` from `mods\` as a job: exactly the files the launcher recorded, while
+/// Deletes the mod `id` from its folder as a job: exactly the files the launcher recorded, while
 /// unchanged (a changed one is kept and reported), or a manual install of a mod's own file name
-/// (the UI asks first). Refused while larp runs.
+/// (the UI asks first). A record whose files are all gone is dropped. Its menu_style.ini start
+/// option stays as the user has it (a hint says what it does now). Refused while larp runs.
 #[tauri::command]
 async fn start_mod_delete(app: AppHandle, id: String) -> Result<bool, String> {
     let (dir, lang) = blocking(current).await?;
@@ -1227,16 +1255,25 @@ async fn start_mod_delete(app: AppHandle, id: String) -> Result<bool, String> {
     let _ = app.emit("job-cancellable", false);
     spawn_job(app, guard, lang.clone(), dir.clone(), move |app| {
         let rec = mod_record_of(&dir, entry.id);
-        let done = mods::delete(&lang, &dir, entry, rec.as_ref(), &|l| emit_line(app, l))?;
-        let mut warnings: Vec<String> = done
-            .kept
-            .iter()
-            .map(|f| trf(&lang, "msg.mod_kept", &[("file", &format!("{}\\{f}", mods::MODS_DIR))]))
-            .collect();
+        let done = match mods::delete(&lang, &dir, entry, rec.as_ref(), &|l| emit_line(app, l)) {
+            Ok(d) => d,
+            Err(e) => {
+                // nothing of it is left: a stale record goes too
+                if rec.is_some() && !mods::mod_state(&dir, entry, rec.as_ref()).installed {
+                    let _ = save_mod_record(&lang, &dir, entry.id, None);
+                }
+                return Err(e);
+            }
+        };
+        let mut warnings: Vec<String> =
+            done.kept.iter().map(|f| trf(&lang, "msg.mod_kept", &[("file", &entry.shown(f))])).collect();
         if rec.is_some() {
             if let Err(e) = save_mod_record(&lang, &dir, entry.id, None) {
                 warnings.push(e);
             }
+        }
+        if entry.menu_key.is_some() && !done.removed.is_empty() {
+            emit_line(app, tr(&lang, "msg.mod_mfg_deleted_hint"));
         }
         Ok(JobOk { msg: trf(&lang, "msg.mod_deleted", &[("name", entry.name)]), warnings, commit_warning: None })
     });
