@@ -394,3 +394,57 @@ Added 2026-12-08 from user feedback. The user wants to start the launcher on a P
 - [ ] **Step 2: Backend.**
 - [ ] **Step 3: UI.** Extend the mock with a fresh state and a fake install job. Screenshots `40-welcome-de.png`, `41-fresh-installing.png`, `42-game-dir-de.png`, `43-after-install.png`, at 960 px; also `40-welcome-480.png`.
 - [ ] **Step 4:** `cargo test`, `cargo build --release` and `cargo clippy --all-targets` with 0 warnings. Commit.
+
+### Task 9: Mods card (curated mod installer)
+
+Added 2026-12-08 from user request, with a screenshot of another launcher's "Auto Mod Installer" as the model. The user wants two mods offered, so they can choose whether to install them:
+- WorldSmith Trainer VI, https://github.com/worldsmithh/WorldSmithTrainerVI (GPL-3.0)
+- MFG Unlocker, https://github.com/dashdogy/MFG-Unlocker (MIT)
+
+This replaces the v2 design's "no built-in download catalog" for these two mods only: the user asked for it directly. larp loads `.dll` and `.asi` files from `<install>\mods\` at start (`LARP_NO_MODS=1` skips them).
+
+**Files:**
+- Create: `src/mods.rs` (+ tests), `ui/mods.js`
+- Modify: `src/main.rs`, `src/paths.rs` (state), `ui/index.html`, `ui/app.js`, `ui/i18n.js`, `ui/style.css`, `README.md`, `CHANGELOG.md`
+
+**Decisions (controller rulings):**
+1. **Catalog.** A fixed list compiled into the launcher, `mods::CATALOG`. It is not fetched from the network. Each entry has:
+   - id, name, repo (owner/name), license
+   - a translated description key
+   - the GPU requirement: `nvidia_only` is true for MFG Unlocker
+   - an install recipe
+2. **Install recipes.** They are data-driven, not scripts. The launcher never runs a mod's .cmd, .ps1 or .exe.
+   - **worldsmith:** release asset `worldsmith.dll` → `<install>\mods\worldsmith.dll`. Verify it against the API's `digest` sha256. The mod keeps its settings in `%LOCALAPPDATA%\worldsmith`, which the launcher never touches.
+   - **mfg-unlocker:** release asset `MFGUnlocker-v*.zip`. Verify the zip against its `digest`, and against `SHA256SUMS.txt` when present. Extract only `MFGUnlocker.dll`, and any config, language or data files that sit beside it in the zip, into `<install>\mods\`. Check the zip layout once during development (download into a temp dir and list it), then write it down in a code comment.
+     - MFG Unlocker's docs describe loading through a proxy name beside the game exe. Under larp it is loaded from `mods\`. Mark it **experimental** in the UI ("Experimentell unter larp"), because its docs do not list larp.
+     - Never rename it to `version.dll` or `winmm.dll`, and never copy it next to `larp.exe` or into the game folder.
+   - Downloads reuse the release download code: github.com only, host allow-list, size and sha256 checks. Zip extraction is zip-slip safe.
+3. **State.** Per install key, in launcher.json: the installed mod id, the release tag and the list of files written, with their sha256.
+   - **Delete** removes exactly those files, and only if their sha256 still matches. A changed file is kept and reported.
+   - **Installed** means: the recorded files exist. A `worldsmith.dll` the user put there by hand is shown as "manuell installiert (Version unbekannt)", and Delete still offers to remove it, with a confirmation.
+4. **Card "Mods".** It sits below the Quelle card, and only when larp is installed. For each catalog entry:
+   - name and description
+   - an "Experimentell" badge for MFG Unlocker, and "Nur NVIDIA"
+   - status: not installed / installed `<tag>` / update available `<tag>`
+   - buttons: Installieren (or Aktualisieren), Nach Updates suchen, GitHub (opens the repo URL through a fixed-URL opener), Löschen
+   
+   Below the entries, a red warning box, translated: "Mods sind Sache ihrer Autoren. Prüfe die GitHub-Seite jedes Mods selbst und installiere nur, was du vertraust." Also one line listing other `.dll` and `.asi` files found in `mods\` (count and names), without managing them.
+   - "Nur NVIDIA": on a non-NVIDIA GPU (`hardware_info` vendor), Install is disabled, with the reason shown.
+   - Install, update and delete are refused while larp runs. They use the job slot and folder lock like other jobs, and the log panel shows their lines.
+   - Update check: when the card opens and on "Nach Updates suchen", get the latest non-draft, non-prerelease release from the GitHub API. Use the existing release-cache and rate-limit protection (30 s floor).
+5. **Start without mods.** A one-time checkbox "Ohne Mods starten" on the start card sets `LARP_NO_MODS=1` for that start only.
+
+- [ ] **Step 1: Tests first:**
+  - catalog sanity: repos, ids and recipes
+  - recipe resolution from a fixture release JSON for each mod, including the newest tag and the asset match
+  - mfg zip extraction: only the allowed files, zip-slip refused
+  - install into a temp larp: files present, state recorded
+  - delete: only the recorded files with a matching hash; a changed file is kept
+  - a manual worldsmith.dll is detected
+  - nvidia_only is refused on AMD
+  - LARP_NO_MODS is set in the start env only when asked
+  - new i18n keys in all 5 languages
+  - One live `#[ignore]` test downloads each mod's asset into temp and verifies its sha256.
+- [ ] **Step 2: Backend.**
+- [ ] **Step 3: UI.** Extend the mock. Screenshots `50-mods-de.png` (both mods, one installed with an update available), `51-mods-amd.png` and `52-mods-480.png`.
+- [ ] **Step 4:** `cargo test`, `cargo build --release` and `cargo clippy --all-targets` with 0 warnings. Commit.
