@@ -1270,7 +1270,8 @@ mod tests {
 
     fn ui_file(name: &str) -> String {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join(name);
-        std::fs::read_to_string(path).unwrap()
+        // CRLF from a Windows checkout (core.autocrlf) must not change what the tests see.
+        std::fs::read_to_string(path).unwrap().replace("\r\n", "\n")
     }
 
     /// The JSON value assigned to `window.<name>` in the generated file.
