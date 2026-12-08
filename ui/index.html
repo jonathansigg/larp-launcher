@@ -58,6 +58,12 @@
         <span id="build">…</span>
       </div>
       <div id="launcher-version" class="side-version">larp Launcher</div>
+      <div id="launcher-update" class="side-update hidden">
+        <span id="launcher-update-text"></span>
+        <button id="launcher-update-btn" class="btn primary small-btn" type="button" data-i18n="selfupdate.apply"></button>
+      </div>
+      <button id="side-check" class="btn ghost small-btn" type="button" data-i18n="selfupdate.check"></button>
+      <div id="side-check-status" class="side-status muted small" aria-live="polite"></div>
       <div id="lang-picker" class="lang-picker">
         <button id="lang-btn" class="lang-btn" type="button" aria-haspopup="menu" aria-expanded="false"
           aria-controls="lang-menu" data-i18n-title="lang.label" data-i18n-aria-label="lang.label">
@@ -542,6 +548,7 @@
     <div class="modal-card confirm-card">
       <h2 id="src-confirm-title"></h2>
       <div id="src-confirm-text" class="confirm-text"></div>
+      <button id="src-confirm-link" class="link hidden" type="button" data-i18n="selfupdate.notes"></button>
       <div class="modal-actions">
         <button id="src-confirm-cancel" class="btn ghost" type="button" data-i18n="src.dialog_cancel"></button>
         <button id="src-confirm-ok" class="btn primary" type="button"></button>
@@ -559,6 +566,7 @@
   <script src="controls.js"></script>
   <script src="source.js"></script>
   <script src="mods.js"></script>
+  <script src="selfupdate.js"></script>
   <script src="nav.js"></script>
   <script src="larp-settings-i18n.js"></script>
   <script src="app.js"></script>

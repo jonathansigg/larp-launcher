@@ -17,6 +17,7 @@ mod paths;
 mod procs;
 mod recommend;
 mod releases;
+mod selfupdate;
 mod settings;
 mod source;
 mod stores;
@@ -1496,6 +1497,62 @@ async fn open_mod_link(id: String) -> Result<(), String> {
     .await?
 }
 
+// ---------------------------------------------------------------- launcher self-update
+
+/// The launcher check (the sidebar's "Nach Updates suchen" and the check at start): the newest
+/// stable release of the launcher's repository against this version (`selfupdate`).
+#[tauri::command]
+async fn check_launcher_update(refresh: Option<bool>) -> Result<selfupdate::LauncherCheck, String> {
+    blocking(move || selfupdate::check(&lang(), refresh.unwrap_or(false))).await?
+}
+
+/// Updates the launcher to the release `tag`: downloads it next to the exe, swaps the files,
+/// starts the new exe and closes this one. Refused while a job or larp runs. `page`: the exe's
+/// folder is not writable, so the release page was opened in the browser instead.
+#[tauri::command]
+async fn install_launcher_update(app: AppHandle, tag: String) -> Result<selfupdate::Applied, String> {
+    let handle = app.clone();
+    let done = blocking(move || {
+        let lang = lang();
+        // the job slot of this process, so no install or build starts during the swap
+        if UPDATING.swap(true, Ordering::SeqCst) {
+            return Err(tr(&lang, "err.updating").to_string());
+        }
+        let _slot = UpdatingGuard { folder_lock: SharedLock::default(), remove_if_empty: None };
+        let applied = selfupdate::apply(
+            &lang,
+            &tag,
+            &|done, total| {
+                let _ = handle.emit("selfupdate-progress", JobProgress { done, total });
+            },
+            &|| procs::larp_running_strict().then(|| tr(&lang, "err.running").to_string()),
+            &selfupdate::start_exe,
+        )?;
+        if applied == selfupdate::Applied::NotWritable {
+            let url = selfupdate::release_url(&tag).unwrap_or_else(|| selfupdate::REPO_URL.to_string());
+            crash::open_url(&url).map_err(|e| trf(&lang, "err.open_chat", &[("e", &e)]))?;
+        }
+        Ok(applied)
+    })
+    .await??;
+    if done == selfupdate::Applied::Started {
+        app.exit(0);
+    }
+    Ok(done)
+}
+
+/// Opens the release page of the launcher version `tag` in the browser (the update question's
+/// link to the notes). Only a plain version tag gives a page.
+#[tauri::command]
+async fn open_launcher_release(tag: String) -> Result<(), String> {
+    blocking(move || {
+        let lang = lang();
+        let url = selfupdate::release_url(&tag).ok_or_else(|| trf(&lang, "err.unknown_link", &[("name", &tag)]))?;
+        crash::open_url(&url).map_err(|e| trf(&lang, "err.open_chat", &[("e", &e)]))
+    })
+    .await?
+}
+
 /// Counts the starts of larp, so that a start does not clear its own crash.
 static RUN: AtomicU64 = AtomicU64::new(0);
 
@@ -1846,6 +1903,8 @@ fn fit_window(w: &tauri::WebviewWindow) {
 fn main() {
     // leftover trash of an earlier backup swap, before any job can start
     std::thread::spawn(|| tidy(&current().0));
+    // the .old of the launcher that just updated to this one
+    std::thread::spawn(selfupdate::clean_up_old);
     tauri::Builder::default()
         // the Source card's build-folder picker
         .plugin(tauri_plugin_dialog::init())
@@ -1880,6 +1939,9 @@ fn main() {
             start_mod_install,
             start_mod_delete,
             open_mod_link,
+            check_launcher_update,
+            install_launcher_update,
+            open_launcher_release,
             play,
             load_settings,
             save_settings,

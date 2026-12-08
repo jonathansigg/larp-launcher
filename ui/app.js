@@ -1195,6 +1195,7 @@ async function init() {
   });
 
   tauri.event.listen("play-failed", (e) => playFailed(e.payload));
+  initSelfUpdate();
 
   // the language first, so backend messages already use it
   await initLang();
@@ -1207,6 +1208,7 @@ async function init() {
   refreshSysCheck();
   loadSource();
   checkUpdates();
+  launcherCheck(false);
   loadMods();
   setInterval(refreshState, 2000);
 }
