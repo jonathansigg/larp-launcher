@@ -450,3 +450,29 @@ This replaces the v2 design's "no built-in download catalog" for these two mods 
 - [ ] **Step 2: Backend.**
 - [ ] **Step 3: UI.** Extend the mock. Screenshots `50-mods-de.png` (both mods, one installed with an update available), `51-mods-amd.png` and `52-mods-480.png`.
 - [ ] **Step 4:** `cargo test`, `cargo build --release` and `cargo clippy --all-targets` with 0 warnings. Commit.
+
+### Task 10: Sidebar menu (pages instead of one long scroll)
+
+User feedback 2026-12-08: "es ist recht unübersichtlich. Kannst du ein Menü erstellen, wie bei Americas Launcher?" AmericasLauncher has a fixed left sidebar (logo + name at the top, nav items with icons, active item highlighted with an accent bar, version and language picker at the bottom) and one page per item in the content area.
+
+**Files:** `ui/index.html`, `ui/style.css`, `ui/app.js` (or a new `ui/nav.js`), `ui/i18n.js`, touched callers in `ui/source.js`, `ui/crash.js`, `ui/mods.js`, `ui/recommend.js`; Rust UI tests that read `ui/` files via `i18n::ui_file`.
+
+**Layout (decided):**
+- Left sidebar, fixed width ~220px, full height: brand ("larp" logo + "Launcher") on top; nav items; bottom block with the larp build pill, the launcher version (`larp Launcher 0.3.0`, from the same source as the window title), and the existing language picker (moved from the header, opening upward).
+- Pages, one visible at a time, each a container of the EXISTING cards (move markup, do not rewrite cards):
+  1. `start` — "Start": `game-card` (first install / game folder), `crash-panel`, the play card (`.hero`).
+  2. `source` — "Quelle": `source-card`.
+  3. `mods` — "Mods": `mods-card`.
+  4. `settings` — "Spiel-Einstellungen": `controls-card`, display card, graphics card (and the settings search if it belongs to them). The "Empfohlene Einstellungen" button (`rec-btn`) moves into this page's head.
+  5. `system` — "System": `syscheck`.
+- The `banner` (update status, commit list, job log with cancel) stays OUTSIDE the pages, pinned at the top of the content area on every page, so a running job is always visible.
+- Each page has a page title (h1) and a one-line muted subtitle, like AmericasLauncher's "Welcome to …" header. Start's subtitle says what the launcher does.
+- Nav items: inline SVG icons (no new assets/deps), `<nav aria-label>` with `<button>`s, `aria-current="page"` on the active one, visible focus ring, Up/Down arrow keys move between items. Accent bar on the active item using the existing accent colour.
+- Not installed (no larp yet): Quelle, Mods and Spiel-Einstellungen are disabled with a tooltip/`title` saying larp must be installed first (via the existing `setBlocked` pattern if it fits); Start and System stay available; the app opens on Start. Installed: app always opens on Start.
+- A small dot/badge on "Quelle" when the banner reports an update is available; a dot on "Start" when the crash pill would show.
+- Every existing jump (banner "goto source" button, crash pill, `scrollIntoView`/`focus()` targets in source.js/crash.js/mods.js, recommend dialog return focus, any heading focus with tabindex=-1) must first switch to the page that contains the target. One function `showPage(id, {focus})` does it; nothing else toggles page visibility.
+- Narrow window (< 760px): sidebar collapses to icons only (labels visually hidden, still in the accessible name).
+- New i18n keys `nav.start`, `nav.source`, `nav.mods`, `nav.settings`, `nav.system`, `page.<id>.title`, `page.<id>.sub`, `nav.needs_install` in all 5 UI languages; natural German.
+- Header bar at the top is removed (its contents move to the sidebar / pages). Window title unchanged.
+
+**Tests:** existing UI tests keep passing (update ids/paths they assert); add a Rust UI test asserting every `data-page` container exists for the 5 ids, every nav button targets an existing page, and every new key exists in all locales. Update the HTML mock and take screenshots of each page (installed and not-installed) in the scratchpad `ui-shots` folder.
