@@ -1129,12 +1129,25 @@ async fn save_controls(ops: Vec<controls::ControlOp>) -> Result<controls::Contro
     .await?
 }
 
+/// "larp Launcher 0.3.0": the window title with the version from Cargo.toml.
+fn window_title() -> String {
+    format!("larp Launcher {}", env!("CARGO_PKG_VERSION"))
+}
+
 fn main() {
     // leftover trash of an earlier backup swap, before any job can start
     std::thread::spawn(|| tidy(&current().0));
     tauri::Builder::default()
         // the Source card's build-folder picker
         .plugin(tauri_plugin_dialog::init())
+        // the version in the title bar, so the user can tell which launcher is open
+        .setup(|app| {
+            use tauri::Manager;
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.set_title(&window_title());
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             get_state,
             set_lang,
@@ -1171,6 +1184,12 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn window_title_names_the_version() {
+        assert_eq!(window_title(), format!("larp Launcher {}", env!("CARGO_PKG_VERSION")));
+        assert!(window_title().ends_with(env!("CARGO_PKG_VERSION")));
+    }
 
     #[test]
     fn a_panicking_job_becomes_a_translated_error() {
