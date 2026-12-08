@@ -1636,6 +1636,34 @@ fn window_title() -> String {
     format!("larp Launcher {}", env!("CARGO_PKG_VERSION"))
 }
 
+/// The window's size at start (tauri.conf.json) and its least size there.
+const WINDOW_SIZE: (f64, f64) = (1440.0, 900.0);
+const WINDOW_MIN: (f64, f64) = (900.0, 640.0);
+
+/// The start size on a monitor whose work area (logical pixels) is `work`: the configured size,
+/// shrunk to the work area less a margin of 5 % when that is smaller, never below the least size.
+fn fitted_window_size(work: (f64, f64)) -> (f64, f64) {
+    let fit = |want: f64, room: f64, min: f64| want.min((room * 0.95).floor()).max(min);
+    (fit(WINDOW_SIZE.0, work.0, WINDOW_MIN.0), fit(WINDOW_SIZE.1, work.1, WINDOW_MIN.1))
+}
+
+/// Shrinks the window to the current monitor's work area when 1440x900 does not fit, and centres
+/// it (on that work area, so the taskbar does not cover it).
+fn fit_window(w: &tauri::WebviewWindow) {
+    let Ok(Some(m)) = w.current_monitor() else { return };
+    let scale = m.scale_factor();
+    let area = m.work_area();
+    let work = (f64::from(area.size.width) / scale, f64::from(area.size.height) / scale);
+    let (width, height) = fitted_window_size(work);
+    if (width, height) != WINDOW_SIZE {
+        let _ = w.set_size(tauri::LogicalSize::new(width, height));
+    }
+    let Ok(outer) = w.outer_size() else { return };
+    let x = area.position.x + (area.size.width as i32 - outer.width as i32).max(0) / 2;
+    let y = area.position.y + (area.size.height as i32 - outer.height as i32).max(0) / 2;
+    let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+}
+
 fn main() {
     // leftover trash of an earlier backup swap, before any job can start
     std::thread::spawn(|| tidy(&current().0));
@@ -1647,6 +1675,7 @@ fn main() {
             use tauri::Manager;
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.set_title(&window_title());
+                fit_window(&w);
             }
             Ok(())
         })
@@ -1786,6 +1815,14 @@ mod tests {
         let shown = damaged.display().to_string();
         assert_eq!(job_precheck_dir("en", &damaged, false), Err(trf("en", "err.not_larp_dir", &[("p", &shown)])));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_window_fits_small_work_areas_and_keeps_its_size_on_large_ones() {
+        assert_eq!(fitted_window_size((2560.0, 1400.0)), (1440.0, 900.0));
+        assert_eq!(fitted_window_size((1536.0, 816.0)), (1440.0, 775.0));
+        assert_eq!(fitted_window_size((1280.0, 680.0)), (1216.0, 646.0));
+        assert_eq!(fitted_window_size((800.0, 560.0)), (900.0, 640.0));
     }
 
     #[test]
