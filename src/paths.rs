@@ -28,6 +28,18 @@ pub fn is_larp_dir(p: &Path) -> bool {
     p.join("bin").join("larp.exe").is_file()
 }
 
+/// A larp folder that lost `bin\larp.exe` (a virus scanner's quarantine, say): a real folder
+/// with a `bin` folder that still holds larp's own parts (`shader-replace`, `dlss`, `fsr`, the
+/// launcher's backup `previous`) or a `BUILD.txt`. A repair (a full install into it, with the
+/// usual backup) gets larp back without losing the settings, mods and game folder there.
+pub fn is_damaged_larp_dir(p: &Path) -> bool {
+    let real = std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink());
+    let bin = p.join("bin");
+    real && !is_larp_dir(p)
+        && bin.is_dir()
+        && (["shader-replace", "dlss", "fsr", "previous"].iter().any(|d| bin.join(d).is_dir()) || p.join("BUILD.txt").is_file())
+}
+
 /// One part of a complete larp package, for the system check.
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct PackageItem {
@@ -89,6 +101,8 @@ pub enum Target {
     Larp,
     /// Missing (its parent exists) or empty: a first install creates and fills it.
     Fresh,
+    /// A larp folder without `bin\larp.exe` (`is_damaged_larp_dir`): a full install repairs it.
+    Damaged,
 }
 
 /// Entries the launcher itself may leave in a folder before anything is installed there: its
@@ -135,7 +149,7 @@ fn in_game_dir(p: &Path) -> bool {
 }
 
 /// Checks a folder chosen as the larp folder (`set_larp_dir`, a first install):
-/// - a larp folder is taken as it is;
+/// - a larp folder is taken as it is, and so is a damaged one (`is_damaged_larp_dir`);
 /// - a folder that does not exist yet (its parent does) or is empty is a place for a first
 ///   install, unless it is relative, inside a game folder (`in_game_dir`) or inside Program
 ///   Files or Windows;
@@ -149,6 +163,9 @@ pub fn check_target(lang: &str, dir: &Path) -> Result<Target, String> {
 fn check_target_with(lang: &str, dir: &Path, system: &[PathBuf]) -> Result<Target, String> {
     if is_larp_dir(dir) {
         return Ok(Target::Larp);
+    }
+    if is_damaged_larp_dir(dir) {
+        return Ok(Target::Damaged);
     }
     let shown = dir.display().to_string();
     let err = |key: &str| Err(i18n::trf(lang, key, &[("p", &shown)]));
@@ -588,6 +605,19 @@ mod tests {
         std::fs::create_dir_all(empty.join(crate::install::STAGING).join("bin")).unwrap();
         assert_eq!(check(&empty), Ok(Target::Fresh));
         assert!(is_fresh_dir(&empty) && is_fresh_dir(&root.join("Larp")));
+        // a larp folder that lost larp.exe (quarantined): damaged, repaired in place
+        let damaged = root.join("Damaged");
+        make_larp(&damaged);
+        std::fs::create_dir_all(damaged.join("bin").join("shader-replace")).unwrap();
+        std::fs::remove_file(damaged.join("bin").join("larp.exe")).unwrap();
+        assert!(is_damaged_larp_dir(&damaged) && !is_larp_dir(&damaged));
+        assert_eq!(check(&damaged), Ok(Target::Damaged));
+        // a BUILD.txt marks it too; a bare `bin` folder does not
+        let built = root.join("Built");
+        std::fs::create_dir_all(built.join("bin")).unwrap();
+        assert!(!is_damaged_larp_dir(&built));
+        std::fs::write(built.join("BUILD.txt"), b"LARP v1.2.3").unwrap();
+        assert!(is_damaged_larp_dir(&built));
         let _ = std::fs::remove_dir_all(&root);
     }
 

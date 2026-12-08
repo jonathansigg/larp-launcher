@@ -186,7 +186,7 @@ static TEXTS: &[Row] = &[
         "Uma primeira instalação precisa do pacote FULL",
     ]),
     ("err.game_dir_no_exe", [
-        "In diesem Ordner ist kein game_scarlett_master.exe: {p}",
+        "In diesem Ordner liegt keine game_scarlett_master.exe: {p}",
         "This folder has no game_scarlett_master.exe: {p}",
         "Esta carpeta no contiene game_scarlett_master.exe: {p}",
         "Ce dossier ne contient pas game_scarlett_master.exe : {p}",
@@ -1086,7 +1086,7 @@ static TEXTS: &[Row] = &[
         "{name} confere com o SHA256SUMS.txt",
     ]),
     ("msg.mod_extract", [
-        "Nehme {dll} aus dem Zip, als {file}",
+        "Entnehme {dll} dem Zip und speichere sie als {file}",
         "Taking {dll} from the zip, as {file}",
         "Tomando {dll} del zip, como {file}",
         "Extraction de {dll} du zip, sous le nom {file}",
@@ -1098,6 +1098,20 @@ static TEXTS: &[Row] = &[
         "Escribiendo {file}",
         "Écriture de {file}",
         "Gravando {file}",
+    ]),
+    ("msg.mod_backup", [
+        "{file} gesichert als {bak}",
+        "{file} kept as {bak}",
+        "{file} guardado como {bak}",
+        "{file} conservé sous {bak}",
+        "{file} guardado como {bak}",
+    ]),
+    ("err.mod_manual_delete", [
+        "{file} wurde nicht vom Launcher installiert und wird nicht gelöscht. Lösche die Datei selbst, wenn du sie nicht mehr brauchst.",
+        "{file} was not installed by the launcher and is not deleted. Delete the file yourself if you no longer need it.",
+        "{file} no lo instaló el launcher y no se elimina. Elimina el archivo tú mismo si ya no lo necesitas.",
+        "{file} n’a pas été installé par le launcher et n’est pas supprimé. Supprimez le fichier vous-même si vous n’en avez plus besoin.",
+        "{file} não foi instalado pelo launcher e não é excluído. Exclua o arquivo você mesmo se não precisar mais dele.",
     ]),
     ("msg.mod_installed", [
         "{name} {tag} installiert",

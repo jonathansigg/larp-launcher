@@ -115,7 +115,9 @@ async function refreshSysCheck() {
   renderSysCheck();
   // no game folder: the game folder card offers the folders it finds (source of Play's block)
   renderRunState();
-  if (app.installed && !sys.game.ok) loadGameDirs();
+  // the folders found are searched once per session (up to 10 s of disk walking); "Neu suchen"
+  // searches again
+  if (app.installed && !sys.game.ok && !GD.info) loadGameDirs();
   else renderGameCard();
 }
 
@@ -184,6 +186,7 @@ function renderGameCard() {
   // with nothing found the picker is the way: it becomes the main button
   $("game-pick").classList.toggle("primary", !GD.loading && !found.length);
   for (const b of [apply, $("game-pick")]) b.disabled = GD.saving || app.updating;
+  $("game-rescan").disabled = GD.loading || GD.saving;
 }
 
 async function setGameDir(p) {
@@ -221,6 +224,7 @@ function initSysCheck() {
     setGameDir(found.length > 1 ? $("game-select").value : found[0]);
   });
   $("game-pick").addEventListener("click", pickGameDir);
+  $("game-rescan").addEventListener("click", loadGameDirs);
   $("sys-toggle").addEventListener("click", () => {
     const open = $("sys-body").classList.toggle("hidden") === false;
     $("sys-toggle").setAttribute("aria-expanded", String(open));

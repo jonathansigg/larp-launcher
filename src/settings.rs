@@ -254,7 +254,8 @@ pub fn save_with(lang: &str, install: &Path, changes: &[Change], added: &[Settin
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| file_err(lang, "err.write_file", file, e))?;
         }
-        std::fs::write(&path, text).map_err(|e| file_err(lang, "err.write_file", file, e))?;
+        // atomic and flushed: a crash or a full disk never leaves the file half written
+        crate::durable::write_atomic(&path, text.as_bytes()).map_err(|e| file_err(lang, "err.write_file", file, e))?;
     }
     Ok(())
 }
@@ -282,7 +283,7 @@ pub fn set_menu_flag(lang: &str, install: &Path, key: &str, value: &str) -> Resu
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| file_err(lang, "err.write_file", file, e))?;
     }
-    std::fs::write(&path, new).map_err(|e| file_err(lang, "err.write_file", file, e))?;
+    crate::durable::write_atomic(&path, new.as_bytes()).map_err(|e| file_err(lang, "err.write_file", file, e))?;
     Ok(true)
 }
 

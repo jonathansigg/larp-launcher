@@ -757,7 +757,7 @@ pub fn save(lang: &str, install: &Path, ops: &[ControlOp]) -> Result<ControlsVie
     let base = prepare(&text);
     let new = apply_ops(lang, &base, ops)?;
     if new != base {
-        std::fs::write(&path, &new).map_err(|e| stores::file_err(lang, "err.write_file", FILE, e))?;
+        crate::durable::write_atomic(&path, new.as_bytes()).map_err(|e| stores::file_err(lang, "err.write_file", FILE, e))?;
     }
     Ok(load(&new))
 }

@@ -100,6 +100,8 @@ function modInstallBlock(m) {
 }
 
 const modChanged = (m) => !!(m.changed && m.changed.length);
+// MFG Unlocker on an RTX 40/50: larp has its own unlocker there, which the DLL replaces
+const replacesBuiltin = (m) => m.id === "mfg-unlocker" && !!app.hw && app.hw.gpu_gen >= 40;
 
 // Why the chosen older version cannot be installed now: [key, params] or null.
 function modOlderBlock(m) {
@@ -110,15 +112,20 @@ function modOlderBlock(m) {
   return null;
 }
 
-// Asks before installing `tag` of `m` and starts the job. A changed install is replaced only
-// after a confirmation that names its files (the backend's repair); otherwise an older version
-// gets its own question, the newest none.
+// Asks before installing `tag` of `m` and starts the job. A changed install, or a file put
+// there by hand, is replaced only after a confirmation that names it (the backend's repair; the
+// old file is kept as .bak); otherwise an older version gets its own question, and MFG Unlocker
+// on an RTX 40/50 says that it replaces larp's built-in unlocker. The newest gets none.
 async function confirmModInstall(m, tag, older) {
   if (SRC.confirm) return;
-  const repair = modChanged(m);
-  if (repair) {
+  const repair = modChanged(m) || !!m.manual;
+  if (m.manual) {
+    if (!(await confirmDialog("mods.replace_title", "mods.replace_text", "mods.repair_ok", { name: m.name, tag, file: m.file }))) return;
+  } else if (repair) {
     const files = m.changed.map((f) => `${m.file.slice(0, m.file.length - m.target.length)}${f}`).join(", ");
     if (!(await confirmDialog("mods.repair_title", "mods.repair_text", "mods.repair_ok", { name: m.name, tag, files }))) return;
+  } else if (!m.installed && replacesBuiltin(m)) {
+    if (!(await confirmDialog("mods.builtin_title", "mods.builtin_text", "mods.builtin_ok", { name: m.name, tag }))) return;
   } else if (older) {
     if (!(await confirmDialog("mods.older_title", "mods.older_text", "mods.older_ok", { name: m.name, tag }))) return;
   }
@@ -196,6 +203,7 @@ function modItem(m) {
   const meta = el("div", "mod-meta muted small", "mods.meta", { file: m.file, license: m.license });
   li.append(meta);
   if (m.experimental) li.append(el("div", "mod-note warn small", "mods.experimental_note"));
+  if (replacesBuiltin(m)) li.append(el("div", "mod-note warn small", "mods.builtin_note"));
   if (m.changed && m.changed.length) li.append(el("div", "mod-note warn small", "mods.changed", { files: m.changed.join(", ") }));
   // the result is announced through #mods-live (this line is rebuilt with every render)
   const check = el("div", "mod-check muted small");
@@ -207,7 +215,11 @@ function modItem(m) {
   li.append(check);
 
   const actions = el("div", "mod-actions");
-  const instKey = status === "none" ? "mods.install" : status === "update" || !modChanged(m) ? "mods.update" : "mods.reinstall";
+  const instKey =
+    status === "none" ? "mods.install"
+    : status === "manual" ? "mods.replace"
+    : status === "update" || !modChanged(m) ? "mods.update"
+    : "mods.reinstall";
   const inst = el("button", "btn primary", instKey);
   inst.type = "button";
   inst.dataset.fid = `${m.id}-install`;
@@ -304,7 +316,8 @@ function modsRunState() {
     const instBlock = modInstallBlock(m);
     setBlocked(inst, null, instBlock);
     const del = li.querySelector('[data-act="delete"]');
-    const delBlock = runBlock() || (!m.installed ? ["mods.reason_not_installed"] : null);
+    // a file the launcher did not write is never deleted (the backend refuses it too)
+    const delBlock = runBlock() || (!m.installed ? ["mods.reason_not_installed"] : m.manual ? ["mods.reason_manual"] : null);
     setBlocked(del, li.querySelector('[data-why="delete"]'), delBlock);
     const r = MODS.rel[m.id];
     setBlocked(li.querySelector('[data-act="check"]'), null, r && r.loading ? ["mods.checking"] : null);
@@ -339,8 +352,7 @@ async function startModJob(kind, m, tag, repair) {
 
 async function deleteMod(btn, m) {
   if (isBlocked(btn) || SRC.confirm) return;
-  const text = m.manual ? "mods.delete_manual_text" : "mods.delete_text";
-  if (!(await confirmDialog("mods.delete_title", text, "mods.delete_ok", { name: m.name, file: m.file }))) return;
+  if (!(await confirmDialog("mods.delete_title", "mods.delete_text", "mods.delete_ok", { name: m.name, file: m.file }))) return;
   if (runBlock()) return; // something started while the dialog was open
   startModJob("delete", m);
 }

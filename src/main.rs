@@ -75,6 +75,16 @@ fn need_larp(lang: &str, dir: &Path) -> Result<(), String> {
     }
 }
 
+/// Err `err.updating` while a job runs: an install, build or mod job may write the same files
+/// (a mod install sets a menu_style.ini option), so a settings save waits for it.
+fn need_no_job(lang: &str) -> Result<(), String> {
+    if UPDATING.load(Ordering::SeqCst) {
+        Err(tr(lang, "err.updating").to_string())
+    } else {
+        Ok(())
+    }
+}
+
 /// Runs blocking work off the async runtime.
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(f)
@@ -97,6 +107,9 @@ struct StateInfo {
     target_error: Option<String>,
     /// The larp folder exists (also before a first install), so it can be opened.
     dir_exists: bool,
+    /// A larp folder that lost `bin\larp.exe` (`paths::is_damaged_larp_dir`): the UI offers a
+    /// repair instead of the welcome of a first install.
+    damaged: bool,
     /// "larp Launcher 0.3.0", the window title (the sidebar shows it).
     launcher: String,
 }
@@ -121,6 +134,7 @@ fn state_of(st: &paths::LauncherState, dir: &Path, running: bool) -> StateInfo {
         target_error: if installed || UPDATING.load(Ordering::SeqCst) { None } else { paths::check_target(st.lang(), dir).err() },
         installed,
         dir_exists: dir.is_dir(),
+        damaged: !installed && paths::is_damaged_larp_dir(dir),
         lang: st.lang.clone(),
         running,
         updating: UPDATING.load(Ordering::SeqCst),
@@ -579,13 +593,14 @@ impl Drop for UpdatingGuard {
 /// Takes the one-job slot for the larp folder `dir`: this process's flag, then the folder's
 /// lock file (`joblock`). Ok(None): a job (or a restore) already runs in this window.
 /// Err(`err.other_launcher`): another launcher window runs one in this folder. A folder that
-/// is no larp folder gets no lock file; the job's own checks refuse it.
+/// is no larp folder gets no lock file (the job's own checks refuse it); a damaged one (larp.exe
+/// gone, `bin\previous` or larp's parts still there) does: its repair or restore runs under it.
 fn take_slot(lang: &str, dir: &Path) -> Result<Option<UpdatingGuard>, String> {
     if UPDATING.swap(true, Ordering::SeqCst) {
         return Ok(None);
     }
     let guard = UpdatingGuard { folder_lock: SharedLock::default(), remove_if_empty: None };
-    if paths::is_larp_dir(dir) {
+    if paths::is_larp_dir(dir) || paths::is_damaged_larp_dir(dir) {
         *lock(&guard.folder_lock) = Some(folder_lock(lang, dir)?);
     }
     Ok(Some(guard))
@@ -634,10 +649,14 @@ fn job_precheck(lang: &str, dir: &Path, allow_fresh: bool) -> Result<bool, Strin
 /// `job_precheck` without the running check.
 fn job_precheck_dir(lang: &str, dir: &Path, allow_fresh: bool) -> Result<bool, String> {
     if !paths::is_larp_dir(dir) {
-        if allow_fresh {
-            return paths::check_target(lang, dir).map(|t| t == paths::Target::Fresh);
+        // an install may also repair a damaged larp folder (bin\larp.exe gone): the checks of
+        // a larp folder below apply to it
+        let target = if allow_fresh { paths::check_target(lang, dir)? } else { paths::Target::Larp };
+        match target {
+            paths::Target::Fresh => return Ok(true),
+            paths::Target::Damaged => {}
+            paths::Target::Larp => return Err(trf(lang, "err.not_larp_dir", &[("p", &dir.display().to_string())])),
         }
-        return Err(trf(lang, "err.not_larp_dir", &[("p", &dir.display().to_string())]));
     }
     // the slot is taken, so `interrupted` would say false: ask directly
     if install::restore_pending(dir) {
@@ -731,7 +750,7 @@ fn safe_asset_name(name: &str) -> bool {
 
 /// The release `tag` of the source and the zip an install of it uses (true: the FULL zip; always
 /// for a `fresh` first install).
-fn resolve_release(lang: &str, dir: &Path, tag: &str, fresh: bool) -> Result<(releases::Release, releases::Asset, bool), String> {
+fn resolve_release(lang: &str, dir: &Path, tag: &str, full: bool) -> Result<(releases::Release, releases::Asset, bool), String> {
     let (src, _) = source_of(lang, dir);
     let (all, _) = releases_of(lang, &src, false)?;
     let vis = releases::visible(&all, releases::effective_line(&src, vendor()), src.show_test);
@@ -742,7 +761,7 @@ fn resolve_release(lang: &str, dir: &Path, tag: &str, fresh: bool) -> Result<(re
         .map(|r| (*r).clone())
         .ok_or_else(|| trf(lang, "err.release_not_found", &[("tag", tag)]))?;
     let installed = installed_release(dir, &src);
-    let package = if fresh { releases::Package::Full } else { releases::choose_package(installed.as_deref(), &release, &vis) };
+    let package = if full { releases::Package::Full } else { releases::choose_package(installed.as_deref(), &release, &vis) };
     let asset = match package {
         releases::Package::Update => release.update.clone(),
         releases::Package::Full => release.full.clone(),
@@ -836,7 +855,8 @@ async fn start_install(app: AppHandle, tag: String) -> Result<bool, String> {
     let (d, l) = (dir.clone(), lang.clone());
     let (release, asset, from_full, fresh) = blocking(move || {
         let fresh = job_precheck(&l, &d, true)?;
-        let (release, asset, from_full) = resolve_release(&l, &d, &tag, fresh)?;
+        // a first install and a repair take the full package
+        let (release, asset, from_full) = resolve_release(&l, &d, &tag, fresh || paths::is_damaged_larp_dir(&d))?;
         Ok::<_, String>((release, asset, from_full, fresh))
     })
     .await??;
@@ -1189,8 +1209,10 @@ fn run_mod_install(
     mods::install_downloaded(lang, dir, entry, &release.tag, &dl, &recording, &|l| emit_line(app, l))?;
     let _ = std::fs::remove_file(&file);
     let mut warnings = Vec::new();
-    if let Some(key) = entry.menu_key {
-        // larp loads the external DLL only while its start option is on (F10's own write)
+    // larp loads the external DLL only while its start option is on (F10's own write); only a
+    // first install turns it on: after Update, Reinstall or an older version it stays as the user
+    // set it (the card's experimental note says to turn it off when larp does not start)
+    if let Some(key) = entry.menu_key.filter(|_| rec.is_none()) {
         if procs::larp_running_strict() {
             warnings.push(trf(lang, "msg.mod_option_not_set", &[("key", key)]));
         } else {
@@ -1206,7 +1228,8 @@ fn run_mod_install(
 
 /// Installs the mod `id` (its newest release, or `tag`) into its folder of the current larp
 /// folder, as a job like `start_install` (job-line, job-progress, job-cancellable, job-done).
-/// `repair`: the user confirmed replacing a recorded file that was changed since. Ok(false): a
+/// `repair`: the user confirmed replacing a recorded file that was changed since, or a file
+/// under the mod's own name put there by hand (kept as `.bak`). Ok(false): a
 /// job already runs. Err: refused before anything started (larp runs, NVIDIA-only on another
 /// GPU, a foreign file under the target name, no such release, no sha256, ...).
 #[tauri::command]
@@ -1240,8 +1263,8 @@ async fn start_mod_install(app: AppHandle, id: String, tag: Option<String>, repa
 }
 
 /// Deletes the mod `id` from its folder as a job: exactly the files the launcher recorded, while
-/// unchanged (a changed one is kept and reported), or a manual install of a mod's own file name
-/// (the UI asks first). A record whose files are all gone is dropped. Its menu_style.ini start
+/// unchanged (a changed one is kept and reported). A file it did not write (a manual install) is
+/// never deleted (`err.mod_manual_delete`). A record whose files are all gone is dropped. Its menu_style.ini start
 /// option stays as the user has it (a hint says what it does now). Refused while larp runs.
 #[tauri::command]
 async fn start_mod_delete(app: AppHandle, id: String) -> Result<bool, String> {
@@ -1426,6 +1449,7 @@ async fn save_settings(changes: Vec<Change>) -> Result<(), String> {
     blocking(move || {
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
+        need_no_job(&lang)?;
         if procs::larp_running_strict() {
             return Err(tr(&lang, "err.running").into());
         }
@@ -1482,6 +1506,7 @@ async fn apply_recommendations(keys: Vec<String>) -> Result<(), String> {
     blocking(move || {
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
+        need_no_job(&lang)?;
         if procs::larp_running_strict() {
             return Err(tr(&lang, "err.running").into());
         }
@@ -1597,6 +1622,7 @@ async fn save_controls(ops: Vec<controls::ControlOp>) -> Result<controls::Contro
     blocking(move || {
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
+        need_no_job(&lang)?;
         if procs::larp_running_strict() {
             return Err(tr(&lang, "err.running").into());
         }
@@ -1751,6 +1777,38 @@ mod tests {
         make_larp(&larp);
         assert_eq!(job_precheck_dir("en", &larp, true), Ok(false));
         assert_eq!(job_precheck_dir("en", &larp, false), Ok(false));
+        // a damaged larp folder (larp.exe gone): a release install repairs it, a build cannot
+        let damaged = root.join("Damaged");
+        make_larp(&damaged);
+        std::fs::create_dir_all(damaged.join("bin").join("dlss")).unwrap();
+        std::fs::remove_file(damaged.join("bin").join("larp.exe")).unwrap();
+        assert_eq!(job_precheck_dir("en", &damaged, true), Ok(false));
+        let shown = damaged.display().to_string();
+        assert_eq!(job_precheck_dir("en", &damaged, false), Err(trf("en", "err.not_larp_dir", &[("p", &shown)])));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_damaged_larp_folder_is_reported_and_locked_for_its_repair() {
+        let _one = lock(&SLOT_TESTS);
+        let root = tmp("damaged");
+        let st = paths::LauncherState::default();
+        let dir = root.join("Larp");
+        make_larp(&dir);
+        std::fs::create_dir_all(dir.join("bin").join("previous")).unwrap();
+        std::fs::remove_file(dir.join("bin").join("larp.exe")).unwrap();
+        let s = state_of(&st, &dir, false);
+        assert!(!s.installed && s.damaged && s.target_error.is_none());
+        // the repair (or a restore of bin\previous) holds the folder's lock file
+        let guard = take_slot("en", &dir).unwrap().unwrap();
+        assert!(lock(&guard.folder_lock).is_some());
+        // settings wait while a job runs
+        assert_eq!(need_no_job("en"), Err(tr("en", "err.updating").to_string()));
+        drop(guard);
+        assert_eq!(need_no_job("en"), Ok(()));
+        // a fresh folder is neither
+        let s = state_of(&st, &root.join("New"), false);
+        assert!(!s.installed && !s.damaged);
         let _ = std::fs::remove_dir_all(&root);
     }
 

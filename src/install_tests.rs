@@ -1495,15 +1495,27 @@ fn first_install_refuses_a_target_that_is_not_empty_and_update_refuses_a_non_lar
     fs::remove_file(inst.join("a.txt")).unwrap();
     assert_eq!(install_zip("en", &inst, &z, true, &no_ui), Err(not_larp));
     assert_eq!(fs::read_dir(&inst).unwrap().count(), 0);
-    // ... and a larp folder that lost larp.exe and got a foreign file
+    // ... and a folder with a `bin` folder that holds nothing of larp
+    let other = d.join("Tools");
+    put(&other, "bin/tool.exe", b"t");
+    let before = tree(&other);
+    let e = install_zip("en", &other, &z, true, &no_ui);
+    assert_eq!(e, Err(trf("en", "err.not_larp_dir", &[("p", &other.display().to_string())])));
+    assert_eq!(tree(&other), before);
+    // a larp folder that lost larp.exe (quarantined) is repaired by the full package: larp is
+    // back, the user's files and other files stay, what was replaced is in the backup
     let broken = d.join("Broken");
     fake_install(&broken);
     fs::remove_file(broken.join("bin/larp.exe")).unwrap();
     put(&broken, "foreign.txt", b"f");
-    let before = tree(&broken);
-    let e = install_zip("en", &broken, &z, true, &no_ui);
-    assert_eq!(e, Err(trf("en", "err.not_larp_dir", &[("p", &broken.display().to_string())])));
-    assert_eq!(tree(&broken), before);
+    assert!(crate::paths::is_damaged_larp_dir(&broken));
+    install_zip("en", &broken, &z, true, &no_ui).unwrap();
+    assert!(crate::paths::is_larp_dir(&broken));
+    assert_eq!(fs::read(broken.join("bin/larp.exe")).unwrap(), b"larp");
+    assert_eq!(fs::read(broken.join("foreign.txt")).unwrap(), b"f");
+    assert_eq!(fs::read(broken.join("options.ini")).unwrap(), b"user options");
+    assert_eq!(fs::read(broken.join("data/7952987A/settings.ini")).unwrap(), b"user settings");
+    assert_eq!(fs::read(broken.join("bin/previous/files/README.txt")).unwrap(), b"old readme");
     let _ = fs::remove_dir_all(&d);
 }
 

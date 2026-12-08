@@ -395,7 +395,7 @@ pub fn migrate_options(install: &Path) -> Result<Option<Vec<String>>, String> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| file_err(lang, "err.write_file", file, e))?;
         }
-        std::fs::write(&path, text).map_err(|e| file_err(lang, "err.write_file", file, e))?;
+        crate::durable::write_atomic(&path, text.as_bytes()).map_err(|e| file_err(lang, "err.write_file", file, e))?;
     }
     // the backup only once every store is written: until then the next run is a first run
     // again and redoes the first run's copies
@@ -403,7 +403,7 @@ pub fn migrate_options(install: &Path) -> Result<Option<Vec<String>>, String> {
         std::fs::copy(&opt_path, &backup).map_err(|e| file_err(lang, "err.write_file", OPTIONS_BACKUP, e))?;
     }
     if reduced != text {
-        std::fs::write(&opt_path, reduced).map_err(|e| file_err(lang, "err.write_file", OPTIONS_FILE, e))?;
+        crate::durable::write_atomic(&opt_path, reduced.as_bytes()).map_err(|e| file_err(lang, "err.write_file", OPTIONS_FILE, e))?;
     }
     Ok(Some(keys.into_iter().map(String::from).collect()))
 }
@@ -465,7 +465,7 @@ pub fn copy_stock_frame_rate(install: &Path) -> Result<bool, String> {
                     &[(PICTURE.to_string(), "frame_rate".to_string(), value)],
                 );
                 if new != settings_old {
-                    std::fs::write(&settings_path, new)
+                    crate::durable::write_atomic(&settings_path, new.as_bytes())
                         .map_err(|e| file_err(lang, "err.write_file", Store::Settings.file_name(), e))?;
                     copied = true;
                 }
@@ -477,7 +477,7 @@ pub fn copy_stock_frame_rate(install: &Path) -> Result<bool, String> {
         &launcher_old,
         &[(String::new(), FRAME_RATE_MARKER.to_string(), "true".to_string())],
     );
-    std::fs::write(&launcher_path, marked)
+    crate::durable::write_atomic(&launcher_path, marked.as_bytes())
         .map_err(|e| file_err(lang, "err.write_file", Store::Launcher.file_name(), e))?;
     Ok(copied)
 }

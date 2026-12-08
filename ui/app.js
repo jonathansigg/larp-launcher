@@ -167,6 +167,8 @@ const app = {
   larpDir: "",
   // the larp folder has bin\larp.exe; false before a first install (the welcome state)
   installed: true,
+  // the larp folder lost bin\larp.exe (get_state.damaged): a repair instead of the welcome
+  damaged: false,
   targetError: null, // why a first install cannot go into the folder (get_state.target_error)
   dirEditing: false,
   dirExists: true,
@@ -230,6 +232,9 @@ async function refreshState() {
     app.larpDir = st.larp_dir;
     const wasInstalled = app.installed;
     app.installed = st.installed !== false;
+    const wasDamaged = app.damaged;
+    app.damaged = !!st.damaged;
+    if (wasDamaged !== app.damaged && wasInstalled === app.installed) applyInstalled();
     app.targetError = st.target_error || null;
     app.dirExists = st.dir_exists !== false;
     if (wasInstalled !== app.installed) {
@@ -261,8 +266,10 @@ async function refreshState() {
 
 // Why Play cannot start larp yet: no larp installed, or no game folder set. A key or "".
 function playBlock() {
-  if (!app.installed) return "play.need_install";
-  if (sys.game && !sys.game.ok) return "play.need_game";
+  if (!app.installed) return app.damaged ? "play.need_repair" : "play.need_install";
+  // the game folder check has not answered yet (right after a first install)
+  if (!sys.game) return "play.checking";
+  if (!sys.game.ok) return "play.need_game";
   return "";
 }
 
@@ -1118,6 +1125,7 @@ async function loadHardware() {
   renderRunState();
   renderSysCheck();
   renderSource(); // the line select names the GPU vendor
+  renderMods(); // MFG Unlocker's note on an RTX 40/50
 }
 
 async function init() {

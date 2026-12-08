@@ -194,7 +194,7 @@ function renderSource() {
   // current build and the migration note
   const cur = $("src-current");
   if (!app.installed) {
-    setI18n(cur, "fresh.current");
+    setI18n(cur, app.damaged ? "damaged.current" : "fresh.current");
   } else if (info.local_build) {
     if (info.local_build.branch) setI18n(cur, "src.current_build", { commit: info.local_build.short, branch: info.local_build.branch });
     else setI18n(cur, "src.current_build_nobranch", { commit: info.local_build.short });
@@ -558,7 +558,7 @@ function sourceRunState() {
     else if (r.installed) inst = ["src.reason_installed"];
   }
   setBlocked($("src-install"), $("src-install-why"), inst);
-  setI18n($("src-install"), app.installed ? "src.install" : "fresh.install");
+  setI18n($("src-install"), app.installed ? "src.install" : app.damaged ? "damaged.install" : "fresh.install");
   setBlocked($("src-build"), $("src-build-why"), jobBlock("build"));
   const showRestore = !!info && info.has_previous && !info.interrupted;
   $("src-restore-row").classList.toggle("hidden", !showRestore);
@@ -575,8 +575,9 @@ async function startJob(kind, tag) {
   const s = srcInfo();
   // Cancel appears with the backend's job-cancellable, once the job has really started and
   // can still stop
-  // fresh: a first install, which ends in afterFreshInstall (app.js)
-  const job = { kind, cancellable: false, cancelling: false, fresh: kind === "install" && !app.installed };
+  // fresh: a first install, which ends in afterFreshInstall (app.js); a repair of a damaged
+  // folder ends like an update
+  const job = { kind, cancellable: false, cancelling: false, fresh: kind === "install" && !app.installed && !app.damaged };
   SRC.job = job;
   openLog(kind === "install" ? ["job.install", { tag }] : ["job.build", { branch: s ? s.branch : "" }]);
   renderRunState();
@@ -840,9 +841,11 @@ function setBanner(kind, key, params) {
   setI18n(el, key, params);
 }
 
-// The banner before the first install: a welcome instead of an update check.
+// The banner before the first install: a welcome instead of an update check; for a damaged
+// larp folder (bin\larp.exe gone) the way to repair it instead.
 function renderFreshBanner() {
-  setBanner("new", "fresh.banner");
+  if (app.damaged) setBanner("err", "damaged.banner");
+  else setBanner("new", "fresh.banner");
   $("banner-extra").classList.add("hidden");
   $("banner-toggle").classList.add("hidden");
   $("commits").classList.add("hidden");

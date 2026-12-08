@@ -452,6 +452,22 @@ fn a_foreign_winmm_dll_is_never_overwritten() {
     .unwrap();
     assert_eq!(fs::read(mfg_dir.join("winmm.dll")).unwrap(), b"MFG");
     assert!(mod_state(&install, mfg(), Some(&repaired)).changed.is_empty());
+    // the changed file is kept as a backup, which larp does not load
+    assert_eq!(fs::read(mfg_dir.join("winmm.dll.bak")).unwrap(), b"changed");
+    assert_eq!(files_in(&mfg_dir), ["winmm.dll", "winmm.dll.bak"]);
+    // an unchanged file of ours is replaced without a backup
+    let again = install_downloaded(
+        "de",
+        &install,
+        mfg(),
+        "v10",
+        &dl(&z, "MFGUnlocker-v9.zip", None),
+        &Recording { old: Some(&repaired), repair: false, save: &no_save },
+        &no_line,
+    )
+    .unwrap();
+    assert_eq!(again, repaired);
+    assert_eq!(files_in(&mfg_dir), ["winmm.dll", "winmm.dll.bak"]);
     // a folder under the name is refused for any mod, repair or not
     fs::remove_file(mfg_dir.join("winmm.dll")).unwrap();
     fs::create_dir(mfg_dir.join("winmm.dll")).unwrap();
@@ -553,7 +569,7 @@ fn delete_removes_only_recorded_unchanged_files() {
 }
 
 #[test]
-fn a_manual_worldsmith_dll_is_detected_and_can_be_deleted() {
+fn a_manual_worldsmith_dll_is_detected_replaced_only_on_request_and_never_deleted() {
     let root = tmp("manual");
     let install = larp(&root);
     let mods = install.join("mods");
@@ -572,11 +588,41 @@ fn a_manual_worldsmith_dll_is_detected_and_can_be_deleted() {
     // the others line leaves the manual worldsmith.dll out, but not the winmm.dll
     let managed = managed_names(ws(), &manual, None);
     assert_eq!(other_mod_files(&install, &managed), ["winmm.dll"]);
-    // an install may replace a manual worldsmith.dll (the mod's own name)
-    assert_eq!(tc("en", &install, ws(), None), Ok(()));
-    let d = delete("en", &install, ws(), None, &no_line).unwrap();
-    assert_eq!(d.removed, ["worldsmith.dll"]);
-    assert_eq!(files_in(&mods), ["winmm.dll"]);
+    // a manual worldsmith.dll is not the launcher's: an install replaces it only when the user
+    // confirmed (repair), and Delete never removes it
+    let foreign: Result<(), String> = Err(trf("en", "err.mod_foreign_file", &[("file", "mods\\worldsmith.dll")]));
+    assert_eq!(tc("en", &install, ws(), None), foreign);
+    assert_eq!(target_check("en", &install, ws(), None, true), Ok(()));
+    assert_eq!(
+        delete("en", &install, ws(), None, &no_line),
+        Err(trf("en", "err.mod_manual_delete", &[("file", "mods\\worldsmith.dll")]))
+    );
+    assert_eq!(files_in(&mods), ["winmm.dll", "worldsmith.dll"]);
+    let z = root.join("worldsmith.dll");
+    fs::write(&z, b"WS").unwrap();
+    let e = inst("en", &install, ws(), None, "v2", &dl(&z, "worldsmith.dll", None), &no_line);
+    assert_eq!(e.err(), foreign.err());
+    assert_eq!(fs::read(mods.join("worldsmith.dll")).unwrap(), b"by hand");
+    let rec = install_downloaded(
+        "en",
+        &install,
+        ws(),
+        "v2",
+        &dl(&z, "worldsmith.dll", None),
+        &Recording { old: None, repair: true, save: &no_save },
+        &no_line,
+    )
+    .unwrap();
+    assert_eq!(fs::read(mods.join("worldsmith.dll")).unwrap(), b"WS");
+    // the user's file is kept next to it, under a name larp does not load
+    assert_eq!(fs::read(mods.join("worldsmith.dll.bak")).unwrap(), b"by hand");
+    assert_eq!(other_mod_files(&install, &managed_names(ws(), &mod_state(&install, ws(), Some(&rec)), Some(&rec))), ["winmm.dll"]);
+    // a second replace keeps both earlier files (a free .bak name)
+    fs::write(mods.join("worldsmith.dll"), b"by hand 2").unwrap();
+    install_downloaded("en", &install, ws(), "v2", &dl(&z, "worldsmith.dll", None), &Recording { old: Some(&rec), repair: true, save: &no_save }, &no_line)
+        .unwrap();
+    assert_eq!(fs::read(mods.join("worldsmith.dll.bak2")).unwrap(), b"by hand 2");
+    assert_eq!(fs::read(mods.join("worldsmith.dll.bak")).unwrap(), b"by hand");
     let _ = fs::remove_dir_all(&root);
 }
 

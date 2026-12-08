@@ -473,10 +473,24 @@ fn write_err(lang: &str, p: &Path, e: &dyn std::fmt::Display) -> String {
     trf(lang, "err.write_file", &[("file", &p.display().to_string()), ("e", &e.to_string())])
 }
 
-/// Whether the launcher may write `entry`'s target now: Err `err.mod_foreign_file` when a file
-/// is there that is neither recorded as ours (unchanged, or changed when `repair`: the user
-/// asked to reinstall over it after a confirmation naming the file) nor, for an `own_name`
-/// target, the mod's own name. A folder or link under that name is always refused.
+/// The record of `entry`'s target file, when the record names it.
+fn recorded_target<'a>(entry: &ModEntry, rec: Option<&'a ModRecord>) -> Option<&'a ModFile> {
+    rec.and_then(|r| r.files.iter().find(|f| f.name.eq_ignore_ascii_case(entry.target())))
+}
+
+/// Whether the target file is there and is not the launcher's own unchanged file: replacing it
+/// needs the user's confirmation (`repair`) and keeps it as a backup (`install_downloaded`).
+fn target_needs_replace(install: &Path, entry: &ModEntry, rec: Option<&ModRecord>) -> bool {
+    let target = entry_dir(install, entry).join(entry.target());
+    is_plain_file(&target)
+        && recorded_target(entry, rec).is_none_or(|f| sha256_file(&target).ok().as_deref() != Some(f.sha256.as_str()))
+}
+
+/// Whether the launcher may write `entry`'s target now. A file there that is not recorded as
+/// ours and unchanged is replaced only when `repair` (the user confirmed replacing it in a
+/// dialog that names the file; it is kept as a backup): a changed file of ours, or for an
+/// `own_name` target a file under the mod's own name that was put there by hand. Anything else
+/// is Err `err.mod_foreign_file`, as is a folder or link under that name.
 pub fn target_check(lang: &str, install: &Path, entry: &ModEntry, rec: Option<&ModRecord>, repair: bool) -> Result<(), String> {
     let target = entry_dir(install, entry).join(entry.target());
     let foreign = || trf(lang, "err.mod_foreign_file", &[("file", &entry.shown_target())]);
@@ -484,17 +498,22 @@ pub fn target_check(lang: &str, install: &Path, entry: &ModEntry, rec: Option<&M
     if !meta.file_type().is_file() {
         return Err(foreign());
     }
-    if entry.own_name {
-        return Ok(());
-    }
-    let ours = rec
-        .and_then(|r| r.files.iter().find(|f| f.name.eq_ignore_ascii_case(entry.target())))
-        .is_some_and(|f| repair || sha256_file(&target).ok().as_deref() == Some(f.sha256.as_str()));
-    if ours {
+    let ours = recorded_target(entry, rec).is_some_and(|f| repair || sha256_file(&target).ok().as_deref() == Some(f.sha256.as_str()));
+    if ours || (entry.own_name && repair) {
         Ok(())
     } else {
         Err(foreign())
     }
+}
+
+/// A free backup name next to `target`: `<name>.bak`, else `<name>.bak2`, `<name>.bak3`, ...
+/// (an existing file is never overwritten). larp loads only `.dll` and `.asi` files from
+/// `mods\` and only `winmm.dll` from `mfg\`, so a backup stays inert.
+fn free_backup(target: &Path) -> Option<PathBuf> {
+    let name = target.file_name()?.to_string_lossy().into_owned();
+    (1..=99)
+        .map(|i| target.with_file_name(if i == 1 { format!("{name}.bak") } else { format!("{name}.bak{i}") }))
+        .find(|p| fs::symlink_metadata(p).is_err())
 }
 
 /// A downloaded release asset.
@@ -524,8 +543,10 @@ pub struct Recording<'a> {
 /// No file is left unrecorded: after `target_check` the bytes are written and flushed to
 /// `<target>.new`, then the new record is saved, then `.new` is renamed over the target. A
 /// failed save removes `.new` (the target is untouched); a failed rename removes it and saves
-/// the old record again. Either way the error is returned. `on_line` gets the steps for the
-/// job log.
+/// the old record again. Either way the error is returned. A file being replaced that is not
+/// the launcher's own unchanged file (a changed one, or one put there by hand) is first renamed
+/// to a free `<target>.bak` name, so nothing the user had is lost; a failure puts it back.
+/// `on_line` gets the steps for the job log.
 pub fn install_downloaded(
     lang: &str,
     install: &Path,
@@ -560,6 +581,7 @@ pub fn install_downloaded(
     };
     let dir = ensure_dir(lang, install, entry)?;
     target_check(lang, install, entry, recording.old, recording.repair)?;
+    let replace = target_needs_replace(install, entry, recording.old);
     let target = dir.join(entry.target());
     let staged = dir.join(format!("{}.new", entry.target()));
     on_line(&trf(lang, "msg.mod_write", &[("file", &entry.shown_target())]));
@@ -572,10 +594,26 @@ pub fn install_downloaded(
         let _ = fs::remove_file(&staged);
         return Err(e);
     }
-    if let Err(e) = fs::rename(&staged, &target) {
+    let undo = |e: String| {
         let _ = fs::remove_file(&staged);
         let _ = (recording.save)(recording.old);
-        return Err(write_err(lang, &target, &e));
+        Err(e)
+    };
+    let backup = if replace {
+        let Some(bak) = free_backup(&target) else { return undo(write_err(lang, &target, &"no free .bak name")) };
+        if let Err(e) = fs::rename(&target, &bak) {
+            return undo(write_err(lang, &bak, &e));
+        }
+        on_line(&trf(lang, "msg.mod_backup", &[("file", &entry.shown_target()), ("bak", &entry.shown(&bak.file_name().unwrap_or_default().to_string_lossy()))]));
+        Some(bak)
+    } else {
+        None
+    };
+    if let Err(e) = fs::rename(&staged, &target) {
+        if let Some(bak) = &backup {
+            let _ = fs::rename(bak, &target);
+        }
+        return undo(write_err(lang, &target, &e));
     }
     Ok(rec)
 }
@@ -589,8 +627,9 @@ pub struct Deleted {
 }
 
 /// Deletes `entry` from its folder: with a record, exactly the recorded files whose sha256
-/// still matches (a changed one is kept and reported, a missing one is skipped); without one
-/// (or with none of its files left), the manual install of an `own_name` target. Err
+/// still matches (a changed one is kept and reported, a missing one is skipped). A file the
+/// launcher did not write is never deleted: without a record (or with none of its files left)
+/// a file under an `own_name` target is Err `err.mod_manual_delete`. Err
 /// `err.mod_not_installed` when there is nothing of this mod, `err.mod_dir` when its folder is a
 /// link or a file.
 pub fn delete(lang: &str, install: &Path, entry: &ModEntry, rec: Option<&ModRecord>, on_line: &dyn Fn(&str)) -> Result<Deleted, String> {
@@ -611,12 +650,8 @@ pub fn delete(lang: &str, install: &Path, entry: &ModEntry, rec: Option<&ModReco
         }
         return Ok(out);
     }
-    let target = dir.join(entry.target());
-    if entry.own_name && is_plain_file(&target) {
-        fs::remove_file(&target).map_err(|e| write_err(lang, &target, &e))?;
-        on_line(&trf(lang, "msg.mod_removed", &[("file", &entry.shown_target())]));
-        out.removed.push(entry.target().to_string());
-        return Ok(out);
+    if entry.own_name && is_plain_file(&dir.join(entry.target())) {
+        return Err(trf(lang, "err.mod_manual_delete", &[("file", &entry.shown_target())]));
     }
     Err(not_installed())
 }

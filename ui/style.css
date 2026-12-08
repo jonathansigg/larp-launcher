@@ -310,6 +310,7 @@ button:disabled { cursor: not-allowed; }
 /* ---------- update banner ---------- */
 .banner { padding: 11px 16px; }
 .banner-row { display: flex; align-items: center; gap: 10px; min-height: 30px; }
+.banner-row > .btn { white-space: nowrap; flex: none; }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
 .dot.ok { background: var(--ok); box-shadow: 0 0 8px rgba(61, 220, 151, 0.6); }
 .dot.new { background: var(--accent-a); box-shadow: 0 0 8px rgba(255, 45, 149, 0.7); }

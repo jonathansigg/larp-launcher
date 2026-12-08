@@ -1122,7 +1122,9 @@ pub fn install_zip(
     if restore_pending(install) {
         return Err(tr(lang, "err.restore_pending").to_string());
     }
-    if !crate::paths::is_larp_dir(install) {
+    // a damaged larp folder (bin\larp.exe gone) may be repaired: the caller installs the full
+    // package (start_install), with the usual backup of what it replaces
+    if !crate::paths::is_larp_dir(install) && !crate::paths::is_damaged_larp_dir(install) {
         return Err(trf(lang, "err.not_larp_dir", &[("p", &install.display().to_string())]));
     }
     let invalid = |e: &dyn std::fmt::Display| trf(lang, "err.zip_invalid", &[("e", &e.to_string())]);
