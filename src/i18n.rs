@@ -511,6 +511,13 @@ static TEXTS: &[Row] = &[
         "Compilé sans {branch}",
         "Compilado sem {branch}",
     ]),
+    ("err.restore_older_kept", [
+        "Die vorherige Version ist wiederhergestellt, aber die ältere Sicherung konnte nicht zurückgelegt werden ({e}). Sie bleibt in bin\\previous.old; die nächste Wiederherstellung holt das nach.",
+        "The previous version is restored, but the older backup could not be put back ({e}). It stays in bin\\previous.old; the next restore finishes this.",
+        "Se restauró la versión anterior, pero la copia de seguridad más antigua no se pudo devolver a su sitio ({e}). Queda en bin\\previous.old; la próxima restauración lo completa.",
+        "La version précédente est restaurée, mais l’ancienne sauvegarde n’a pas pu être remise en place ({e}). Elle reste dans bin\\previous.old ; la prochaine restauration s’en charge.",
+        "A versão anterior foi restaurada, mas o backup mais antigo não pôde ser devolvido ({e}). Ele fica em bin\\previous.old; a próxima restauração conclui isso.",
+    ]),
     ("msg.install_extract", [
         "Entpacke das Release …",
         "Extracting the release …",

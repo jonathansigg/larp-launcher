@@ -86,7 +86,7 @@ fn msvc_present() -> bool {
 // ---------------------------------------------------------------- checks
 
 /// The repo URL as git gets it: validated for Branch mode and normalized.
-fn checked_repo(lang: &str, url: &str) -> Result<String, String> {
+pub(crate) fn checked_repo(lang: &str, url: &str) -> Result<String, String> {
     #[cfg(test)]
     if hooks::LOCAL_REPOS.with(|c| c.get()) && Path::new(url.trim()).is_absolute() {
         return Ok(url.trim().to_string());

@@ -6,7 +6,7 @@
 use crate::build;
 use crate::i18n::trf;
 use crate::releases::{newer_than, Release};
-use crate::source::{tips_from_merge, validate_repo, Git, LocalBuild, Mode, Source};
+use crate::source::{tips_from_merge, Git, LocalBuild, Source};
 use serde::Serialize;
 use std::path::Path;
 
@@ -19,6 +19,11 @@ pub const NOTE_COMMITS_UNKNOWN: &str = "update.commits_unknown";
 
 /// Most commit lines a branch check lists.
 const MAX_COMMITS: usize = 100;
+
+/// The check's own ref in the build folder, deleted again right after use. The check never
+/// writes FETCH_HEAD, a branch or HEAD, which are what a build's `prepare` reads, so a check
+/// and a build in the same folder cannot mix up their tips.
+const CHECK_REF: &str = "refs/larp-launcher/check";
 
 #[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -85,8 +90,8 @@ fn is_hex_id(s: &str) -> bool {
 ///   is no BUILD-LOCAL.txt, the answer is `unknown` with the note `update.after_first_build`.
 ///
 /// When the base moved, the new commits come from `git log <base>..<fetched tip>` in the build
-/// folder after a fetch into FETCH_HEAD (no ref changes); when that fails, they stay empty with
-/// the note `update.commits_unknown`. Err when the remote cannot be asked or the branch is gone.
+/// folder after a fetch into the private `CHECK_REF` (FETCH_HEAD, branches and HEAD stay as
+/// they are); when that fails, they stay empty with the note `update.commits_unknown`. Err when the remote cannot be asked or the branch is gone.
 pub fn branch_check(
     lang: &str,
     git: &dyn Git,
@@ -128,25 +133,31 @@ pub fn branch_check(
     Ok(info)
 }
 
-/// The commits on the source's branch after `base`: fetched into FETCH_HEAD of `build_dir`,
-/// then listed with `git log`.
+/// The commits on the source's branch after `base`: fetched into `CHECK_REF` of `build_dir`
+/// (without writing FETCH_HEAD), listed with `git log`, then the ref is deleted. The branch
+/// name was checked by `remote_tip` before.
 fn new_commits(lang: &str, git: &dyn Git, src: &Source, base: &str, build_dir: &Path) -> Result<Vec<String>, String> {
     if !build_dir.is_dir() {
         return Err(String::new());
     }
-    let repo = validate_repo(lang, &src.repo, Mode::Branch)?;
-    let tip = build::fetch_tip(git, build_dir, &repo, &src.branch)?;
-    let max = format!("--max-count={MAX_COMMITS}");
-    let range = format!("{base}..{tip}");
-    let out = git.run(build_dir, &["log", &max, "--format=%h %s", &range, "--"])?;
-    Ok(out.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect())
+    let repo = build::checked_repo(lang, &src.repo)?;
+    let spec = format!("+refs/heads/{}:{CHECK_REF}", src.branch);
+    let fetched = git.run(build_dir, &["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--", &repo, &spec]);
+    let listed = fetched.and_then(|_| {
+        let tip = git.run(build_dir, &["rev-parse", "--verify", &format!("{CHECK_REF}^{{commit}}")])?;
+        let max = format!("--max-count={MAX_COMMITS}");
+        let range = format!("{base}..{tip}");
+        git.run(build_dir, &["log", &max, "--format=%h %s", &range, "--"])
+    });
+    let _ = git.run(build_dir, &["update-ref", "-d", CHECK_REF]);
+    Ok(listed?.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::releases::{parse_releases, visible};
-    use crate::source::{Extra, Line};
+    use crate::source::{Extra, Line, Mode};
     use std::cell::RefCell;
     use std::collections::HashMap;
     use std::path::PathBuf;
@@ -222,21 +233,28 @@ mod tests {
             extras: vec![(FORK.into(), "fix/x".into(), fix.clone())],
             ..Default::default()
         };
-        let fetch_head = dir.join("FETCH_HEAD").to_string_lossy().into_owned();
         let log = format!("log --max-count=100 --format=%h %s {base}..{tip} --");
         let answers = [
-            (ls(REPO, "main"), format!("{tip}\trefs/heads/main")),
-            (ls(FORK, "fix/x"), format!("{fix}\trefs/heads/fix/x")),
-            ("rev-parse --git-path FETCH_HEAD".into(), fetch_head),
-            (format!("fetch --quiet --no-tags -- {REPO} refs/heads/main"), String::new()),
-            ("rev-parse --verify FETCH_HEAD^{commit}".into(), tip.clone()),
-            (log, "ccccccc newer\r\nddddddd new\n".into()),
+            (ls(REPO, "main"), format!("{tip}	refs/heads/main")),
+            (ls(FORK, "fix/x"), format!("{fix}	refs/heads/fix/x")),
+            (format!("fetch --quiet --no-tags --no-write-fetch-head -- {REPO} +refs/heads/main:{CHECK_REF}"), String::new()),
+            (format!("rev-parse --verify {CHECK_REF}^{{commit}}"), tip.clone()),
+            (log, "ccccccc newer
+ddddddd new
+".into()),
+            (format!("update-ref -d {CHECK_REF}"), String::new()),
         ];
         let refs: Vec<(&str, &str)> = answers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
         let git = FakeGit::new(&refs);
         let info = branch_check("en", &git, &branch_source(), Some(&local), &dir).unwrap();
         assert_eq!(info.kind, UpdateKind::Branch);
         assert_eq!(info.commits, vec!["ccccccc newer".to_string(), "ddddddd new".to_string()]);
+        // nothing a build reads: no FETCH_HEAD, branch or HEAD; the private ref is removed again
+        let calls = git.calls.borrow();
+        assert!(calls.iter().all(|c| !c.contains("FETCH_HEAD") && !c.contains("refs/heads/main:refs/heads")), "{calls:?}");
+        let pos = |prefix: &str| calls.iter().position(|c| c.starts_with(prefix)).unwrap_or_else(|| panic!("{prefix}: {calls:?}"));
+        assert!(pos("fetch") < pos("log") && pos("log") < pos(&format!("update-ref -d {CHECK_REF}")));
+        drop(calls);
         assert!(info.extras_changed.is_empty(), "the extra did not move");
         assert_eq!(info.note, None);
 
@@ -308,5 +326,72 @@ mod tests {
         for key in [NOTE_AFTER_FIRST_BUILD, NOTE_INSTALLED_UNKNOWN, NOTE_COMMITS_UNKNOWN] {
             assert_eq!(text.matches(&format!("    \"{key}\":")).count(), crate::i18n::LANGS.len(), "{key}");
         }
+    }
+}
+
+/// With real git in temp folders: the check leaves nothing a build's `prepare` reads.
+#[cfg(test)]
+mod real_git_tests {
+    use super::*;
+    use crate::source::{Extra, SystemGit};
+    use std::fs;
+    use std::path::PathBuf;
+
+    fn sh(dir: &Path, args: &[&str]) -> String {
+        let mut all = vec![
+            "-c", "user.name=test", "-c", "user.email=test@localhost",
+            "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", "-c", "core.autocrlf=false",
+        ];
+        all.extend_from_slice(args);
+        SystemGit.run(dir, &all).unwrap_or_else(|e| panic!("git {args:?}: {e}"))
+    }
+
+    fn commit(dir: &Path, file: &str, msg: &str) {
+        fs::write(dir.join(file), msg).unwrap();
+        sh(dir, &["add", "."]);
+        sh(dir, &["commit", "-qm", msg]);
+    }
+
+    #[test]
+    fn check_never_writes_what_a_build_reads() {
+        crate::build::hooks::LOCAL_REPOS.with(|c| c.set(true));
+        let root = std::env::temp_dir().join(format!("larp-launcher-update-real-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let (remote, seed, work) = (root.join("remote.git"), root.join("seed"), root.join("work"));
+        sh(&root, &["init", "-q", "--bare", &remote.to_string_lossy()]);
+        sh(&root, &["init", "-q", &seed.to_string_lossy()]);
+        commit(&seed, "a.txt", "one");
+        sh(&seed, &["branch", "fix"]);
+        sh(&seed, &["push", "-q", &remote.to_string_lossy(), "main", "fix"]);
+        sh(&root, &["clone", "-q", &remote.to_string_lossy(), &work.to_string_lossy()]);
+        let base = sh(&work, &["rev-parse", "HEAD"]);
+        // the remote moves on after the build
+        commit(&seed, "b.txt", "two");
+        sh(&seed, &["push", "-q", &remote.to_string_lossy(), "main"]);
+
+        // what a running prepare would have in the folder right now
+        let fetch_head = PathBuf::from(sh(&work, &["rev-parse", "--absolute-git-dir"])).join("FETCH_HEAD");
+        fs::write(&fetch_head, format!("{base}\t\tbranch 'fix' of x\n")).unwrap();
+        let refs_before = sh(&work, &["for-each-ref"]);
+        let head_before = sh(&work, &["rev-parse", "HEAD"]);
+
+        let repo = remote.to_string_lossy().into_owned();
+        let src = Source {
+            repo: repo.clone(),
+            branch: "main".into(),
+            extras: vec![Extra { repo: repo.clone(), branch: "fix".into() }],
+            ..Source::default()
+        };
+        let local = LocalBuild { short: base[..7].into(), base: Some(base.clone()), ..Default::default() };
+        let info = branch_check("en", &SystemGit, &src, Some(&local), &work).unwrap();
+        assert_eq!(info.kind, UpdateKind::Branch);
+        assert_eq!(info.commits.len(), 1, "{:?}", info.commits);
+        assert!(info.commits[0].ends_with(" two"), "{:?}", info.commits);
+
+        assert_eq!(fs::read_to_string(&fetch_head).unwrap(), format!("{base}\t\tbranch 'fix' of x\n"), "FETCH_HEAD untouched");
+        assert_eq!(sh(&work, &["for-each-ref"]), refs_before, "no ref left or changed");
+        assert_eq!(sh(&work, &["rev-parse", "HEAD"]), head_before);
+        let _ = fs::remove_dir_all(&root);
     }
 }

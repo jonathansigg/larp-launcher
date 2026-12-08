@@ -121,6 +121,7 @@ impl Hooks {
         hooks::FAIL_TRASH_RENAME.with(|c| c.set(false));
         hooks::FAIL_TRASH_DELETE.with(|c| c.set(false));
         hooks::FAIL_ABANDON_AT.with(|c| c.set(None));
+        hooks::FAIL_BRING_BACK.with(|c| c.set(0));
     }
 }
 impl Drop for Hooks {
@@ -1090,7 +1091,7 @@ fn download_space_counts_the_zip_on_the_install_volume() {
 /// The real download path against GitHub, into a temp folder (never a larp folder). Run by
 /// hand: `cargo test live_download -- --ignored --nocapture`.
 #[test]
-#[ignore = "network: downloads about 18 MB from GitHub"]
+#[ignore = "network: downloads the smallest UPDATE zip from GitHub (about 6 MB)"]
 fn live_download_smallest_asset() {
     let (json, fallback) = crate::releases::fetch_releases("en", "larpcity", "larp", false).unwrap();
     let all = crate::releases::parse_releases(&json);
@@ -1102,22 +1103,28 @@ fn live_download_smallest_asset() {
         .clone();
     println!("releases: {} (fallback {fallback}); smallest asset {} ({} bytes, sha256 {:?})", all.len(), asset.name, asset.size, asset.sha256);
     println!("url {}", asset.url);
-    // the hops as download() sees them (redirects off), hosts only
+    // the hops as download() sees them (redirects off): at least one 3xx, every host allowed
     let agent = ureq::AgentBuilder::new().redirects(0).https_only(true).build();
     let mut url = asset.url.clone();
-    for _ in 0..MAX_HOPS {
+    let mut redirects = 0;
+    let mut final_status = 0;
+    for _ in 0..=MAX_HOPS {
+        let host = https_host(&url).expect("an https URL");
+        assert!(REDIRECT_HOSTS.contains(&host.as_str()), "host {host} is not on the allow-list");
         let resp = agent.get(&url).call().unwrap();
-        println!("hop: {} -> HTTP {}", https_host(&url).unwrap_or_default(), resp.status());
-        if !(300..400).contains(&resp.status()) {
+        final_status = resp.status();
+        println!("hop: {host} -> HTTP {final_status}");
+        if !(300..400).contains(&final_status) {
             break;
         }
+        redirects += 1;
         let loc = resp.header("Location").unwrap_or("").to_string();
-        println!("  Location host: {:?}, allowed: {}", https_host(&loc), next_hop(&url, &loc).is_ok());
-        url = match next_hop(&url, &loc) {
-            Ok(u) => u,
-            Err(_) => break,
-        };
+        println!("  Location host: {:?}", https_host(&loc));
+        url = next_hop(&url, &loc).unwrap_or_else(|h| panic!("redirect to a host not on the allow-list: {h}"));
     }
+    assert!(redirects >= 1, "redirects(0) must hand the 3xx back to us");
+    assert!(redirects <= MAX_HOPS, "too many redirects");
+    assert_eq!(final_status, 200);
     let d = tmp("live");
     let dest = d.join(&asset.name);
     let hops = std::cell::Cell::new(0u64);
@@ -1129,5 +1136,83 @@ fn live_download_smallest_asset() {
     println!("verified: size{}", if asset.sha256.is_some() { " and sha256" } else { " only (no digest)" });
     let mut archive = ZipArchive::new(std::io::BufReader::new(fs::File::open(&dest).unwrap())).unwrap();
     println!("zip root: {:?}", zip_root("en", &mut archive).unwrap());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn lone_previous_old_after_a_restore_is_finished_by_the_next_restore() {
+    let _h = Hooks::new();
+    let d = tmp("loneold");
+    let (inst, z) = with_older_backup(&d);
+    let after_first = live(&inst);
+    // an install killed after its backup swap: previous (this install's) + previous.old
+    hooks::CRASH_AT_MOVE.with(|c| c.set(Some(1)));
+    assert!(install_zip("en", &inst, &z, true, &no_ui).is_err());
+    hooks::CRASH_AT_MOVE.with(|c| c.set(None));
+    assert!(restore_pending(&inst));
+    // the restore puts the live files back; the rename of previous.old keeps failing
+    hooks::FAIL_BRING_BACK.with(|c| c.set(5));
+    let e = restore("en", &inst).unwrap_err();
+    assert!(e.contains("injected"), "{e}");
+    assert_eq!(live(&inst), after_first, "the live files are back");
+    assert!(inst.join("bin/previous.old").is_dir() && !inst.join("bin/previous").exists());
+    assert!(!restore_pending(&inst), "a lone previous.old is no pending restore");
+    // the next restore finishes the rename; the older backup is restorable again
+    restore("en", &inst).unwrap();
+    assert!(has_previous(&inst) && !inst.join("bin/previous.old").exists());
+    assert_eq!(live(&inst), after_first, "nothing else changed");
+    restore("en", &inst).unwrap();
+    assert_eq!(fs::read(inst.join("bin/larp.exe")).unwrap(), b"old larp", "the first install undone");
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn retried_bring_back_succeeds() {
+    let _h = Hooks::new();
+    let d = tmp("bringretry");
+    let (inst, z) = with_older_backup(&d);
+    hooks::CRASH_AT_MOVE.with(|c| c.set(Some(1)));
+    assert!(install_zip("en", &inst, &z, true, &no_ui).is_err());
+    hooks::CRASH_AT_MOVE.with(|c| c.set(None));
+    hooks::FAIL_BRING_BACK.with(|c| c.set(2));
+    restore("en", &inst).unwrap();
+    assert!(has_previous(&inst) && !inst.join("bin/previous.old").exists());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn stale_staging_next_to_a_valid_backup_is_cleared_without_touching_it() {
+    let _h = Hooks::new();
+    let d = tmp("stalestaging");
+    let (inst, _) = with_older_backup(&d);
+    // killed during extraction: staging only, no live file touched
+    put(&inst, &format!("{STAGING}/bin/larp.exe"), b"half");
+    let before = tree(&inst);
+    assert!(!restore_pending(&inst));
+    hooks::RUNNING.with(|c| c.set(true));
+    assert_eq!(clear_stale_staging("en", &inst), Ok(false), "never while larp runs");
+    hooks::RUNNING.with(|c| c.set(false));
+    assert_eq!(clear_stale_staging("en", &inst), Ok(true));
+    assert!(!inst.join(STAGING).exists());
+    let mut expected = before.clone();
+    expected.retain(|k, _| !k.starts_with(STAGING));
+    assert_eq!(tree(&inst), expected, "the backup and the live files are untouched");
+    assert!(has_previous(&inst));
+    assert_eq!(clear_stale_staging("en", &inst), Ok(false), "nothing left");
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn staging_is_kept_while_a_restore_is_pending() {
+    let _h = Hooks::new();
+    let d = tmp("pendingstaging");
+    let (inst, z) = with_older_backup(&d);
+    hooks::CRASH_AT_MOVE.with(|c| c.set(Some(1)));
+    assert!(install_zip("en", &inst, &z, true, &no_ui).is_err());
+    hooks::CRASH_AT_MOVE.with(|c| c.set(None));
+    put(&inst, &format!("{STAGING}/x.txt"), b"x");
+    assert!(restore_pending(&inst));
+    assert_eq!(clear_stale_staging("en", &inst), Ok(false));
+    assert!(inst.join(STAGING).exists());
     let _ = fs::remove_dir_all(&d);
 }

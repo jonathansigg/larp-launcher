@@ -22,6 +22,7 @@ use serde::Serialize;
 use i18n::{tr, trf};
 use settings::{AllSettings, Change};
 use source::{Git, Source, SystemGit};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -128,12 +129,38 @@ fn set_larp_dir(p: String) -> Result<(), String> {
 /// Set by `cancel_job`; read by the running job until its copy or extract step starts.
 static CANCEL: AtomicBool = AtomicBool::new(false);
 
-/// The last error of a restore (the "restore previous version" action, or the automatic
-/// restore after a failed install or build copy), until a restore or discard succeeds.
-static RESTORE_ERROR: Mutex<Option<String>> = Mutex::new(None);
+/// Why a restore is pending in a larp folder, as far as this session knows.
+#[derive(Clone)]
+enum PendingWhy {
+    /// A restore failed (the "restore previous version" action, or the automatic restore
+    /// after a failed install or build copy): its error.
+    RestoreFailed(String),
+    /// An install or build copy succeeded but could not set the older backup aside: the
+    /// `err.install_commit` text.
+    CommitFailed(String),
+}
+
+/// `PendingWhy` per larp folder (`source::install_key`), until a restore or discard succeeds.
+static PENDING_WHY: Mutex<BTreeMap<String, PendingWhy>> = Mutex::new(BTreeMap::new());
+
+fn pending_why(dir: &Path) -> Option<PendingWhy> {
+    lock(&PENDING_WHY).get(&source::install_key(dir)).cloned()
+}
+
+fn set_pending_why(dir: &Path, why: Option<PendingWhy>) {
+    let key = source::install_key(dir);
+    let mut m = lock(&PENDING_WHY);
+    match why {
+        Some(w) => m.insert(key, w),
+        None => m.remove(&key),
+    };
+}
 
 /// Keys of the larp folders whose source was set up by the migration in this session.
 static MIGRATED_SOURCES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// One update check at a time (they share the build folder's private check ref).
+static CHECK_LOCK: Mutex<()> = Mutex::new(());
 
 /// Serializes the read-modify-write of launcher.json's sources.
 static SOURCES_LOCK: Mutex<()> = Mutex::new(());
@@ -195,37 +222,45 @@ fn installed_release(dir: &Path, src: &Source) -> Option<String> {
     releases::installed_tag(build_txt_tag(dir).as_deref(), src.release_tag.as_deref())
 }
 
-/// Whether an install, build copy or restore stopped half-way: a restore is pending, an older
-/// backup sits in `bin\previous.old\`, or the staging folder was left behind. False while a
-/// job runs, since then these are its own working state.
+/// Whether an install, build copy or restore stopped half-way, so the user must restore or set
+/// the backup aside: exactly when a restore is pending (`install::restore_pending`). A staging
+/// folder alone (killed during extraction, no live file touched) and a lone `previous.old`
+/// (healed by the next restore or install) are not. False while a job runs, since then these
+/// are its own working state.
 fn interrupted(dir: &Path) -> bool {
-    !UPDATING.load(Ordering::SeqCst)
-        && (install::restore_pending(dir)
-            || dir.join("bin").join("previous.old").exists()
-            || dir.join(install::STAGING).exists())
+    !UPDATING.load(Ordering::SeqCst) && install::restore_pending(dir)
 }
 
-/// The refusal text for an interrupted state: a failed restore keeps its own wording, anything
-/// else is an interrupted install.
-fn interrupted_text(lang: &str) -> String {
-    if lock(&RESTORE_ERROR).is_some() {
-        tr(lang, "err.restore_pending").to_string()
-    } else {
-        tr(lang, "err.install_interrupted").to_string()
+/// The refusal text while a restore is pending, by cause: a failed restore, a backup that
+/// could not be set aside, or else an interrupted install.
+fn interrupted_text(lang: &str, dir: &Path) -> String {
+    match pending_why(dir) {
+        Some(PendingWhy::RestoreFailed(_)) => tr(lang, "err.restore_pending").to_string(),
+        Some(PendingWhy::CommitFailed(w)) => w,
+        None => tr(lang, "err.install_interrupted").to_string(),
     }
 }
 
-/// Deletes the leftover `bin\previous.trash-*` folders (best effort; never while a job runs).
-/// `previous.abandoned-*` folders are the user's to delete and stay.
+/// Best-effort cleanup of the launcher's own leftovers in a larp folder: the
+/// `bin\previous.trash-*` folders and a stale staging folder (`install::clear_stale_staging`).
+/// Never while a job runs or larp runs, nor outside a larp folder.
 fn tidy(dir: &Path) {
-    if !UPDATING.load(Ordering::SeqCst) {
-        remove_trash(dir);
+    if UPDATING.load(Ordering::SeqCst) || !paths::is_larp_dir(dir) || procs::larp_running_strict() {
+        return;
     }
+    remove_trash(dir);
+    let _ = install::clear_stale_staging(&lang(), dir);
 }
 
-/// See `tidy`; the caller makes sure no job runs (or is the job).
+/// Deletes the `bin\previous.trash-*` folders. `previous.abandoned-*` folders are the user's
+/// to delete and stay. A `bin` that is a link is left alone. The caller makes sure no job and
+/// no larp runs (or is the job).
 fn remove_trash(dir: &Path) {
-    let Ok(entries) = std::fs::read_dir(dir.join("bin")) else { return };
+    let bin = dir.join("bin");
+    if !std::fs::symlink_metadata(&bin).is_ok_and(|m| m.is_dir()) {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(&bin) else { return };
     for e in entries.flatten() {
         let name = e.file_name().to_string_lossy().to_lowercase();
         // symlink_metadata: a junction is not followed
@@ -233,17 +268,6 @@ fn remove_trash(dir: &Path) {
             let _ = std::fs::remove_dir_all(e.path());
         }
     }
-}
-
-/// Removes the staging folder an interrupted install left behind, when no restore needs it.
-fn remove_staging(lang: &str, dir: &Path) -> Result<(), String> {
-    let staging = dir.join(install::STAGING);
-    if std::fs::symlink_metadata(&staging).is_ok() {
-        std::fs::remove_dir_all(&staging).map_err(|e| {
-            trf(lang, "err.write_file", &[("file", &staging.display().to_string()), ("e", &e.to_string())])
-        })?;
-    }
-    Ok(())
 }
 
 #[derive(Serialize)]
@@ -272,7 +296,10 @@ fn source_info(lang: &str, dir: &Path, refresh_prereqs: bool) -> SourceInfo {
         has_previous: install::has_previous(dir),
         line: releases::effective_line(&src, vendor()),
         interrupted: interrupted(dir),
-        restore_error: lock(&RESTORE_ERROR).clone(),
+        restore_error: match pending_why(dir) {
+            Some(PendingWhy::RestoreFailed(e)) => Some(e),
+            _ => None,
+        },
         migrated,
         source: src,
     }
@@ -446,15 +473,37 @@ fn job_precheck(lang: &str, dir: &Path) -> Result<(), String> {
     if !paths::is_larp_dir(dir) {
         return Err(trf(lang, "err.not_larp_dir", &[("p", &dir.display().to_string())]));
     }
-    // the slot is taken, so `interrupted` would say false: check the parts directly
-    if install::restore_pending(dir)
-        || dir.join("bin").join("previous.old").exists()
-        || dir.join(install::STAGING).exists()
-    {
-        return Err(interrupted_text(lang));
+    // the slot is taken, so `interrupted` would say false: ask directly
+    if install::restore_pending(dir) {
+        return Err(interrupted_text(lang, dir));
     }
     remove_trash(dir);
+    // a staging folder alone is an install killed during extraction; install_zip would clear
+    // it too
+    let _ = install::clear_stale_staging(lang, dir);
     Ok(())
+}
+
+/// What a job that succeeded reports.
+struct JobOk {
+    msg: String,
+    warnings: Vec<String>,
+    /// The older backup could not be set aside (`err.install_commit`); also in the warnings.
+    commit_warning: Option<String>,
+}
+
+/// Runs `f`; a panic becomes `Err(err.internal)` in `lang`.
+fn run_caught<T>(lang: &str, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+        .unwrap_or_else(|p| Err(trf(lang, "err.internal", &[("e", &panic_text(&*p))])))
+}
+
+/// The text of a panic payload.
+fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
+    p.downcast_ref::<&str>()
+        .map(|s| s.to_string())
+        .or_else(|| p.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "panic".into())
 }
 
 /// Runs `job` on the blocking pool and reports it as `job-done`. A failed job that left a
@@ -464,20 +513,27 @@ fn spawn_job(
     guard: UpdatingGuard,
     lang: String,
     dir: PathBuf,
-    job: impl FnOnce(&AppHandle) -> Result<(String, Vec<String>), String> + Send + 'static,
+    job: impl FnOnce(&AppHandle) -> Result<JobOk, String> + Send + 'static,
 ) {
     tauri::async_runtime::spawn_blocking(move || {
-        let result = job(&app);
-        if result.is_err() && install::restore_pending(&dir) {
-            *lock(&RESTORE_ERROR) = result.as_ref().err().cloned();
+        // a panic ends the job like an error, so the UI always gets its job-done
+        let result = run_caught(&lang, || job(&app));
+        if install::restore_pending(&dir) {
+            match &result {
+                Ok(ok) => {
+                    let w = ok.commit_warning.clone().unwrap_or_else(|| tr(&lang, "err.install_interrupted").into());
+                    set_pending_why(&dir, Some(PendingWhy::CommitFailed(w)));
+                }
+                Err(e) => set_pending_why(&dir, Some(PendingWhy::RestoreFailed(e.clone()))),
+            }
         }
         drop(guard);
         let done = match result {
-            Ok((msg, warnings)) => JobDone { ok: true, msg, warnings },
+            Ok(ok) => JobDone { ok: true, msg: ok.msg, warnings: ok.warnings },
             Err(msg) => {
                 // install_zip's and the build copy's "restore pending" wording fits a failed
                 // restore only
-                let msg = if msg == tr(&lang, "err.restore_pending") { interrupted_text(&lang) } else { msg };
+                let msg = if msg == tr(&lang, "err.restore_pending") { interrupted_text(&lang, &dir) } else { msg };
                 JobDone { ok: false, msg, warnings: Vec::new() }
             }
         };
@@ -521,7 +577,7 @@ fn resolve_release(lang: &str, dir: &Path, tag: &str) -> Result<(releases::Relea
     Ok((release, asset, package == releases::Package::Full))
 }
 
-/// Download (or reuse a verified earlier download), install, record the tag. Ok: the warnings.
+/// Download (or reuse a verified earlier download), install, record the tag.
 fn run_install(
     app: &AppHandle,
     lang: &str,
@@ -529,7 +585,7 @@ fn run_install(
     release: &releases::Release,
     asset: &releases::Asset,
     from_full: bool,
-) -> Result<Vec<String>, String> {
+) -> Result<JobOk, String> {
     let dl = paths::cache_dir().ok_or_else(|| tr(lang, "err.state_path").to_string())?.join("dl");
     std::fs::create_dir_all(&dl)
         .map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
@@ -555,10 +611,7 @@ fn run_install(
     // verified zip stays for a retry
     let manifest = install::install_zip(lang, dir, &zip, from_full, &|l| emit_line(app, l))?;
     let _ = std::fs::remove_file(&zip);
-    let mut warnings = Vec::new();
-    if let Some(w) = manifest.commit_warning {
-        warnings.push(w);
-    }
+    let mut warnings: Vec<String> = manifest.commit_warning.iter().cloned().collect();
     if let Err(e) = install::finish_release_install(dir, release) {
         let file = dir.join("BUILD-LOCAL.txt").display().to_string();
         warnings.push(trf(lang, "err.write_file", &[("file", &file), ("e", &e.to_string())]));
@@ -566,7 +619,11 @@ fn run_install(
     if let Err(e) = update_source(lang, dir, |s| s.release_tag = Some(release.tag.clone())) {
         warnings.push(e);
     }
-    Ok(warnings)
+    Ok(JobOk {
+        msg: trf(lang, "msg.install_done", &[("tag", &release.tag)]),
+        warnings,
+        commit_warning: manifest.commit_warning,
+    })
 }
 
 /// Installs the release `tag` into the current larp folder as a job (`job-line`,
@@ -584,10 +641,7 @@ async fn start_install(app: AppHandle, tag: String) -> Result<bool, String> {
     })
     .await??;
     let _ = app.emit("job-cancellable", true);
-    spawn_job(app, guard, lang.clone(), dir.clone(), move |app| {
-        let warnings = run_install(app, &lang, &dir, &release, &asset, from_full)?;
-        Ok((trf(&lang, "msg.install_done", &[("tag", &release.tag)]), warnings))
-    });
+    spawn_job(app, guard, lang.clone(), dir.clone(), move |app| run_install(app, &lang, &dir, &release, &asset, from_full));
     Ok(true)
 }
 
@@ -626,6 +680,10 @@ async fn start_build(app: AppHandle) -> Result<bool, String> {
         let plan = build::plan(&src);
         let recorded = build::recorded_commit(&dir);
         let built = build::prepare(&lang, &SystemGit, &plan, recorded.as_deref(), &line)?;
+        // a cancel during a long fetch or clone takes effect here, before cargo starts
+        if CANCEL.load(Ordering::SeqCst) {
+            return Err(tr(&lang, "err.build_cancelled").into());
+        }
         build::cargo_build(&lang, &plan.dir, &line, &CANCEL)?;
         if CANCEL.load(Ordering::SeqCst) {
             return Err(tr(&lang, "err.build_cancelled").into());
@@ -634,9 +692,9 @@ async fn start_build(app: AppHandle) -> Result<bool, String> {
         let commit_warning = build::copy_outputs(&lang, &dir, &plan.dir, &built, &line)?;
         let mut warnings: Vec<String> =
             built.skipped.iter().map(|b| trf(&lang, "msg.build_without", &[("branch", b)])).collect();
-        warnings.extend(commit_warning);
+        warnings.extend(commit_warning.iter().cloned());
         let commit = format!("{} {}", built.short, built.subject);
-        Ok((trf(&lang, "msg.build_done", &[("commit", commit.trim())]), warnings))
+        Ok(JobOk { msg: trf(&lang, "msg.build_done", &[("commit", commit.trim())]), warnings, commit_warning })
     });
     Ok(true)
 }
@@ -660,22 +718,22 @@ async fn restore_previous() -> Result<(), String> {
         if procs::larp_running_strict() {
             return Err(tr(&lang, "err.running").into());
         }
-        // only a staging folder left: the install stopped before it changed anything
-        if !install::has_previous(&dir) && dir.join(install::STAGING).exists() {
-            return remove_staging(&lang, &dir);
-        }
+        // a staging folder alone (an install killed during extraction) changed nothing; it
+        // goes, and the restore below is only refused for want of a backup
+        let cleared = install::clear_stale_staging(&lang, &dir)?;
         match install::restore(&lang, &dir) {
             Ok(()) => {
-                *lock(&RESTORE_ERROR) = None;
-                let _ = remove_staging(&lang, &dir);
+                set_pending_why(&dir, None);
+                let _ = install::clear_stale_staging(&lang, &dir);
                 // the install record follows the BUILD.txt that came back
                 let tag = build_txt_tag(&dir);
                 let _ = update_source(&lang, &dir, |s| s.release_tag = tag);
                 Ok(())
             }
+            Err(e) if cleared && e == tr(&lang, "err.nothing_to_restore") => Ok(()),
             Err(e) => {
-                if e != tr(&lang, "err.nothing_to_restore") && e != tr(&lang, "err.running") {
-                    *lock(&RESTORE_ERROR) = Some(e.clone());
+                if install::restore_pending(&dir) {
+                    set_pending_why(&dir, Some(PendingWhy::RestoreFailed(e.clone())));
                 }
                 Err(e)
             }
@@ -696,8 +754,8 @@ async fn discard_previous() -> Result<(), String> {
             return Err(tr(&lang, "err.running").into());
         }
         install::discard_previous(&lang, &dir)?;
-        *lock(&RESTORE_ERROR) = None;
-        remove_staging(&lang, &dir)
+        set_pending_why(&dir, None);
+        install::clear_stale_staging(&lang, &dir).map(|_| ())
     })
     .await?
 }
@@ -716,15 +774,14 @@ async fn open_install_folder() -> Result<(), String> {
 }
 
 /// The update check of the source: Release mode compares the installed release with the list,
-/// Branch mode the built tips with the remote (and lists the new commits). Refused while a job
-/// runs, since it fetches in the build folder.
+/// Branch mode the built tips with the remote (and lists the new commits). Its fetch goes into
+/// a private ref of the build folder (see `update::branch_check`), never FETCH_HEAD, so a build
+/// starting meanwhile is not affected; checks run one at a time.
 #[tauri::command]
 async fn check_source_updates() -> Result<update::UpdateInfo, String> {
     blocking(|| {
         let (dir, lang) = current();
-        if UPDATING.load(Ordering::SeqCst) {
-            return Err(tr(&lang, "err.updating").to_string());
-        }
+        let _one = lock(&CHECK_LOCK);
         let (src, _) = source_of(&lang, &dir);
         match src.mode {
             source::Mode::Release => {
@@ -1030,4 +1087,20 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect(tr(&lang(), "err.app_start"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panicking_job_becomes_a_translated_error() {
+        assert_eq!(run_caught("en", || Ok::<_, String>(7)), Ok(7));
+        assert_eq!(run_caught::<()>("en", || Err("no".into())), Err("no".to_string()));
+        let e = run_caught::<()>("de", || panic!("boom")).unwrap_err();
+        assert_eq!(e, trf("de", "err.internal", &[("e", "boom")]));
+        let n = 3;
+        let e = run_caught::<()>("en", || panic!("index {n}")).unwrap_err();
+        assert_eq!(e, "Internal error: index 3");
+    }
 }

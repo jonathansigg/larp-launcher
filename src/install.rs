@@ -94,6 +94,8 @@ pub(crate) mod hooks {
         pub static FREE: Cell<Option<u64>> = const { Cell::new(None) };
         /// Fail the move with this index (0-based) during an install.
         pub static FAIL_AT_MOVE: Cell<Option<usize>> = const { Cell::new(None) };
+        /// Fail this many renames of `previous.old` back to `previous` at the end of a restore.
+        pub static FAIL_BRING_BACK: Cell<u32> = const { Cell::new(0) };
     }
 }
 
@@ -895,6 +897,11 @@ pub fn restore(lang: &str, install: &Path) -> Result<(), String> {
     if larp_running() {
         return Err(tr(lang, "err.running").to_string());
     }
+    // the last restore put the live files back but left the older backup in `previous.old`:
+    // finish that
+    if read_manifest(install).is_none() && !previous_dir(install).exists() && previous_old(install).exists() {
+        return bring_back_older(lang, install);
+    }
     restore_inner(lang, install, None)
 }
 
@@ -996,13 +1003,55 @@ fn restore_inner(lang: &str, install: &Path, moved: Option<&HashSet<String>>) ->
     let _ = fs::remove_dir_all(prev.join("build"));
     let _ = fs::remove_file(prev.join(PENDING_MARKER));
     let _ = fs::remove_dir_all(&prev);
-    // bring back the older backup; if `previous` could not be removed, `stage_backup` sets it
-    // aside and does this later
-    let old = previous_old(install);
-    if old.exists() && !prev.exists() {
-        let _ = fs::rename(&old, &prev);
+    // if `previous` could not be removed, `stage_backup` sets it aside and brings `.old` back
+    // later
+    bring_back_older(lang, install)
+}
+
+/// Renames a lone `bin\previous.old\` (the older backup, left alone by a restore) back to
+/// `bin\previous\`, with a few retries for a scanner holding a handle. Err
+/// `err.restore_older_kept` when it stays: the live files are restored already, and the next
+/// restore or install finishes the rename.
+fn bring_back_older(lang: &str, install: &Path) -> Result<(), String> {
+    let (prev, old) = (previous_dir(install), previous_old(install));
+    if !old.exists() || prev.exists() {
+        return Ok(());
     }
-    Ok(())
+    let mut last = None;
+    for attempt in 0..5 {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        #[cfg(test)]
+        let injected = hooks::FAIL_BRING_BACK.with(|c| {
+            let n = c.get();
+            c.set(n.saturating_sub(1));
+            n > 0
+        });
+        #[cfg(not(test))]
+        let injected = false;
+        let r = if injected { Err(io::Error::other("injected rename failure")) } else { fs::rename(&old, &prev) };
+        match r {
+            Ok(()) => return Ok(()),
+            Err(e) => last = Some(e),
+        }
+    }
+    let e = last.map(|e| e.to_string()).unwrap_or_default();
+    Err(trf(lang, "err.restore_older_kept", &[("e", &e)]))
+}
+
+/// Removes the staging folder an install left when it was killed during extraction, before it
+/// touched any live file (a restore is not pending then). Nothing while larp runs or a restore
+/// is pending. True when one was removed.
+pub fn clear_stale_staging(lang: &str, install: &Path) -> Result<bool, String> {
+    let staging = install.join(STAGING);
+    if fs::symlink_metadata(&staging).is_err() || restore_pending(install) || larp_running() {
+        return Ok(false);
+    }
+    // a link is removed itself, never followed
+    let r = if is_link(&staging) { fs::remove_dir(&staging).or_else(|_| fs::remove_file(&staging)) } else { fs::remove_dir_all(&staging) };
+    r.map_err(|e| write_err(lang, &staging, &e))?;
+    Ok(true)
 }
 
 /// Runs the restore when dropped during a panic while armed.
