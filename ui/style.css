@@ -78,12 +78,12 @@ body {
   padding: 26px 12px 14px;
   background: rgba(13, 15, 19, 0.92);
   border-right: 1px solid var(--line);
-  overflow-y: auto;
-  overflow-x: hidden;
+  /* no overflow here: it would clip the language menu (which opens beyond the narrow
+     sidebar); the items scroll instead on a very low window */
 }
 .side-brand { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0 0 26px; }
 .side-brand .logo { font-size: 40px; letter-spacing: -1.2px; }
-.side-nav { display: flex; flex-direction: column; gap: 4px; }
+.side-nav { display: flex; flex-direction: column; gap: 4px; flex: 0 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; }
 .nav-item {
   position: relative;
   display: flex;
@@ -133,11 +133,28 @@ body {
 .side-foot .lang-menu { top: auto; bottom: calc(100% + 6px); left: 50%; right: auto; transform: translateX(-50%); animation: pop-up 0.12s ease-out; }
 @keyframes pop-up { from { opacity: 0; margin-bottom: -4px; } }
 
+/* "Zum Inhalt springen": shown while it has the keyboard focus */
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 70;
+  padding: 8px 14px;
+  border-radius: 9px;
+  background: var(--card-3);
+  border: 1px solid var(--line-2);
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+.skip-link:focus { transform: none; }
+
 /* ---------- page head ---------- */
 .page { display: flex; flex-direction: column; gap: 14px; }
 .page-head { display: flex; align-items: flex-start; gap: 12px; margin-top: 8px; margin-bottom: 4px; }
 .page-titles { flex: 1; min-width: 0; }
-.page-head h1 { margin: 0; font-size: 27px; font-weight: 700; letter-spacing: -0.3px; line-height: 1.2; }
+.page-head h1 { width: fit-content; max-width: 100%; margin: 0; font-size: 27px; font-weight: 700; letter-spacing: -0.3px; line-height: 1.2; }
 .page-head h1:focus { outline: none; }
 .page-head h1:focus-visible { outline: 2px solid var(--accent-b); outline-offset: 2px; }
 .page-sub { margin: 6px 0 0; color: var(--muted); font-size: 13.5px; line-height: 1.45; }

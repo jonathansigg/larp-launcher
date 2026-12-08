@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <a id="skip-link" class="skip-link" href="#main" data-i18n="nav.skip"></a>
   <aside class="sidebar">
     <div class="side-brand">
       <span class="logo">larp</span>
@@ -44,6 +45,7 @@
         <span class="nav-dot-text sr-only"></span>
       </button>
     </nav>
+    <span id="nav-needs-install" class="sr-only" data-i18n="nav.needs_install"></span>
     <div class="side-foot">
       <div class="side-build installed-only" data-i18n-title="build.title">
         <span class="muted" data-i18n="build.label"></span>
@@ -63,7 +65,7 @@
     </div>
   </aside>
 
-  <main class="app">
+  <main id="main" class="app">
     <section id="banner" class="card banner">
       <div class="banner-row">
         <span id="banner-dot" class="dot busy"></span>
@@ -222,7 +224,7 @@
 
       <section id="source-card" class="card source" aria-labelledby="src-heading">
         <div class="card-head">
-          <h2 id="src-heading" tabindex="-1" data-i18n="src.heading"></h2>
+          <h2 id="src-heading" class="sr-only" data-i18n="src.heading"></h2>
           <span id="src-current" class="muted small src-current"></span>
         </div>
         <div class="dir-row">
@@ -378,7 +380,7 @@
       <!-- The Mods card (mods.js): a curated installer for the catalog's mods, once larp is installed. -->
       <section id="mods-card" class="card mods installed-only" aria-labelledby="mods-heading">
         <div class="card-head">
-          <h2 id="mods-heading" tabindex="-1" data-i18n="mods.heading"></h2>
+          <h2 id="mods-heading" class="sr-only" data-i18n="mods.heading"></h2>
           <span class="muted small mods-sub" data-i18n="mods.sub"></span>
         </div>
         <div id="mods-error" class="error hidden" role="alert"></div>

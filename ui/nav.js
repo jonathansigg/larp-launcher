@@ -16,12 +16,17 @@ const nav = {
 
 const navButtons = () => [...$("side-nav").querySelectorAll(".nav-item")];
 const pageBlocked = (id) => !app.installed && NEEDS_INSTALL.has(id);
+// the narrow sidebar shows icons only (style.css, the same width)
+const narrowMenu = window.matchMedia("(max-width: 759px)");
 
 // Shows page `id` and marks its menu item. focus: true focuses the page title, an element
-// focuses that element (and scrolls it into view); without it the page starts at the top.
+// focuses that element (and scrolls it into view; a hidden one gives the title); without it the
+// page starts at the top. A focus that was on the page being hidden goes to the new title.
 function showPage(id, opts = {}) {
   if (!PAGES.includes(id)) return;
   const changed = nav.page !== id;
+  const active = document.activeElement;
+  const lost = changed && (!active || active === document.body || !!active.closest(".page"));
   nav.page = id;
   for (const p of document.querySelectorAll(".page")) p.classList.toggle("hidden", p.dataset.page !== id);
   for (const b of navButtons()) {
@@ -30,7 +35,8 @@ function showPage(id, opts = {}) {
   }
   // the banner's "Zur Quelle" depends on the page; it re-renders the menu too (renderNav)
   renderBannerAction();
-  const f = opts.focus;
+  let f = opts.focus || (lost ? true : null);
+  if (f && f !== true && !f.offsetParent) f = true;
   if (f && f !== true) {
     f.focus({ preventScroll: true });
     f.scrollIntoView({ block: "center" });
@@ -52,9 +58,13 @@ function renderNav() {
     const id = b.dataset.page;
     const blocked = pageBlocked(id);
     if (isBlocked(b) !== blocked) setBlocked(b, null, blocked ? ["nav.needs_install"] : null);
+    // a tooltip only says what is not on screen: the reason of a blocked item, or the label of
+    // an icon-only item (else it would repeat the item's name to screen readers)
     const label = b.querySelector(".nav-label").textContent;
-    const title = blocked ? t("nav.needs_install") : label;
+    const title = blocked ? t("nav.needs_install") : narrowMenu.matches ? label : "";
     if (b.title !== title) b.title = title;
+    if (blocked) b.setAttribute("aria-describedby", "nav-needs-install");
+    else b.removeAttribute("aria-describedby");
     let dot = "";
     if (id === "source") dot = !app.installed ? "fresh.current" : updateAvailable() ? "nav.badge_update" : "";
     else if (id === "start") dot = crashPending() && (nav.page !== "start" || !$("crash-link").classList.contains("hidden")) ? "crash.last" : "";
@@ -84,6 +94,13 @@ function initNav() {
     if (n === undefined) return;
     e.preventDefault();
     btns[(n + btns.length) % btns.length].focus();
+  });
+  narrowMenu.addEventListener("change", renderNav);
+  // "Zum Inhalt springen": past the menu to the shown page's title
+  $("skip-link").addEventListener("click", (e) => {
+    e.preventDefault();
+    focusPage();
+    window.scrollTo(0, 0);
   });
   showPage("start");
 }

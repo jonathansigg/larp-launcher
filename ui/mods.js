@@ -157,7 +157,7 @@ function renderMods() {
   modsRunState();
   if (focusedId) {
     const again = list.querySelector(`[data-fid="${focusedId}"]`);
-    (again || $("mods-heading")).focus({ preventScroll: true });
+    (again || $("page-mods-title")).focus({ preventScroll: true });
   }
 }
 

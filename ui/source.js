@@ -729,9 +729,9 @@ function closeConfirmDialog(ok) {
   c.resolve(ok);
 }
 
-// After restore or discard the clicked button may be gone: the card heading takes the focus.
+// After restore or discard the clicked button may be gone: the page title takes the focus.
 function keepFocus(btn) {
-  if (!btn.offsetParent) $("src-heading").focus();
+  if (!btn.offsetParent) $("page-source-title").focus();
 }
 
 // Restore or discard after a confirmation. While it runs (SRC.busy) every job, restore and
@@ -972,7 +972,13 @@ function renderBannerAction() {
   const interrupted = !!(SRC.info && SRC.info.interrupted);
   // "Zur Quelle": to the interrupted install's buttons, and to the first install (not needed
   // on the Source page itself)
-  $("banner-goto").classList.toggle("hidden", !interrupted && (app.installed || nav.page === "source"));
+  const goto = $("banner-goto");
+  goto.classList.toggle("hidden", !interrupted && (app.installed || nav.page === "source"));
+  // before the first install it is the way to the install: a main button, not a link
+  const fresh = !app.installed && !interrupted;
+  goto.classList.toggle("link", !fresh);
+  goto.classList.toggle("btn", fresh);
+  goto.classList.toggle("primary", fresh);
   if (interrupted && !SRC.checking) setBanner("err", "src.interrupted");
   renderNav();
   const a = bannerAction();
@@ -1107,15 +1113,17 @@ function initSource() {
   $("update-btn").addEventListener("click", bannerGo);
   $("banner-toggle").addEventListener("click", toggleCommits);
   $("banner-goto").addEventListener("click", () => {
+    // the interrupted install's Restore, else the job button of the mode shown (Install in
+    // Release, Build in Branch); showPage falls back to the page title for a hidden target
     const interrupted = !!(SRC.info && SRC.info.interrupted);
-    showPage("source", { focus: interrupted ? $("src-int-restore") : $("src-install") });
+    const mode = srcInfo() ? srcInfo().mode : "release";
+    showPage("source", { focus: interrupted ? $("src-int-restore") : mode === "branch" ? $("src-build") : $("src-install") });
   });
   $("job-cancel").addEventListener("click", cancelJob);
   $("log-close").addEventListener("click", () => {
     $("log-wrap").classList.add("hidden");
-    // the panel is gone: back to the Source card, else to the page shown (a mod job's log)
-    if (nav.page === "source") $("src-heading").focus();
-    else focusPage();
+    // the panel is gone: back to the title of the page shown
+    focusPage();
   });
 
   // job-line: { text, raw } (main.rs JobLine)

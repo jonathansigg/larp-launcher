@@ -1593,6 +1593,8 @@ mod tests {
             assert_eq!(page_of(card), Some(page), "{card}");
         }
         assert!(html.find("</main>").unwrap() < html.find("<div id=\"savebar\"").unwrap(), "save bar outside the pages");
+        // a skip link before the menu leads to the content
+        assert!(html.find("id=\"skip-link\"").unwrap() < html.find("<aside class=\"sidebar\">").unwrap(), "skip link first");
         // the header bar is gone: the language picker is in the sidebar
         assert!(!html.contains("class=\"top\""));
         let side = &html[html.find("<aside class=\"sidebar\">").unwrap()..html.find("</aside>").unwrap()];
@@ -1600,7 +1602,7 @@ mod tests {
             assert!(side.contains(&format!("id=\"{id}\"")), "{id} in the sidebar");
         }
         // the texts, in every language
-        let mut keys: Vec<String> = ["nav.label", "nav.needs_install", "nav.badge_update"].map(String::from).to_vec();
+        let mut keys: Vec<String> = ["nav.label", "nav.needs_install", "nav.badge_update", "nav.skip"].map(String::from).to_vec();
         for id in PAGES {
             keys.extend([format!("nav.{id}"), format!("page.{id}.title"), format!("page.{id}.sub")]);
         }
