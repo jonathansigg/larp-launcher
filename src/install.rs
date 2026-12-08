@@ -535,7 +535,7 @@ pub fn download(
 
 /// The zip's file entries as (index, name, size), checked: Err `err.zip_unsafe` for a symlink
 /// or a path that is not `safe_rel`. Folder entries are checked and left out.
-fn checked_files<R: Read + Seek>(lang: &str, archive: &mut ZipArchive<R>) -> Result<Vec<(usize, String, u64)>, String> {
+pub(crate) fn checked_files<R: Read + Seek>(lang: &str, archive: &mut ZipArchive<R>) -> Result<Vec<(usize, String, u64)>, String> {
     let mut files = Vec::new();
     for i in 0..archive.len() {
         let f = archive

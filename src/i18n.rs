@@ -987,6 +987,146 @@ static TEXTS: &[Row] = &[
         "larp a besoin d’un GPU avec ray tracing DirectX (les GTX 10 et plus anciennes ne sont pas prises en charge). Avec LARP_ALLOW_NO_RT=1, il démarre quand même, mais plantera dans les scènes 3D.",
         "O larp precisa de uma GPU com ray tracing do DirectX (GTX 10 e anteriores não são suportadas). Com LARP_ALLOW_NO_RT=1 ele inicia mesmo assim, mas vai travar em cenas 3D.",
     ]),
+    ("err.mod_unknown", [
+        "Unbekannter Mod: {id}",
+        "Unknown mod: {id}",
+        "Mod desconocido: {id}",
+        "Mod inconnu : {id}",
+        "Mod desconhecido: {id}",
+    ]),
+    ("err.mod_nvidia_only", [
+        "{name} läuft nur mit NVIDIA-Grafikkarten",
+        "{name} only works with NVIDIA graphics cards",
+        "{name} solo funciona con tarjetas gráficas NVIDIA",
+        "{name} ne fonctionne qu’avec les cartes graphiques NVIDIA",
+        "{name} só funciona com placas de vídeo NVIDIA",
+    ]),
+    ("err.mod_no_release", [
+        "Kein Release von {name} mit der passenden Datei gefunden",
+        "No release of {name} with the matching file found",
+        "No se encontró ninguna versión de {name} con el archivo adecuado",
+        "Aucune version de {name} avec le fichier attendu n’a été trouvée",
+        "Nenhum release de {name} com o arquivo certo foi encontrado",
+    ]),
+    ("err.mod_release_not_found", [
+        "{name} {tag} ist nicht in der Release-Liste",
+        "{name} {tag} is not in the release list",
+        "{name} {tag} no está en la lista de versiones",
+        "{name} {tag} n’est pas dans la liste des versions",
+        "{name} {tag} não está na lista de releases",
+    ]),
+    ("err.mod_no_checksum", [
+        "GitHub nennt für {name} keine Prüfsumme – ein Mod wird ohne sha256 nicht installiert",
+        "GitHub gives no checksum for {name} – a mod is not installed without a sha256",
+        "GitHub no indica suma de comprobación para {name} – un mod no se instala sin sha256",
+        "GitHub ne fournit pas de somme de contrôle pour {name} – un mod n’est pas installé sans sha256",
+        "O GitHub não informa checksum para {name} – um mod não é instalado sem sha256",
+    ]),
+    ("err.mod_sums", [
+        "{name} passt nicht zu SHA256SUMS.txt des Releases – nichts wurde installiert",
+        "{name} does not match the release’s SHA256SUMS.txt – nothing was installed",
+        "{name} no coincide con el SHA256SUMS.txt de la versión – no se instaló nada",
+        "{name} ne correspond pas au SHA256SUMS.txt de la version – rien n’a été installé",
+        "{name} não confere com o SHA256SUMS.txt do release – nada foi instalado",
+    ]),
+    ("err.mod_zip_no_dll", [
+        "{dll} fehlt im Zip des Mods",
+        "{dll} is missing from the mod’s zip",
+        "Falta {dll} en el zip del mod",
+        "{dll} est absent du zip du mod",
+        "{dll} está faltando no zip do mod",
+    ]),
+    ("err.mod_zip_many", [
+        "Das Zip des Mods enthält {dll} mehrfach – unklar, welche Datei gemeint ist",
+        "The mod’s zip holds {dll} more than once – unclear which one is meant",
+        "El zip del mod contiene {dll} más de una vez – no está claro cuál usar",
+        "Le zip du mod contient {dll} plusieurs fois – impossible de savoir lequel utiliser",
+        "O zip do mod contém {dll} mais de uma vez – não dá para saber qual usar",
+    ]),
+    ("err.mod_too_big", [
+        "{dll} im Zip ist ungewöhnlich groß – abgebrochen",
+        "{dll} in the zip is unusually large – stopped",
+        "{dll} en el zip es inusualmente grande – cancelado",
+        "{dll} dans le zip est anormalement gros – arrêté",
+        "{dll} no zip é grande demais – cancelado",
+    ]),
+    ("err.mod_foreign_file", [
+        "{file} gehört nicht zu diesem Mod (anderer Mod oder von Hand ersetzt) – wird nicht überschrieben. Entferne oder benenne die Datei selbst um, wenn du sie nicht brauchst.",
+        "{file} does not belong to this mod (another mod, or replaced by hand) – it is not overwritten. Remove or rename the file yourself if you do not need it.",
+        "{file} no pertenece a este mod (otro mod o reemplazado a mano) – no se sobrescribe. Elimina o renombra el archivo tú mismo si no lo necesitas.",
+        "{file} n’appartient pas à ce mod (un autre mod, ou remplacé à la main) – il n’est pas écrasé. Supprimez ou renommez le fichier vous-même si vous n’en avez pas besoin.",
+        "{file} não pertence a este mod (outro mod ou substituído à mão) – não é sobrescrito. Remova ou renomeie o arquivo você mesmo se não precisar dele.",
+    ]),
+    ("err.mod_dir", [
+        "Der mods-Ordner ist kein normaler Ordner (Verknüpfung oder Datei): {p}",
+        "The mods folder is not a plain folder (a link or a file): {p}",
+        "La carpeta mods no es una carpeta normal (un enlace o un archivo): {p}",
+        "Le dossier mods n’est pas un dossier normal (un lien ou un fichier) : {p}",
+        "A pasta mods não é uma pasta comum (um link ou um arquivo): {p}",
+    ]),
+    ("err.mod_not_installed", [
+        "{name} ist nicht installiert",
+        "{name} is not installed",
+        "{name} no está instalado",
+        "{name} n’est pas installé",
+        "{name} não está instalado",
+    ]),
+    ("msg.mod_download", [
+        "Lade {name} herunter …",
+        "Downloading {name} …",
+        "Descargando {name} …",
+        "Téléchargement de {name} …",
+        "Baixando {name} …",
+    ]),
+    ("msg.mod_sums_ok", [
+        "{name} passt zu SHA256SUMS.txt",
+        "{name} matches SHA256SUMS.txt",
+        "{name} coincide con SHA256SUMS.txt",
+        "{name} correspond à SHA256SUMS.txt",
+        "{name} confere com o SHA256SUMS.txt",
+    ]),
+    ("msg.mod_extract", [
+        "Nehme {dll} aus dem Zip, als {file}",
+        "Taking {dll} from the zip, as {file}",
+        "Tomando {dll} del zip, como {file}",
+        "Extraction de {dll} du zip, sous le nom {file}",
+        "Tirando {dll} do zip, como {file}",
+    ]),
+    ("msg.mod_write", [
+        "Schreibe {file}",
+        "Writing {file}",
+        "Escribiendo {file}",
+        "Écriture de {file}",
+        "Gravando {file}",
+    ]),
+    ("msg.mod_installed", [
+        "{name} {tag} installiert",
+        "{name} {tag} installed",
+        "{name} {tag} instalado",
+        "{name} {tag} installé",
+        "{name} {tag} instalado",
+    ]),
+    ("msg.mod_removed", [
+        "Gelöscht: {file}",
+        "Deleted: {file}",
+        "Eliminado: {file}",
+        "Supprimé : {file}",
+        "Excluído: {file}",
+    ]),
+    ("msg.mod_kept", [
+        "Behalten: {file} wurde seit der Installation geändert",
+        "Kept: {file} was changed since it was installed",
+        "Conservado: {file} cambió desde la instalación",
+        "Conservé : {file} a été modifié depuis l’installation",
+        "Mantido: {file} foi alterado desde a instalação",
+    ]),
+    ("msg.mod_deleted", [
+        "{name} gelöscht",
+        "{name} deleted",
+        "{name} eliminado",
+        "{name} supprimé",
+        "{name} excluído",
+    ]),
 ];
 
 /// The code itself if it is a supported language, else None.
@@ -1318,6 +1458,53 @@ mod tests {
             let call = &src[i..src[i..].find(')').map_or(src.len(), |e| i + e)];
             assert!(!call.contains('`'), "source.js builds a key from a template: {call}");
         }
+    }
+
+    /// The Mods card (ui/mods.js) and its start-card switch: every key the script and the page
+    /// name exists in all five languages, and no key is built from a template string.
+    #[test]
+    fn ui_mods_keys_exist() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+        let ui = ui_keys();
+        let mut used = BTreeSet::new();
+        for file in ["mods.js", "index.html"] {
+            let src = std::fs::read_to_string(root.join(file)).unwrap();
+            for (pos, _) in src.match_indices('"') {
+                let rest = &src[pos + 1..];
+                let Some(end) = rest.find('"') else { continue };
+                let lit = &rest[..end];
+                // a script's own name (index.html loads mods.js) is no key
+                let keyish = ["mods.", "job.mod_", "play.no_mods"].iter().any(|p| lit.starts_with(p))
+                    && lit != "mods.js"
+                    && lit.bytes().all(|b| b.is_ascii_lowercase() || b == b'.' || b == b'_');
+                if keyish {
+                    for lang in LANGS {
+                        assert!(ui[lang].contains(&lit.to_string()), "{lang}: {file} uses unknown key {lit}");
+                    }
+                    used.insert(lit.to_string());
+                }
+            }
+            if file == "mods.js" {
+                for (i, _) in src.match_indices("t(`").chain(src.match_indices("setI18n(")) {
+                    let call = &src[i..src[i..].find(')').map_or(src.len(), |e| i + e)];
+                    assert!(!call.contains('`'), "mods.js builds a key from a template: {call}");
+                }
+            }
+        }
+        assert!(used.len() > 30, "only {} keys found", used.len());
+        for key in ["mods.warning", "play.no_mods", "mods.badge_experimental", "mods.badge_nvidia", "mods.status_manual"] {
+            assert!(used.contains(key), "{key} not used");
+        }
+        // the description keys come from the catalog (mods::CATALOG)
+        for m in crate::mods::CATALOG {
+            for lang in LANGS {
+                assert!(ui[lang].contains(&m.desc_key.to_string()), "{lang}: {}", m.desc_key);
+            }
+        }
+        // mods.js is loaded after source.js (its job panel) and before app.js
+        let html = ui_file("index.html");
+        let at = |s: &str| html.find(&format!("<script src=\"{s}\"></script>")).unwrap_or_else(|| panic!("{s} not loaded"));
+        assert!(at("source.js") < at("mods.js") && at("mods.js") < at("app.js"));
     }
 
     // ---- ui/larp-settings-i18n.js (generated by tools/import-larp-locales.py) ----

@@ -1,0 +1,455 @@
+[
+ {
+  "tag_name": "v1.7.3",
+  "name": "Universal MFG Unlocker - V1.7.3",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-03T06:29:41Z",
+  "assets": [
+   {
+    "name": "MFGUnlocker-v1.7.3.zip",
+    "size": 5365303,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.7.3/MFGUnlocker-v1.7.3.zip",
+    "digest": "sha256:004a22747fd00aa0ea906b5d9a6f2f7ef35578631b7f3849da73cba811cd1222"
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "size": 171,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.7.3/SHA256SUMS.txt",
+    "digest": "sha256:dbef1b48ca4164c56b2599dedade8c46b48e5854aa0c41d4eb2ca03855588a64"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.7.2",
+  "name": "Universal MFG Unlocker - V1.7.2",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-11-22T14:36:30Z",
+  "assets": [
+   {
+    "name": "MFGUnlocker-v1.7.2.zip",
+    "size": 5334929,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.7.2/MFGUnlocker-v1.7.2.zip",
+    "digest": "sha256:e002d624e3e7ba5cedab7211043c096fe8f555c30ff43500235a0686c7893f22"
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "size": 171,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.7.2/SHA256SUMS.txt",
+    "digest": "sha256:a430a8e402e78cd67f126c9738b1382744112751893bb6163854b497295e059b"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.7.1",
+  "name": "Universal MFG Unlocker - V1.7.1",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-11-12T15:25:53Z",
+  "assets": [
+   {
+    "name": "MFGUnlocker-v1.7.1.zip",
+    "size": 3487244,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.7.1/MFGUnlocker-v1.7.1.zip",
+    "digest": "sha256:c85cb2a9e74f39be744fada4a1a75d72c606f73315114f334ad7755a3a13005d"
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "size": 171,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.7.1/SHA256SUMS.txt",
+    "digest": "sha256:6f517a66269992fbc743cbd0adea331002b15be5fddfdcaa9073aec78e03e672"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.7.0",
+  "name": "Universal MFG Unlocker - V1.7.0",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-10-25T00:56:39Z",
+  "assets": [
+   {
+    "name": "MFGUnlocker-v1.7.0.zip",
+    "size": 4842619,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.7.0/MFGUnlocker-v1.7.0.zip",
+    "digest": "sha256:5bd19d03288e1ece1d0bb2030ac072b36758045028da192044dcaad73fd901dd"
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "size": 171,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.7.0/SHA256SUMS.txt",
+    "digest": "sha256:af3aa186e150e80259a3d2388ff6b8ad6b62c74617338483d76141d5b0147f95"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.6.1",
+  "name": "Universal MFG Unlocker - V1.6.1",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-10-20T00:55:17Z",
+  "assets": [
+   {
+    "name": "MFGUnlocker-v1.6.1.zip",
+    "size": 2713094,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.6.1/MFGUnlocker-v1.6.1.zip",
+    "digest": "sha256:abe4d6ae7eab1ea4cacc4775b05521c459516ed72f434784e4420080571e87c5"
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "size": 171,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.6.1/SHA256SUMS.txt",
+    "digest": "sha256:8744b460fab2c773ab2012645fef4d76a0076263f46084e4f90ef0541e47ef58"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.6.0",
+  "name": "Universal MFG Unlocker - V1.6.0",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-10-19T13:47:18Z",
+  "assets": [
+   {
+    "name": "MFGUnlocker-v1.6.0.zip",
+    "size": 2705146,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.6.0/MFGUnlocker-v1.6.0.zip",
+    "digest": "sha256:09b2fb936676fac1ec3db2f427ca338347c064702aa60b7cb8ba00b573657ddf"
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "size": 171,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.6.0/SHA256SUMS.txt",
+    "digest": "sha256:106fc78b4c722749733504bd192b9420b7a13e704564f51342228fdad52f9bdc"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.5.0-hotfix.1",
+  "name": "Universal MFG Unlocker - V1.5.0 Hotfix 1",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-10-15T10:08:02Z",
+  "assets": [
+   {
+    "name": "MFGUnlocker-v1.5.0-hotfix.1.zip",
+    "size": 3093604,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.5.0-hotfix.1/MFGUnlocker-v1.5.0-hotfix.1.zip",
+    "digest": "sha256:7498a5363bc6f3dca9ad9bdb22fe3c9948831ca213a483deb78ee18015c5f2f8"
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "size": 180,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.5.0-hotfix.1/SHA256SUMS.txt",
+    "digest": "sha256:e1e6ae0d169f7a92b99cc28f98d0ff4ad36060ec34bef2bd64cc1fad15197ea9"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.5.0",
+  "name": "Universal MFG Unlocker - V1.5.0",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-10-13T15:21:55Z",
+  "assets": [
+   {
+    "name": "MFGUnlocker-v1.5.0.zip",
+    "size": 3093588,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.5.0/MFGUnlocker-v1.5.0.zip",
+    "digest": "sha256:ce10401cea5d1d6b023b43188d9482114f12881011681be17c8f583382ac7f4e"
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "size": 171,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.5.0/SHA256SUMS.txt",
+    "digest": "sha256:d062c04a7a66e70a0587cd7a720ad095790e9188b4a65241cbf3f1505d505318"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.4.2",
+  "name": "Universal RTXMFG v1.4.2",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-10-08T14:26:12Z",
+  "assets": [
+   {
+    "name": "RTXMFG-v1.4.2.zip",
+    "size": 1928691,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.4.2/RTXMFG-v1.4.2.zip",
+    "digest": "sha256:54c0c3a437bef6d978ac06d0c406390d5419e4a6321209fc02c77de0bd4207df"
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "size": 161,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.4.2/SHA256SUMS.txt",
+    "digest": "sha256:bbae5117a0f87e33586282903bf6d1b3274db0a9720512802b41e71997c6a462"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.4.1-hotfix.1",
+  "name": "Universal RTXMFG v1.4.1 Hotfix 1",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-10-02T12:04:16Z",
+  "assets": [
+   {
+    "name": "RTXMFG-v1.4.1-hotfix.1.zip",
+    "size": 1980711,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.4.1-hotfix.1/RTXMFG-v1.4.1-hotfix.1.zip",
+    "digest": "sha256:3ef3a7e8e331170c355765b7c197eeb94823854c28028e71ecf47bee345e2d16"
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "size": 170,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.4.1-hotfix.1/SHA256SUMS.txt",
+    "digest": "sha256:e32af2b00cc184455ef52dbc4b57d4f1e1b3a19b8482866dfebd2b0b7bcac0b5"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.4.1",
+  "name": "Universal RTXMFG v1.4.1",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-10-01T17:35:38Z",
+  "assets": [
+   {
+    "name": "RTXMFG-v1.4.1.zip",
+    "size": 1979032,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.4.1/RTXMFG-v1.4.1.zip",
+    "digest": "sha256:e3a2b8dd101eee65018436faac4ea82e79cb9bdc0f11055ca42af81af84518b8"
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "size": 161,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.4.1/SHA256SUMS.txt",
+    "digest": "sha256:bec7fd9e9bcb3fff939257b7b8c390e6051d9329e01dadc8ffaae0d0fc6ab9e2"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.4.0",
+  "name": "Universal RTXMFG v1.4",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-10-01T07:21:37Z",
+  "assets": [
+   {
+    "name": "RTXMFG-v1.4.0.zip",
+    "size": 1951664,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.4.0/RTXMFG-v1.4.0.zip",
+    "digest": "sha256:3d9541911810da846a425f8b640c817c7df957fdf3b76c719649ff88045f9f46"
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "size": 161,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.4.0/SHA256SUMS.txt",
+    "digest": "sha256:41e3b9b59bad49e5c83175c8494aa6b2f3dbc827ab7b17a98ab229a62ff251e5"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.3.3-hotfix.2",
+  "name": "Universal RTXMFG v1.3.3 Hotfix 2",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-09-18T10:23:14Z",
+  "assets": [
+   {
+    "name": "RTXMFG-v1.3.3-hotfix.2.zip",
+    "size": 1688321,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.3.3-hotfix.2/RTXMFG-v1.3.3-hotfix.2.zip",
+    "digest": "sha256:edd671188b24520b2c1a313ce55d2184538e7a561263408d3460b5663d60dca5"
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "size": 170,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.3.3-hotfix.2/SHA256SUMS.txt",
+    "digest": "sha256:e65971cb26172c9dfbebd2f7a3b41c7d1f18dc61001e7e64c3dece36db6cd6b9"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.3.3-hotfix.1",
+  "name": "Universal RTXMFG v1.3.3 Hotfix 1",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-09-17T09:29:55Z",
+  "assets": [
+   {
+    "name": "RTXMFG-v1.3.3-hotfix.1.zip",
+    "size": 1685383,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.3.3-hotfix.1/RTXMFG-v1.3.3-hotfix.1.zip",
+    "digest": "sha256:70c6af158845d9003a086875fdd05331162e390c8b33892e740845359a110156"
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "size": 170,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.3.3-hotfix.1/SHA256SUMS.txt",
+    "digest": "sha256:df29b998882f7d9b1d2b12ddb5dab84d6c8262a3a571c52219284f3073640a62"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.3.3",
+  "name": "Universal RTXMFG V1.3.3",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-09-13T03:15:09Z",
+  "assets": [
+   {
+    "name": "RTXMFG-v1.3.3.zip",
+    "size": 1674746,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.3.3/RTXMFG-v1.3.3.zip",
+    "digest": "sha256:c362b3915840463e7dbb14d70c74b5de54dda3f7d6ebe739fb1c36a90e618cfc"
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "size": 161,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.3.3/SHA256SUMS.txt",
+    "digest": "sha256:1843ac882aa9b3e548ae020df64bf9c9136f515d91120930e74ebbc2ba379210"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.3.2",
+  "name": "Universal RTXMFG v1.3.2",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-09-10T16:23:31Z",
+  "assets": [
+   {
+    "name": "RTXMFG-v1.3.2.zip",
+    "size": 1675355,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.3.2/RTXMFG-v1.3.2.zip",
+    "digest": "sha256:7baec084500bcc806be488c17b4822fdef0ecc802fd7d23c5be8184fbe660811"
+   },
+   {
+    "name": "SHA256SUMS.txt",
+    "size": 163,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.3.2/SHA256SUMS.txt",
+    "digest": "sha256:11e2ccdf990ed187e2739bbee62da37901facc79e5edad5bb4dd40944f970b05"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.2.1",
+  "name": "Universal RTX 40 MFG Unlock V1.2.1 \u2014 DLSS-G 310.9.1 Support",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-09-09T15:17:12Z",
+  "assets": [
+   {
+    "name": "Universal-RTX-40-MFG-Unlock-v1.2.1.zip",
+    "size": 222658,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.2.1/Universal-RTX-40-MFG-Unlock-v1.2.1.zip",
+    "digest": "sha256:be13ef0cbe8bc8fc53bca9cc358c77bef183cc2d863a7c0c08764af682601f2d"
+   },
+   {
+    "name": "Universal-RTX-40-MFG-Unlock-v1.2.1.zip.sha256",
+    "size": 106,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.2.1/Universal-RTX-40-MFG-Unlock-v1.2.1.zip.sha256",
+    "digest": "sha256:35666d10a2693e4da3cffd6476d893afdc95dfe3036f4d9f00f201bdeff2050d"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.2",
+  "name": "Universal RTX 40 MFG Unlock V1.2",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-09-04T06:01:30Z",
+  "assets": [
+   {
+    "name": "Universal-RTX-40-MFG-Unlock-v1.2.zip",
+    "size": 230079,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.2/Universal-RTX-40-MFG-Unlock-v1.2.zip",
+    "digest": "sha256:137869ecf44099ff51e90926011a44566a5c592b65bd0551ffa67cf423bc6429"
+   },
+   {
+    "name": "Universal-RTX-40-MFG-Unlock-v1.2.zip.sha256",
+    "size": 103,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.2/Universal-RTX-40-MFG-Unlock-v1.2.zip.sha256",
+    "digest": "sha256:0d1ae787e14a3cd57211150cdac75a719099160d2a105a75556da647465e5c7e"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.1",
+  "name": "RTX40MFG v1.1",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-09-01T01:11:02Z",
+  "assets": [
+   {
+    "name": "RTX40MFG-D157-v1.1.zip",
+    "size": 117372,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.1/RTX40MFG-D157-v1.1.zip",
+    "digest": "sha256:05d5a32b6b47d494f77e8b9dc95a8887356b6a4d1e0e012f1a0d0930ca507686"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.0.3",
+  "name": "RTX40MFG v1.0.3",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-08-31T17:23:22Z",
+  "assets": [
+   {
+    "name": "RTX40MFG-D157-v1.0.3.zip",
+    "size": 44327,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.0.3/RTX40MFG-D157-v1.0.3.zip",
+    "digest": "sha256:f6051d7f177f498c54e28ae7efd0ad8a876e412f0c9630d2690b63a134919847"
+   }
+  ]
+ },
+ {
+  "tag_name": "v1.0.0",
+  "name": "RTX40MFG v1.0.0",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-08-31T14:16:13Z",
+  "assets": [
+   {
+    "name": "RTX40MFG-D157-FPS-v1.0.0.zip",
+    "size": 107904,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v1.0.0/RTX40MFG-D157-FPS-v1.0.0.zip",
+    "digest": "sha256:22d0d49a86c0563f95fa278bd7cf393119f612a51822127929476c29db3f0daa"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.7.0",
+  "name": "RTX40MFG v0.7.0",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-08-29T17:35:54Z",
+  "assets": [
+   {
+    "name": "RTX40MFG-Cyberpunk-v0.7.0.zip",
+    "size": 31187,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v0.7.0/RTX40MFG-Cyberpunk-v0.7.0.zip",
+    "digest": "sha256:f3348104f2de49e07ed1be293ce9affc8e90923fb2e56c25e651b06f02244742"
+   }
+  ]
+ },
+ {
+  "tag_name": "v0.6.1",
+  "name": "RTX40MFG v0.6.1",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-08-29T17:11:04Z",
+  "assets": [
+   {
+    "name": "RTX40MFG-Cyberpunk-v0.6.1.zip",
+    "size": 31153,
+    "browser_download_url": "https://github.com/dashdogy/MFG-Unlocker/releases/download/v0.6.1/RTX40MFG-Cyberpunk-v0.6.1.zip",
+    "digest": "sha256:0c7b691398a453c900e97dffc50b7045ae7191b9b01d4e536519011836842604"
+   }
+  ]
+ }
+]

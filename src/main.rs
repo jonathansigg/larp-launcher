@@ -11,6 +11,7 @@ mod install;
 mod ini;
 mod joblock;
 mod launch;
+mod mods;
 mod options;
 mod paths;
 mod procs;
@@ -1013,6 +1014,246 @@ async fn check_source_updates() -> Result<update::UpdateInfo, String> {
     .await?
 }
 
+// ---------------------------------------------------------------- mods
+
+/// A catalog mod as the Mods card shows it.
+#[derive(Serialize)]
+struct ModRow {
+    id: &'static str,
+    name: &'static str,
+    url: String,
+    license: &'static str,
+    desc_key: &'static str,
+    nvidia_only: bool,
+    experimental: bool,
+    /// The file name in `mods\`.
+    target: &'static str,
+    #[serde(flatten)]
+    state: mods::ModState,
+    /// Why Install is refused on this PC (an NVIDIA-only mod on another GPU); None when it may.
+    gpu_block: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ModsInfo {
+    mods: Vec<ModRow>,
+    /// Other `.dll` and `.asi` files in `mods\`, listed only.
+    others: Vec<String>,
+}
+
+/// The detected GPU vendor; None when no GPU was detected (nothing is refused for it).
+fn known_vendor() -> Option<hardware::Vendor> {
+    let hw = &hardware_cached().hw;
+    (!hw.gpu_name.trim().is_empty()).then_some(hw.vendor)
+}
+
+fn mod_entry(lang: &str, id: &str) -> Result<&'static mods::ModEntry, String> {
+    mods::find(id).ok_or_else(|| trf(lang, "err.mod_unknown", &[("id", id)]))
+}
+
+fn mod_record_of(dir: &Path, id: &str) -> Option<mods::ModRecord> {
+    paths::mod_record(&paths::load_state(), dir, id)
+}
+
+/// Stores (Some) or forgets (None) the record of the mod `id` in `dir`.
+fn save_mod_record(lang: &str, dir: &Path, id: &str, rec: Option<mods::ModRecord>) -> Result<(), String> {
+    let _l = lock(&STATE_LOCK);
+    let mut st = paths::load_state();
+    paths::set_mod_record(&mut st, dir, id, rec);
+    paths::save_state(&st).map_err(|e| trf(lang, "err.save_choice", &[("e", &e.to_string())]))
+}
+
+/// The catalog with each mod's state in the current larp folder, and the other mod files there.
+/// Local only (no network); the release lists come from `mod_releases`.
+#[tauri::command]
+async fn list_mods() -> Result<ModsInfo, String> {
+    blocking(|| {
+        let (dir, lang) = current();
+        need_larp(&lang, &dir)?;
+        let st = paths::load_state();
+        let vendor = known_vendor();
+        let mut managed = Vec::new();
+        let rows = mods::CATALOG
+            .iter()
+            .map(|m| {
+                let rec = paths::mod_record(&st, &dir, m.id);
+                let state = mods::mod_state(&dir, m, rec.as_ref());
+                managed.extend(mods::managed_names(m, &state, rec.as_ref()));
+                ModRow {
+                    id: m.id,
+                    name: m.name,
+                    url: m.url(),
+                    license: m.license,
+                    desc_key: m.desc_key,
+                    nvidia_only: m.nvidia_only,
+                    experimental: m.experimental,
+                    target: m.target(),
+                    state,
+                    gpu_block: mods::gpu_check(&lang, m, vendor).err(),
+                }
+            })
+            .collect();
+        Ok(ModsInfo { mods: rows, others: mods::other_mod_files(&dir, &managed) })
+    })
+    .await?
+}
+
+/// A release of a mod, for the Mods card (newest first).
+#[derive(Serialize)]
+struct ModReleaseRow {
+    tag: String,
+    published: String,
+    size: u64,
+}
+
+/// The releases of the mod `id` that have its recipe's asset (`mods::parse_releases`), cached
+/// like the larp release list (`releases::fetch_repo_releases`; `refresh`: ask GitHub again
+/// unless the list is younger than 30 s).
+fn mod_releases_of(lang: &str, entry: &mods::ModEntry, refresh: bool) -> Result<Vec<mods::ModRelease>, String> {
+    let (owner, repo) = entry.owner_repo();
+    let json = releases::fetch_repo_releases(lang, owner, repo, refresh)?;
+    Ok(mods::parse_releases(entry, &json))
+}
+
+#[tauri::command]
+async fn mod_releases(id: String, refresh: bool) -> Result<Vec<ModReleaseRow>, String> {
+    blocking(move || {
+        let lang = lang();
+        let entry = mod_entry(&lang, &id)?;
+        Ok(mod_releases_of(&lang, entry, refresh)?
+            .into_iter()
+            .map(|r| ModReleaseRow { tag: r.tag, published: r.published, size: r.asset.size })
+            .collect())
+    })
+    .await?
+}
+
+/// Downloads a release asset of a mod into the download folder (or reuses a verified one).
+fn mod_download(app: &AppHandle, lang: &str, dl: &Path, id: &str, asset: &releases::Asset) -> Result<PathBuf, String> {
+    if !safe_asset_name(&asset.name) {
+        return Err(trf(lang, "err.download", &[("e", &asset.name)]));
+    }
+    let dest = dl.join(format!("mod-{id}-{}", asset.name));
+    if dest.is_file() && install::verify_file(lang, &dest, asset.size, asset.sha256.as_deref()).is_ok() {
+        emit_line(app, &trf(lang, "msg.install_cached", &[("name", &asset.name)]));
+        return Ok(dest);
+    }
+    emit_line(app, &trf(lang, "msg.mod_download", &[("name", &asset.name)]));
+    let progress = |done: u64, total: u64| {
+        let _ = app.emit("job-progress", JobProgress { done, total });
+    };
+    install::download(lang, asset, &dest, &progress, &CANCEL)?;
+    Ok(dest)
+}
+
+/// The mod install job: download (sha256 required), checks, write, record.
+fn run_mod_install(app: &AppHandle, lang: &str, dir: &Path, entry: &'static mods::ModEntry, release: &mods::ModRelease) -> Result<JobOk, String> {
+    let dl = paths::cache_dir().ok_or_else(|| tr(lang, "err.state_path").to_string())?.join("dl");
+    std::fs::create_dir_all(&dl)
+        .map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
+    let file = mod_download(app, lang, &dl, entry.id, &release.asset)?;
+    let sums = match &release.sums {
+        Some(a) => {
+            let p = mod_download(app, lang, &dl, entry.id, a)?;
+            let text = std::fs::read_to_string(&p).map_err(|e| trf(lang, "err.download", &[("e", &e.to_string())]))?;
+            let _ = std::fs::remove_file(&p);
+            Some(text)
+        }
+        None => None,
+    };
+    if CANCEL.load(Ordering::SeqCst) {
+        return Err(tr(lang, "err.download_cancelled").into());
+    }
+    let _ = app.emit("job-cancellable", false);
+    if procs::larp_running_strict() {
+        return Err(tr(lang, "err.running").into());
+    }
+    let rec = mod_record_of(dir, entry.id);
+    let dl = mods::Downloaded { path: &file, asset_name: &release.asset.name, sums: sums.as_deref() };
+    let new = mods::install_downloaded(lang, dir, entry, rec.as_ref(), &release.tag, &dl, &|l| emit_line(app, l))?;
+    let _ = std::fs::remove_file(&file);
+    let warnings: Vec<String> = save_mod_record(lang, dir, entry.id, Some(new)).err().into_iter().collect();
+    Ok(JobOk { msg: trf(lang, "msg.mod_installed", &[("name", entry.name), ("tag", &release.tag)]), warnings, commit_warning: None })
+}
+
+/// Installs the mod `id` (its newest release, or `tag`) into `mods\` of the current larp folder,
+/// as a job like `start_install` (job-line, job-progress, job-cancellable, job-done). Ok(false): a
+/// job already runs. Err: refused before anything started (larp runs, NVIDIA-only on another
+/// GPU, a foreign file under the target name, no such release, no sha256, ...).
+#[tauri::command]
+async fn start_mod_install(app: AppHandle, id: String, tag: Option<String>) -> Result<bool, String> {
+    let (dir, lang) = blocking(current).await?;
+    let (d, l) = (dir.clone(), lang.clone());
+    let Some(guard) = blocking(move || take_slot(&l, &d)).await?? else { return Ok(false) };
+    CANCEL.store(false, Ordering::SeqCst);
+    let (d, l) = (dir.clone(), lang.clone());
+    let (entry, release) = blocking(move || {
+        job_precheck(&l, &d, false)?;
+        let entry = mod_entry(&l, &id)?;
+        mods::gpu_check(&l, entry, known_vendor())?;
+        mods::target_check(&l, &d, entry, mod_record_of(&d, entry.id).as_ref())?;
+        let list = mod_releases_of(&l, entry, false)?;
+        let release = match tag.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+            Some(t) => list
+                .into_iter()
+                .find(|r| releases::same_tag(&r.tag, t))
+                .ok_or_else(|| trf(&l, "err.mod_release_not_found", &[("name", entry.name), ("tag", t)]))?,
+            None => list.into_iter().next().ok_or_else(|| trf(&l, "err.mod_no_release", &[("name", entry.name)]))?,
+        };
+        mods::need_checksum(&l, &release.asset)?;
+        Ok::<_, String>((entry, release))
+    })
+    .await??;
+    let _ = app.emit("job-cancellable", true);
+    spawn_job(app, guard, lang.clone(), dir.clone(), move |app| run_mod_install(app, &lang, &dir, entry, &release));
+    Ok(true)
+}
+
+/// Deletes the mod `id` from `mods\` as a job: exactly the files the launcher recorded, while
+/// unchanged (a changed one is kept and reported), or a manual install of a mod's own file name
+/// (the UI asks first). Refused while larp runs.
+#[tauri::command]
+async fn start_mod_delete(app: AppHandle, id: String) -> Result<bool, String> {
+    let (dir, lang) = blocking(current).await?;
+    let (d, l) = (dir.clone(), lang.clone());
+    let Some(guard) = blocking(move || take_slot(&l, &d)).await?? else { return Ok(false) };
+    CANCEL.store(false, Ordering::SeqCst);
+    let (d, l) = (dir.clone(), lang.clone());
+    let entry = blocking(move || {
+        job_precheck(&l, &d, false)?;
+        mod_entry(&l, &id)
+    })
+    .await??;
+    let _ = app.emit("job-cancellable", false);
+    spawn_job(app, guard, lang.clone(), dir.clone(), move |app| {
+        let rec = mod_record_of(&dir, entry.id);
+        let done = mods::delete(&lang, &dir, entry, rec.as_ref(), &|l| emit_line(app, l))?;
+        let mut warnings: Vec<String> = done
+            .kept
+            .iter()
+            .map(|f| trf(&lang, "msg.mod_kept", &[("file", &format!("{}\\{f}", mods::MODS_DIR))]))
+            .collect();
+        if rec.is_some() {
+            if let Err(e) = save_mod_record(&lang, &dir, entry.id, None) {
+                warnings.push(e);
+            }
+        }
+        Ok(JobOk { msg: trf(&lang, "msg.mod_deleted", &[("name", entry.name)]), warnings, commit_warning: None })
+    });
+    Ok(true)
+}
+
+/// Opens the fixed GitHub page of the catalog mod `id` in the default browser.
+#[tauri::command]
+async fn open_mod_link(id: String) -> Result<(), String> {
+    blocking(move || {
+        let lang = lang();
+        let entry = mods::find(&id).ok_or_else(|| trf(&lang, "err.unknown_link", &[("name", &id)]))?;
+        crash::open_url(&entry.url()).map_err(|e| trf(&lang, "err.open_chat", &[("e", &e)]))
+    })
+    .await?
+}
+
 /// Counts the starts of larp, so that a start does not clear its own crash.
 static RUN: AtomicU64 = AtomicU64::new(0);
 
@@ -1023,8 +1264,9 @@ static LAST_CRASH: Mutex<Option<(u64, crash::CrashContext)>> = Mutex::new(None);
 /// Starts the game; the console comes from larp's menu_style.ini. A non-zero exit of larp (a failed start or the game's own exit
 /// code) is reported later as a `play-failed` event; its context is kept for `crash_report`
 /// first.
+/// `no_mods`: this start only, with `LARP_NO_MODS=1` (the start card's "start without mods").
 #[tauri::command]
-async fn play(app: AppHandle) -> Result<(), String> {
+async fn play(app: AppHandle, no_mods: Option<bool>) -> Result<(), String> {
     blocking(move || {
         let (dir, lang) = current();
         if UPDATING.load(Ordering::SeqCst) {
@@ -1040,7 +1282,7 @@ async fn play(app: AppHandle) -> Result<(), String> {
         migrate(&dir);
         let run = RUN.fetch_add(1, Ordering::SeqCst) + 1;
         let install = dir.clone();
-        launch::start(&lang, &dir, move |f: launch::Failure| {
+        launch::start(&lang, &dir, no_mods.unwrap_or(false), move |f: launch::Failure| {
             let ctx = crash::capture(&install, &hardware_cached().hw, f.code, f.started_unix);
             *LAST_CRASH.lock().unwrap_or_else(|e| e.into_inner()) = Some((run, ctx));
             let _ = app.emit("play-failed", f.message);
@@ -1359,6 +1601,11 @@ fn main() {
             open_install_folder,
             open_prereq_link,
             check_source_updates,
+            list_mods,
+            mod_releases,
+            start_mod_install,
+            start_mod_delete,
+            open_mod_link,
             play,
             load_settings,
             save_settings,

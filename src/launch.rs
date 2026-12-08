@@ -26,9 +26,9 @@ pub const GAME_EXE: &str = "game_scarlett_master.exe";
 /// Paths and the trainer switch as the stock script sets them. Not set, so that larp's own files
 /// and F10 rows stay in charge: `LARP_FRAME_RATE` (settings.ini), `LARP_PROMPTS`,
 /// `LARP_DS_TRIGGERS` (menu_style.ini), `LARP_PRELOAD_THREADS` (RAM-based default).
-/// `no_mods` is reserved for package 2 and always false for now.
+/// `no_mods` (the start card's one-time "start without mods") adds `LARP_NO_MODS=1`, so larp
+/// loads nothing from `mods\`.
 pub fn build_env(install: &Path, launcher: &LauncherOptions, no_mods: bool) -> Vec<(String, String)> {
-    let _ = no_mods;
     let path = |p: PathBuf| p.to_string_lossy().into_owned();
     let mut env = vec![
         ("LARP_CACHE_DIR".to_string(), path(install.join("cache"))),
@@ -48,6 +48,9 @@ pub fn build_env(install: &Path, launcher: &LauncherOptions, no_mods: bool) -> V
     }
     if launcher.pipeline_wait != "off" {
         env.push(("LARP_PIPELINE_WAIT_MS".into(), launcher.pipeline_wait.clone()));
+    }
+    if no_mods {
+        env.push(("LARP_NO_MODS".into(), "1".into()));
     }
     env
 }
@@ -115,7 +118,7 @@ pub fn unix_now() -> u64 {
 /// once play.log is complete, with `procs::play_failure_message`'s text in `lang`, the exit
 /// code and the start time. Err (in `lang`) when the game folder is not set or wrong, or larp
 /// cannot start; nothing is spawned then.
-pub fn start<F>(lang: &str, install: &Path, on_failure: F) -> Result<(), String>
+pub fn start<F>(lang: &str, install: &Path, no_mods: bool, on_failure: F) -> Result<(), String>
 where
     F: FnOnce(Failure) + Send + 'static,
 {
@@ -123,7 +126,7 @@ where
     let launcher = crate::stores::load_launcher_options(install);
     let start_err = |e: std::io::Error| trf(lang, "err.play_start", &[("e", &e.to_string())]);
 
-    let env = build_env(install, &launcher, false);
+    let env = build_env(install, &launcher, no_mods);
     let logs = install.join("logs");
     for dir in [install.join("cache"), install.join("data"), logs.clone()] {
         std::fs::create_dir_all(&dir).map_err(start_err)?;
@@ -255,6 +258,13 @@ mod tests {
     }
 
     #[test]
+    fn no_mods_is_set_only_when_asked() {
+        let o = opts();
+        assert_eq!(get(&build_env(Path::new(r"C:\larp"), &o, false), "LARP_NO_MODS"), None);
+        assert_eq!(get(&build_env(Path::new(r"C:\larp"), &o, true), "LARP_NO_MODS"), Some("1"));
+    }
+
+    #[test]
     fn env_never_sets_controls_or_prompts() {
         let mut o = opts();
         o.hdr = true;
@@ -331,7 +341,7 @@ mod tests {
         let d = fake_install("start-fail");
         let (tx, rx) = std::sync::mpsc::channel();
         let before = unix_now();
-        start("en", &d, move |f| tx.send(f).unwrap()).unwrap();
+        start("en", &d, false, move |f| tx.send(f).unwrap()).unwrap();
         let f = rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
         // the exit code and the start time come along for the crash help
         assert_eq!(f.code, Some(1));
@@ -355,7 +365,7 @@ mod tests {
     fn start_without_game_does_not_spawn() {
         let d = fake_install("start-nogame");
         fs::write(d.join("game-dir.txt"), d.join("nope").to_string_lossy().as_bytes()).unwrap();
-        let r = start("de", &d, |_| panic!("no failure callback without a spawn"));
+        let r = start("de", &d, false, |_| panic!("no failure callback without a spawn"));
         let e = r.unwrap_err();
         assert!(e.contains("game_scarlett_master.exe"), "{e}");
         assert!(!d.join("logs").exists(), "nothing created before the check");

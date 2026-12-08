@@ -1,4 +1,5 @@
 use crate::i18n;
+use crate::mods::ModRecord;
 use crate::source::Source;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -202,6 +203,27 @@ where
         .collect())
 }
 
+/// The mods the launcher installed, per larp folder: the entries that parse are kept, like
+/// `lenient_sources`.
+fn lenient_mods<'de, D>(d: D) -> Result<BTreeMap<String, BTreeMap<String, ModRecord>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = serde_json::Value::deserialize(d)?;
+    let serde_json::Value::Object(map) = raw else { return Ok(BTreeMap::new()) };
+    Ok(map
+        .into_iter()
+        .filter_map(|(k, v)| {
+            let serde_json::Value::Object(per) = v else { return None };
+            let recs: BTreeMap<String, ModRecord> = per
+                .into_iter()
+                .filter_map(|(id, r)| serde_json::from_value::<ModRecord>(r).ok().map(|r| (id, r)))
+                .collect();
+            Some((k, recs))
+        })
+        .collect())
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(default)]
 pub struct LauncherState {
@@ -213,11 +235,15 @@ pub struct LauncherState {
     /// The install source per larp folder, keyed by `source::install_key`.
     #[serde(default, deserialize_with = "lenient_sources")]
     pub sources: BTreeMap<String, Source>,
+    /// The mods the launcher installed (Mods card), per larp folder (`source::install_key`),
+    /// then per mod id: the release tag and the files written, with their sha256.
+    #[serde(default, deserialize_with = "lenient_mods", skip_serializing_if = "BTreeMap::is_empty")]
+    pub mods: BTreeMap<String, BTreeMap<String, ModRecord>>,
 }
 
 impl Default for LauncherState {
     fn default() -> Self {
-        LauncherState { larp_dir: None, series: "x".into(), lang: None, sources: BTreeMap::new() }
+        LauncherState { larp_dir: None, series: "x".into(), lang: None, sources: BTreeMap::new(), mods: BTreeMap::new() }
     }
 }
 
@@ -253,6 +279,29 @@ pub fn source_for(state: &LauncherState, install: &Path) -> Option<Source> {
 /// Stores `s` as the source of the larp folder `install`.
 pub fn set_source(state: &mut LauncherState, install: &Path, s: Source) {
     state.sources.insert(crate::source::install_key(install), s);
+}
+
+/// The mod `id`'s install record for the larp folder `install`, if any.
+pub fn mod_record(state: &LauncherState, install: &Path, id: &str) -> Option<ModRecord> {
+    state.mods.get(&crate::source::install_key(install)).and_then(|m| m.get(id)).cloned()
+}
+
+/// Stores (Some) or forgets (None) the mod `id`'s install record for `install`.
+pub fn set_mod_record(state: &mut LauncherState, install: &Path, id: &str, rec: Option<ModRecord>) {
+    let key = crate::source::install_key(install);
+    match rec {
+        Some(r) => {
+            state.mods.entry(key).or_default().insert(id.to_string(), r);
+        }
+        None => {
+            if let Some(m) = state.mods.get_mut(&key) {
+                m.remove(id);
+                if m.is_empty() {
+                    state.mods.remove(&key);
+                }
+            }
+        }
+    }
 }
 
 /// `%APPDATA%\larp-launcher\launcher.json`, so the exe may sit in a folder it cannot write.
@@ -421,6 +470,7 @@ mod tests {
             series: "q".into(),
             lang: None,
             sources: BTreeMap::new(),
+            mods: BTreeMap::new(),
         }.normalized();
         assert_eq!(s.series, "x");
         let s = LauncherState {
@@ -428,6 +478,7 @@ mod tests {
             series: "".into(),
             lang: None,
             sources: BTreeMap::new(),
+            mods: BTreeMap::new(),
         }.normalized();
         assert_eq!(s.series, "x");
         let s = LauncherState {
@@ -435,6 +486,7 @@ mod tests {
             series: "s".into(),
             lang: None,
             sources: BTreeMap::new(),
+            mods: BTreeMap::new(),
         }.normalized();
         assert_eq!(s.series, "s");
     }
@@ -446,6 +498,7 @@ mod tests {
             series: "s".into(),
             lang: Some("pt-BR".into()),
             sources: BTreeMap::new(),
+            mods: BTreeMap::new(),
         };
         let json = serde_json::to_string(&st).unwrap();
         let back: LauncherState = serde_json::from_str(&json).unwrap();

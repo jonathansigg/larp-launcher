@@ -152,11 +152,18 @@
           <div id="input-detail" class="detail"></div>
         </div>
 
-        <label class="check" data-i18n-title="opt.intro.help">
-          <input id="intro" type="checkbox">
-          <span class="box" aria-hidden="true"></span>
-          <span data-i18n="opt.intro"></span>
-        </label>
+        <div class="start-checks">
+          <label class="check" data-i18n-title="opt.intro.help">
+            <input id="intro" type="checkbox">
+            <span class="box" aria-hidden="true"></span>
+            <span data-i18n="opt.intro"></span>
+          </label>
+          <label class="check installed-only" data-i18n-title="play.no_mods_help">
+            <input id="no-mods" type="checkbox">
+            <span class="box" aria-hidden="true"></span>
+            <span data-i18n="play.no_mods"></span>
+          </label>
+        </div>
       </div>
 
       <div class="hero-play">
@@ -312,6 +319,18 @@
       </div>
     </section>
 
+    <!-- The Mods card (mods.js): a curated installer for the catalog's mods, once larp is installed. -->
+    <section id="mods-card" class="card mods installed-only" aria-labelledby="mods-heading">
+      <div class="card-head">
+        <h2 id="mods-heading" tabindex="-1" data-i18n="mods.heading"></h2>
+        <span class="muted small mods-sub" data-i18n="mods.sub"></span>
+      </div>
+      <div id="mods-error" class="error hidden" role="alert"></div>
+      <ul id="mods-list" class="mods-list" aria-labelledby="mods-heading"></ul>
+      <div id="mods-others" class="mods-others muted small hidden"></div>
+      <div class="mods-warning" role="note" data-i18n="mods.warning"></div>
+    </section>
+
     <!-- The key-mapping editor (controls.js): shown for Automatisch, Maus & Tastatur and a custom input mode. -->
     <section id="controls-card" class="card installed-only hidden"></section>
 
@@ -440,6 +459,7 @@
   <script src="syscheck.js"></script>
   <script src="controls.js"></script>
   <script src="source.js"></script>
+  <script src="mods.js"></script>
   <script src="larp-settings-i18n.js"></script>
   <script src="app.js"></script>
 </body>

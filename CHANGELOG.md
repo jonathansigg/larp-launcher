@@ -20,6 +20,8 @@
 - **First install:** the launcher no longer needs an existing larp. Without one it welcomes you, installs the full package of the version you pick into a new or empty folder (`%LOCALAPPDATA%\Larp` by default), and then asks for the game folder, which it looks for in the usual places (Games and XboxGames folders, Program Files, Steam libraries) and writes to `game-dir.txt` like larp's own configure step. A failed or cancelled first install leaves nothing behind.
 - The game folder can be set from the launcher whenever it is missing or wrong; Play waits until it is set.
 - A folder with other files in it, the game folder, Program Files and Windows are refused as the larp folder.
+- New **Mods** card: install, update, step back or delete WorldSmith Trainer VI and MFG Unlocker (NVIDIA only, experimental under larp) from their GitHub releases. Downloads are sha256-checked (and checked against the release's `SHA256SUMS.txt` when there is one); only one DLL is written into `mods\` (`worldsmith.dll`, or MFG Unlocker as `winmm.dll`). No mod script or program is ever run, a file the launcher did not write is never overwritten, and Delete removes only the launcher's own unchanged files. Other `.dll` and `.asi` files in `mods\` are listed, not touched.
+- **Start without mods:** a one-time switch on the start card that starts larp with `LARP_NO_MODS=1`.
 
 ## 0.2.0
 

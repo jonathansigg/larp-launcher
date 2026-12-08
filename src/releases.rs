@@ -110,14 +110,17 @@ fn find_asset(raw: &[RawAsset], names: &[String]) -> Option<Asset> {
             name: a.name.clone(),
             url: a.browser_download_url.clone(),
             size: a.size,
-            sha256: a
-                .digest
-                .as_deref()
-                .and_then(|d| d.strip_prefix("sha256:"))
-                .map(|h| h.trim().to_ascii_lowercase())
-                .filter(|h| !h.is_empty()),
+            sha256: sha256_of_digest(a.digest.as_deref()),
         })
     })
+}
+
+/// The lowercase hex of an API `"digest": "sha256:..."`; None for another algorithm or none.
+pub(crate) fn sha256_of_digest(digest: Option<&str>) -> Option<String> {
+    digest
+        .and_then(|d| d.strip_prefix("sha256:"))
+        .map(|h| h.trim().to_ascii_lowercase())
+        .filter(|h| !h.is_empty())
 }
 
 /// The notes' `Shader cache impact: FULL` / `NONE` (case-insensitive, `**` tolerated, e.g.
@@ -364,7 +367,16 @@ fn fetch_with(
     now: u64,
     get: &dyn Fn(&str, &str) -> Result<String, String>,
 ) -> Result<(String, bool), String> {
-    fetch_aged(lang, owner, repo, cache_dir, now, CACHE_SECS, get)
+    fetch_aged(lang, owner, repo, cache_dir, now, Policy { max_age: CACHE_SECS, fallback: true }, get)
+}
+
+/// How `fetch_aged` treats a list: a cached one younger than `max_age` seconds is used without a
+/// request; `fallback`: an empty list of a repo other than larpcity/larp is replaced by
+/// larpcity/larp's (a larp source; never for a mod's repo).
+#[derive(Clone, Copy)]
+struct Policy {
+    max_age: u64,
+    fallback: bool,
 }
 
 /// The caching and fallback logic, with the HTTP GET injected (`get(owner, repo)` returns the
@@ -376,9 +388,10 @@ fn fetch_aged(
     repo: &str,
     cache_dir: Option<&Path>,
     now: u64,
-    max_age: u64,
+    policy: Policy,
     get: &dyn Fn(&str, &str) -> Result<String, String>,
 ) -> Result<(String, bool), String> {
+    let Policy { max_age, fallback: fallback_ok } = policy;
     if !valid_segment(owner) || !valid_segment(repo) {
         return Err(trf(lang, "err.releases_fetch", &[("e", "invalid owner or repository name")]));
     }
@@ -400,7 +413,7 @@ fn fetch_aged(
     };
     let fresh: Result<(String, bool), String> = (|| {
         let body = get_list(owner, repo)?;
-        if should_fall_back(owner, repo, &body) {
+        if fallback_ok && should_fall_back(owner, repo, &body) {
             let (o, r) = DEFAULT_OWNER_REPO;
             Ok((get_list(o, r)?, true))
         } else {
@@ -449,7 +462,15 @@ fn http_get(lang: &str, owner: &str, repo: &str) -> Result<String, String> {
 pub fn fetch_releases(lang: &str, owner: &str, repo: &str, refresh: bool) -> Result<(String, bool), String> {
     let dir = crate::paths::cache_dir();
     let max_age = if refresh { REFRESH_SECS } else { CACHE_SECS };
-    fetch_aged(lang, owner, repo, dir.as_deref(), now_secs(), max_age, &|o, r| http_get(lang, o, r))
+    fetch_aged(lang, owner, repo, dir.as_deref(), now_secs(), Policy { max_age, fallback: true }, &|o, r| http_get(lang, o, r))
+}
+
+/// `fetch_releases` for a repo that is not a larp source (a mod's): the same cache and the same
+/// 30-second floor with `refresh`, but an empty list stays empty (no larpcity/larp fallback).
+pub fn fetch_repo_releases(lang: &str, owner: &str, repo: &str, refresh: bool) -> Result<String, String> {
+    let dir = crate::paths::cache_dir();
+    let max_age = if refresh { REFRESH_SECS } else { CACHE_SECS };
+    fetch_aged(lang, owner, repo, dir.as_deref(), now_secs(), Policy { max_age, fallback: false }, &|o, r| http_get(lang, o, r)).map(|(j, _)| j)
 }
 
 #[cfg(test)]
@@ -667,12 +688,27 @@ mod tests {
             calls.set(calls.get() + 1);
             Ok("[1]".to_string())
         };
-        fetch_aged("en", "o", "r", Some(&dir), 1000, REFRESH_SECS, &ok).unwrap();
-        fetch_aged("en", "o", "r", Some(&dir), 1029, REFRESH_SECS, &ok).unwrap();
+        fetch_aged("en", "o", "r", Some(&dir), 1000, Policy { max_age: REFRESH_SECS, fallback: true }, &ok).unwrap();
+        fetch_aged("en", "o", "r", Some(&dir), 1029, Policy { max_age: REFRESH_SECS, fallback: true }, &ok).unwrap();
         assert_eq!(calls.get(), 1);
-        fetch_aged("en", "o", "r", Some(&dir), 1030, REFRESH_SECS, &ok).unwrap();
+        fetch_aged("en", "o", "r", Some(&dir), 1030, Policy { max_age: REFRESH_SECS, fallback: true }, &ok).unwrap();
         assert_eq!(calls.get(), 2);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_mod_repo_without_releases_never_falls_back_to_larp() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let empty = |o: &str, r: &str| {
+            asked.borrow_mut().push(format!("{o}/{r}"));
+            Ok("[]".to_string())
+        };
+        let (json, fallback) = fetch_aged("en", "someone", "mod", None, 1000, Policy { max_age: CACHE_SECS, fallback: false }, &empty).unwrap();
+        assert_eq!((json.as_str(), fallback), ("[]", false));
+        assert_eq!(*asked.borrow(), ["someone/mod"]);
+        // a larp source does fall back
+        let (_, fallback) = fetch_aged("en", "someone", "larp", None, 1000, Policy { max_age: CACHE_SECS, fallback: true }, &empty).unwrap();
+        assert!(fallback);
     }
 
     #[test]

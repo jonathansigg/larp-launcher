@@ -700,6 +700,7 @@ function jobEnded(ok, msg, warnings) {
   SRC.releasesFor = ""; // the installed row changed
   loadSource();
   checkUpdates();
+  loadMods(); // after a mod job, and an install keeps mods\ as it was
   if (ok) refreshSysCheck();
   renderRunState();
 }

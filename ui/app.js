@@ -284,6 +284,7 @@ function renderRunState() {
   $("first-start").classList.toggle("hidden", !app.loaded || app.gameAvailable || app.running);
   renderHero();
   sourceRunState();
+  modsRunState();
   renderRecButton();
   updateSaveState();
 }
@@ -401,11 +402,14 @@ function togglePopover(open) {
 
 /* ---------- play ---------- */
 
+// "Ohne Mods starten" applies to this one start: it is cleared once larp has started.
 async function play() {
   app.startingUntil = Date.now() + 15000;
   renderRunState();
+  const noMods = $("no-mods").checked;
   try {
-    await invoke("play");
+    await invoke("play", { noMods });
+    $("no-mods").checked = false;
     setTimeout(refreshState, 1500);
     setTimeout(() => renderRunState(), 15100);
   } catch (e) {
@@ -962,6 +966,7 @@ function reloadAll() {
   loadSource();
   checkUpdates();
   refreshSysCheck();
+  loadMods();
 }
 
 async function saveDir() {
@@ -1064,6 +1069,7 @@ function setLang(code, store) {
   renderSysCheck();
   renderCrash();
   renderSource();
+  renderMods();
   renderGameCard();
   if (!app.installed) renderFreshBanner();
   if (recOpen()) renderRecDialog();
@@ -1121,6 +1127,7 @@ async function init() {
   initSysCheck();
   initControls();
   initSource();
+  initMods();
 
   const consoleSeg = $("console-seg");
   const pickConsole = (b) => saveNow({ console: b.dataset.console });
@@ -1181,6 +1188,7 @@ async function init() {
   refreshSysCheck();
   loadSource();
   checkUpdates();
+  loadMods();
   setInterval(refreshState, 2000);
 }
 

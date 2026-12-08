@@ -1,0 +1,182 @@
+[
+ {
+  "tag_name": "v2026.12.06",
+  "name": "worldsmith 2026-12-06 \u00b7 CNF Larp \u00b7 full controller support \u00b7 vehicles by kind",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-06T20:44:17Z",
+  "assets": [
+   {
+    "name": "cnf-larp-inject.cmd",
+    "size": 486,
+    "browser_download_url": "https://github.com/worldsmithh/WorldSmithTrainerVI/releases/download/v2026.12.06/cnf-larp-inject.cmd",
+    "digest": "sha256:c5a862de78678d9b68147d86ba89115213bad059e4647af5902889e0ef23407d"
+   },
+   {
+    "name": "cnf-larp-inject.ps1",
+    "size": 3955,
+    "browser_download_url": "https://github.com/worldsmithh/WorldSmithTrainerVI/releases/download/v2026.12.06/cnf-larp-inject.ps1",
+    "digest": "sha256:ee3c193d1f1c616357551d0234ce33b1ac13f2e34351049dc3971dee3d74dad1"
+   },
+   {
+    "name": "Install.cmd",
+    "size": 2552,
+    "browser_download_url": "https://github.com/worldsmithh/WorldSmithTrainerVI/releases/download/v2026.12.06/Install.cmd",
+    "digest": "sha256:69e340ed47f26aa454cb5c33b42bf27179d2e70efdcf09c84b9b24e2ccab0cce"
+   },
+   {
+    "name": "Uninstall.cmd",
+    "size": 1154,
+    "browser_download_url": "https://github.com/worldsmithh/WorldSmithTrainerVI/releases/download/v2026.12.06/Uninstall.cmd",
+    "digest": "sha256:ad3b0e358b3d4ee269be381ceb21ecbd0a777e9de50bac78e6388db41fd4b3e2"
+   },
+   {
+    "name": "worldsmith-2026-12-07-2efee59.zip",
+    "size": 4198032,
+    "browser_download_url": "https://github.com/worldsmithh/WorldSmithTrainerVI/releases/download/v2026.12.06/worldsmith-2026-12-07-2efee59.zip",
+    "digest": "sha256:b0f4f0d806a0ee8e95f161136308803f43c549e4ca4924bf749585f0599415ba"
+   },
+   {
+    "name": "worldsmith.dll",
+    "size": 7007232,
+    "browser_download_url": "https://github.com/worldsmithh/WorldSmithTrainerVI/releases/download/v2026.12.06/worldsmith.dll",
+    "digest": "sha256:22cf7837a63690cd15a98936a4f34e43f55d41f9a28ca60094a5812e5ca3777c"
+   }
+  ]
+ },
+ {
+  "tag_name": "v2026.12.05.3",
+  "name": "worldsmith 2026-12-05 \u00b7 menu in your Windows language",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-05T12:00:22Z",
+  "assets": [
+   {
+    "name": "Install.cmd",
+    "size": 1558,
+    "browser_download_url": "https://github.com/worldsmithh/WorldSmithTrainerVI/releases/download/v2026.12.05.3/Install.cmd",
+    "digest": "sha256:162444a7b9ff859d91ac9457eb611c99e293a6b63283a0c42485a1336af8ba38"
+   },
+   {
+    "name": "Uninstall.cmd",
+    "size": 524,
+    "browser_download_url": "https://github.com/worldsmithh/WorldSmithTrainerVI/releases/download/v2026.12.05.3/Uninstall.cmd",
+    "digest": "sha256:5d6b9146c75e1816aa685ee3509016cafbbb8276931e8fadf9a7d5ca91413738"
+   },
+   {
+    "name": "worldsmith.dll",
+    "size": 6905344,
+    "browser_download_url": "https://github.com/worldsmithh/WorldSmithTrainerVI/releases/download/v2026.12.05.3/worldsmith.dll",
+    "digest": "sha256:8f12db6479e818994ed180f224bb848d0b1c96f4b68d71a05556b115919c87db"
+   }
+  ]
+ },
+ {
+  "tag_name": "v2026.12.05.2",
+  "name": "worldsmith 2026-12-05 \u00b7 first person hotkey \u00b7 Simplified Chinese",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-05T11:53:54Z",
+  "assets": [
+   {
+    "name": "Install.cmd",
+    "size": 1558,
+    "browser_download_url": "https://github.com/worldsmithh/WorldSmithTrainerVI/releases/download/v2026.12.05.2/Install.cmd",
+    "digest": "sha256:162444a7b9ff859d91ac9457eb611c99e293a6b63283a0c42485a1336af8ba38"
+   },
+   {
+    "name": "Uninstall.cmd",
+    "size": 524,
+    "browser_download_url": "https://github.com/worldsmithh/WorldSmithTrainerVI/releases/download/v2026.12.05.2/Uninstall.cmd",
+    "digest": "sha256:5d6b9146c75e1816aa685ee3509016cafbbb8276931e8fadf9a7d5ca91413738"
+   },
+   {
+    "name": "worldsmith.dll",
+    "size": 6880768,
+    "browser_download_url": "https://github.com/worldsmithh/WorldSmithTrainerVI/releases/download/v2026.12.05.2/worldsmith.dll",
+    "digest": "sha256:1d9c53e980de0d818738e0856385c8221a79732137f3a9daf757bb45e3d8d3e8"
+   }
+  ]
+ },
+ {
+  "tag_name": "v2026.12.05",
+  "name": "worldsmith 2026-12-05 \u00b7 body shape, every car look, screen effects",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-04T22:30:58Z",
+  "assets": [
+   {
+    "name": "Install.cmd",
+    "size": 1558,
+    "browser_download_url": "https://github.com/worldsmithh/WorldSmithTrainerVI/releases/download/v2026.12.05/Install.cmd",
+    "digest": "sha256:162444a7b9ff859d91ac9457eb611c99e293a6b63283a0c42485a1336af8ba38"
+   },
+   {
+    "name": "Uninstall.cmd",
+    "size": 524,
+    "browser_download_url": "https://github.com/worldsmithh/WorldSmithTrainerVI/releases/download/v2026.12.05/Uninstall.cmd",
+    "digest": "sha256:5d6b9146c75e1816aa685ee3509016cafbbb8276931e8fadf9a7d5ca91413738"
+   },
+   {
+    "name": "worldsmith.dll",
+    "size": 6837760,
+    "browser_download_url": "https://github.com/worldsmithh/WorldSmithTrainerVI/releases/download/v2026.12.05/worldsmith.dll",
+    "digest": "sha256:5730ff18126eab2c3e687ca06189779b518d0c64c5e58337589711eaf0b3ac9f"
+   }
+  ]
+ },
+ {
+  "tag_name": "v2026.12.04.2",
+  "name": "worldsmith 2026-12-04 \u00b7 update 2: search, body shape, body physics, new look",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-04T12:40:25Z",
+  "assets": [
+   {
+    "name": "Install.cmd",
+    "size": 1558,
+    "browser_download_url": "https://github.com/worldsmithh/WorldSmithTrainerVI/releases/download/v2026.12.04.2/Install.cmd",
+    "digest": "sha256:162444a7b9ff859d91ac9457eb611c99e293a6b63283a0c42485a1336af8ba38"
+   },
+   {
+    "name": "Uninstall.cmd",
+    "size": 524,
+    "browser_download_url": "https://github.com/worldsmithh/WorldSmithTrainerVI/releases/download/v2026.12.04.2/Uninstall.cmd",
+    "digest": "sha256:5d6b9146c75e1816aa685ee3509016cafbbb8276931e8fadf9a7d5ca91413738"
+   },
+   {
+    "name": "worldsmith.dll",
+    "size": 6385152,
+    "browser_download_url": "https://github.com/worldsmithh/WorldSmithTrainerVI/releases/download/v2026.12.04.2/worldsmith.dll",
+    "digest": "sha256:d076fc611495a45e0e88ef3b3e86ca407d5c30d6d7d301f861110f642db58a10"
+   }
+  ]
+ },
+ {
+  "tag_name": "v2026.12.04",
+  "name": "worldsmith 2026-12-04",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-04T06:49:16Z",
+  "assets": [
+   {
+    "name": "Install.cmd",
+    "size": 1558,
+    "browser_download_url": "https://github.com/worldsmithh/WorldSmithTrainerVI/releases/download/v2026.12.04/Install.cmd",
+    "digest": "sha256:162444a7b9ff859d91ac9457eb611c99e293a6b63283a0c42485a1336af8ba38"
+   },
+   {
+    "name": "Uninstall.cmd",
+    "size": 524,
+    "browser_download_url": "https://github.com/worldsmithh/WorldSmithTrainerVI/releases/download/v2026.12.04/Uninstall.cmd",
+    "digest": "sha256:5d6b9146c75e1816aa685ee3509016cafbbb8276931e8fadf9a7d5ca91413738"
+   },
+   {
+    "name": "worldsmith.dll",
+    "size": 5084672,
+    "browser_download_url": "https://github.com/worldsmithh/WorldSmithTrainerVI/releases/download/v2026.12.04/worldsmith.dll",
+    "digest": "sha256:b5386cd5088afeddef1d7b77e41b535530df789d4525fac7bc9fe568b631a9ec"
+   }
+  ]
+ }
+]
