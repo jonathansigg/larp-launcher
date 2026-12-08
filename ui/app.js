@@ -324,11 +324,21 @@ async function checkUpdates() {
   $("update-btn").classList.add("hidden");
   $("commits").classList.add("hidden");
   try {
-    const commits = await invoke("check_updates");
+    // the source's check; installing from the banner comes with the Source card
+    const info = await invoke("check_source_updates");
+    const commits = info.commits || [];
+    const extras = info.extras_changed || [];
     const list = $("commits");
     list.replaceChildren();
-    if (commits.length === 0) {
-      setBanner("ok", "banner.up_to_date");
+    if (info.kind === "release") {
+      if (info.newer_tag) setBanner("new", "banner.new_release", { tag: info.newer_tag });
+      else setBanner("ok", "banner.up_to_date");
+    } else if (info.kind === "unknown") {
+      setBanner("ok", info.note || "banner.up_to_date");
+    } else if (commits.length === 0) {
+      if (info.note) setBanner("new", info.note);
+      else if (extras.length) setBanner("new", "banner.extras_changed", { branches: extras.join(", ") });
+      else setBanner("ok", "banner.up_to_date");
     } else {
       if (commits.length === 1) setBanner("new", "banner.new_one");
       else setBanner("new", "banner.new_many", { n: commits.length });
@@ -344,7 +354,6 @@ async function checkUpdates() {
       }
       setI18n($("banner-toggle"), "banner.details");
       $("banner-toggle").classList.remove("hidden");
-      $("update-btn").classList.remove("hidden");
     }
   } catch (e) {
     setBanner("err", "banner.check_failed", { e: errText(e) });
@@ -373,59 +382,14 @@ function appendLog(line) {
   log.scrollTop = log.scrollHeight;
 }
 
-async function startUpdate() {
-  // kept to put back if an update is already running (its log stays as it was)
-  const before = {
-    nodes: [...$("log").childNodes],
-    lines: logLines,
-    head: $("log-head").className,
-    status: $("log-status").textContent,
-    statusKey: $("log-status").dataset.i18n,
-    statusArgs: $("log-status").dataset.i18nArgs,
-    closeHidden: $("log-close").classList.contains("hidden"),
-    wrapHidden: $("log-wrap").classList.contains("hidden"),
-  };
-  $("log").replaceChildren();
-  logLines = 0;
-  $("log-head").className = "log-head";
-  setI18n($("log-status"), "update.running");
-  $("log-close").classList.add("hidden");
-  $("log-wrap").classList.remove("hidden");
-  app.updating = true;
-  renderRunState();
-  try {
-    // false: an update already runs, nothing was started
-    const started = await invoke("start_update");
-    if (started === false) {
-      $("log").replaceChildren(...before.nodes);
-      logLines = before.lines;
-      $("log-head").className = before.head;
-      const st = $("log-status");
-      if (before.statusKey) {
-        setI18n(st, before.statusKey, before.statusArgs ? JSON.parse(before.statusArgs) : undefined);
-      } else {
-        setRaw(st, before.status);
-      }
-      $("log-close").classList.toggle("hidden", before.closeHidden);
-      $("log-wrap").classList.toggle("hidden", before.wrapHidden);
-      toast(t("update.busy"), true);
-      refreshState();
-    }
-  } catch (e) {
-    app.updating = false;
-    renderRunState();
-    $("log-head").className = "log-head err";
-    setRaw($("log-status"), errText(e));
-    $("log-close").classList.remove("hidden");
-  }
-}
-
-function updateDone(p) {
+// a job's end (install or build; started from the Source card)
+function jobDone(p) {
   app.updating = false;
   $("log-close").classList.remove("hidden");
   if (p.ok) {
     $("log-head").className = "log-head ok";
     setI18n($("log-status"), "update.done");
+    for (const w of p.warnings || []) appendLog(w);
     toast(t("update.done"));
     refreshState();
     checkUpdates();
@@ -925,7 +889,6 @@ async function init() {
   });
 
   $("play").addEventListener("click", play);
-  $("update-btn").addEventListener("click", startUpdate);
   $("banner-toggle").addEventListener("click", toggleCommits);
   $("log-close").addEventListener("click", () => $("log-wrap").classList.add("hidden"));
   $("save").addEventListener("click", save);
@@ -948,8 +911,8 @@ async function init() {
     if (e.key === "Escape") editDir(false);
   });
 
-  tauri.event.listen("update-line", (e) => appendLog(String(e.payload)));
-  tauri.event.listen("update-done", (e) => updateDone(e.payload || {}));
+  tauri.event.listen("job-line", (e) => appendLog(String(e.payload)));
+  tauri.event.listen("job-done", (e) => jobDone(e.payload || {}));
   tauri.event.listen("play-failed", (e) => playFailed(e.payload));
 
   // the language first, so backend messages already use it

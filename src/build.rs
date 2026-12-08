@@ -31,18 +31,15 @@ pub(crate) mod hooks {
 
 /// Whether the tools a branch build needs are installed.
 #[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)] // used from Task 5
 pub struct Prereqs {
     pub git: bool,
     pub cargo: bool,
     pub msvc: bool,
 }
 
-#[allow(dead_code)] // used from Task 5
 static PREREQS: OnceLock<Mutex<Option<Prereqs>>> = OnceLock::new();
 
 /// Checks git, cargo and the MSVC C++ tools once per process; `refresh` checks again.
-#[allow(dead_code)] // used from Task 5
 pub fn check_prereqs(refresh: bool) -> Prereqs {
     let cell = PREREQS.get_or_init(|| Mutex::new(None));
     let mut cached = cell.lock().unwrap_or_else(|e| e.into_inner());
@@ -56,7 +53,6 @@ pub fn check_prereqs(refresh: bool) -> Prereqs {
     })
 }
 
-#[allow(dead_code)] // used from Task 5
 fn runs_ok(program: &str, args: &[&str]) -> bool {
     crate::procs::command(program)
         .args(args)
@@ -68,7 +64,6 @@ fn runs_ok(program: &str, args: &[&str]) -> bool {
 }
 
 /// vswhere names an installation with the x86/x64 C++ tools.
-#[allow(dead_code)] // used from Task 5
 fn msvc_present() -> bool {
     let Some(pf) = std::env::var_os("ProgramFiles(x86)").filter(|v| !v.is_empty()) else { return false };
     let vswhere = PathBuf::from(pf).join("Microsoft Visual Studio").join("Installer").join("vswhere.exe");
@@ -145,7 +140,6 @@ pub fn parse_ls_remote(out: &str) -> Vec<(String, String)> {
 }
 
 /// The branches of `repo`, `main` first, then by name.
-#[allow(dead_code)] // used from Task 5
 pub fn list_branches(lang: &str, git: &dyn Git, repo: &str) -> Result<Vec<String>, String> {
     let repo = checked_repo(lang, repo)?;
     let out = git
@@ -158,7 +152,6 @@ pub fn list_branches(lang: &str, git: &dyn Git, repo: &str) -> Result<Vec<String
 }
 
 /// The tip of `branch` in `repo`, or None when the branch does not exist.
-#[allow(dead_code)] // used from Task 5
 pub fn remote_tip(lang: &str, git: &dyn Git, repo: &str, branch: &str) -> Result<Option<String>, String> {
     let repo = checked_repo(lang, repo)?;
     checked_branch(lang, branch)?;
@@ -185,7 +178,6 @@ pub struct BuildPlan {
     pub extras: Vec<Extra>,
 }
 
-#[allow(dead_code)] // used from Task 5
 pub fn plan(src: &Source) -> BuildPlan {
     let (dir, managed) = match src.build_dir.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
         Some(d) => (PathBuf::from(d), false),
@@ -214,7 +206,6 @@ fn sibling(dir: &Path, suffix: &str) -> PathBuf {
 
 /// The commit the install's BUILD-LOCAL.txt records: the full `Commit:` line, or the short hash
 /// of the first line in the old script's format.
-#[allow(dead_code)] // used from Task 5
 pub fn recorded_commit(install: &Path) -> Option<String> {
     let text = fs::read(install.join("BUILD-LOCAL.txt")).ok()?;
     let b = crate::source::parse_build_local(&String::from_utf8_lossy(&text))?;
@@ -250,7 +241,6 @@ fn git_path(git: &dyn Git, dir: &Path, name: &str) -> Result<PathBuf, String> {
 ///
 /// `recorded`: the commit in the install's BUILD-LOCAL.txt (`recorded_commit`), the launcher's
 /// last installed build. The LocalBuild names the commit, the base tip and the extras merged.
-#[allow(dead_code)] // used from Task 5
 pub fn prepare(
     lang: &str,
     git: &dyn Git,
@@ -343,11 +333,13 @@ pub fn prepare(
     let _ = fs::write(&last_build, &base);
 
     let mut merged = Vec::new();
+    let mut skipped = Vec::new();
     for (xrepo, xbranch) in extras {
         let tip = match fetch_tip(git, dir, &xrepo, &xbranch) {
             Ok(t) => t,
             Err(e) => {
                 on_line(&trf(lang, "msg.build_extra_fetch_failed", &[("branch", &xbranch), ("e", &e)]));
+                skipped.push(xbranch);
                 continue;
             }
         };
@@ -380,6 +372,7 @@ pub fn prepare(
                     Err(e) => return Err(trf(lang, "err.merge_abort", &[("branch", &xbranch), ("e", &e)])),
                 }
                 on_line(&trf(lang, "msg.build_extra_conflict", &[("branch", &xbranch)]));
+                skipped.push(xbranch);
             }
         }
     }
@@ -398,6 +391,7 @@ pub fn prepare(
         branch: Some(plan.branch.clone()),
         base: Some(base),
         extras: merged,
+        skipped,
     })
 }
 
@@ -427,7 +421,7 @@ fn ensure_clean(lang: &str, git: &dyn Git, dir: &Path) -> Result<(), String> {
 /// Fetches `refs/heads/<branch>` of `repo` into FETCH_HEAD only and returns its commit. The old
 /// FETCH_HEAD is deleted first, so a fetch that writes none (`fetch.writeFetchHEAD=false`)
 /// fails instead of giving an older tip.
-fn fetch_tip(git: &dyn Git, dir: &Path, repo: &str, branch: &str) -> Result<String, String> {
+pub(crate) fn fetch_tip(git: &dyn Git, dir: &Path, repo: &str, branch: &str) -> Result<String, String> {
     let fetch_head = git_path(git, dir, "FETCH_HEAD")?;
     match fs::remove_file(&fetch_head) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{}: {e}", fetch_head.display())),
@@ -527,7 +521,6 @@ enum RunEnd {
 
 /// Runs `cargo build --release -p larp` in `dir`, handing every output line to `on_line`.
 /// Setting `cancel` kills cargo and everything it started; that run is an error.
-#[allow(dead_code)] // used from Task 5
 pub fn cargo_build(lang: &str, dir: &Path, on_line: &dyn Fn(&str), cancel: &AtomicBool) -> Result<(), String> {
     on_line(tr(lang, "msg.build_cargo"));
     let mut cmd = crate::procs::command("cargo");
@@ -672,8 +665,10 @@ const SHADERS: &str = "bin/shader-replace";
 ///   `bin\shader-replace` (files not in the build are deleted) and writes BUILD-LOCAL.txt;
 /// - on any error after the backup, restores it (the older backup comes back too); the backup
 ///   is committed only after BUILD-LOCAL.txt is written.
-#[allow(dead_code)] // used from Task 5
-pub fn copy_outputs(lang: &str, install: &Path, dir: &Path, build: &LocalBuild, on_line: &dyn Fn(&str)) -> Result<(), String> {
+///
+/// Ok(Some(warning)): the build is installed, but the older backup could not be set aside
+/// (`err.install_commit`); the backup stays pending until the user restores or discards it.
+pub fn copy_outputs(lang: &str, install: &Path, dir: &Path, build: &LocalBuild, on_line: &dyn Fn(&str)) -> Result<Option<String>, String> {
     if install::larp_running() {
         return Err(tr(lang, "err.running").to_string());
     }
@@ -760,10 +755,10 @@ pub fn copy_outputs(lang: &str, install: &Path, dir: &Path, build: &LocalBuild, 
             Err(re) => trf(lang, "err.install_restore_failed", &[("e", &e), ("restore", &re)]),
         });
     }
-    install::commit_backup(install).map_err(|e| trf(lang, "err.install_commit", &[("e", &e)]))?;
+    let warning = install::commit_backup(install).err().map(|e| trf(lang, "err.install_commit", &[("e", &e)]));
     let commit = format!("{} {}", build.short, build.subject);
     on_line(&trf(lang, "msg.build_done", &[("commit", commit.trim())]));
-    Ok(())
+    Ok(warning)
 }
 
 #[cfg(test)]

@@ -240,6 +240,7 @@ fn prepare_merges_extras_and_skips_included() {
     assert!(lines.contains(&trf("en", "msg.build_extra_merged", &[("branch", "fix")])), "{lines:?}");
     assert!(lines.contains(&trf("en", "msg.build_extra_included", &[("branch", "old")])), "{lines:?}");
     assert!(lines.contains(&trf("en", "msg.build_extra_conflict", &[("branch", "bad")])), "{lines:?}");
+    assert_eq!(b.skipped, vec!["bad".to_string()], "only the conflicting extra counts as built without");
 
     // a second run from the detached HEAD works and gives the same tree
     let b2 = prepare("en", &SystemGit, &plan_for(&w, &remote, &["fix", "bad"]), None, &|_| {}).unwrap();
@@ -249,6 +250,7 @@ fn prepare_merges_extras_and_skips_included() {
     let on = |s: &str| lines.borrow_mut().push(s.to_string());
     let b3 = prepare("en", &SystemGit, &plan_for(&w, &remote, &["gone"]), None, &on).unwrap();
     assert!(b3.extras.is_empty());
+    assert_eq!(b3.skipped, vec!["gone".to_string()]);
     assert_eq!(b3.commit, b3.base, "main alone");
     assert!(lines.borrow().iter().any(|l| l.starts_with("Warning") && l.contains("gone")), "{:?}", lines.borrow());
     let _ = fs::remove_dir_all(&root);
@@ -673,6 +675,7 @@ fn sample_build() -> LocalBuild {
         branch: Some("main".into()),
         base: Some("b".repeat(40)),
         extras: vec![("https://github.com/a/b".into(), "fix".into(), "e".repeat(40))],
+        skipped: Vec::new(),
     }
 }
 

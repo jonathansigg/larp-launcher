@@ -1,12 +1,12 @@
 //! Installing a release: download and verify the zip, extract it into a staging folder inside
 //! the larp folder, back up every file it will replace into `bin\previous\`, move the staged
 //! files into place, and put everything back when any step of that fails. `restore` is also the
-//! "restore previous version" action, and Task 4's build copy reuses `backup_files`.
+//! "restore previous version" action, and the build copy reuses `stage_backup` and
+//! `commit_backup`.
 //!
 //! Safety rules (see the plan's Global Constraints): protected paths are never written, nothing
 //! is written while larp runs, zip entries cannot point outside the larp folder, and downloads
 //! only talk to GitHub's hosts.
-#![allow(dead_code)] // used from Tasks 4 and 5
 
 use crate::i18n::{tr, trf};
 use crate::releases::{Asset, Release};
@@ -60,6 +60,11 @@ pub struct Manifest {
     /// Folders created for added files; a restore removes them when they are empty again.
     #[serde(default)]
     pub added_dirs: Vec<String>,
+    /// Set by `install_zip` when the install is complete but the older backup could not be
+    /// set aside (`err.install_commit`): the backup stays pending until the user restores or
+    /// discards it. Not stored.
+    #[serde(skip)]
+    pub commit_warning: Option<String>,
 }
 
 // ---------------------------------------------------------------- test hooks
@@ -634,6 +639,58 @@ fn fmt_size(bytes: u64) -> String {
     }
 }
 
+/// The volume (mount point) `p` lies on, lowercased; None when Windows cannot tell.
+fn volume_of(p: &Path) -> Option<String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        use windows::Win32::Storage::FileSystem::GetVolumePathNameW;
+        let wide: Vec<u16> = p.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let mut buf = vec![0u16; 1024];
+        // SAFETY: `wide` is NUL-terminated and outlives the call; `buf` is a valid buffer.
+        unsafe { GetVolumePathNameW(PCWSTR(wide.as_ptr()), &mut buf) }.ok()?;
+        let len = buf.iter().position(|&c| c == 0)?;
+        Some(String::from_utf16_lossy(&buf[..len]).to_lowercase())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = p;
+        None
+    }
+}
+
+/// Whether `a` and `b` lie on one volume; when that cannot be told, true (the stricter check).
+fn same_volume(a: &Path, b: &Path) -> bool {
+    match (volume_of(a), volume_of(b)) {
+        (Some(x), Some(y)) => x == y,
+        _ => true,
+    }
+}
+
+/// The free bytes a download of a `size`-byte zip needs before it starts, as (on the download
+/// volume, on the install volume). On one volume the zip and at least as much again for the
+/// staged files must fit there; otherwise each volume needs the zip's size. `install_zip`
+/// checks the install's exact need once the zip is there.
+fn download_need(size: u64, same_volume: bool) -> (u64, u64) {
+    if same_volume {
+        (size.saturating_mul(2), 0)
+    } else {
+        (size, size)
+    }
+}
+
+/// The disk-space pre-check before downloading a `size`-byte zip into `dl_dir` (which must
+/// exist) for an install into `install`. Err `err.disk_space`.
+pub fn check_download_space(lang: &str, dl_dir: &Path, install: &Path, size: u64) -> Result<(), String> {
+    let (dl, inst) = download_need(size, same_volume(dl_dir, install));
+    check_space(lang, dl_dir, dl)?;
+    if inst > 0 {
+        check_space(lang, install, inst)?;
+    }
+    Ok(())
+}
+
 /// Err `err.disk_space` when the drive of `dir` has less than `need` bytes (plus a margin)
 /// free. When Windows cannot tell, the install goes ahead.
 fn check_space(lang: &str, dir: &Path, need: u64) -> Result<(), String> {
@@ -669,7 +726,9 @@ fn copy_plain(src: &Path, dst: &Path) -> io::Result<()> {
 }
 
 /// Backs up before a change, see `stage_backup`, and drops the older backup once the new one
-/// is in place. Err `err.restore_pending` while a failed restore waits to be finished.
+/// is in place. Err `err.restore_pending` while a failed restore waits to be finished. The
+/// product stages and commits in two steps around its writes; the tests use this one-step form.
+#[cfg(test)]
 pub fn backup_files(lang: &str, install: &Path, rels: &[&str], added: &[&str]) -> Result<Manifest, String> {
     let m = stage_backup(lang, install, rels, added)?;
     commit_backup(install).map_err(|e| trf(lang, "err.backup_commit", &[("e", &e)]))?;
@@ -983,7 +1042,9 @@ struct Planned {
 /// 5. moves the staged files into place; when a move fails, everything is restored, the older
 ///    backup included.
 ///
-/// The staging folder is removed on every path, a panic included.
+/// The staging folder is removed on every path, a panic included. When every file is in place
+/// but the older backup cannot be set aside, the install counts as done: Ok, with the reason in
+/// `Manifest::commit_warning` and the backup left pending.
 pub fn install_zip(
     lang: &str,
     install: &Path,
@@ -1090,7 +1151,8 @@ pub fn install_zip(
         guard.moved.insert(p.rel.clone());
     }
     guard.armed = false;
-    commit_backup(install).map_err(|e| trf(lang, "err.install_commit", &[("e", &e)]))?;
+    let mut manifest = manifest;
+    manifest.commit_warning = commit_backup(install).err().map(|e| trf(lang, "err.install_commit", &[("e", &e)]));
     Ok(manifest)
 }
 

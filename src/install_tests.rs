@@ -641,7 +641,7 @@ fn manifest_with_unsafe_paths_is_ignored() {
     let inst = d.join("larp");
     fake_install(&inst);
     put(&d, "outside.txt", b"keep");
-    let m = Manifest { replaced: vec![], added: vec!["../outside.txt".into()], build_files: vec![], added_dirs: vec![] };
+    let m = Manifest { replaced: vec![], added: vec!["../outside.txt".into()], build_files: vec![], added_dirs: vec![], commit_warning: None };
     put(&inst, "bin/previous/manifest.json", serde_json::to_string(&m).unwrap().as_bytes());
     assert!(!has_previous(&inst));
     assert!(restore("en", &inst).is_err());
@@ -1017,8 +1017,11 @@ fn commit_rename_failure_stays_pending_and_restores() {
     let (inst, z) = with_older_backup(&d);
     let before = tree(&inst);
     hooks::FAIL_TRASH_RENAME.with(|c| c.set(true));
-    let e = install_zip("en", &inst, &z, true, &no_ui).unwrap_err();
+    // the install counts as done, with the reason as a warning
+    let m = install_zip("en", &inst, &z, true, &no_ui).unwrap();
+    let e = m.commit_warning.expect("a commit warning");
     assert!(e.contains("install succeeded"), "{e}");
+    assert!(!fs::read_to_string(inst.join("bin/previous/manifest.json")).unwrap().contains("commit_warning"), "not stored");
     assert_eq!(fs::read(inst.join("bin/larp.exe")).unwrap(), b"second larp");
     assert!(restore_pending(&inst));
     assert_eq!(backup_files("en", &inst, &["bin/larp.exe"], &[]), Err(tr("en", "err.restore_pending").to_string()));
@@ -1063,5 +1066,68 @@ fn discard_is_all_or_nothing() {
         assert!(!inst.join("bin").join(name).exists(), "{name}");
         assert!(ab.join(name).is_dir(), "{name} kept");
     }
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn download_space_counts_the_zip_on_the_install_volume() {
+    // one volume: the zip and as much again for the staged files, all on that volume
+    assert_eq!(download_need(100, true), (200, 0));
+    // two volumes: the zip on the download volume, at least its size on the install volume
+    assert_eq!(download_need(100, false), (100, 100));
+    assert_eq!(download_need(u64::MAX, true).0, u64::MAX);
+    let _h = Hooks::new();
+    let d = tmp("dlspace");
+    hooks::FREE.with(|c| c.set(Some(SPACE_MARGIN + 150)));
+    let e = check_download_space("en", &d, &d, 100).unwrap_err();
+    assert_eq!(e, check_space("en", &d, 200).unwrap_err());
+    hooks::FREE.with(|c| c.set(Some(SPACE_MARGIN + 200)));
+    check_download_space("en", &d, &d, 100).unwrap();
+    assert!(same_volume(&d, &std::env::temp_dir()));
+    let _ = fs::remove_dir_all(&d);
+}
+
+/// The real download path against GitHub, into a temp folder (never a larp folder). Run by
+/// hand: `cargo test live_download -- --ignored --nocapture`.
+#[test]
+#[ignore = "network: downloads about 18 MB from GitHub"]
+fn live_download_smallest_asset() {
+    let (json, fallback) = crate::releases::fetch_releases("en", "larpcity", "larp", false).unwrap();
+    let all = crate::releases::parse_releases(&json);
+    let asset = all
+        .iter()
+        .filter_map(|r| r.update.as_ref())
+        .min_by_key(|a| a.size)
+        .expect("an UPDATE zip")
+        .clone();
+    println!("releases: {} (fallback {fallback}); smallest asset {} ({} bytes, sha256 {:?})", all.len(), asset.name, asset.size, asset.sha256);
+    println!("url {}", asset.url);
+    // the hops as download() sees them (redirects off), hosts only
+    let agent = ureq::AgentBuilder::new().redirects(0).https_only(true).build();
+    let mut url = asset.url.clone();
+    for _ in 0..MAX_HOPS {
+        let resp = agent.get(&url).call().unwrap();
+        println!("hop: {} -> HTTP {}", https_host(&url).unwrap_or_default(), resp.status());
+        if !(300..400).contains(&resp.status()) {
+            break;
+        }
+        let loc = resp.header("Location").unwrap_or("").to_string();
+        println!("  Location host: {:?}, allowed: {}", https_host(&loc), next_hop(&url, &loc).is_ok());
+        url = match next_hop(&url, &loc) {
+            Ok(u) => u,
+            Err(_) => break,
+        };
+    }
+    let d = tmp("live");
+    let dest = d.join(&asset.name);
+    let hops = std::cell::Cell::new(0u64);
+    let started = std::time::Instant::now();
+    download("en", &asset, &dest, &|done, _| hops.set(done), &AtomicBool::new(false)).unwrap();
+    println!("downloaded {} bytes in {:?}", hops.get(), started.elapsed());
+    assert_eq!(fs::metadata(&dest).unwrap().len(), asset.size);
+    verify_file("en", &dest, asset.size, asset.sha256.as_deref()).unwrap();
+    println!("verified: size{}", if asset.sha256.is_some() { " and sha256" } else { " only (no digest)" });
+    let mut archive = ZipArchive::new(std::io::BufReader::new(fs::File::open(&dest).unwrap())).unwrap();
+    println!("zip root: {:?}", zip_root("en", &mut archive).unwrap());
     let _ = fs::remove_dir_all(&d);
 }

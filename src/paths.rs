@@ -140,13 +140,11 @@ impl LauncherState {
 }
 
 /// The source stored for the larp folder `install`, if any.
-#[allow(dead_code)] // used from Task 5
 pub fn source_for(state: &LauncherState, install: &Path) -> Option<Source> {
     state.sources.get(&crate::source::install_key(install)).cloned()
 }
 
 /// Stores `s` as the source of the larp folder `install`.
-#[allow(dead_code)] // used from Task 5
 pub fn set_source(state: &mut LauncherState, install: &Path, s: Source) {
     state.sources.insert(crate::source::install_key(install), s);
 }

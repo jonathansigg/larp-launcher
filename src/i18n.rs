@@ -101,13 +101,6 @@ static TEXTS: &[Row] = &[
         "Impossible d’enregistrer le dossier : {e}",
         "Não foi possível salvar a pasta: {e}",
     ]),
-    ("err.no_build_dir", [
-        "Kein Build-Ordner gefunden",
-        "No build folder found",
-        "No se encontró la carpeta de build",
-        "Aucun dossier de build trouvé",
-        "Nenhuma pasta de build encontrada",
-    ]),
     ("err.updating", [
         "Update läuft – bitte warten",
         "Update in progress – please wait",
@@ -121,13 +114,6 @@ static TEXTS: &[Row] = &[
         "El juego está en marcha – ciérralo primero",
         "Le jeu est lancé – fermez-le d’abord",
         "O jogo está em execução – feche-o primeiro",
-    ]),
-    ("msg.update_done", [
-        "Fertig – larp ist aktuell",
-        "Done – larp is up to date",
-        "Listo – larp está actualizado",
-        "Terminé – larp est à jour",
-        "Pronto – o larp está atualizado",
     ]),
     ("err.play_start", [
         "Spiel konnte nicht gestartet werden: {e}",
@@ -236,33 +222,12 @@ static TEXTS: &[Row] = &[
         "git est introuvable",
         "O git não foi encontrado",
     ]),
-    ("err.git_start", [
-        "git konnte nicht gestartet werden: {e}",
-        "Could not start git: {e}",
-        "No se pudo iniciar git: {e}",
-        "Impossible de lancer git : {e}",
-        "Não foi possível iniciar o git: {e}",
-    ]),
-    ("err.fetch_failed", [
-        "Abruf fehlgeschlagen (keine Verbindung?)",
-        "Fetch failed (no connection?)",
-        "Error al descargar (¿sin conexión?)",
-        "Échec de la récupération (pas de connexion ?)",
-        "Falha ao obter as alterações (sem conexão?)",
-    ]),
     ("err.releases_fetch", [
         "Die Release-Liste konnte nicht geladen werden: {e}",
         "Could not load the release list: {e}",
         "No se pudo cargar la lista de versiones: {e}",
         "Impossible de charger la liste des versions : {e}",
         "Não foi possível carregar a lista de versões: {e}",
-    ]),
-    ("err.log_failed", [
-        "Änderungen konnten nicht gelesen werden",
-        "Could not read the changes",
-        "No se pudieron leer los cambios",
-        "Impossible de lire les modifications",
-        "Não foi possível ler as alterações",
     ]),
     ("err.wait_game", [
         "Warten auf das Spiel fehlgeschlagen: {e}",
@@ -291,34 +256,6 @@ static TEXTS: &[Row] = &[
         "El juego terminó (interrumpido)",
         "Le jeu s’est terminé (interrompu)",
         "O jogo terminou (interrompido)",
-    ]),
-    ("err.powershell_start", [
-        "PowerShell konnte nicht gestartet werden: {e}",
-        "Could not start PowerShell: {e}",
-        "No se pudo iniciar PowerShell: {e}",
-        "Impossible de lancer PowerShell : {e}",
-        "Não foi possível iniciar o PowerShell: {e}",
-    ]),
-    ("err.wait_update", [
-        "Warten auf das Update-Skript fehlgeschlagen: {e}",
-        "Waiting for the update script failed: {e}",
-        "Error al esperar al script de actualización: {e}",
-        "Échec de l’attente du script de mise à jour : {e}",
-        "Falha ao aguardar o script de atualização: {e}",
-    ]),
-    ("err.update_exit_code", [
-        "Update fehlgeschlagen (Exit-Code {code})",
-        "Update failed (exit code {code})",
-        "Error en la actualización (código de salida {code})",
-        "Échec de la mise à jour (code de sortie {code})",
-        "Falha na atualização (código de saída {code})",
-    ]),
-    ("err.update_aborted", [
-        "Update fehlgeschlagen (abgebrochen)",
-        "Update failed (aborted)",
-        "Error en la actualización (interrumpida)",
-        "Échec de la mise à jour (interrompue)",
-        "Falha na atualização (interrompida)",
     ]),
     // ---- controls.ini ----
     ("err.unknown_action", [
@@ -489,6 +426,90 @@ static TEXTS: &[Row] = &[
         "Una restauración anterior no se completó – usa primero 'Restaurar la versión anterior'",
         "Une restauration précédente n’est pas terminée – utilisez d’abord « Restaurer la version précédente »",
         "Uma restauração anterior não foi concluída – use primeiro 'Restaurar versão anterior'",
+    ]),
+    ("err.rate_limit", [
+        "GitHub lässt gerade keine weiteren Abfragen zu (HTTP {code}) – bitte in einer Stunde erneut versuchen",
+        "GitHub allows no more requests right now (HTTP {code}) – please try again in an hour",
+        "GitHub no permite más consultas por ahora (HTTP {code}) – vuelve a intentarlo dentro de una hora",
+        "GitHub n’accepte plus de requêtes pour le moment (HTTP {code}) – réessayez dans une heure",
+        "O GitHub não permite mais consultas agora (HTTP {code}) – tente novamente em uma hora",
+    ]),
+    ("err.not_git", [
+        "{p} ist kein git-Ordner (Arbeitskopie)",
+        "{p} is not a git folder (work tree)",
+        "{p} no es una carpeta de git (copia de trabajo)",
+        "{p} n’est pas un dossier git (copie de travail)",
+        "{p} não é uma pasta do git (cópia de trabalho)",
+    ]),
+    ("err.install_interrupted", [
+        "Die letzte Installation wurde unterbrochen – bitte wiederherstellen oder Sicherung beiseitelegen",
+        "The last install was interrupted – please restore or set the backup aside",
+        "La última instalación se interrumpió – restaura o aparta la copia de seguridad",
+        "La dernière installation a été interrompue – restaurez ou mettez la sauvegarde de côté",
+        "A última instalação foi interrompida – restaure ou ponha o backup de lado",
+    ]),
+    ("err.branch_missing", [
+        "Den Branch {branch} gibt es im Repository nicht (mehr)",
+        "The branch {branch} does not exist in the repository (any more)",
+        "La rama {branch} no existe (ya) en el repositorio",
+        "La branche {branch} n’existe pas (ou plus) dans le dépôt",
+        "O branch {branch} não existe (mais) no repositório",
+    ]),
+    ("err.release_not_found", [
+        "Release {tag} nicht gefunden",
+        "Release {tag} not found",
+        "No se encontró la versión {tag}",
+        "Version {tag} introuvable",
+        "Versão {tag} não encontrada",
+    ]),
+    ("err.cargo_missing", [
+        "cargo (Rust) wurde nicht gefunden – bitte über rustup.rs installieren",
+        "cargo (Rust) was not found – please install it from rustup.rs",
+        "No se encontró cargo (Rust) – instálalo desde rustup.rs",
+        "cargo (Rust) est introuvable – installez-le depuis rustup.rs",
+        "O cargo (Rust) não foi encontrado – instale-o pelo rustup.rs",
+    ]),
+    ("err.msvc_missing", [
+        "Die MSVC Build Tools (C++) fehlen – bitte die Visual Studio Build Tools mit „Desktopentwicklung mit C++“ installieren",
+        "The MSVC build tools (C++) are missing – please install the Visual Studio Build Tools with “Desktop development with C++”",
+        "Faltan las herramientas de compilación MSVC (C++) – instala Visual Studio Build Tools con «Desarrollo para el escritorio con C++»",
+        "Les outils de build MSVC (C++) manquent – installez les Visual Studio Build Tools avec « Développement Desktop en C++ »",
+        "Faltam as ferramentas de build MSVC (C++) – instale o Visual Studio Build Tools com “Desenvolvimento para desktop com C++”",
+    ]),
+    ("err.open_folder", [
+        "Ordner konnte nicht geöffnet werden: {e}",
+        "Could not open the folder: {e}",
+        "No se pudo abrir la carpeta: {e}",
+        "Impossible d’ouvrir le dossier : {e}",
+        "Não foi possível abrir a pasta: {e}",
+    ]),
+    ("msg.install_download", [
+        "Lade {name} herunter …",
+        "Downloading {name} …",
+        "Descargando {name} …",
+        "Téléchargement de {name} …",
+        "Baixando {name} …",
+    ]),
+    ("msg.install_cached", [
+        "{name} ist schon heruntergeladen und geprüft",
+        "{name} is already downloaded and verified",
+        "{name} ya está descargado y verificado",
+        "{name} est déjà téléchargé et vérifié",
+        "{name} já foi baixado e verificado",
+    ]),
+    ("msg.install_done", [
+        "Fertig – {tag} ist installiert",
+        "Done – {tag} is installed",
+        "Listo – {tag} está instalado",
+        "Terminé – {tag} est installé",
+        "Pronto – {tag} está instalado",
+    ]),
+    ("msg.build_without", [
+        "Gebaut ohne {branch}",
+        "Built without {branch}",
+        "Compilado sin {branch}",
+        "Compilé sans {branch}",
+        "Compilado sem {branch}",
     ]),
     ("msg.install_extract", [
         "Entpacke das Release …",
@@ -972,8 +993,8 @@ mod tests {
 
     #[test]
     fn fallbacks() {
-        assert_eq!(tr("xx", "err.no_build_dir"), "No build folder found");
-        assert_eq!(tr("", "err.no_build_dir"), tr("en", "err.no_build_dir"));
+        assert_eq!(tr("xx", "err.nothing_to_restore"), "There is no previous version to restore");
+        assert_eq!(tr("", "err.nothing_to_restore"), tr("en", "err.nothing_to_restore"));
         assert_eq!(tr("de", "no.such.key"), "no.such.key");
         assert_eq!(supported("pt-BR"), Some("pt-BR"));
         assert_eq!(supported("pt"), None);

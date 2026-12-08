@@ -1,7 +1,6 @@
 //! GitHub releases: the release list, which assets belong to a release, the update/full choice
 //! and the shader-cache impact of a move. Parsing and choosing are pure; `fetch_releases` is the
 //! only function that talks to the network.
-#![allow(dead_code)] // used from Tasks 3 and 5
 
 use crate::hardware::Vendor;
 use crate::i18n::trf;
@@ -190,7 +189,8 @@ pub fn release_repo(src: &Source) -> Option<(String, String)> {
     github_owner_repo(&src.repo)
 }
 
-fn same_tag(a: &str, b: &str) -> bool {
+/// Whether two tags name the same release (`v` prefix and case ignored).
+pub fn same_tag(a: &str, b: &str) -> bool {
     a.trim().trim_start_matches(['v', 'V']).eq_ignore_ascii_case(b.trim().trim_start_matches(['v', 'V']))
 }
 
@@ -267,6 +267,17 @@ fn cmp_versions(a: &str, b: &str) -> Ordering {
     version_key(a).cmp(&version_key(b))
 }
 
+/// The installed release tag: BUILD.txt's (`build_txt`) is the truth on disk; the tag the
+/// launcher recorded at its last install (`recorded`) is preferred when it names the same
+/// version, since it is the exact tag (`v1.2.4-amd` where BUILD.txt may say `v1.2.4`).
+pub fn installed_tag(build_txt: Option<&str>, recorded: Option<&str>) -> Option<String> {
+    match (build_txt, recorded) {
+        (Some(b), Some(r)) if cmp_versions(b, r) == Ordering::Equal => Some(r.to_string()),
+        (Some(b), _) => Some(b.to_string()),
+        (None, r) => r.map(str::to_string),
+    }
+}
+
 /// The newest release in `visible` that is newer than `installed` (a dotted numeric version,
 /// `v` prefix and `-amd`/`-linux` suffix ignored; `-amd.N` is newer than `-amd`).
 pub fn newer_than<'a>(installed: &str, visible: &[&'a Release]) -> Option<&'a Release> {
@@ -281,6 +292,9 @@ pub fn newer_than<'a>(installed: &str, visible: &[&'a Release]) -> Option<&'a Re
 
 const API: &str = "https://api.github.com";
 const CACHE_SECS: u64 = 10 * 60;
+/// A list asked for with `refresh` is still reused when it is younger than this, so a busy
+/// refresh button cannot use up the API's 60 requests per hour.
+const REFRESH_SECS: u64 = 30;
 const TIMEOUT_SECS: u64 = 15;
 const DEFAULT_OWNER_REPO: (&str, &str) = ("larpcity", "larp");
 
@@ -341,8 +355,7 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// The caching and fallback logic, with the HTTP GET injected (`get(owner, repo)` returns the
-/// body or a short reason), so it runs offline in tests.
+#[cfg(test)]
 fn fetch_with(
     lang: &str,
     owner: &str,
@@ -351,13 +364,28 @@ fn fetch_with(
     now: u64,
     get: &dyn Fn(&str, &str) -> Result<String, String>,
 ) -> Result<(String, bool), String> {
+    fetch_aged(lang, owner, repo, cache_dir, now, CACHE_SECS, get)
+}
+
+/// The caching and fallback logic, with the HTTP GET injected (`get(owner, repo)` returns the
+/// body or a short reason), so it runs offline in tests. A cached list younger than `max_age`
+/// seconds is used without a request.
+fn fetch_aged(
+    lang: &str,
+    owner: &str,
+    repo: &str,
+    cache_dir: Option<&Path>,
+    now: u64,
+    max_age: u64,
+    get: &dyn Fn(&str, &str) -> Result<String, String>,
+) -> Result<(String, bool), String> {
     if !valid_segment(owner) || !valid_segment(repo) {
         return Err(trf(lang, "err.releases_fetch", &[("e", "invalid owner or repository name")]));
     }
     let path = cache_dir.map(|d| cache_file(d, owner, repo));
     let cached = path.as_deref().and_then(read_cache);
     if let Some(c) = &cached {
-        if now >= c.fetched_at && now - c.fetched_at < CACHE_SECS {
+        if now >= c.fetched_at && now - c.fetched_at < max_age {
             return Ok((c.json.clone(), c.fallback));
         }
     }
@@ -394,7 +422,7 @@ fn fetch_with(
     }
 }
 
-fn http_get(owner: &str, repo: &str) -> Result<String, String> {
+fn http_get(lang: &str, owner: &str, repo: &str) -> Result<String, String> {
     let url = format!("{API}/repos/{owner}/{repo}/releases?per_page=50");
     let agent = ureq::AgentBuilder::new()
         .timeout(std::time::Duration::from_secs(TIMEOUT_SECS))
@@ -402,18 +430,19 @@ fn http_get(owner: &str, repo: &str) -> Result<String, String> {
         .build();
     match agent.get(&url).set("Accept", "application/vnd.github+json").call() {
         Ok(resp) => resp.into_string().map_err(|e| e.to_string()),
-        Err(ureq::Error::Status(code @ (403 | 429), _)) => Err(format!("HTTP {code} (rate limit?)")),
+        Err(ureq::Error::Status(code @ (403 | 429), _)) => Err(trf(lang, "err.rate_limit", &[("code", &code.to_string())])),
         Err(ureq::Error::Status(code, _)) => Err(format!("HTTP {code}")),
         Err(e) => Err(e.to_string()),
     }
 }
 
 /// The release list of `owner/repo` as the API's JSON, and whether it came from larpcity/larp
-/// because that repo has no releases. Reused for 10 minutes from `%APPDATA%\larp-launcher\cache\`;
-/// when the request fails, an older cached list is used.
-pub fn fetch_releases(lang: &str, owner: &str, repo: &str) -> Result<(String, bool), String> {
+/// because that repo has no releases. Reused for 10 minutes (30 seconds with `refresh`) from
+/// `%APPDATA%\larp-launcher\cache\`; when the request fails, an older cached list is used.
+pub fn fetch_releases(lang: &str, owner: &str, repo: &str, refresh: bool) -> Result<(String, bool), String> {
     let dir = crate::paths::cache_dir();
-    fetch_with(lang, owner, repo, dir.as_deref(), now_secs(), &http_get)
+    let max_age = if refresh { REFRESH_SECS } else { CACHE_SECS };
+    fetch_aged(lang, owner, repo, dir.as_deref(), now_secs(), max_age, &|o, r| http_get(lang, o, r))
 }
 
 #[cfg(test)]
@@ -621,6 +650,32 @@ mod tests {
         let tags: Vec<&str> = vis.iter().map(|r| r.tag.as_str()).collect();
         assert_eq!(tags, ["v1.0.4", "v1.0.3", "v1.0.2"]);
         assert_eq!(choose_package(Some("v1.0.3"), vis[0], &vis), Package::Update);
+    }
+
+    #[test]
+    fn refresh_still_reuses_a_list_younger_than_30_seconds() {
+        let dir = temp_dir("refresh");
+        let calls = Cell::new(0);
+        let ok = |_: &str, _: &str| {
+            calls.set(calls.get() + 1);
+            Ok("[1]".to_string())
+        };
+        fetch_aged("en", "o", "r", Some(&dir), 1000, REFRESH_SECS, &ok).unwrap();
+        fetch_aged("en", "o", "r", Some(&dir), 1029, REFRESH_SECS, &ok).unwrap();
+        assert_eq!(calls.get(), 1);
+        fetch_aged("en", "o", "r", Some(&dir), 1030, REFRESH_SECS, &ok).unwrap();
+        assert_eq!(calls.get(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn installed_tag_prefers_the_exact_recorded_tag() {
+        assert_eq!(installed_tag(Some("v1.2.4"), Some("v1.2.4-amd")).as_deref(), Some("v1.2.4-amd"));
+        // BUILD.txt changed since (a restore, a manual update): it wins
+        assert_eq!(installed_tag(Some("v1.2.3"), Some("v1.2.4")).as_deref(), Some("v1.2.3"));
+        assert_eq!(installed_tag(None, Some("v1.2.4")).as_deref(), Some("v1.2.4"));
+        assert_eq!(installed_tag(Some("v1.2.3"), None).as_deref(), Some("v1.2.3"));
+        assert_eq!(installed_tag(None, None), None);
     }
 
     #[test]

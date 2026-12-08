@@ -395,8 +395,9 @@ pub fn open_chat(lang: &str, site: &str) -> Result<(), String> {
     open_url(url).map_err(|e| trf(lang, "err.open_chat", &[("e", &e)]))
 }
 
+/// Opens `url` (or a folder path, which opens Explorer) with the shell's default handler.
 #[cfg(windows)]
-fn open_url(url: &str) -> Result<(), String> {
+pub(crate) fn open_url(url: &str) -> Result<(), String> {
     use windows::core::{w, HSTRING, PCWSTR};
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -411,7 +412,7 @@ fn open_url(url: &str) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn open_url(url: &str) -> Result<(), String> {
+pub(crate) fn open_url(url: &str) -> Result<(), String> {
     Err(format!("not supported here: {url}"))
 }
 

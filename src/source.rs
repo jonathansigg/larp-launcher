@@ -115,7 +115,6 @@ pub fn install_key(install: &Path) -> String {
 
 /// `(host lowercased, path without a trailing `/` or `.git`)` of an `https://` URL, or the
 /// error key of why it is not one.
-#[allow(dead_code)] // used from Task 5
 fn split_https(url: &str) -> Result<(String, String), &'static str> {
     let url = url.trim();
     let scheme = "https://";
@@ -141,7 +140,6 @@ fn split_https(url: &str) -> Result<(String, String), &'static str> {
 
 /// Checks a repo URL for `mode` and returns it normalized (host lowercased, no `.git`, no
 /// trailing `/`). Only `https://` is accepted; Release needs `github.com/<owner>/<repo>`.
-#[allow(dead_code)] // used from Task 5
 pub fn validate_repo(lang: &str, url: &str, mode: Mode) -> Result<String, String> {
     let (host, path) = split_https(url).map_err(|k| tr(lang, k).to_string())?;
     if mode == Mode::Release && github_parts(&host, &path).is_none() {
@@ -150,7 +148,6 @@ pub fn validate_repo(lang: &str, url: &str, mode: Mode) -> Result<String, String
     Ok(format!("https://{host}/{path}"))
 }
 
-#[allow(dead_code)] // used from Task 5
 fn github_parts(host: &str, path: &str) -> Option<(String, String)> {
     if host != "github.com" {
         return None;
@@ -186,19 +183,16 @@ pub fn managed_build_dir(repo: &str) -> PathBuf {
     managed_build_dir_in(&local.join("larp-launcher").join("build"), repo)
 }
 
-#[allow(dead_code)] // used from Task 5
 fn strip_bom(text: &str) -> &str {
     text.trim_start_matches('\u{feff}')
 }
 
 /// The value of `<key><value>` on any line.
-#[allow(dead_code)] // used from Task 5
 fn line_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     text.lines().find_map(|l| l.strip_prefix(key)).map(str::trim).filter(|v| !v.is_empty())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)] // used from Task 5
 pub struct ReleaseBuild {
     /// e.g. "v1.2.3"
     pub tag: String,
@@ -207,7 +201,6 @@ pub struct ReleaseBuild {
 
 /// Reads `BUILD.txt` of a release: the tag from the first line (`LARP v1.2.3 (...)`) and the
 /// `Commit:` line.
-#[allow(dead_code)] // used from Task 5
 pub fn parse_build_txt(text: &str) -> Option<ReleaseBuild> {
     let text = strip_bom(text);
     let first = text.lines().find(|l| !l.trim().is_empty())?;
@@ -223,8 +216,7 @@ pub fn parse_build_txt(text: &str) -> Option<ReleaseBuild> {
     Some(ReleaseBuild { tag: tag.to_string(), commit })
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-#[allow(dead_code)] // used from Task 5
+#[derive(Serialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct LocalBuild {
     pub short: String,
     pub subject: String,
@@ -235,10 +227,13 @@ pub struct LocalBuild {
     pub base: Option<String>,
     /// (repo, branch, tip) of every extra branch actually merged.
     pub extras: Vec<(String, String, String)>,
+    /// Extra branches `prepare` built without because their fetch or merge failed. Only a
+    /// result of the build at hand: never written to BUILD-LOCAL.txt or sent to the UI.
+    #[serde(skip)]
+    pub skipped: Vec<String>,
 }
 
 /// Reads `BUILD-LOCAL.txt`, in the new format or the old script's (first line only).
-#[allow(dead_code)] // used from Task 5
 pub fn parse_build_local(text: &str) -> Option<LocalBuild> {
     let text = strip_bom(text);
     let first = text.lines().next()?.strip_prefix(FIRST_LINE.trim_end())?.trim();
@@ -263,15 +258,14 @@ pub fn parse_build_local(text: &str) -> Option<LocalBuild> {
         branch: value("Branch:"),
         base: value("Base:"),
         extras,
+        skipped: Vec::new(),
     })
 }
 
 /// The first line of BUILD-LOCAL.txt, which the build pill reads.
-#[allow(dead_code)] // used from Task 5
 const FIRST_LINE: &str = "Gebaut aus git: ";
 
 /// The text of `BUILD-LOCAL.txt`: UTF-8 BOM, CRLF line ends, as the old script wrote it.
-#[allow(dead_code)] // used from Task 5
 pub fn format_build_local(b: &LocalBuild, built_at: &str) -> String {
     let mut lines = vec![format!("{FIRST_LINE}{} {}", b.short, b.subject).trim_end().to_string()];
     for (key, v) in [("Commit", &b.commit), ("Repo", &b.repo), ("Branch", &b.branch), ("Base", &b.base)] {
@@ -304,10 +298,8 @@ pub trait Git {
     }
 }
 
-#[allow(dead_code)] // used from Task 5
 pub struct SystemGit;
 
-#[allow(dead_code)] // used from Task 5
 impl SystemGit {
     /// (stdout, stderr), both trimmed, or the error text.
     fn output(dir: &Path, args: &[&str]) -> Result<(String, String), String> {
@@ -349,7 +341,6 @@ impl Git for SystemGit {
 }
 
 /// The source for an install that has none yet. See the spec's migration rule.
-#[allow(dead_code)] // used from Task 5
 pub fn migrate(lang: &str, install: &Path, git: &dyn Git, vendor: Vendor) -> Source {
     let base = Source::default_for(vendor);
     match migrate_branch(lang, install, git) {
@@ -365,7 +356,6 @@ pub fn migrate(lang: &str, install: &Path, git: &dyn Git, vendor: Vendor) -> Sou
 }
 
 /// The value of a `$name = '...'` line of the old script.
-#[allow(dead_code)] // used from Task 5
 fn script_var(script: &str, name: &str) -> Option<String> {
     script.lines().find_map(|line| {
         let rest = line.trim().strip_prefix(name)?.trim_start().strip_prefix('=')?;
@@ -376,7 +366,6 @@ fn script_var(script: &str, name: &str) -> Option<String> {
 
 /// A remote URL as an `https://` repo URL: `https://` as is, GitHub's `git@github.com:o/r` and
 /// `ssh://git@github.com/o/r` forms converted. None for anything else.
-#[allow(dead_code)] // used from Task 5
 fn remote_to_https(lang: &str, url: &str) -> Option<String> {
     let url = url.trim();
     let converted = url
@@ -387,7 +376,6 @@ fn remote_to_https(lang: &str, url: &str) -> Option<String> {
 }
 
 /// The Branch source of an install that the old script built, if it is one.
-#[allow(dead_code)] // used from Task 5
 fn migrate_branch(lang: &str, install: &Path, git: &dyn Git) -> Option<Source> {
     let script = std::fs::read(install.join("bin").join("update-from-git.ps1")).ok()?;
     let script = String::from_utf8_lossy(&script);
@@ -418,7 +406,6 @@ fn migrate_branch(lang: &str, install: &Path, git: &dyn Git) -> Option<Source> {
 }
 
 /// `(base, extra tips)` from the parents of the merge commit `short`.
-#[allow(dead_code)] // used from Task 5
 pub fn tips_from_merge(git: &dyn Git, build_dir: &Path, short: &str) -> Option<(String, Vec<String>)> {
     if short.is_empty() || short.starts_with('-') {
         return None;
@@ -603,6 +590,7 @@ mod tests {
                 ("https://github.com/jonathansigg/larp".into(), FIX.into(), "e".repeat(40)),
                 ("https://gitlab.com/a/b".into(), "feat/x".into(), "f".repeat(40)),
             ],
+            skipped: Vec::new(),
         };
         let text = format_build_local(&full, "2026-12-08 10:00");
         assert!(text.starts_with("\u{feff}Gebaut aus git: abc1234 Merge branch 'x' into y\r\n"));
