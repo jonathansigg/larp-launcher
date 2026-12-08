@@ -31,12 +31,20 @@ const CONSOLE_NAMES = { "series-x": "Series X", "series-s": "Series S" };
 const LARP_TEXT = window.LARP_SETTING_TEXT || {};
 const LARP_DEFAULTS = window.LARP_SETTING_DEFAULTS || {};
 const LARP_RENAMED = window.LARP_RENAMED_KEYS || {};
+const LARP_CHOICE = window.LARP_CHOICE_TEXT || {};
 // What larp does with one of its own options left at default, as LARP_SETTING_DEFAULTS has it
-// (English) → text keys; known words go through VALUE_KEYS, numbers and units stay as they are.
+// (English): sentences → text keys; words go through choiceText, numbers get the language's
+// decimal separator.
 const DEFAULT_TEXT_KEYS = {
   "DLSS where the card has it, else FSR": "def.dlss_or_fsr",
-  "performance": "def.performance",
-  "full": "def.full",
+};
+// Choice words that are names, the same in every language.
+const PROPER_NAMES = { dlss: "DLSS", fsr: "FSR", dittosr: "DittoSR", ditto: "DittoSR", mvfg: "MVFG" };
+// What a start option's "default" word means, where it is known: [text key] or [raw text].
+const START_DEFAULTS = {
+  hdr_paper_white: ["raw", "150"], // larp-gpu hdr.rs: LARP_HDR_PAPER_WHITE, default 150
+  hdr_max_nits: ["key", "def.display_peak"], // the display's reported peak (DXGI), else 1000
+  stream_budget: ["key", "val.auto"], // larp's own automatic budget (larp-gpu pager.rs)
 };
 // Defaults of larp's [layer] keys that settings.ini states itself ("Values: default (off), ...")
 // but that are not in larp's settings table.
@@ -61,14 +69,34 @@ function defaultMeaning(key) {
   return {};
 }
 
-const defaultValueText = (v) =>
-  hasOwn(DEFAULT_TEXT_KEYS, v) ? t(DEFAULT_TEXT_KEYS[v]) : hasOwn(VALUE_KEYS, v) ? t(VALUE_KEYS[v]) : v;
+// A choice word as the user reads it (the stored value stays the word): the launcher's own text,
+// a proper name, larp's menu text in this language, else the word itself.
+function choiceText(value) {
+  if (hasOwn(VALUE_KEYS, value)) return t(VALUE_KEYS[value]);
+  if (hasOwn(PROPER_NAMES, value)) return PROPER_NAMES[value];
+  const own = LARP_CHOICE[currentLang] || {};
+  return hasOwn(own, value) ? own[value] : value;
+}
 
-// The text of a field's "default" choice: "Standard (an)", "Standard (Wert des Spiels)" or
-// plain "Standard" (start options, unknown keys).
+// A number in a text with the language's decimal separator ("0.0 EV" → "0,0 EV" in German).
+const localNumber = (text) => (currentLang === "en" ? text : text.replace(/(\d)\.(\d)/g, "$1,$2"));
+
+const defaultValueText = (v) =>
+  hasOwn(DEFAULT_TEXT_KEYS, v) ? t(DEFAULT_TEXT_KEYS[v]) : /\d/.test(v) ? localNumber(v) : choiceText(v);
+
+// True for a settings.ini field of the game's own whose reset word is "default".
+const isGameDefault = (id) => id.startsWith("g|") && fieldDefault(id) === "default" && !!defaultMeaning(app.settings.get(id).key).game;
+
+// The text of a field's "default" choice: "Standard (an)", "Standard (Wert des Spiels)",
+// "Standard (150)" or plain "Standard" (unknown keys).
 function defaultText(id) {
   const s = app.settings.get(id);
-  if (!s || !id.startsWith("g|")) return t("val.default");
+  if (!s) return t("val.default");
+  if (id.startsWith("s|")) {
+    if (!hasOwn(START_DEFAULTS, s.key)) return t("val.default");
+    const [kind, v] = START_DEFAULTS[s.key];
+    return t("val.default_is", { value: kind === "key" ? t(v) : v });
+  }
   const m = defaultMeaning(s.key);
   if (m.game) return t("val.default_game");
   if (m.known) return t("val.default_is", { value: defaultValueText(m.known) });
@@ -89,7 +117,7 @@ function fieldDefault(id) {
 function valueText(key, value) {
   if (key === "ds_triggers" && (value === "1" || value === "0")) return t(value === "1" ? "val.on" : "val.off");
   if (key === "console" && CONSOLE_NAMES[value]) return CONSOLE_NAMES[value];
-  return VALUE_KEYS[value] ? t(VALUE_KEYS[value]) : value;
+  return choiceText(value);
 }
 
 const PICTURE = "picture";
@@ -420,10 +448,23 @@ function renderNotes() {
 function valueOption(value, id) {
   const o = document.createElement("option");
   o.value = value;
-  if (value === "default") setRaw(o, defaultText(id));
-  else if (VALUE_KEYS[value]) setI18n(o, VALUE_KEYS[value]);
-  else o.textContent = value;
+  o.dataset.choice = "1"; // its text comes from labelChoices
   return o;
+}
+
+// (Re)writes the texts of a control's choices in the current language: "default" as what it
+// means for the field, other words by choiceText. A field of the game's own explains its default
+// in the tooltip of that choice and of the select.
+function labelChoices(id, ctl) {
+  if (!ctl) return;
+  for (const o of ctl.querySelectorAll("option[data-choice]")) {
+    setRaw(o, o.value === "default" ? defaultText(id) : choiceText(o.value));
+  }
+  const game = isGameDefault(id);
+  const o = ctl.querySelector('option[value="default"]');
+  if (o) o.title = game ? t("field.game_default_help") : "";
+  const sel = ctl.querySelector("select");
+  if (sel) sel.title = game ? t("field.game_default_help") : "";
 }
 
 // An <option> with a translated text.
@@ -502,6 +543,7 @@ function makeControl(s, id) {
     });
     ctl.append(inp);
   }
+  labelChoices(id, ctl);
   return ctl;
 }
 
@@ -514,11 +556,7 @@ function fieldText(id) {
   const key = app.labelKeys.get(id);
   const larp = larpText(s.key);
   const label = key ? t(key) : (larp && larp.label) || s.title || s.key;
-  let help = (larp && larp.about) || s.help;
-  if (fieldDefault(id) === "default" && defaultMeaning(s.key).game) {
-    help = help ? `${help} ${t("field.game_default_help")}` : t("field.game_default_help");
-  }
-  return { label, help };
+  return { label, help: (larp && larp.about) || s.help };
 }
 
 // (Re)writes a field's label, tooltip, help line, "default" choice and search text (the search
@@ -535,8 +573,9 @@ function labelField(id) {
     h.textContent = help;
     h.title = help;
   }
-  const o = f.querySelector('.ctl option[value="default"]');
-  if (o) setRaw(o, defaultText(id));
+  labelChoices(id, f.querySelector(".ctl"));
+  const b = f.querySelector(".reset-btn");
+  if (b) b.setAttribute("aria-label", t("field.reset_named", { label }));
   f.dataset.search = `${label} ${s.title} ${s.key} ${help} ${s.help}`.toLowerCase();
 }
 
@@ -545,6 +584,22 @@ function renderReset(id) {
   const f = app.fields.get(id);
   const b = f && f.querySelector(".reset-btn");
   if (b) b.classList.toggle("invisible", app.cur.get(id) === fieldDefault(id));
+}
+
+// The note on what a game field's default means (shown once per section, not per field).
+function gameNote() {
+  const n = document.createElement("div");
+  n.className = "game-note";
+  setI18n(n, "field.game_default_note");
+  return n;
+}
+
+// "All to default" links name their card for screen readers.
+function labelResetAll() {
+  for (const b of document.querySelectorAll(".reset-all")) {
+    const h = b.closest(".card").querySelector("h2");
+    b.setAttribute("aria-label", t("settings.reset_all_named", { card: h ? h.textContent : "" }));
+  }
 }
 
 // Sets a field's pending value (as an edit: marked changed, saved by Save, undone by Discard)
@@ -565,9 +620,7 @@ function makeResetButton(id) {
   b.className = "icon-btn reset-btn";
   b.textContent = "↺";
   b.dataset.i18nTitle = "field.reset";
-  b.dataset.i18nAriaLabel = "field.reset";
-  b.title = t("field.reset");
-  b.setAttribute("aria-label", t("field.reset"));
+  b.title = t("field.reset"); // the aria-label names the field (labelField)
   b.addEventListener("click", () => {
     setFieldValue(id, fieldDefault(id));
     // the button hides now: the focus goes to the field's control
@@ -708,6 +761,7 @@ function renderSettings() {
     }
   }
   $("display-later").classList.toggle("hidden", !gameMissing || app.gameAvailable || !app.loaded);
+  $("display-game-note").classList.toggle("hidden", !DISPLAY_FIELDS.some(([k, key]) => k === "g" && gameSetting(key) && isGameDefault(gameId(gameSetting(key)))));
 
   const quick = $("quick");
   quick.replaceChildren();
@@ -740,7 +794,10 @@ function renderSettings() {
     const grid = document.createElement("div");
     grid.className = "grid";
     for (const s of list) grid.append(makeField(s, gameId(s), DRAWER_LABELS[s.key] || null, true));
-    g.append(h, grid);
+    g.append(h);
+    // what "Standard (Wert des Spiels)" means, once per section that has such fields
+    if (list.some((s) => isGameDefault(gameId(s)))) g.append(gameNote());
+    g.append(grid);
     groups.append(g);
   }
   if (!bySection.size) {
@@ -859,6 +916,7 @@ async function saveDir() {
 function setLang(code, store) {
   setCurrentLang(code);
   applyI18n();
+  labelResetAll();
   renderLangButton();
   for (const id of app.fields.keys()) labelField(id);
   applySearch();

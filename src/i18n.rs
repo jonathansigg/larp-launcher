@@ -1300,7 +1300,8 @@ mod tests {
         let at = head.find("// larp commit: ").expect("commit line") + "// larp commit: ".len();
         let commit: String = head[at..].chars().take_while(|c| !c.is_whitespace()).collect();
         assert!(commit.len() >= 7 && commit.bytes().all(|b| b.is_ascii_hexdigit()), "commit {commit:?}");
-        assert!(head[at..].contains("(imported 20"), "import date");
+        // no date: a rerun against the same larp gives the same file
+        assert!(!head.contains("imported"), "{head}");
         // what larp does with its own options at default: present, game fields as null
         let d = larp_value("LARP_SETTING_DEFAULTS");
         assert_eq!(d["reflex"], "on");
@@ -1325,8 +1326,10 @@ mod tests {
             "settings.reset_all_ok",
             "settings.reset_all_none",
             "def.dlss_or_fsr",
-            "def.performance",
-            "def.full",
+            "def.display_peak",
+            "field.reset_named",
+            "settings.reset_all_named",
+            "field.game_default_note",
             "job.raw_note",
         ] {
             for lang in LANGS {
@@ -1334,17 +1337,62 @@ mod tests {
             }
         }
         let app = ui_file("app.js");
+        let choices = larp_value("LARP_CHOICE_TEXT");
         let d = larp_value("LARP_SETTING_DEFAULTS");
         for (key, v) in d.as_object().unwrap() {
             let Some(v) = v.as_str() else { continue };
-            // numbers and units ("0.0 EV", "100%") read the same in every language
+            // numbers and units ("0.0 EV", "100%") only get the decimal separator
             if !v.bytes().any(|b| b.is_ascii_lowercase()) {
                 continue;
             }
             let quoted = format!("\"{v}\": \"");
             let bare = format!("  {v}: \"");
-            assert!(app.contains(&quoted) || app.contains(&bare), "default of {key} ({v}) has no text key in app.js");
+            let larp = LANGS.iter().all(|l| choices[l].get(v).and_then(|t| t.as_str()).is_some_and(|t| !t.is_empty()));
+            assert!(
+                app.contains(&quoted) || app.contains(&bare) || larp,
+                "default of {key} ({v}) has no text in app.js or larp's choice texts"
+            );
         }
+    }
+
+    /// Every choice word of the v1.2.3 settings.ini that larp translates (`menu.choice.*`) has a
+    /// text in all five languages, and the common quality words are among them, in German too.
+    #[test]
+    fn larp_choice_texts_cover_fixture_choices() {
+        let ini = include_str!("../tests/fixtures/settings-v1.2.3-default.ini");
+        let parsed = crate::ini::parse(ini);
+        let choices = larp_value("LARP_CHOICE_TEXT");
+        let words: BTreeSet<&str> =
+            parsed.iter().flat_map(|s| s.choices.iter().map(String::as_str)).filter(|w| *w != "default").collect();
+        let mut translated = 0;
+        for w in &words {
+            if choices["en"].get(*w).is_none() {
+                continue; // a number, a size, a name: shown as it is
+            }
+            translated += 1;
+            for lang in LANGS {
+                let t = choices[lang].get(*w).and_then(|v| v.as_str()).unwrap_or("");
+                assert!(!t.trim().is_empty(), "{lang}: no text for choice {w:?}");
+            }
+        }
+        for w in ["low", "medium", "high", "ultra", "performance", "ultra performance", "boost", "full"] {
+            assert!(words.contains(w), "fixture lacks {w}");
+            assert!(choices["de"].get(w).is_some(), "de: {w}");
+        }
+        assert!(translated >= 15, "only {translated} choice words translated");
+        assert_ne!(choices["de"]["low"], choices["en"]["low"]);
+    }
+
+    /// The game-default sentence is said once (a note per section and the default choice's
+    /// tooltip), not appended to every field's help line, so it is neither cut off nor searched.
+    #[test]
+    fn game_default_sentence_not_in_help_lines() {
+        let app = ui_file("app.js");
+        let start = app.find("function fieldText(id)").expect("fieldText");
+        let body = &app[start..start + app[start..].find("\n}\n").unwrap()];
+        assert!(!body.contains("game_default"), "fieldText appends the game sentence:\n{body}");
+        assert!(app.contains("\"field.game_default_note\""), "section note");
+        assert!(ui_file("index.html").contains("data-i18n=\"field.game_default_note\""), "display card note");
     }
 
     /// index.html loads larp's texts before app.js, which reads them.
