@@ -44,6 +44,14 @@ Not built yet:
 - Export and import of settings
 - Mods
 
+## AI disclosure
+
+This launcher was written with heavy help from an AI coding assistant (Anthropic's Claude, via Claude Code). A human chose what to build, reviewed the changes and tested them on a real larp install, and every change also went through automated tests and AI code review. Still, treat it like any community tool: bugs are possible. It backs up what it replaces and never writes settings while the game runs, but keep your own backups of anything you care about. Commits made with AI help carry a `Co-Authored-By` line.
+
+## Contributing
+
+Bug reports, translations and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 [GPL-3.0-or-later](LICENSE), the same as larp.
@@ -53,3 +61,5 @@ Not built yet:
 Der larp Launcher ist ein inoffizielles Community-Werkzeug für [larp](https://github.com/larpcity/larp) und steht in keiner Verbindung zu LarpCity. Er prüft auf Updates, startet das Spiel, übernimmt empfohlene Einstellungen mit einem Klick, prüft dein System, hilft nach Abstürzen (Prompt für einen KI-Chat, der nie automatisch gesendet wird) und enthält einen Editor für die Steuerung. Er nutzt dieselben Einstellungsdateien wie das F10-Menü im Spiel und ist auf Deutsch, Englisch, Spanisch, Französisch und brasilianischem Portugiesisch verfügbar.
 
 Download: [Releases](https://github.com/jonathansigg/larp-launcher/releases). Voraussetzung: Windows 10/11 (x64) mit WebView2 und eine vorhandene larp-Installation (Installation über den Launcher folgt später). Selbst bauen: `cargo build --release`. Lizenz: GPL-3.0-or-later.
+
+**KI-Hinweis:** Der Launcher wurde mit starker Unterstützung eines KI-Programmierassistenten (Claude von Anthropic) geschrieben. Ein Mensch hat entschieden, was gebaut wird, die Änderungen geprüft und an einer echten larp-Installation getestet; dazu kommen automatische Tests und KI-Code-Reviews. Fehler sind trotzdem möglich, also sichere wichtige Dateien selbst. Beiträge sind willkommen, siehe [CONTRIBUTING.md](CONTRIBUTING.md).
