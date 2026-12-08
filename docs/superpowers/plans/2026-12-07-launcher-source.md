@@ -534,3 +534,24 @@ Finding (larp source, `crates/larp-hle/src/settings.rs` `load`): larp writes `se
 - Reset-to-default before the first start removes the key from the new file (or doesn't create the file if nothing is left).
 
 **Tests:** no settings.ini → page lists the known keys with defaults; saving one change creates a file with exactly that key in the right section; larp-style parse of that file (use the launcher's own parser) yields the value; reset of the only key leaves no file / an empty one as decided; first-start-only keys stay disabled; refuse while larp runs. Mock + screenshot (de) of the page before the first start.
+
+### Task 14: Own mods from GitHub, and "Nach Updates suchen" for mods
+
+User request 2026-12-08: "Kannst du noch hinzufügen, dass man eigene Mods hinzufügen kann per Git? Und ein Check-for-updates-Button."
+
+larp's loader (`apps/larp/src/mods.rs`) loads every `.dll`/`.asi` directly in `<larp>\mods` (one `read_dir`, no subfolders).
+
+**Decided — own mods:**
+- Mods page: below the curated list, "Eigenen Mod hinzufügen": a text field for a GitHub repository address (`https://github.com/<owner>/<repo>` or `owner/repo`; reuse the existing repo-URL validation and its translated error) and a "Hinzufügen" button.
+- The launcher reads that repo's releases (same releases code and `MAX_RELEASES` as the curated mods) and shows the newest release with its assets that are `.dll`, `.asi` or `.zip`. If several fit, the user picks one (plain select + install button, the Task 9 I1 pattern). A zip installs every `.dll`/`.asi` at its top level (none → translated error listing what is inside; existing zip safety rules: no traversal, no links, size cap).
+- Checksum: use GitHub's asset `digest` when present and SHA256SUMS(.txt) when present, exactly as for curated mods. With neither, the confirm dialog says clearly that the file cannot be checked and needs an explicit tick "Ich vertraue diesem Mod" before "Installieren" is enabled.
+- Target `mods\<file name from the release>`; all Task 9 safety rules apply (never overwrite a file the launcher did not install — refuse with the existing message; record name+hash; delete removes only recorded files; repair path). The repo is saved in launcher.json as a custom mod entry (owner/repo, chosen asset name pattern, installed tag) so it survives restarts and gets update checks.
+- Custom entries show in the list like curated ones, with the repo owner/name, the installed version, a "GitHub" link, a "Eigener Mod" badge, and Delete / "Aus Liste entfernen" (remove deletes the recorded files first, after a confirm).
+- The curated mods cannot be added again as custom (detect same owner/repo, translated hint).
+- The existing warning ("Mods sind Sache ihrer Autoren …") is shown next to the add field.
+
+**Decided — "Nach Updates suchen":**
+- A button in the Mods page head: checks every installed mod (curated and custom) against its releases (newest non-prerelease that has the required asset; for curated respecting their digest rules), shows per row "Update verfügbar: <tag>" with an "Aktualisieren" button (same install path = replace a file the launcher installed, after confirm) or "Aktuell". One request per repo, errors per row (translated), no automatic install. The page also runs this check once when it is first opened per launcher session (no timers).
+- The sidebar "Mods" item gets the update dot when any update is available (same badge mechanism as Quelle).
+
+**Tests:** repo-address parsing (both forms, bad input); asset selection (single, several, none suitable); zip with several top-level dlls, nested-only dlls (error), traversal entry (refused); missing-digest path requires the trust flag (backend refuses without it); install into mods\ refuses an existing foreign file; launcher.json round-trip of custom entries; update check marks newer tag, ignores prereleases, handles a repo error per row; duplicate of a curated repo refused. Mock + screenshots (de): add flow, pick asset, no-checksum confirm, update available.
