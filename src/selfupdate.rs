@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// The launcher's repository (the only place an update comes from).
 pub const REPO_URL: &str = "https://github.com/jonathansigg/larp-launcher";
@@ -223,7 +223,9 @@ pub fn swap_and_start(lang: &str, exe: &Path, new: &Path, start: &dyn Fn(&Path) 
 /// The text of a small release asset: downloaded like any asset (https://github.com only,
 /// size checked) into a temp file, read, deleted.
 fn download_text(lang: &str, asset: &Asset) -> Result<String, String> {
-    let path = std::env::temp_dir().join(format!("larp-launcher-sha-{}.txt", std::process::id()));
+    static N: AtomicU64 = AtomicU64::new(0);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("larp-launcher-sha-{}-{n}.txt", std::process::id()));
     let result = crate::install::download(lang, asset, &path, &|_, _| {}, &AtomicBool::new(false))
         .and_then(|_| fs::read_to_string(&path).map_err(|e| e.to_string()));
     let _ = fs::remove_file(&path);
@@ -232,15 +234,12 @@ fn download_text(lang: &str, asset: &Asset) -> Result<String, String> {
 
 /// The launcher check: the newest stable release against the running version. Err when the
 /// release list cannot be fetched; a release that is not good enough gives `note` instead
-/// (and a line on stderr, the launcher's log).
+/// (the command writes it to the launcher's log).
 pub fn check(lang: &str, refresh: bool) -> Result<LauncherCheck, String> {
     let json = crate::releases::fetch_repo_releases(lang, OWNER_REPO.0, OWNER_REPO.1, refresh)?;
     match find_offer(lang, &json, env!("CARGO_PKG_VERSION"), &|a| download_text(lang, a)) {
         Ok(offer) => Ok(LauncherCheck { offer, note: None }),
-        Err(reason) => {
-            eprintln!("{reason}");
-            Ok(LauncherCheck { offer: None, note: Some(reason) })
-        }
+        Err(reason) => Ok(LauncherCheck { offer: None, note: Some(reason) }),
     }
 }
 
@@ -255,25 +254,53 @@ pub fn apply(
     start: &dyn Fn(&Path) -> io::Result<()>,
 ) -> Result<Applied, String> {
     let exe = std::env::current_exe().map_err(|e| trf(lang, "selfupdate.exe_unknown", &[("e", &e.to_string())]))?;
+    apply_with(
+        lang,
+        tag,
+        &exe,
+        &|| check(lang, false),
+        &|asset, dest, progress| {
+            crate::install::download(lang, asset, dest, progress, &AtomicBool::new(false))
+        },
+        progress,
+        running,
+        start,
+    )
+}
+
+type Download<'a> = &'a dyn Fn(&Asset, &Path, &dyn Fn(u64, u64)) -> Result<(), String>;
+
+/// `apply` with the exe's path, the check and the download passed in.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_with(
+    lang: &str,
+    tag: &str,
+    exe: &Path,
+    check: &dyn Fn() -> Result<LauncherCheck, String>,
+    download: Download,
+    progress: &dyn Fn(u64, u64),
+    running: &dyn Fn() -> Option<String>,
+    start: &dyn Fn(&Path) -> io::Result<()>,
+) -> Result<Applied, String> {
     let dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
     if let Some(why) = running() {
         return Err(why);
     }
-    let check = check(lang, false)?;
-    let offer = match check.offer {
+    let checked = check()?;
+    let offer = match checked.offer {
         Some(o) if o.tag == tag => o,
         Some(_) => return Err(tr(lang, "selfupdate.changed").to_string()),
-        None => return Err(check.note.unwrap_or_else(|| tr(lang, "selfupdate.changed").to_string())),
+        None => return Err(checked.note.unwrap_or_else(|| tr(lang, "selfupdate.changed").to_string())),
     };
     if !dir_writable(&dir) {
         return Ok(Applied::NotWritable);
     }
-    let dest = download_path(&exe);
-    let result = crate::install::download(lang, &offer.exe, &dest, progress, &AtomicBool::new(false)).and_then(|_| {
+    let dest = download_path(exe);
+    let result = download(&offer.exe, &dest, progress).and_then(|_| {
         if let Some(why) = running() {
             return Err(why);
         }
-        swap_and_start(lang, &exe, &dest, start)
+        swap_and_start(lang, exe, &dest, start)
     });
     if result.is_err() {
         let _ = fs::remove_file(&dest);

@@ -1502,8 +1502,16 @@ async fn open_mod_link(id: String) -> Result<(), String> {
 /// The launcher check (the sidebar's "Nach Updates suchen" and the check at start): the newest
 /// stable release of the launcher's repository against this version (`selfupdate`).
 #[tauri::command]
-async fn check_launcher_update(refresh: Option<bool>) -> Result<selfupdate::LauncherCheck, String> {
-    blocking(move || selfupdate::check(&lang(), refresh.unwrap_or(false))).await?
+async fn check_launcher_update(app: AppHandle, refresh: Option<bool>) -> Result<selfupdate::LauncherCheck, String> {
+    blocking(move || {
+        let checked = selfupdate::check(&lang(), refresh.unwrap_or(false))?;
+        // why no update is offered goes to the job log (the launcher's log)
+        if let Some(note) = &checked.note {
+            emit_line(&app, note);
+        }
+        Ok(checked)
+    })
+    .await?
 }
 
 /// Updates the launcher to the release `tag`: downloads it next to the exe, swaps the files,

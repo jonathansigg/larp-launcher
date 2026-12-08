@@ -7,7 +7,7 @@
 
 const SELF = {
   offer: null, // { version, tag, release_url } of a newer launcher, or null
-  checking: false,
+  checking: null, // the running check's promise
   all: false, // the button's whole check runs
   updating: false,
   notesTag: "", // the release the open confirm dialog links to
@@ -31,19 +31,32 @@ function setCheckStatus(key, params) {
 // The launcher check. manual: from the button, which also says that nothing is new or why no
 // update is offered (the backend's translated reason); at start a failure stays silent.
 async function launcherCheck(manual) {
-  if (SELF.checking) return;
-  SELF.checking = true;
+  // a check already runs (the one at start): wait for it, then a button click checks afresh
+  if (SELF.checking) {
+    await SELF.checking.catch(() => {});
+    if (!manual) return;
+  }
+  const run = launcherCheckNow(manual);
+  SELF.checking = run;
+  try {
+    await run;
+  } finally {
+    if (SELF.checking === run) SELF.checking = null;
+  }
+}
+
+async function launcherCheckNow(manual) {
   try {
     const r = await invoke("check_launcher_update", { refresh: manual });
     SELF.offer = r.offer || null;
-    if (SELF.offer || !manual) setCheckStatus(null);
+    if (SELF.offer) setCheckStatus(null);
     else if (r.note) setRaw($("side-check-status"), r.note);
-    else setCheckStatus("selfupdate.current");
+    else if (manual) setCheckStatus("selfupdate.current");
+    else setCheckStatus(null);
   } catch (e) {
-    SELF.offer = null;
+    // a known offer stays when the network fails
     if (manual) setCheckStatus("selfupdate.check_failed", { e: errText(e) });
   } finally {
-    SELF.checking = false;
     renderSelfUpdate();
   }
 }

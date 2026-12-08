@@ -276,3 +276,139 @@ fn ui_keys_exist_in_every_language() {
         assert_eq!(text.matches(&format!("    \"{key}\":")).count(), crate::i18n::LANGS.len(), "{key}");
     }
 }
+
+// ---- apply: the guards, with the check, the download and the start passed in
+
+fn offer(tag: &str) -> Offer {
+    Offer {
+        version: tag.trim_start_matches('v').into(),
+        tag: tag.into(),
+        release_url: release_url(tag).unwrap(),
+        exe: Asset { name: format!("larp-launcher-{tag}.exe"), url: "https://github.com/x".into(), size: 3, sha256: Some(SHA_A.into()) },
+    }
+}
+
+struct Applying {
+    dir: PathBuf,
+    exe: PathBuf,
+    downloads: Cell<u32>,
+    starts: Cell<u32>,
+}
+
+impl Applying {
+    fn new(name: &str) -> Applying {
+        let (dir, exe, new) = setup(name);
+        fs::remove_file(new).unwrap();
+        Applying { dir, exe, downloads: Cell::new(0), starts: Cell::new(0) }
+    }
+
+    fn run(
+        &self,
+        tag: &str,
+        checked: LauncherCheck,
+        running: &dyn Fn() -> Option<String>,
+        exe: &Path,
+    ) -> Result<Applied, String> {
+        apply_with(
+            "en",
+            tag,
+            exe,
+            &|| Ok(checked.clone()),
+            &|_, dest, _| {
+                self.downloads.set(self.downloads.get() + 1);
+                fs::write(dest, "new").map_err(|e| e.to_string())
+            },
+            &|_, _| {},
+            running,
+            &|_| {
+                self.starts.set(self.starts.get() + 1);
+                Ok(())
+            },
+        )
+    }
+
+    fn untouched(&self) -> bool {
+        files(&self.dir) == vec!["larp Launcher.exe".to_string()] && fs::read_to_string(&self.exe).unwrap() == "old"
+    }
+}
+
+fn found(tag: &str) -> LauncherCheck {
+    LauncherCheck { offer: Some(offer(tag)), note: None }
+}
+
+#[test]
+fn apply_succeeds_when_nothing_is_in_the_way() {
+    let a = Applying::new("apply-ok");
+    assert_eq!(a.run("v0.4.0", found("v0.4.0"), &|| None, &a.exe), Ok(Applied::Started));
+    assert_eq!((a.downloads.get(), a.starts.get()), (1, 1));
+    assert_eq!(fs::read_to_string(&a.exe).unwrap(), "new");
+    assert_eq!(fs::read_to_string(old_path(&a.exe)).unwrap(), "old");
+    let _ = fs::remove_dir_all(&a.dir);
+}
+
+#[test]
+fn apply_refuses_while_larp_or_a_job_runs_before_downloading() {
+    let a = Applying::new("apply-running");
+    let e = a.run("v0.4.0", found("v0.4.0"), &|| Some("busy".into()), &a.exe).unwrap_err();
+    assert_eq!(e, "busy");
+    assert_eq!((a.downloads.get(), a.starts.get()), (0, 0));
+    assert!(a.untouched());
+    let _ = fs::remove_dir_all(&a.dir);
+}
+
+#[test]
+fn apply_asks_again_right_before_the_swap() {
+    let a = Applying::new("apply-late");
+    let asked = Cell::new(0);
+    // free at first, running when the download is done
+    let running = || {
+        asked.set(asked.get() + 1);
+        (asked.get() > 1).then(|| "larp started".to_string())
+    };
+    let e = a.run("v0.4.0", found("v0.4.0"), &running, &a.exe).unwrap_err();
+    assert_eq!(e, "larp started");
+    assert_eq!((a.downloads.get(), a.starts.get()), (1, 0));
+    assert!(a.untouched(), "the download is deleted, the exe untouched: {:?}", files(&a.dir));
+    let _ = fs::remove_dir_all(&a.dir);
+}
+
+#[test]
+fn apply_refuses_a_version_that_changed_since_the_confirm() {
+    let a = Applying::new("apply-changed");
+    let e = a.run("v0.4.0", found("v0.5.0"), &|| None, &a.exe).unwrap_err();
+    assert_eq!(e, crate::i18n::tr("en", "selfupdate.changed"));
+    // no offer any more: the reason of the check, else the same text
+    let gone = LauncherCheck { offer: None, note: Some("why not".into()) };
+    assert_eq!(a.run("v0.4.0", gone, &|| None, &a.exe).unwrap_err(), "why not");
+    assert_eq!((a.downloads.get(), a.starts.get()), (0, 0));
+    assert!(a.untouched());
+    let _ = fs::remove_dir_all(&a.dir);
+}
+
+#[test]
+fn apply_falls_back_to_the_browser_when_the_folder_is_not_writable() {
+    let a = Applying::new("apply-readonly");
+    // a folder that cannot be written to (it does not exist)
+    let exe = a.dir.join("missing").join("larp Launcher.exe");
+    assert_eq!(a.run("v0.4.0", found("v0.4.0"), &|| None, &exe), Ok(Applied::NotWritable));
+    assert_eq!((a.downloads.get(), a.starts.get()), (0, 0));
+    assert!(a.untouched());
+    let _ = fs::remove_dir_all(&a.dir);
+}
+
+#[test]
+fn a_failed_download_leaves_nothing_behind() {
+    let a = Applying::new("apply-dl-fail");
+    let r = apply_with(
+        "en", "v0.4.0", &a.exe,
+        &|| Ok(found("v0.4.0")),
+        &|_, dest, _| {
+            fs::write(dest, "half").unwrap();
+            Err("network".into())
+        },
+        &|_, _| {}, &|| None, &|_| Ok(()),
+    );
+    assert_eq!(r, Err("network".to_string()));
+    assert!(a.untouched());
+    let _ = fs::remove_dir_all(&a.dir);
+}
