@@ -492,3 +492,30 @@ Background: a branch build (`build::copy_outputs`) only produces `bin\larp.exe` 
 - Progress/log shows both phases with translated step lines.
 
 **Tests:** fresh + Branch with missing prereqs → no download attempted, no folder created; fresh + Branch success path (fake git/cargo/zip as existing tests do) → release files present, larp.exe from build, source Branch saved; build failure after base install → folder kept, source Release, error text names the release; precheck still refuses a plain build on a missing folder; i18n: `fresh.branch_note` gone, new keys in all languages. Update mock + screenshots.
+
+### Task 12: Uninstaller ("alles wieder deinstallieren")
+
+User request 2026-12-08: "es braucht einen Uninstaller, der alles wieder deinstalliert."
+
+Inventory of what the launcher + larp leave on a PC (from the 2026-12-08 reset of the user's machine and larp's docs):
+1. The larp folder (`paths` / launcher.json / `LARP_LAUNCHER_DIR`; default `%LOCALAPPDATA%\CNF-Larp-v1.2.3` or what Task 8 created) — bin, cache, logs, mods, mfg, data, options.ini, bindings.ini, *.cmd, BUILD*.txt, `.larp-launcher.lock`; plus leftover sibling staging folders `.<name>.larp-launcher-new` with the launcher's marker.
+2. **Saves live inside it:** the launchers set `LARP_DATA_DIR` to `<larp folder>\data`; profile `data\<titleid>\saves` and `storage` (larp docs/faq.md §8). Also `%LOCALAPPDATA%\larp\` (larp's default data/cache root when the env is unset).
+3. `%LOCALAPPDATA%\larp-launcher\` (build checkout / cargo target).
+4. `%APPDATA%\larp-launcher\` (launcher.json, cache).
+5. `%LOCALAPPDATA%\local.larp.launcher\` (WebView2 data; in use while the launcher runs).
+6. A `larp Launcher.lnk` shortcut on the Desktop / Start menu, only if it points to this launcher exe.
+7. The launcher exe itself.
+NEVER touched: the game folder (`game-dir.txt` lives inside the larp folder), anything not on this list, Git/Rust/VS Build Tools the user installed.
+
+**Decided:**
+- Entry point: a "Deinstallieren" section at the bottom of the System page (Task 10), red outlined button "larp deinstallieren …". Available installed or not (it cleans whatever exists).
+- Dialog (same modal pattern as the other confirms, focus-trapped, Esc cancels) lists each item that EXISTS with its path and size (computed in the background; "wird berechnet …" while running), each with a checkbox, all on by default except:
+  - "Spielstände behalten" — a separate checkbox, ON by default: before deleting, `data\` of the larp folder and `%LOCALAPPDATA%\larp\data` (if present) are MOVED (same volume: rename; else copy+verify+delete) to `%USERPROFILE%\Documents\larp Spielstände\<yyyy-mm-dd HH-mm>\`; the final message shows this path with an "Ordner öffnen" button.
+  - "Launcher selbst auch löschen" — ON by default.
+- Clear wording that deletion is permanent (not the recycle bin — the folders can be tens of GB), and a confirm button "Endgültig löschen". Refuse while larp runs or a launcher job runs; take the per-folder lock.
+- Safety: delete only a larp folder that is recognised as one (BUILD.txt or bin\larp.exe or the launcher's manifest/marker present) and that does NOT contain `game_scarlett_master.exe`; never follow junctions/symlinks (remove the link itself, not the target); refuse drive roots, the user profile root, Windows, Program Files, and any path that is a parent of the game folder from game-dir.txt. Staging leftovers only with the launcher's marker.
+- Items in use by the running launcher (5, 7, and 4 if locked) are removed after exit: the launcher writes a small cleanup script to `%TEMP%`, starts it hidden and detached (waits for the launcher PID to exit, retries a few times, deletes the listed paths, then itself), then the launcher closes itself after showing "Deinstallation abgeschlossen – der Launcher schließt sich jetzt." Only paths from the confirmed list go into that script, each quoted.
+- Partial failure: keep going with the other items, then show a list of what could not be removed and why (translated), with the path to delete by hand. Launcher does not close in that case unless the user clicks "Schließen".
+- Log lines translated; all strings in all 5 languages; natural German.
+
+**Tests (temp dirs, never real paths):** inventory finds only existing items; refuses a folder holding `game_scarlett_master.exe`, a drive root, the profile root, a parent of the game folder; a junction inside the larp folder is unlinked and its target survives; saves moved to the chosen Documents path (fake profile root) with content intact before the folder is deleted; save-move failure aborts the whole uninstall before anything is deleted; staging folder without marker is kept; cleanup script contains only confirmed paths, quoted; shortcut removed only when its target is this exe. UI mock + screenshots of the dialog (de, 960 px and 480 px).
