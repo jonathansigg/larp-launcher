@@ -14,3 +14,4 @@ First public release.
 - Migration of the old `options.ini` keys into larp's own stores, with a backup.
 - Interface in German, English, Spanish, French and Brazilian Portuguese.
 - License: GPL-3.0-or-later.
+- Written with AI assistance (Claude); see the AI disclosure in the README.
