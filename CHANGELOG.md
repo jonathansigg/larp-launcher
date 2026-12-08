@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0
+
+- New **Source** card: choose where larp comes from.
+  - **Release:** install a finished version from GitHub (larpcity/larp or a fork), with size, release notes and shader-cache note. Downloads are size- and checksum-checked and only come from GitHub.
+  - **Branch:** build a branch on this PC with git and Rust, with optional extra branches merged in. Branches that do not merge cleanly are left out with a note.
+  - An existing setup that used `update-from-git.ps1` is taken over automatically.
+- Every install or build backs up what it replaces. **Restore previous version** puts it back, and an interrupted install can be restored or set aside. Your settings files and the `data`, `cache`, `mods` and `logs` folders are never overwritten.
+- The update banner follows the source: a newer release, or new commits on your branch and its extra branches.
+- Long jobs show a log and a progress bar and can be cancelled while downloading, cloning, fetching or building.
+- Game settings use larp's own texts in your language. Every field shows its default and can be reset, and each card has "All to default".
+- Only one launcher window works in a larp folder at a time; a second one says so.
+- Safer writes: backups, installed files and `launcher.json` are flushed to disk and replaced in one step.
+- A data folder that is a link (for example a moved `cache` folder) is skipped during a full install instead of stopping it.
+- The old update script is no longer run by the launcher; it stays in your larp folder for your own use.
+
 ## 0.2.0
 
 First public release.
