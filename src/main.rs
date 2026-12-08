@@ -21,7 +21,7 @@ mod update;
 use serde::Serialize;
 use i18n::{tr, trf};
 use settings::{AllSettings, Change};
-use source::{Git, Source, SystemGit};
+use source::{Git, Source, SystemGit, UiGit};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -182,7 +182,7 @@ fn source_of(lang: &str, dir: &Path) -> (Source, bool) {
     if let Some(s) = paths::source_for(&st, dir) {
         return (s, lock(&MIGRATED_SOURCES).contains(&key));
     }
-    let s = source::migrate(lang, dir, &SystemGit, vendor());
+    let s = source::migrate(lang, dir, &UiGit(lang), vendor());
     paths::set_source(&mut st, dir, s.clone());
     match paths::save_state(&st) {
         Ok(()) => lock(&MIGRATED_SOURCES).push(key),
@@ -432,7 +432,11 @@ async fn list_releases(refresh: bool) -> Result<ReleaseList, String> {
 /// The branches of `repo` (`git ls-remote`), `main` first.
 #[tauri::command]
 async fn list_branches(repo: String) -> Result<Vec<String>, String> {
-    blocking(move || build::list_branches(&lang(), &SystemGit, &repo)).await?
+    blocking(move || {
+        let l = lang();
+        build::list_branches(&l, &UiGit(&l), &repo)
+    })
+    .await?
 }
 
 #[derive(Clone, Serialize)]
@@ -541,8 +545,17 @@ fn spawn_job(
     });
 }
 
+/// One line of the job log: the launcher's own (in the UI language) or, `raw`, a line of git's
+/// or cargo's output as the program wrote it (see `procs::raw_line`).
+#[derive(Serialize, Clone)]
+struct JobLine<'a> {
+    text: &'a str,
+    raw: bool,
+}
+
 fn emit_line(app: &AppHandle, line: &str) {
-    let _ = app.emit("job-line", line);
+    let (raw, text) = procs::split_raw(line);
+    let _ = app.emit("job-line", JobLine { text, raw });
 }
 
 /// A release asset name as a plain file name for the download folder.
@@ -679,7 +692,7 @@ async fn start_build(app: AppHandle) -> Result<bool, String> {
         let line = |l: &str| emit_line(app, l);
         let plan = build::plan(&src);
         let recorded = build::recorded_commit(&dir);
-        let built = build::prepare(&lang, &SystemGit, &plan, recorded.as_deref(), &line)?;
+        let built = build::prepare(&lang, &UiGit(&lang), &plan, recorded.as_deref(), &line)?;
         // a cancel during a long fetch or clone takes effect here, before cargo starts
         if CANCEL.load(Ordering::SeqCst) {
             return Err(tr(&lang, "err.build_cancelled").into());
@@ -803,7 +816,7 @@ async fn check_source_updates() -> Result<update::UpdateInfo, String> {
             }
             source::Mode::Branch => {
                 let plan = build::plan(&src);
-                update::branch_check(&lang, &SystemGit, &src, local_build_of(&dir).as_ref(), &plan.dir)
+                update::branch_check(&lang, &UiGit(&lang), &src, local_build_of(&dir).as_ref(), &plan.dir)
             }
         }
     })

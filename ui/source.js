@@ -38,6 +38,7 @@ const SRC = {
   confirm: null, // { resolve, lastFocus } while the dialog is open
   busy: false, // restore or discard in flight
   logLines: 0,
+  rawNoted: false, // the job log's note on raw tool output is shown once per job
 };
 
 const srcInfo = () => SRC.info && SRC.info.source;
@@ -567,6 +568,7 @@ function openLog(status) {
   wrap.classList.remove("hidden");
   $("log").replaceChildren();
   SRC.logLines = 0;
+  SRC.rawNoted = false;
   $("log-head").className = "log-head";
   setI18n($("log-status"), status[0], status[1]);
   $("job-progress").classList.add("hidden");
@@ -577,9 +579,20 @@ function openLog(status) {
   $("job-cancel").focus({ preventScroll: true });
 }
 
-function appendLog(line) {
+// One log line. The launcher's own lines are in the UI language; raw ones (raw: true) are git's or
+// cargo's output as the program wrote it, dimmed, after a translated note once per job.
+function appendLog(line, raw = false) {
   const log = $("log");
-  log.append(document.createTextNode(line + "\n"));
+  if (raw && !SRC.rawNoted) {
+    SRC.rawNoted = true;
+    appendLog(t("job.raw_note"));
+    log.lastChild.dataset.i18n = "job.raw_note"; // follows a language switch (applyI18n)
+  }
+  // one block per line (style.css), so a re-translated line keeps its own row
+  const el = document.createElement("span");
+  if (raw) el.className = "raw";
+  el.textContent = line;
+  log.append(el);
   SRC.logLines++;
   if (SRC.logLines > MAX_LOG_LINES && log.firstChild) {
     log.removeChild(log.firstChild);
@@ -659,12 +672,13 @@ function jobEnded(ok, msg, warnings) {
 
 /* ---------- restore and discard ---------- */
 
-// A small yes/no dialog; resolves to true for OK. The focus goes back where it was.
-function confirmDialog(titleKey, textKey, okKey) {
+// A small yes/no dialog; resolves to true for OK. The focus goes back where it was. Also used
+// by the settings cards' "all to default" (app.js), with textParams for its count.
+function confirmDialog(titleKey, textKey, okKey, textParams) {
   return new Promise((resolve) => {
     SRC.confirm = { resolve, lastFocus: document.activeElement };
     setI18n($("src-confirm-title"), titleKey);
-    setI18n($("src-confirm-text"), textKey);
+    setI18n($("src-confirm-text"), textKey, textParams);
     setI18n($("src-confirm-ok"), okKey);
     $("src-confirm").classList.remove("hidden");
     $("src-confirm-cancel").focus();
@@ -1038,7 +1052,11 @@ function initSource() {
     $("src-heading").focus();
   });
 
-  tauri.event.listen("job-line", (e) => appendLog(String(e.payload)));
+  // job-line: { text, raw } (main.rs JobLine)
+  tauri.event.listen("job-line", (e) => {
+    const p = e.payload || {};
+    appendLog(String(p.text ?? ""), !!p.raw);
+  });
   tauri.event.listen("job-progress", (e) => jobProgress(e.payload));
   tauri.event.listen("job-cancellable", (e) => jobCancellable(e.payload));
   tauri.event.listen("job-done", (e) => jobDone(e.payload || {}));

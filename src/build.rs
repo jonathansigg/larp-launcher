@@ -338,7 +338,8 @@ pub fn prepare(
     // from here on files and HEAD change
     on_line(&trf(lang, "msg.build_fetch", &[("branch", &plan.branch)]));
     let base = fetch_tip(git, dir, &repo, &plan.branch).map_err(|e| git_err(lang, "fetch", &e))?;
-    git.run_logged(dir, &["checkout", "--detach", &base, "--"], on_line).map_err(|e| git_err(lang, "checkout", &e))?;
+    git.run_logged(dir, &["checkout", "--detach", &base, "--"], &|l| on_line(&crate::procs::raw_line(l)))
+        .map_err(|e| git_err(lang, "checkout", &e))?;
     // noted at once, so a prepare that stops later (a failed merge abort) leaves a HEAD the next
     // run still knows as the launcher's own
     let _ = fs::write(&last_build, &base);
@@ -452,7 +453,8 @@ pub(crate) fn fetch_tip(git: &dyn Git, dir: &Path, repo: &str, branch: &str) -> 
 /// cloned again. Only for the launcher's own folder, never for one the user picked.
 fn prepare_managed(lang: &str, git: &dyn Git, repo: &str, dir: &Path, on_line: &dyn Fn(&str)) -> Result<(), String> {
     if dir.exists() && !is_empty_dir(dir) {
-        match git.run(dir, &["rev-parse", "--verify", "HEAD"]) {
+        // broken_managed reads git's error text: asked in the C locale
+        match git.run_c(dir, &["rev-parse", "--verify", "HEAD"]) {
             Ok(_) => {
                 if git.run(dir, &["rev-parse", "--show-toplevel"]).is_ok_and(|t| same_dir(Path::new(&t), dir)) {
                     return Ok(());
@@ -536,7 +538,8 @@ pub fn cargo_build(lang: &str, dir: &Path, on_line: &dyn Fn(&str), cancel: &Atom
     on_line(tr(lang, "msg.build_cargo"));
     let mut cmd = crate::procs::command("cargo");
     cmd.args(["build", "--release", "-p", "larp"]).current_dir(dir);
-    run_streamed(cmd, on_line, cancel).map_err(|end| match end {
+    // cargo's own lines, marked as raw tool output
+    run_streamed(cmd, &|l| on_line(&crate::procs::raw_line(l)), cancel).map_err(|end| match end {
         RunEnd::Spawn(e) => trf(lang, "err.cargo_start", &[("e", &e)]),
         RunEnd::Code(c) => trf(lang, "err.cargo_failed", &[("code", &c.map_or("?".to_string(), |c| c.to_string()))]),
         RunEnd::Cancelled => tr(lang, "err.build_cancelled").to_string(),

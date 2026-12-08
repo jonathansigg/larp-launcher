@@ -175,6 +175,8 @@ fn plain_value(parsed: &[Setting], key: &str) -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StartSetting {
     pub store: Store,
+    /// The option's documented default (`START_OPTIONS`): the UI's reset goes back to it.
+    pub default: String,
     #[serde(flatten)]
     pub setting: Setting,
 }
@@ -208,6 +210,7 @@ pub fn load_start(lang: &str, install: &Path) -> Result<Vec<StartSetting>, Strin
             let parsed = if o.store == Store::Menu { &menu } else { &launcher };
             StartSetting {
                 store: o.store,
+                default: o.default.to_string(),
                 setting: Setting {
                     section: String::new(),
                     key: o.key.to_string(),

@@ -296,21 +296,74 @@ pub trait Git {
         let _ = on_line;
         self.run(dir, args)
     }
+
+    /// Like `run`, but git's messages are in the C locale (English): for a call whose error
+    /// text is read (`build::broken_managed`). Every other parse uses a plumbing or porcelain
+    /// format, which no locale changes.
+    fn run_c(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
+        self.run(dir, args)
+    }
 }
 
+/// The locale git's messages follow for a UI language (Git for Windows translates them when its
+/// translations are installed).
+pub fn git_locale(lang: &str) -> &'static str {
+    match lang {
+        "de" => "de_DE.UTF-8",
+        "fr" => "fr_FR.UTF-8",
+        "es" => "es_ES.UTF-8",
+        "pt-BR" => "pt_BR.UTF-8",
+        _ => "en_US.UTF-8",
+    }
+}
+
+/// The locale-neutral locale: git's messages in English.
+const C_LOCALE: &str = "C";
+
+/// The git child process for `args` in `dir`, with `LANG`, `LC_ALL` and `LANGUAGE` set to
+/// `locale`.
+fn git_command(dir: &Path, args: &[&str], locale: &str) -> std::process::Command {
+    let mut cmd = crate::procs::command("git");
+    cmd.args(["-c", "core.quotepath=off"])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LANG", locale)
+        .env("LC_ALL", locale)
+        .env("LANGUAGE", locale)
+        .stdin(Stdio::null());
+    cmd
+}
+
+#[cfg(test)]
+pub(crate) fn git_command_for_test(dir: &Path, args: &[&str], locale: &str) -> std::process::Command {
+    git_command(dir, args, locale)
+}
+
+/// git in the C locale (tests, and where no UI language is at hand).
 pub struct SystemGit;
+
+/// git with its messages in the UI language (`lang`); `run_c` stays in the C locale.
+pub struct UiGit<'a>(pub &'a str);
+
+impl Git for UiGit<'_> {
+    fn run(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
+        SystemGit::output(dir, args, git_locale(self.0)).map(|(out, _)| out)
+    }
+
+    fn run_logged(&self, dir: &Path, args: &[&str], on_line: &dyn Fn(&str)) -> Result<String, String> {
+        SystemGit::logged(dir, args, git_locale(self.0), on_line)
+    }
+
+    fn run_c(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
+        SystemGit.run(dir, args)
+    }
+}
 
 impl SystemGit {
     /// (stdout, stderr), both trimmed, or the error text.
-    fn output(dir: &Path, args: &[&str]) -> Result<(String, String), String> {
-        let out = crate::procs::command("git")
-            .args(["-c", "core.quotepath=off"])
-            .args(args)
-            .current_dir(dir)
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|e| e.to_string())?;
+    fn output(dir: &Path, args: &[&str], locale: &str) -> Result<(String, String), String> {
+        let out = git_command(dir, args, locale).output().map_err(|e| e.to_string())?;
         let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
         if out.status.success() {
@@ -324,19 +377,24 @@ impl SystemGit {
             format!("git exited with {}", out.status)
         })
     }
-}
 
-impl Git for SystemGit {
-    fn run(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
-        SystemGit::output(dir, args).map(|(out, _)| out)
-    }
-
-    fn run_logged(&self, dir: &Path, args: &[&str], on_line: &dyn Fn(&str)) -> Result<String, String> {
-        let (out, err) = SystemGit::output(dir, args)?;
+    /// `output`, handing git's stderr lines to `on_line` on success.
+    fn logged(dir: &Path, args: &[&str], locale: &str, on_line: &dyn Fn(&str)) -> Result<String, String> {
+        let (out, err) = SystemGit::output(dir, args, locale)?;
         for line in err.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()) {
             on_line(line);
         }
         Ok(out)
+    }
+}
+
+impl Git for SystemGit {
+    fn run(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
+        SystemGit::output(dir, args, C_LOCALE).map(|(out, _)| out)
+    }
+
+    fn run_logged(&self, dir: &Path, args: &[&str], on_line: &dyn Fn(&str)) -> Result<String, String> {
+        SystemGit::logged(dir, args, C_LOCALE, on_line)
     }
 }
 

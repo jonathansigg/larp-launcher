@@ -239,6 +239,8 @@ button:disabled { cursor: not-allowed; }
 .log-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 13px; }
 .log-head.ok { color: var(--ok); }
 .log-head.err { color: var(--err); }
+.log > span { display: block; min-height: 1.45em; }
+.log .raw { color: #7d8496; }
 .log {
   margin: 0;
   background: #07080b;
@@ -547,6 +549,12 @@ button:disabled { cursor: not-allowed; }
 .field > label { color: var(--text-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .field.changed > label { color: var(--accent-b); }
 .field.changed > label::after { content: " •"; }
+/* a field with a reset button: label | control | reset (the button keeps its column while hidden) */
+.field.resettable { grid-template-columns: minmax(130px, 44%) 1fr 26px; gap: 10px 6px; }
+.field.resettable > label { margin-right: 4px; }
+.reset-btn { width: 26px; height: 26px; padding: 0; font-size: 15px; line-height: 1; }
+.reset-btn:focus-visible { outline: 2px solid var(--accent-a); outline-offset: 1px; }
+.reset-all { font-size: 12.5px; white-space: nowrap; }
 .field .help { grid-column: 1 / -1; color: var(--muted); font-size: 11.5px; margin-top: -4px;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ctl { display: flex; gap: 6px; min-width: 0; }

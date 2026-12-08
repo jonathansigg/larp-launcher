@@ -19,6 +19,24 @@ pub(crate) fn command(program: &str) -> Command {
     cmd
 }
 
+/// Marks a line of a tool's own output (git, cargo) among the launcher's job lines. Both go
+/// through the same `on_line` callbacks; `emit_line` (main.rs) splits the mark off and sends
+/// `job-line` as `{ text, raw }`, so the UI shows raw lines dimmed and as the program wrote them.
+const RAW_MARK: char = '\u{1}';
+
+/// `line` marked as raw tool output.
+pub fn raw_line(line: &str) -> String {
+    format!("{RAW_MARK}{line}")
+}
+
+/// (is raw tool output, text without the mark).
+pub fn split_raw(line: &str) -> (bool, &str) {
+    match line.strip_prefix(RAW_MARK) {
+        Some(rest) => (true, rest),
+        None => (false, line),
+    }
+}
+
 /// Image names that count as "larp runs" (the update script checks both).
 const LARP_IMAGES: [&str; 2] = ["larp.exe", "larp-probe.exe"];
 
@@ -134,6 +152,13 @@ mod tests {
     use super::*;
     use std::fs;
     use std::path::PathBuf;
+
+    #[test]
+    fn raw_lines_are_marked_and_split() {
+        assert_eq!(split_raw(&raw_line("Compiling larp")), (true, "Compiling larp"));
+        assert_eq!(split_raw("Baue main …"), (false, "Baue main …"));
+        assert_eq!(split_raw(&raw_line("")), (true, ""));
+    }
 
     #[test]
     fn running_of_strict_treats_failure_as_running() {

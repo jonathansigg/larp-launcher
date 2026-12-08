@@ -253,6 +253,12 @@ fn prepare_merges_extras_and_skips_included() {
     assert_eq!(b3.skipped, vec!["gone".to_string()]);
     assert_eq!(b3.commit, b3.base, "main alone");
     assert!(lines.borrow().iter().any(|l| l.starts_with("Warning") && l.contains("gone")), "{:?}", lines.borrow());
+    // git's own lines (checkout's "HEAD is now at …") arrive marked as raw output
+    assert!(
+        lines.borrow().iter().any(|l| matches!(crate::procs::split_raw(l), (true, text) if text.contains("HEAD"))),
+        "{:?}",
+        lines.borrow()
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -826,4 +832,111 @@ fn prereq_links_are_the_fixed_download_pages() {
     for bad in ["", "cargo", "https://example.com", "git "] {
         assert_eq!(prereq_url(bad), None, "{bad:?}");
     }
+}
+
+// ---------------------------------------------------------------- git locale
+
+/// Real git that records every command, tagging the C-locale ones.
+struct LocaleRecording {
+    calls: RefCell<Vec<(bool, Vec<String>)>>,
+}
+
+impl Git for LocaleRecording {
+    fn run(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
+        self.calls.borrow_mut().push((false, args.iter().map(|a| a.to_string()).collect()));
+        SystemGit.run(dir, args)
+    }
+
+    fn run_c(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
+        self.calls.borrow_mut().push((true, args.iter().map(|a| a.to_string()).collect()));
+        SystemGit.run(dir, args)
+    }
+}
+
+/// Whether a git call's result can be read whatever language git speaks: run in the C locale,
+/// or a command whose output is plumbing or a porcelain/explicit format, or one whose output is
+/// never read (only its success).
+fn locale_proof(c_locale: bool, args: &[String]) -> bool {
+    if c_locale {
+        return true;
+    }
+    // skip `-c name=value` pairs and global options
+    let mut rest = args.iter().map(String::as_str).peekable();
+    while let Some(a) = rest.peek() {
+        if *a == "-c" {
+            rest.next();
+            rest.next();
+        } else if a.starts_with("--") && *a != "--version" {
+            rest.next();
+        } else {
+            break;
+        }
+    }
+    let cmd = rest.next().unwrap_or("");
+    let tail: Vec<&str> = rest.collect();
+    match cmd {
+        // plumbing: machine-readable output
+        "rev-parse" | "symbolic-ref" | "merge-base" | "ls-remote" | "rev-list" | "update-ref" | "config"
+        | "remote" | "--version" => true,
+        "status" => tail.contains(&"--porcelain"),
+        "log" | "for-each-ref" => tail.iter().any(|a| a.starts_with("--format=")),
+        // actions: only their success is read; their messages are shown, never parsed
+        "fetch" | "clone" | "checkout" | "merge" => true,
+        _ => false,
+    }
+}
+
+#[test]
+fn git_calls_that_are_parsed_are_locale_proof() {
+    local_repos();
+    let (root, remote) = remote("locale");
+    let w = work(&root, &remote);
+    let git = LocaleRecording { calls: RefCell::new(Vec::new()) };
+    prepare("en", &git, &plan_for(&w, &remote, &["fix", "bad", "old"]), None, &|_| {}).unwrap();
+    let mut managed = plan_for(&root.join("managed"), &remote, &[]);
+    managed.managed = true;
+    prepare("en", &git, &managed, None, &|_| {}).unwrap();
+    // a managed folder that exists: its HEAD check reads git's error text, in the C locale
+    prepare("en", &git, &managed, None, &|_| {}).unwrap();
+    let r = remote.to_string_lossy().into_owned();
+    list_branches("en", &git, &r).unwrap();
+    remote_tip("en", &git, &r, "fix").unwrap();
+    let calls = git.calls.borrow();
+    assert!(calls.len() > 20, "{calls:?}");
+    for (c, args) in calls.iter() {
+        assert!(locale_proof(*c, args), "git {args:?} is read but depends on git's language");
+    }
+    assert!(
+        calls.iter().any(|(c, a)| *c && a.join(" ") == "rev-parse --verify HEAD"),
+        "the managed HEAD check runs in the C locale: {calls:?}"
+    );
+    assert!(!locale_proof(false, &["branch".to_string(), "-vv".to_string()]));
+    assert!(!locale_proof(false, &["status".to_string()]));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn git_children_get_the_locale() {
+    use crate::source::git_locale;
+    assert_eq!(git_locale("de"), "de_DE.UTF-8");
+    assert_eq!(git_locale("fr"), "fr_FR.UTF-8");
+    assert_eq!(git_locale("es"), "es_ES.UTF-8");
+    assert_eq!(git_locale("pt-BR"), "pt_BR.UTF-8");
+    assert_eq!(git_locale("en"), "en_US.UTF-8");
+    assert_eq!(git_locale("xx"), "en_US.UTF-8");
+    let envs = |locale: &str| -> BTreeMap<String, String> {
+        crate::source::git_command_for_test(Path::new("."), &["status"], locale)
+            .get_envs()
+            .filter_map(|(k, v)| Some((k.to_string_lossy().into_owned(), v?.to_string_lossy().into_owned())))
+            .collect()
+    };
+    for locale in ["de_DE.UTF-8", "C"] {
+        let e = envs(locale);
+        for var in ["LANG", "LC_ALL", "LANGUAGE"] {
+            assert_eq!(e.get(var).map(String::as_str), Some(locale), "{var}");
+        }
+    }
+    // the UI-language git still works (and answers plumbing the same)
+    let ui = crate::source::UiGit("de");
+    assert_eq!(ui.run(Path::new("."), &["rev-parse", "--is-inside-work-tree"]).unwrap(), "true");
 }

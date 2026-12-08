@@ -35,6 +35,8 @@ cargo build --release
 
 The binary is `target/release/larp-launcher.exe`. Run the tests with `cargo test`.
 
+The game settings' texts and defaults come from larp itself: after a larp update, regenerate `ui/larp-settings-i18n.js` with `python tools/import-larp-locales.py <larp-source-folder>`.
+
 ## Roadmap
 
 Not built yet:
