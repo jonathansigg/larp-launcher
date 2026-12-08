@@ -476,3 +476,19 @@ User feedback 2026-12-08: "es ist recht unübersichtlich. Kannst du ein Menü er
 - Header bar at the top is removed (its contents move to the sidebar / pages). Window title unchanged.
 
 **Tests:** existing UI tests keep passing (update ids/paths they assert); add a Rust UI test asserting every `data-page` container exists for the 5 ids, every nav button targets an existing page, and every new key exists in all locales. Update the HTML mock and take screenshots of each page (installed and not-installed) in the scratchpad `ui-shots` folder.
+
+### Task 11: Branch selectable on first install
+
+User feedback 2026-12-08: "wieso muss ich erst ein Release herunterladen, um dann erst die Branch-Version auswählen zu können? Die sollte gleich von Anfang an wählbar sein, weil man baut es ja dann aus der Source."
+
+Background: a branch build (`build::copy_outputs`) only produces `bin\larp.exe` and `bin\shader-replace\`; every other file of a working larp folder (bin scripts, configure, runtime DLLs, data) comes from a release package. So a branch install on an empty folder = base release package + build on top. The launcher does both in ONE job; the user just picks Branch.
+
+**Decided:**
+- Fresh state (no larp yet): Branch mode is selectable like Release. Remove `fresh.branch_note` ("Zuerst ein Release installieren …") in all languages.
+- With Branch chosen in the fresh state, the card says in one muted line that the launcher first fetches the base files from the newest release of the line and then builds the branch on top (wording natural German; all 5 languages). Button text: "larp installieren" stays.
+- One job, in this order: (1) build prerequisites check (`build::check_prereqs`) and branch existence (`remote_tip`) BEFORE any download — if anything is missing, nothing is downloaded and the existing prereq hints show; (2) fresh install of the FULL package of the newest non-test release of the effective line into the target (existing Task 8 engine, sibling staging, game-dir.txt etc. unchanged); (3) the normal branch build + `copy_outputs` into that folder; (4) save source = Branch in launcher.json only after (3) succeeds.
+- Failure or cancel during (3): the folder keeps the working release install from (2) (do NOT delete it), the source stays Release, and the job ends with a translated error saying larp is installed as release <version> and the branch build failed / was cancelled, and that "Bauen" can be retried. Failure or cancel during (2): behaves exactly as Task 8 today (no folder left behind).
+- `job_precheck` allows a fresh target for this combined job; plain builds on a missing folder are still refused.
+- Progress/log shows both phases with translated step lines.
+
+**Tests:** fresh + Branch with missing prereqs → no download attempted, no folder created; fresh + Branch success path (fake git/cargo/zip as existing tests do) → release files present, larp.exe from build, source Branch saved; build failure after base install → folder kept, source Release, error text names the release; precheck still refuses a plain build on a missing folder; i18n: `fresh.branch_note` gone, new keys in all languages. Update mock + screenshots.
