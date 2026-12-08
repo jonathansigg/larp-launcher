@@ -150,6 +150,13 @@ static TEXTS: &[Row] = &[
         "Ce dossier contient déjà d’autres fichiers – choisissez un dossier vide ou nouveau pour larp : {p}",
         "Esta pasta já tem outros arquivos – escolha uma pasta vazia ou nova para o larp: {p}",
     ]),
+    ("err.target_link", [
+        "Dieser Ordner ist eine Verknüpfung (Junction oder Symlink) – wähle einen echten Ordner für larp: {p}",
+        "This folder is a link (junction or symlink) – pick a real folder for larp: {p}",
+        "Esta carpeta es un enlace (junction o symlink) – elige una carpeta real para larp: {p}",
+        "Ce dossier est un lien (jonction ou lien symbolique) – choisissez un vrai dossier pour larp : {p}",
+        "Esta pasta é um link (junção ou symlink) – escolha uma pasta real para o larp: {p}",
+    ]),
     ("err.target_system", [
         "larp kann nicht unter „Programme“ oder „Windows“ installiert werden: {p}",
         "larp cannot be installed inside Program Files or Windows: {p}",

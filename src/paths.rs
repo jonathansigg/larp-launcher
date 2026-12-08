@@ -53,8 +53,10 @@ pub fn package_check(install: &Path) -> Vec<PackageItem> {
 }
 
 /// Default larp install dir, when launcher.json names none: the v1.2.3 folder (its packaged-app
-/// redirect location first, then the plain `%LOCALAPPDATA%` one) when it is a larp folder,
-/// otherwise `%LOCALAPPDATA%\Larp`, the release zips' root folder name, for a first install.
+/// redirect location first, then the plain `%LOCALAPPDATA%` one) when it is a larp folder, or
+/// else when it still holds something (a damaged install, say larp.exe quarantined: the user
+/// sees their own folder and what is wrong with it, not an empty new one); otherwise
+/// `%LOCALAPPDATA%\Larp`, the release zips' root folder name, for a first install.
 pub fn default_larp_dir() -> PathBuf {
     let local = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
@@ -69,9 +71,11 @@ fn default_larp_dir_in(local: &Path) -> PathBuf {
         .join("LocalCache")
         .join("Local")
         .join(LARP_DIR_NAME);
-    [packaged, local.join(LARP_DIR_NAME)]
-        .into_iter()
+    let old = [packaged, local.join(LARP_DIR_NAME)];
+    old.iter()
         .find(|d| is_larp_dir(d))
+        .or_else(|| old.iter().find(|d| d.exists() && !is_fresh_dir(d)))
+        .cloned()
         .unwrap_or_else(|| local.join(FRESH_DIR_NAME))
 }
 
@@ -167,6 +171,7 @@ fn check_target_with(lang: &str, dir: &Path, system: &[PathBuf]) -> Result<Targe
             }
         }
         Err(e) => Err(i18n::trf(lang, "err.read_file", &[("file", &shown), ("e", &e.to_string())])),
+        Ok(m) if m.file_type().is_symlink() => err("err.target_link"),
         Ok(_) if is_fresh_dir(dir) => Ok(Target::Fresh),
         Ok(_) => err("err.target_not_empty"),
     }
@@ -569,6 +574,18 @@ mod tests {
         assert_eq!(check(Path::new("Larp")), msg("err.target_relative", Path::new("Larp")));
         let dotted = root.join("Documents").join("..").join("Larp");
         assert_eq!(check(&dotted), msg("err.target_relative", &dotted));
+        // an empty junction: refused as a link, not as "other files"
+        let empty = root.join("EmptyTarget");
+        std::fs::create_dir_all(&empty).unwrap();
+        let link = root.join("Linked");
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J", &link.display().to_string(), &empty.display().to_string()])
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if made {
+            assert_eq!(check(&link), msg("err.target_link", &link));
+            let _ = std::fs::remove_dir(&link);
+        }
         // a larp folder is taken wherever it is
         make_larp(&pf.join("Larp"));
         assert_eq!(check(&pf.join("Larp")), Ok(Target::Larp));
@@ -595,6 +612,9 @@ mod tests {
         // an old folder that is no larp folder (moved away, left empty) does not count
         std::fs::create_dir_all(local.join(LARP_DIR_NAME)).unwrap();
         assert_eq!(default_larp_dir_in(&local), local.join("Larp"));
+        // one that still holds something (larp.exe quarantined): kept, the user sees what is wrong
+        std::fs::write(local.join(LARP_DIR_NAME).join("options.ini"), b"").unwrap();
+        assert_eq!(default_larp_dir_in(&local), local.join(LARP_DIR_NAME));
         make_larp(&local.join(LARP_DIR_NAME));
         assert_eq!(default_larp_dir_in(&local), local.join(LARP_DIR_NAME));
         // the packaged-app redirect location first

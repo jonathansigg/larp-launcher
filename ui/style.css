@@ -960,6 +960,7 @@ input.bad { border-color: var(--err); }
 /* while the larp folder has no bin\larp.exe: only the banner, the start card and the Source card */
 body.fresh .installed-only { display: none !important; }
 .dir-error { margin: -6px 0 14px; }
+.dir-note { margin: -6px 0 14px; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 .game-card { border-color: rgba(255, 138, 61, 0.45); }
 .game-current { margin-left: auto; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 60%; }
 .game-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,0.03); font-size: 13px; }

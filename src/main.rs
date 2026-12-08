@@ -94,6 +94,8 @@ struct StateInfo {
     /// Why a first install cannot go into the larp folder (`paths::check_target`); None when it
     /// is installed or can take a first install.
     target_error: Option<String>,
+    /// The larp folder exists (also before a first install), so it can be opened.
+    dir_exists: bool,
 }
 
 #[tauri::command]
@@ -115,6 +117,7 @@ fn state_of(st: &paths::LauncherState, dir: &Path, running: bool) -> StateInfo {
         // during a job the folder is its working state (a first install fills it)
         target_error: if installed || UPDATING.load(Ordering::SeqCst) { None } else { paths::check_target(st.lang(), dir).err() },
         installed,
+        dir_exists: dir.is_dir(),
         lang: st.lang.clone(),
         running,
         updating: UPDATING.load(Ordering::SeqCst),
@@ -148,12 +151,36 @@ fn set_larp_dir(p: String) -> Result<(), String> {
 /// The larp folder `set_larp_dir` stores for the typed `p` (quotes and blanks stripped; None for
 /// an empty one), or why it is refused.
 fn checked_larp_dir(lang: &str, p: &str) -> Result<Option<String>, String> {
+    // a running job keeps working in the old folder: no switch under its feet
+    if UPDATING.load(Ordering::SeqCst) {
+        return Err(tr(lang, "err.updating").to_string());
+    }
     let p = p.trim().trim_matches('"').trim();
     if p.is_empty() {
         return Ok(None);
     }
     paths::check_target(lang, Path::new(p))?;
     Ok(Some(p.to_string()))
+}
+
+/// For "Choose folder …": when the picked folder `p` cannot take larp because other files are
+/// in it (D:\Games, say), the folder `<p>\Larp` if that one can. None for anything else,
+/// and for a folder that looks like a damaged larp folder (`bin` or `BUILD.txt` in it, say
+/// larp.exe was quarantined): larp is not nested into the user's real install.
+#[tauri::command]
+fn suggest_target(p: String) -> Option<String> {
+    let p = p.trim().trim_matches('"').trim().to_string();
+    suggested_target(&lang(), Path::new(&p)).map(|d| d.display().to_string())
+}
+
+fn suggested_target(lang: &str, p: &Path) -> Option<PathBuf> {
+    let real_dir = std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink());
+    let damaged = p.join("bin").exists() || p.join("BUILD.txt").exists();
+    if !real_dir || damaged || paths::is_larp_dir(p) || paths::is_fresh_dir(p) {
+        return None;
+    }
+    let sub = p.join("Larp");
+    paths::check_target(lang, &sub).is_ok().then_some(sub)
 }
 
 // ---------------------------------------------------------------- install source
@@ -281,6 +308,7 @@ fn interrupted_text(lang: &str, dir: &Path) -> String {
 /// window; never while larp runs, nor outside a larp folder. Takes the slot only when there is
 /// something to tidy.
 fn tidy(dir: &Path) {
+    tidy_new(&lang(), dir);
     if UPDATING.load(Ordering::SeqCst) || !paths::is_larp_dir(dir) || !has_leftovers(dir) {
         return;
     }
@@ -291,6 +319,23 @@ fn tidy(dir: &Path) {
     }
     remove_trash(dir);
     let _ = install::clear_stale_staging(&lang, dir);
+}
+
+/// Removes the folder a killed first install left beside `dir` (`install::clear_stale_new`),
+/// never while a job runs, in this window (the slot) or another (the folder's lock). True when
+/// one was removed.
+fn tidy_new(lang: &str, dir: &Path) -> bool {
+    let own = install::new_dir_of(dir).is_some_and(|n| n.join(install::NEW_MARKER).is_file());
+    if !own || UPDATING.load(Ordering::SeqCst) {
+        return false;
+    }
+    let Ok(Some(slot)) = take_slot(lang, dir) else { return false };
+    // another window's first install holds the lock of the folder it fills
+    if dir.is_dir() && lock(&slot.folder_lock).is_none() {
+        let Ok(l) = folder_lock(lang, dir) else { return false };
+        *lock(&slot.folder_lock) = Some(l);
+    }
+    install::clear_stale_new(lang, dir).unwrap_or(false)
 }
 
 /// Whether `dir` has a staging folder or a `bin\previous.trash-*` folder.
@@ -506,15 +551,20 @@ struct JobDone {
 /// The job slot: clears `UPDATING` and lets go of the larp folder's lock file when dropped,
 /// also on an early return or a panic.
 struct UpdatingGuard {
-    folder_lock: Option<joblock::FolderLock>,
+    /// Shared with a first install, which lets go of it for the moment it replaces the folder
+    /// (`install::install_first`).
+    folder_lock: SharedLock,
     /// A folder this job created for a first install: removed when it is empty again (the job
     /// failed or was cancelled), after the lock file is gone.
     remove_if_empty: Option<PathBuf>,
 }
 
+/// A job's folder lock, see `UpdatingGuard::folder_lock`.
+type SharedLock = std::sync::Arc<Mutex<Option<joblock::FolderLock>>>;
+
 impl Drop for UpdatingGuard {
     fn drop(&mut self) {
-        drop(self.folder_lock.take());
+        drop(lock(&self.folder_lock).take());
         if let Some(d) = self.remove_if_empty.take() {
             let _ = std::fs::remove_dir(d); // only succeeds when empty
         }
@@ -530,9 +580,9 @@ fn take_slot(lang: &str, dir: &Path) -> Result<Option<UpdatingGuard>, String> {
     if UPDATING.swap(true, Ordering::SeqCst) {
         return Ok(None);
     }
-    let mut guard = UpdatingGuard { folder_lock: None, remove_if_empty: None };
+    let guard = UpdatingGuard { folder_lock: SharedLock::default(), remove_if_empty: None };
     if paths::is_larp_dir(dir) {
-        guard.folder_lock = Some(folder_lock(lang, dir)?);
+        *lock(&guard.folder_lock) = Some(folder_lock(lang, dir)?);
     }
     Ok(Some(guard))
 }
@@ -559,7 +609,7 @@ fn prepare_fresh(lang: &str, dir: &Path, mut guard: UpdatingGuard) -> Result<Upd
             .map_err(|e| trf(lang, "err.write_file", &[("file", &dir.display().to_string()), ("e", &e.to_string())]))?;
         guard.remove_if_empty = Some(dir.to_path_buf());
     }
-    guard.folder_lock = Some(folder_lock(lang, dir)?);
+    *lock(&guard.folder_lock) = Some(folder_lock(lang, dir)?);
     if paths::check_target(lang, dir)? != paths::Target::Fresh {
         return Err(trf(lang, "err.target_not_empty", &[("p", &dir.display().to_string())]));
     }
@@ -708,7 +758,8 @@ fn run_install(
     release: &releases::Release,
     asset: &releases::Asset,
     from_full: bool,
-    fresh: bool,
+    // a first install, with the job's folder lock (see `install_first`)
+    fresh: Option<&SharedLock>,
 ) -> Result<JobOk, String> {
     let dl = paths::cache_dir().ok_or_else(|| tr(lang, "err.state_path").to_string())?.join("dl");
     std::fs::create_dir_all(&dl)
@@ -736,7 +787,16 @@ fn run_install(
     let _ = app.emit("job-cancellable", false);
     // install_zip checks larp again before it extracts and before it writes; on an error the
     // verified zip stays for a retry
-    let manifest = install::install_zip(lang, dir, &zip, from_full, &|l| emit_line(app, l))?;
+    let manifest = match fresh {
+        Some(held) => {
+            let mut unlock = || drop(lock(held).take());
+            let m = install::install_first(lang, dir, &zip, from_full, &mut unlock, &|l| emit_line(app, l))?;
+            // the new folder holds the lock again until the job ends (best effort)
+            *lock(held) = folder_lock(lang, dir).ok();
+            m
+        }
+        None => install::install_zip(lang, dir, &zip, from_full, &|l| emit_line(app, l))?,
+    };
     let _ = std::fs::remove_file(&zip);
     let mut warnings: Vec<String> = manifest.commit_warning.iter().cloned().collect();
     if let Err(e) = install::finish_release_install(dir, release) {
@@ -746,7 +806,7 @@ fn run_install(
     // a first install is a release install: the source follows
     let recorded = update_source(lang, dir, |s| {
         s.release_tag = Some(release.tag.clone());
-        if fresh {
+        if fresh.is_some() {
             s.mode = source::Mode::Release;
         }
     });
@@ -779,9 +839,10 @@ async fn start_install(app: AppHandle, tag: String) -> Result<bool, String> {
     // a first install: the folder is created and locked now, after the checks
     let (d, l) = (dir.clone(), lang.clone());
     let guard = if fresh { blocking(move || prepare_fresh(&l, &d, guard)).await?? } else { guard };
+    let held = guard.folder_lock.clone();
     let _ = app.emit("job-cancellable", true);
     spawn_job(app, guard, lang.clone(), dir.clone(), move |app| {
-        run_install(app, &lang, &dir, &release, &asset, from_full, fresh)
+        run_install(app, &lang, &dir, &release, &asset, from_full, fresh.then_some(&held))
     });
     Ok(true)
 }
@@ -1200,6 +1261,9 @@ async fn set_game_dir(p: String) -> Result<String, String> {
             return Err(tr(&lang, "err.updating").to_string());
         }
         need_larp(&lang, &dir)?;
+        if joblock::held_elsewhere(&dir) {
+            return Err(tr(&lang, "err.other_launcher").into());
+        }
         if procs::larp_running_strict() {
             return Err(tr(&lang, "err.running").into());
         }
@@ -1282,6 +1346,7 @@ fn main() {
             get_state,
             set_lang,
             set_larp_dir,
+            suggest_target,
             get_source,
             set_source,
             list_releases,
@@ -1351,6 +1416,7 @@ mod tests {
 
     #[test]
     fn set_larp_dir_takes_larp_missing_and_empty_folders_only() {
+        let _one = lock(&SLOT_TESTS); // refused while a job slot is taken
         let root = tmp("setdir");
         let larp = root.join("Old");
         make_larp(&larp);
@@ -1422,6 +1488,84 @@ mod tests {
     }
 
     #[test]
+    fn a_picked_folder_with_other_files_suggests_a_larp_subfolder_only_when_safe() {
+        let root = tmp("suggest");
+        let games = root.join("Games");
+        std::fs::create_dir_all(&games).unwrap();
+        std::fs::write(games.join("other.txt"), b"").unwrap();
+        assert_eq!(suggested_target("en", &games), Some(games.join("Larp")));
+        // an empty or missing folder, or a larp folder, is taken as it is: nothing to suggest
+        assert_eq!(suggested_target("en", &root.join("Missing")), None);
+        std::fs::create_dir_all(root.join("Empty")).unwrap();
+        assert_eq!(suggested_target("en", &root.join("Empty")), None);
+        make_larp(&root.join("Old"));
+        assert_eq!(suggested_target("en", &root.join("Old")), None);
+        // a damaged larp folder (larp.exe gone): never nested into
+        let broken = root.join("Broken");
+        std::fs::create_dir_all(broken.join("bin")).unwrap();
+        std::fs::write(broken.join("options.ini"), b"").unwrap();
+        assert_eq!(suggested_target("en", &broken), None);
+        // its Larp subfolder is taken too: nothing
+        std::fs::create_dir_all(games.join("Larp")).unwrap();
+        std::fs::write(games.join("Larp").join("x.txt"), b"").unwrap();
+        assert_eq!(suggested_target("en", &games), None);
+        // the game folder
+        let gta = root.join("GTA");
+        std::fs::create_dir_all(&gta).unwrap();
+        std::fs::write(gta.join(launch::GAME_EXE), b"").unwrap();
+        assert_eq!(suggested_target("en", &gta), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_larp_folder_cannot_change_while_a_job_runs() {
+        let _one = lock(&SLOT_TESTS);
+        let root = tmp("setdir-busy");
+        let guard = take_slot("en", &root.join("Larp")).unwrap().expect("slot");
+        assert_eq!(checked_larp_dir("en", &root.join("Other").display().to_string()), Err(tr("en", "err.updating").to_string()));
+        drop(guard);
+        assert!(checked_larp_dir("en", &root.join("Other").display().to_string()).is_ok());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_killed_first_install_is_cleared_at_the_next_start_but_never_during_a_job() {
+        let _one = lock(&SLOT_TESTS);
+        let root = tmp("tidy-new");
+        let dir = root.join("Larp");
+        let leftover = install::new_dir_of(&dir).unwrap();
+        let make = || {
+            std::fs::create_dir_all(leftover.join("Larp").join("bin")).unwrap();
+            std::fs::write(leftover.join(install::NEW_MARKER), b"").unwrap();
+            std::fs::write(leftover.join("Larp").join("bin").join("larp.exe"), b"").unwrap();
+        };
+        make();
+        // a job runs in this window: kept
+        let guard = take_slot("en", &dir).unwrap().unwrap();
+        assert!(!tidy_new("en", &dir) && leftover.exists());
+        drop(guard);
+        // another window's first install holds the lock of the folder it fills: kept
+        std::fs::create_dir_all(&dir).unwrap();
+        let other = joblock::acquire(&dir).unwrap();
+        assert!(!tidy_new("en", &dir) && leftover.exists());
+        drop(other);
+        // nothing runs: removed, the (empty) target is left as it is
+        assert!(tidy_new("en", &dir));
+        assert!(!leftover.exists() && dir.is_dir());
+        assert!(!UPDATING.load(Ordering::SeqCst));
+        // the target missing: removed too, nothing created
+        std::fs::remove_dir(&dir).unwrap();
+        make();
+        assert!(tidy_new("en", &dir));
+        assert!(!leftover.exists() && !dir.exists());
+        // without the marker it is not ours
+        std::fs::create_dir_all(&leftover).unwrap();
+        std::fs::write(leftover.join("keep.txt"), b"k").unwrap();
+        assert!(!tidy_new("en", &dir) && leftover.join("keep.txt").is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_recorded_tag_without_larp_is_not_installed() {
         let root = tmp("tag");
         let src = Source { release_tag: Some("v1.2.3".into()), ..Source::default_for(hardware::Vendor::Nvidia) };
@@ -1440,7 +1584,7 @@ mod tests {
         let guard = take_slot("en", &dir).unwrap().expect("slot");
         let guard = prepare_fresh("en", &dir, guard).unwrap();
         assert!(dir.is_dir() && dir.join(joblock::LOCK_FILE).exists());
-        assert!(joblock::held_elsewhere(&dir) || guard.folder_lock.is_some());
+        assert!(lock(&guard.folder_lock).is_some());
         drop(guard);
         assert!(!dir.exists());
         assert!(!UPDATING.load(Ordering::SeqCst));

@@ -9,6 +9,7 @@ use crate::i18n::{tr, trf};
 use crate::launch::GAME_EXE;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// The file in the larp folder that names the game folder.
 pub const GAME_DIR_FILE: &str = "game-dir.txt";
@@ -19,32 +20,49 @@ const MAX_DEPTH: usize = 3;
 /// Folders looked at per searched place at most, so a huge Program Files stays quick.
 const MAX_DIRS: usize = 5000;
 
+/// The whole search stops after this long and gives what it found so far.
+const BUDGET: Duration = Duration::from_secs(10);
+
 /// The folders on this PC that hold the game, in search order, each once.
 pub fn detect_game_dirs() -> Vec<PathBuf> {
     let drives = fixed_drives();
     let program = program_dirs(&drives);
     let steam = steam_roots(&drives, &program);
-    detect_in(&drives, &program, &steam)
+    detect_in(&drives, &program, &steam, BUDGET)
 }
 
 /// `detect_game_dirs` over the given places: `<drive>\Games` and `<drive>\XboxGames` of each
-/// drive root, then each Program Files folder, then the `steamapps\common` folder of each Steam
-/// library (the roots themselves and the libraries their `steamapps\libraryfolders.vdf` lists).
-pub fn detect_in(drives: &[PathBuf], program: &[PathBuf], steam_roots: &[PathBuf]) -> Vec<PathBuf> {
+/// drive root, then each Program Files folder (its `Rockstar Games` folder first), then the
+/// `steamapps\common` folder of each Steam library (the roots themselves and the libraries
+/// their `steamapps\libraryfolders.vdf` lists). Only libraries on one of `drives` are
+/// searched: a network share or a disconnected disk could stall the search for a minute. Stops
+/// after `budget` with what it found so far.
+pub fn detect_in(drives: &[PathBuf], program: &[PathBuf], steam_roots: &[PathBuf], budget: Duration) -> Vec<PathBuf> {
+    let deadline = Instant::now() + budget;
     let mut places: Vec<PathBuf> = Vec::new();
     for d in drives {
         places.push(d.join("Games"));
         places.push(d.join("XboxGames"));
     }
+    places.extend(program.iter().map(|p| p.join("Rockstar Games")));
     places.extend(program.iter().cloned());
-    for lib in steam_libraries(steam_roots) {
+    let roots: Vec<PathBuf> = steam_roots.iter().filter(|r| on_drives(r, drives)).cloned().collect();
+    for lib in steam_libraries(&roots).into_iter().filter(|l| on_drives(l, drives)) {
         places.push(lib.join("steamapps").join("common"));
     }
     let mut found = Vec::new();
     for place in dedupe(places) {
-        scan(&place, &mut found);
+        scan(&place, &mut found, deadline);
     }
     dedupe(found)
+}
+
+/// Whether `p` is below one of the drive roots `drives` (compared case-insensitively); a UNC
+/// path never is.
+fn on_drives(p: &Path, drives: &[PathBuf]) -> bool {
+    let low = |p: &Path| -> PathBuf { p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect() };
+    let lp = low(p);
+    drives.iter().any(|d| lp.starts_with(low(d)))
 }
 
 /// Each path once (compared case-insensitively), in their first order.
@@ -71,12 +89,15 @@ fn subdirs(dir: &Path) -> Vec<PathBuf> {
 
 /// Breadth first below `place` (not `place` itself), at most `MAX_DEPTH` levels and `MAX_DIRS`
 /// folders; a folder with the game is noted and not entered.
-fn scan(place: &Path, found: &mut Vec<PathBuf>) {
+fn scan(place: &Path, found: &mut Vec<PathBuf>, deadline: Instant) {
+    if Instant::now() >= deadline {
+        return;
+    }
     let mut queue: VecDeque<(PathBuf, usize)> = subdirs(place).into_iter().map(|d| (d, 1)).collect();
     let mut seen = 0;
     while let Some((dir, depth)) = queue.pop_front() {
         seen += 1;
-        if seen > MAX_DIRS {
+        if seen > MAX_DIRS || Instant::now() >= deadline {
             break;
         }
         if has_game(&dir) {
@@ -203,7 +224,7 @@ fn steam_path_from_registry() -> Option<PathBuf> {
     None
 }
 
-/// The roots (`C:\`) of the fixed drives.
+/// The roots (`C:\`) of the fixed drives that are ready (a locked BitLocker drive is not).
 #[cfg(windows)]
 fn fixed_drives() -> Vec<PathBuf> {
     use windows::core::PCWSTR;
@@ -221,6 +242,7 @@ fn fixed_drives() -> Vec<PathBuf> {
             unsafe { GetDriveTypeW(PCWSTR(w.as_ptr())) == FIXED }
         })
         .map(PathBuf::from)
+        .filter(|root| std::fs::metadata(root).is_ok())
         .collect()
 }
 
@@ -241,6 +263,26 @@ fn resolved(dir: &Path) -> std::io::Result<PathBuf> {
     std::path::absolute(dir)
 }
 
+/// The folder with the game for what the user gave: the folder itself, the folder of a given
+/// `game_scarlett_master.exe`, or its `game` or `Content` subfolder (the game's install root
+/// was picked). A `\\?\` prefix (not `\\?\UNC\`) is dropped, as `Resolve-Path` gives none.
+/// None for a relative path or when none of them has the game.
+fn game_folder_of(p: &Path) -> Option<PathBuf> {
+    let s = p.to_string_lossy();
+    let p = match s.strip_prefix(r"\\?\") {
+        Some(rest) if !rest.to_ascii_uppercase().starts_with(r"UNC\") => PathBuf::from(rest),
+        _ => p.to_path_buf(),
+    };
+    if !p.is_absolute() {
+        return None;
+    }
+    let is_exe = p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(GAME_EXE)) && p.is_file();
+    if is_exe {
+        return p.parent().map(Path::to_path_buf);
+    }
+    [p.clone(), p.join("game"), p.join("Content")].into_iter().find(|d| has_game(d))
+}
+
 /// The configure step: checks that `dir` (quotes and blanks around it stripped) holds the game,
 /// then writes its resolved path into `<install>\game-dir.txt` (`game_dir_file_bytes`), in one
 /// step. Returns the folder written. The caller makes sure `install` is a larp folder and that
@@ -250,11 +292,10 @@ pub fn set_game_dir(lang: &str, install: &Path, dir: &str) -> Result<PathBuf, St
     if d.is_empty() {
         return Err(tr(lang, "err.no_game_dir").to_string());
     }
-    let p = Path::new(d);
-    if !p.is_absolute() || !has_game(p) {
+    let Some(p) = game_folder_of(Path::new(d)) else {
         return Err(trf(lang, "err.game_dir_no_exe", &[("p", d)]));
-    }
-    let full = resolved(p).map_err(|e| trf(lang, "err.game_dir_no_exe", &[("p", &format!("{d}: {e}"))]))?;
+    };
+    let full = resolved(&p).map_err(|e| trf(lang, "err.game_dir_no_exe", &[("p", &format!("{d}: {e}"))]))?;
     let file = install.join(GAME_DIR_FILE);
     crate::durable::write_atomic(&file, &game_dir_file_bytes(&full))
         .map_err(|e| trf(lang, "err.write_file", &[("file", &file.display().to_string()), ("e", &e.to_string())]))?;
@@ -296,19 +337,23 @@ mod tests {
         // Program Files
         let pf = root.join("PF");
         game(&pf.join("Rockstar Games").join("GTA VI"));
-        // Steam: the root's own library and one listed in libraryfolders.vdf
-        let steam = root.join("Steam");
+        // Steam: the root's own library and one listed in libraryfolders.vdf (on the drives)
+        let steam = d.join("Steam");
         game(&steam.join("steamapps").join("common").join("GTA VI Steam"));
-        let lib = root.join("Lib Two");
+        let lib = d.join("Lib Two");
+        // one not on the searched drives (a network share, a missing disk): not searched
+        let away = root.join("Away");
+        game(&away.join("steamapps").join("common").join("GTA VI"));
         game(&lib.join("steamapps").join("common").join("GTA VI").join("game"));
         let vdf = format!(
-            "\"libraryfolders\"\n{{\n\t\"0\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n\t\"1\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t\t\"apps\"\n\t\t{{\n\t\t}}\n\t}}\n}}\n",
+            "\"libraryfolders\"\n{{\n\t\"0\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n\t\"1\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t\t\"apps\"\n\t\t{{\n\t\t}}\n\t}}\n\t\"2\"\n\t{{\n\t\t\"path\"\t\t\"{}\"\n\t}}\n\t\"3\"\n\t{{\n\t\t\"path\"\t\t\"\\\\\\\\nas\\\\steam\"\n\t}}\n}}\n",
             steam.display().to_string().replace('\\', "\\\\"),
             lib.display().to_string().replace('\\', "\\\\"),
+            away.display().to_string().replace('\\', "\\\\"),
         );
         fs::write(steam.join("steamapps").join("libraryfolders.vdf"), vdf).unwrap();
 
-        let found = detect_in(&[c.clone(), d.clone()], std::slice::from_ref(&pf), std::slice::from_ref(&steam));
+        let found = detect_in(&[c.clone(), d.clone()], std::slice::from_ref(&pf), &[steam.clone(), away.clone()], BUDGET);
         assert_eq!(
             found,
             vec![
@@ -321,7 +366,9 @@ mod tests {
             ]
         );
         // nothing anywhere: empty
-        assert!(detect_in(&[root.join("none")], &[], &[]).is_empty());
+        assert!(detect_in(&[root.join("none")], &[], &[], BUDGET).is_empty());
+        // out of time: stops with what it has (here nothing)
+        assert!(detect_in(&[c.clone(), d.clone()], &[], &[], Duration::ZERO).is_empty());
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -330,7 +377,7 @@ mod tests {
         let root = tmp("nested");
         game(&root.join("C").join("Games").join("GTA"));
         game(&root.join("C").join("Games").join("GTA").join("game"));
-        let found = detect_in(&[root.join("C")], &[], &[]);
+        let found = detect_in(&[root.join("C")], &[], &[], BUDGET);
         assert_eq!(found, vec![root.join("C").join("Games").join("GTA")]);
         let _ = fs::remove_dir_all(&root);
     }
@@ -383,6 +430,17 @@ mod tests {
         let slash = format!("{}\\", g.display());
         assert_eq!(set_game_dir("en", &install, &slash).unwrap().display().to_string(), slash);
         assert_eq!(crate::launch::game_exe("de", &install).unwrap(), g.join(GAME_EXE));
+        // the exe itself, the game's install root (with `game\`), a `\\?\` path: its folder
+        let exe = g.join(GAME_EXE).display().to_string();
+        assert_eq!(set_game_dir("en", &install, &exe).unwrap(), g);
+        let install_root = g.parent().unwrap().display().to_string();
+        assert_eq!(set_game_dir("en", &install, &install_root).unwrap(), g);
+        let xbox = root.join("XboxGames").join("GTA VI");
+        game(&xbox.join("Content"));
+        assert_eq!(set_game_dir("en", &install, &xbox.display().to_string()).unwrap(), xbox.join("Content"));
+        let verbatim = format!(r"\\?\{}", g.display());
+        assert_eq!(set_game_dir("en", &install, &verbatim).unwrap(), g);
+        assert_eq!(fs::read(install.join(GAME_DIR_FILE)).unwrap(), game_dir_file_bytes(&g));
         let _ = fs::remove_dir_all(&root);
     }
 

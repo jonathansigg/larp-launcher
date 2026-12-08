@@ -168,6 +168,9 @@ const app = {
   installed: true,
   targetError: null, // why a first install cannot go into the folder (get_state.target_error)
   dirEditing: false,
+  dirExists: true,
+  // "larp goes into the subfolder …" after the picker chose one, for that folder
+  dirNote: null,
   stateKnown: false, // the first get_state has answered
   freshEnding: false, // a first install has ended; afterFreshInstall reloads
   startingUntil: 0,
@@ -227,6 +230,7 @@ async function refreshState() {
     const wasInstalled = app.installed;
     app.installed = st.installed !== false;
     app.targetError = st.target_error || null;
+    app.dirExists = st.dir_exists !== false;
     if (wasInstalled !== app.installed) {
       applyInstalled();
       // larp put into or taken out of the folder from outside; a first install's own end
@@ -915,12 +919,21 @@ async function save() {
 // cannot go into the chosen folder, under the row.
 function renderDirRow() {
   const editing = app.dirEditing;
-  $("dir-open").classList.toggle("hidden", editing || !app.installed);
+  // also before a first install, so a folder that holds other files can be looked at
+  $("dir-open").classList.toggle("hidden", editing || !app.dirExists);
   $("dir-pick").classList.toggle("hidden", editing);
+  // a running job keeps working in this folder (set_larp_dir refuses too)
+  for (const id of ["dir-edit", "dir-pick", "dir-save"]) $(id).disabled = app.updating;
   const err = $("dir-error");
   const show = !app.installed && !!app.targetError;
   err.classList.toggle("hidden", !show);
-  setRaw(err, show ? app.targetError : "");
+  // only on a change: the alert is read out again on every rewrite (this runs every 2 s)
+  const text = show ? app.targetError : "";
+  if (err.textContent !== text) setRaw(err, text);
+  const note = $("dir-note");
+  const noteText = app.dirNote && app.dirNote.dir === app.larpDir ? app.dirNote.text : "";
+  note.classList.toggle("hidden", !noteText || editing);
+  if (note.textContent !== noteText) setRaw(note, noteText);
 }
 
 function editDir(on) {
@@ -954,6 +967,7 @@ function reloadAll() {
 async function saveDir() {
   try {
     await invoke("set_larp_dir", { p: $("dir-input").value });
+    app.dirNote = null;
     await refreshState();
     editDir(false);
     toast(t("dir.saved"));
@@ -965,7 +979,8 @@ async function saveDir() {
 
 // "Choose folder …": the folder picker (tauri-plugin-dialog). A folder with other files in it
 // (D:\Games, say) is not taken as the larp folder; larp then goes into a "Larp" folder inside
-// it, when that is allowed. Without the picker the path can be typed (Change).
+// it when the backend suggests that (suggest_target: only for that refusal, never into a
+// damaged larp folder), and the row says so. Without the picker the path can be typed (Change).
 async function pickDir() {
   let picked;
   try {
@@ -982,15 +997,20 @@ async function pickDir() {
   try {
     await invoke("set_larp_dir", { p: picked });
   } catch (e) {
-    const sub = `${picked.replace(/[\\/]+$/, "")}\\Larp`;
+    let sub = null;
     try {
-      await invoke("set_larp_dir", { p: sub });
-      used = sub;
+      sub = await invoke("suggest_target", { p: picked });
+      if (sub) await invoke("set_larp_dir", { p: sub });
     } catch (_) {
+      sub = null;
+    }
+    if (!sub) {
       toast(errText(e), true);
       return;
     }
+    used = sub;
   }
+  app.dirNote = used === picked ? null : { dir: used, text: t("dir.sub_used", { p: used }) };
   await refreshState();
   editDir(false);
   toast(used === picked ? t("dir.saved") : t("dir.sub_used", { p: used }));

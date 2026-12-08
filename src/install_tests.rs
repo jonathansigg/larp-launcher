@@ -122,6 +122,8 @@ impl Hooks {
         hooks::FAIL_TRASH_DELETE.with(|c| c.set(false));
         hooks::FAIL_ABANDON_AT.with(|c| c.set(None));
         hooks::FAIL_BRING_BACK.with(|c| c.set(0));
+        hooks::FRESH_STEP.with(|h| *h.borrow_mut() = None);
+        hooks::CRASH_FRESH.with(|c| c.set(false));
     }
 }
 impl Drop for Hooks {
@@ -1002,8 +1004,9 @@ fn discard_previous_unblocks_and_keeps_files() {
     assert_eq!(fs::read(ab.join("previous/files/bin/larp.exe")).unwrap(), b"old larp");
     assert!(ab.join("previous/RESTORE-PENDING").exists());
     assert_eq!(fs::read(ab.join("previous.new/stale.txt")).unwrap(), b"s");
-    // installs work again (the user cleared the blocker)
+    // installs work again (the user cleared the blocker and put larp back)
     fs::remove_dir_all(inst.join("bin/larp.exe")).unwrap();
+    put(&inst, "bin/larp.exe", b"larp");
     install_zip("en", &inst, &z, true, &no_ui).unwrap();
     // nothing to discard is fine
     restore("en", &inst).unwrap();
@@ -1297,6 +1300,26 @@ fn full_zip(path: &Path) {
     ]);
 }
 
+/// `install_first` without a job lock to let go of.
+fn first(lang: &str, inst: &Path, z: &Path, from_full: bool) -> Result<Manifest, String> {
+    install_first(lang, inst, z, from_full, &mut || {}, &no_ui)
+}
+
+/// The folder beside `inst` that a first install builds in.
+fn new_dir(inst: &Path) -> PathBuf {
+    new_dir_of(inst).unwrap()
+}
+
+/// Sets the `install_first` step hook.
+fn on_step(f: impl Fn(&str) -> Result<(), String> + 'static) {
+    hooks::FRESH_STEP.with(|h| *h.borrow_mut() = Some(Box::new(f)));
+}
+
+fn no_step() {
+    hooks::FRESH_STEP.with(|h| *h.borrow_mut() = None);
+    hooks::CRASH_FRESH.with(|c| c.set(false));
+}
+
 #[test]
 fn fresh_install_into_a_missing_folder() {
     let _h = Hooks::new();
@@ -1305,7 +1328,7 @@ fn fresh_install_into_a_missing_folder() {
     let z = d.join("full.zip");
     full_zip(&z);
     let lines = std::cell::RefCell::new(Vec::new());
-    let m = install_zip("de", &inst, &z, true, &|l: &str| lines.borrow_mut().push(l.to_string())).unwrap();
+    let m = install_first("de", &inst, &z, true, &mut || {}, &|l: &str| lines.borrow_mut().push(l.to_string())).unwrap();
     let files: Vec<String> = tree(&inst).into_keys().collect();
     assert_eq!(
         files,
@@ -1317,7 +1340,10 @@ fn fresh_install_into_a_missing_folder() {
     assert!(!inst.join("bin/previous").exists());
     assert!(!has_previous(&inst) && !restore_pending(&inst));
     assert_eq!(m, Manifest::default());
-    assert!(!inst.join(STAGING).exists());
+    // nothing is left beside it
+    assert!(!new_dir(&inst).exists());
+    let left: Vec<String> = fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(left.len(), 2, "{left:?}");
     let path = inst.display().to_string();
     assert_eq!(lines.borrow()[0], trf("de", "msg.install_fresh", &[("p", &path)]));
     // the next install is a normal one, with a backup
@@ -1333,15 +1359,27 @@ fn fresh_install_into_an_empty_folder_with_the_lock_file() {
     let _h = Hooks::new();
     let d = tmp("fresh-empty");
     let inst = d.join("Larp");
-    // the launcher created the folder and holds its lock file
+    // the launcher created the folder and holds its lock file; the install lets go of it for
+    // the swap
     fs::create_dir_all(&inst).unwrap();
-    let lock = crate::joblock::acquire(&inst).unwrap();
+    let mut lock = Some(crate::joblock::acquire(&inst).unwrap());
     let z = d.join("full.zip");
     full_zip(&z);
-    install_zip("en", &inst, &z, true, &no_ui).unwrap();
+    let mut unlock = || drop(lock.take());
+    install_first("en", &inst, &z, true, &mut unlock, &no_ui).unwrap();
     assert!(crate::paths::is_larp_dir(&inst));
-    drop(lock);
     assert!(!inst.join(crate::joblock::LOCK_FILE).exists());
+    assert!(!new_dir(&inst).exists());
+    // a plain empty folder, and one with a stale staging folder of the launcher
+    for (name, extra) in [("Plain", None), ("Staged", Some(STAGING))] {
+        let t = d.join(name);
+        fs::create_dir_all(&t).unwrap();
+        if let Some(x) = extra {
+            put(&t, &format!("{x}/bin/a.txt"), b"a");
+        }
+        first("en", &t, &z, true).unwrap();
+        assert!(crate::paths::is_larp_dir(&t) && !t.join(STAGING).exists(), "{name}");
+    }
     let _ = fs::remove_dir_all(&d);
 }
 
@@ -1351,35 +1389,121 @@ fn failed_fresh_install_leaves_the_folder_as_it_was() {
     let d = tmp("fresh-fail");
     let z = d.join("full.zip");
     full_zip(&z);
-    for fail_at in [0, 2, 5] {
-        // a missing folder: nothing is left behind
-        let missing = d.join(format!("missing-{fail_at}"));
-        hooks::FAIL_AT_MOVE.with(|c| c.set(Some(fail_at)));
-        let e = install_zip("en", &missing, &z, true, &no_ui).unwrap_err();
+    for step in ["staged", "swap"] {
+        on_step(move |s| if s == step { Err("injected".to_string()) } else { Ok(()) });
+        // a missing folder stays missing
+        let missing = d.join(format!("missing-{step}"));
+        let e = first("en", &missing, &z, true).unwrap_err();
         assert!(e.contains("injected"), "{e}");
-        assert!(!missing.exists(), "fail at {fail_at}: the folder is gone again");
+        assert!(!missing.exists() && !new_dir(&missing).exists(), "{step}");
         // an empty folder stays, empty
-        let empty = d.join(format!("empty-{fail_at}"));
+        let empty = d.join(format!("empty-{step}"));
         fs::create_dir_all(&empty).unwrap();
-        assert!(install_zip("en", &empty, &z, true, &no_ui).is_err());
-        assert!(empty.is_dir());
-        assert_eq!(fs::read_dir(&empty).unwrap().count(), 0, "fail at {fail_at}: still empty");
+        assert!(first("en", &empty, &z, true).is_err());
+        assert_eq!(fs::read_dir(&empty).unwrap().count(), 0, "{step}: still empty");
+        assert!(!new_dir(&empty).exists());
         // with the job's lock file in it: only that stays
-        let locked = d.join(format!("locked-{fail_at}"));
+        let locked = d.join(format!("locked-{step}"));
         fs::create_dir_all(&locked).unwrap();
         let lock = crate::joblock::acquire(&locked).unwrap();
-        assert!(install_zip("en", &locked, &z, true, &no_ui).is_err());
+        assert!(first("en", &locked, &z, true).is_err());
         let left: Vec<String> = fs::read_dir(&locked).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         assert_eq!(left, [crate::joblock::LOCK_FILE]);
         drop(lock);
     }
-    hooks::FAIL_AT_MOVE.with(|c| c.set(None));
-    // not enough space: refused before anything is extracted, nothing left
+    no_step();
+    // not enough space: refused before anything is created
     hooks::FREE.with(|c| c.set(Some(1000)));
     let small = d.join("small");
-    let e = install_zip("en", &small, &z, true, &no_ui).unwrap_err();
+    let e = first("en", &small, &z, true).unwrap_err();
     assert!(e.starts_with(&tr("en", "err.disk_space")[..10]), "{e}");
-    assert!(!small.exists());
+    assert!(!small.exists() && !new_dir(&small).exists());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn foreign_files_in_the_target_survive_a_failed_first_install() {
+    let _h = Hooks::new();
+    let d = tmp("fresh-foreign");
+    let z = d.join("full.zip");
+    full_zip(&z);
+    // dropped in during the extraction, then the install fails: all kept, nothing of larp there
+    let inst = d.join("Larp");
+    fs::create_dir_all(&inst).unwrap();
+    let t = inst.clone();
+    on_step(move |s| {
+        if s == "staged" {
+            put(&t, "notes.txt", b"mine");
+            put(&t, "bin/foreign.txt", b"mine too");
+            return Err("injected".to_string());
+        }
+        Ok(())
+    });
+    assert!(first("en", &inst, &z, true).is_err());
+    assert_eq!(fs::read(inst.join("notes.txt")).unwrap(), b"mine");
+    assert_eq!(fs::read(inst.join("bin/foreign.txt")).unwrap(), b"mine too");
+    assert_eq!(tree(&inst).len(), 2, "nothing of larp in it");
+    assert!(!new_dir(&inst).exists());
+    // dropped in right before the swap: refused, kept, nothing of larp there
+    let inst2 = d.join("Larp2");
+    fs::create_dir_all(&inst2).unwrap();
+    let t = inst2.clone();
+    on_step(move |s| {
+        if s == "swap" {
+            put(&t, "bin/foreign.txt", b"mine");
+        }
+        Ok(())
+    });
+    let shown = inst2.display().to_string();
+    assert_eq!(first("en", &inst2, &z, true), Err(trf("en", "err.target_not_empty", &[("p", &shown)])));
+    assert_eq!(tree(&inst2).into_keys().collect::<Vec<_>>(), ["bin/foreign.txt"]);
+    assert!(!new_dir(&inst2).exists());
+    // a missing target that someone creates (with a file) right before the swap
+    let inst3 = d.join("Larp3");
+    let t = inst3.clone();
+    on_step(move |s| {
+        if s == "swap" {
+            put(&t, "x.txt", b"x");
+        }
+        Ok(())
+    });
+    assert!(first("en", &inst3, &z, true).is_err());
+    assert_eq!(tree(&inst3).into_keys().collect::<Vec<_>>(), ["x.txt"]);
+    assert!(!new_dir(&inst3).exists());
+    no_step();
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn first_install_refuses_a_target_that_is_not_empty_and_update_refuses_a_non_larp_folder() {
+    let _h = Hooks::new();
+    let d = tmp("fresh-filled");
+    let z = d.join("full.zip");
+    full_zip(&z);
+    // a first install whose folder filled up during the download
+    let inst = d.join("Larp");
+    put(&inst, "a.txt", b"a");
+    let shown = inst.display().to_string();
+    assert_eq!(first("en", &inst, &z, true), Err(trf("en", "err.target_not_empty", &[("p", &shown)])));
+    assert_eq!(tree(&inst).into_keys().collect::<Vec<_>>(), ["a.txt"]);
+    assert!(!new_dir(&inst).exists());
+    // the update path never fills a folder that is no larp folder: one with other files ...
+    let not_larp = trf("en", "err.not_larp_dir", &[("p", &shown)]);
+    assert_eq!(install_zip("en", &inst, &z, true, &no_ui), Err(not_larp.clone()));
+    assert_eq!(tree(&inst).into_keys().collect::<Vec<_>>(), ["a.txt"]);
+    // ... an empty one ...
+    fs::remove_file(inst.join("a.txt")).unwrap();
+    assert_eq!(install_zip("en", &inst, &z, true, &no_ui), Err(not_larp));
+    assert_eq!(fs::read_dir(&inst).unwrap().count(), 0);
+    // ... and a larp folder that lost larp.exe and got a foreign file
+    let broken = d.join("Broken");
+    fake_install(&broken);
+    fs::remove_file(broken.join("bin/larp.exe")).unwrap();
+    put(&broken, "foreign.txt", b"f");
+    let before = tree(&broken);
+    let e = install_zip("en", &broken, &z, true, &no_ui);
+    assert_eq!(e, Err(trf("en", "err.not_larp_dir", &[("p", &broken.display().to_string())])));
+    assert_eq!(tree(&broken), before);
     let _ = fs::remove_dir_all(&d);
 }
 
@@ -1393,9 +1517,9 @@ fn fresh_install_space_check_counts_the_extracted_size() {
     // the zip is small (compressed); the extracted 6 MB plus the margin must fit
     assert!(fs::metadata(&z).unwrap().len() < 1024 * 1024);
     hooks::FREE.with(|c| c.set(Some(SPACE_MARGIN + 6 * 1024 * 1024 - 1)));
-    assert!(install_zip("en", &d.join("a"), &z, true, &no_ui).is_err());
+    assert!(first("en", &d.join("a"), &z, true).is_err());
     hooks::FREE.with(|c| c.set(Some(SPACE_MARGIN + 6 * 1024 * 1024)));
-    install_zip("en", &d.join("b"), &z, true, &no_ui).unwrap();
+    first("en", &d.join("b"), &z, true).unwrap();
     assert!(crate::paths::is_larp_dir(&d.join("b")));
     let _ = fs::remove_dir_all(&d);
 }
@@ -1407,33 +1531,111 @@ fn fresh_install_needs_the_full_zip_with_larp_exe() {
     let inst = d.join("Larp");
     let z = d.join("full.zip");
     full_zip(&z);
-    assert_eq!(install_zip("en", &inst, &z, false, &no_ui), Err(tr("en", "err.fresh_needs_full").to_string()));
+    assert_eq!(first("en", &inst, &z, false), Err(tr("en", "err.fresh_needs_full").to_string()));
     assert!(!inst.exists());
     // an UPDATE zip without larp.exe
     let u = d.join("update.zip");
     make_zip(&u, &[("Larp/bin/shader-replace/a.spv", b"s"), ("Larp/BUILD.txt", b"v")]);
-    assert_eq!(install_zip("en", &inst, &u, true, &no_ui), Err(tr("en", "err.zip_layout").to_string()));
-    assert!(!inst.exists());
+    assert_eq!(first("en", &inst, &u, true), Err(tr("en", "err.zip_layout").to_string()));
+    assert!(!inst.exists() && !new_dir(&inst).exists());
     // a missing parent: nothing is created anywhere
     let deep = d.join("no").join("Larp");
-    assert!(install_zip("en", &deep, &z, true, &no_ui).is_err());
+    let e = first("en", &deep, &z, true);
+    assert_eq!(e, Err(trf("en", "err.dir_not_found", &[("p", &d.join("no").display().to_string())])));
     assert!(!d.join("no").exists());
     let _ = fs::remove_dir_all(&d);
 }
 
 #[test]
-fn fresh_install_moves_larp_exe_last() {
+fn rename_puts_the_new_folder_onto_a_missing_and_an_empty_target() {
     let _h = Hooks::new();
-    let d = tmp("fresh-order");
+    let d = tmp("fresh-rename");
+    let z = d.join("full.zip");
+    full_zip(&z);
+    let missing = d.join("Missing");
+    let empty = d.join("Empty");
+    fs::create_dir_all(&empty).unwrap();
+    for t in [&missing, &empty] {
+        // the target is replaced only at the very end: right before the swap it is untouched
+        let (tt, was) = (t.clone(), t.exists());
+        on_step(move |s| {
+            if s == "swap" {
+                assert_eq!(tt.exists(), was);
+                assert!(!was || fs::read_dir(&tt).unwrap().count() == 0);
+            }
+            Ok(())
+        });
+        first("en", t, &z, true).unwrap();
+        assert!(crate::paths::is_larp_dir(t));
+        assert_eq!(tree(t).len(), 6, "{}", t.display());
+        assert!(!new_dir(t).exists());
+    }
+    no_step();
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_killed_first_install_never_touches_the_target_and_is_cleared_later() {
+    let _h = Hooks::new();
+    let d = tmp("fresh-killed");
     let z = d.join("full.zip");
     full_zip(&z);
     let inst = d.join("Larp");
-    // killed before the last move: the folder is no larp folder yet
-    hooks::CRASH_AT_MOVE.with(|c| c.set(Some(5)));
-    assert!(install_zip("en", &inst, &z, true, &no_ui).is_err());
-    hooks::CRASH_AT_MOVE.with(|c| c.set(None));
-    assert!(inst.join("README.txt").exists());
-    assert!(!crate::paths::is_larp_dir(&inst));
+    hooks::CRASH_FRESH.with(|c| c.set(true));
+    assert!(first("en", &inst, &z, true).is_err());
+    no_step();
+    // the target was never created; everything is in the marked folder beside it
+    assert!(!inst.exists());
+    let nd = new_dir(&inst);
+    assert!(nd.join(NEW_MARKER).is_file());
+    assert!(nd.join("Larp/bin/larp.exe").is_file());
+    assert!(crate::paths::is_fresh_dir(&inst));
+    // the next start (or the next first install) clears it
+    assert_eq!(clear_stale_new("en", &inst), Ok(true));
+    assert!(!nd.exists());
+    assert_eq!(clear_stale_new("en", &inst), Ok(false));
+    // a killed install that the next first install clears itself
+    hooks::CRASH_FRESH.with(|c| c.set(true));
+    assert!(first("en", &inst, &z, true).is_err());
+    no_step();
+    first("en", &inst, &z, true).unwrap();
+    assert!(crate::paths::is_larp_dir(&inst) && !nd.exists());
+    // a folder of that name without the marker is not ours: kept, and the install refuses
+    let other = d.join("Other");
+    let ond = new_dir(&other);
+    put(&ond, "keep.txt", b"k");
+    assert_eq!(clear_stale_new("en", &other), Ok(false));
+    let shown = ond.display().to_string();
+    assert_eq!(first("en", &other, &z, true), Err(trf("en", "err.target_not_empty", &[("p", &shown)])));
+    assert_eq!(fs::read(ond.join("keep.txt")).unwrap(), b"k");
+    assert!(!other.exists());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_linked_new_folder_is_never_followed() {
+    let _h = Hooks::new();
+    let d = tmp("fresh-link");
+    let outside = d.join("outside");
+    put(&outside, NEW_MARKER, b"m");
+    put(&outside, "keep.txt", b"k");
+    let inst = d.join("Larp");
+    let nd = new_dir(&inst);
+    let ok = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J", &nd.display().to_string(), &outside.display().to_string()])
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !ok {
+        return; // junctions not available here
+    }
+    assert_eq!(clear_stale_new("en", &inst), Ok(false));
+    assert!(outside.join("keep.txt").is_file());
+    let z = d.join("full.zip");
+    full_zip(&z);
+    assert!(first("en", &inst, &z, true).is_err());
+    assert!(outside.join("keep.txt").is_file() && outside.join(NEW_MARKER).is_file());
+    let _ = fs::remove_dir(&nd);
     let _ = fs::remove_dir_all(&d);
 }
 
@@ -1444,10 +1646,10 @@ fn panicking_fresh_install_cleans_up() {
     let z = d.join("full.zip");
     full_zip(&z);
     let inst = d.join("Larp");
-    hooks::BEFORE_MOVE.with(|h| *h.borrow_mut() = Some(Box::new(|i| if i == 3 { panic!("boom") })));
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| install_zip("en", &inst, &z, true, &no_ui)));
-    hooks::BEFORE_MOVE.with(|h| *h.borrow_mut() = None);
+    on_step(|s| if s == "staged" { panic!("boom") } else { Ok(()) });
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| first("en", &inst, &z, true)));
+    no_step();
     assert!(r.is_err());
-    assert!(!inst.exists());
+    assert!(!inst.exists() && !new_dir(&inst).exists());
     let _ = fs::remove_dir_all(&d);
 }

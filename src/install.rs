@@ -96,6 +96,11 @@ pub(crate) mod hooks {
         pub static FAIL_AT_MOVE: Cell<Option<usize>> = const { Cell::new(None) };
         /// Fail this many renames of `previous.old` back to `previous` at the end of a restore.
         pub static FAIL_BRING_BACK: Cell<u32> = const { Cell::new(0) };
+        /// Called at the steps of `install_first`; an Err fails the install there.
+        #[allow(clippy::type_complexity)]
+        pub static FRESH_STEP: RefCell<Option<Box<dyn Fn(&str) -> Result<(), String>>>> = const { RefCell::new(None) };
+        /// Stop `install_first` after the extraction as a killed process would: nothing cleaned up.
+        pub static CRASH_FRESH: Cell<bool> = const { Cell::new(false) };
     }
 }
 
@@ -1109,13 +1114,16 @@ pub fn install_zip(
     if larp_running() {
         return Err(tr(lang, "err.running").to_string());
     }
-    // nothing there yet (or an empty folder): a first install
-    let fresh = crate::paths::is_fresh_dir(install);
-    if !fresh && !install.is_dir() {
+    if !install.is_dir() {
         return Err(trf(lang, "err.dir_not_found", &[("p", &install.display().to_string())]));
     }
-    if !fresh && restore_pending(install) {
+    // only into a larp folder: a first install goes through `install_first`, and a folder that
+    // is neither (it lost larp, or other files came in) is never filled with larp
+    if restore_pending(install) {
         return Err(tr(lang, "err.restore_pending").to_string());
+    }
+    if !crate::paths::is_larp_dir(install) {
+        return Err(trf(lang, "err.not_larp_dir", &[("p", &install.display().to_string())]));
     }
     let invalid = |e: &dyn std::fmt::Display| trf(lang, "err.zip_invalid", &[("e", &e.to_string())]);
     let file = fs::File::open(zip_path).map_err(|e| {
@@ -1124,9 +1132,6 @@ pub fn install_zip(
     let mut archive = ZipArchive::new(BufReader::new(file)).map_err(|e| invalid(&e))?;
     let root = zip_root(lang, &mut archive)?;
     let files = checked_files(lang, &mut archive)?;
-    if fresh {
-        return install_fresh(lang, install, &mut archive, &root, files, from_full, on_line);
-    }
 
     // plan
     let own = own_exe_name();
@@ -1236,71 +1241,107 @@ fn stage<R: Read + Seek>(lang: &str, archive: &mut ZipArchive<R>, staging: &Path
     Ok(())
 }
 
-/// Takes back a first install that did not finish: removes every entry it put into `install`
-/// (all but those there before, which are only the launcher's own, see `paths::is_fresh_dir`),
-/// and `install` itself when the install created it. Runs on every early return and on a
-/// panic while armed.
-struct FreshCleanup<'a> {
-    install: &'a Path,
-    /// The folder did not exist before the install.
-    created: bool,
-    /// The (lowercased) names in the folder before the install.
-    before: HashSet<String>,
+/// The marker a first install writes into its folder beside the target before anything else, so
+/// that a leftover of a killed install is recognised as the launcher's own (`clear_stale_new`).
+pub const NEW_MARKER: &str = ".larp-launcher-new";
+
+/// The folder in the new-install folder that becomes the larp folder (renamed onto the target).
+const NEW_CONTENT: &str = "Larp";
+
+/// Where a first install into `install` builds the new larp folder: beside it, in the same
+/// parent (so the final rename stays on one drive), as `.<name>.larp-launcher-new`.
+pub fn new_dir_of(install: &Path) -> Option<PathBuf> {
+    let name = install.file_name()?.to_string_lossy().into_owned();
+    Some(install.parent()?.join(format!(".{name}{NEW_MARKER}")))
+}
+
+/// Whether `dir` is a first install's folder the launcher made: a real folder (no link) with
+/// the marker file in it.
+fn is_own_new_dir(dir: &Path) -> bool {
+    fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+        && fs::symlink_metadata(dir.join(NEW_MARKER)).is_ok_and(|m| m.is_file())
+}
+
+/// Removes what a killed first install into `install` left beside it: the folder from
+/// `new_dir_of`, only when it has the marker and is no link (links inside are removed, never
+/// followed). The caller makes sure no job runs for `install` (this window's slot, and the
+/// folder lock of other windows). True when one was removed.
+pub fn clear_stale_new(lang: &str, install: &Path) -> Result<bool, String> {
+    let Some(dir) = new_dir_of(install) else { return Ok(false) };
+    if !is_own_new_dir(&dir) {
+        return Ok(false);
+    }
+    fs::remove_dir_all(&dir).map_err(|e| write_err(lang, &dir, &e))?;
+    Ok(true)
+}
+
+/// Removes the new-install folder when dropped (error, panic, and after the rename, when only
+/// the marker is left), unless it became a link meanwhile.
+struct NewDirGuard {
+    dir: PathBuf,
     armed: bool,
 }
 
-impl Drop for FreshCleanup<'_> {
+impl Drop for NewDirGuard {
     fn drop(&mut self) {
-        if !self.armed {
-            return;
-        }
-        if let Ok(entries) = fs::read_dir(self.install) {
-            for e in entries.flatten() {
-                let name = e.file_name().to_string_lossy().to_lowercase();
-                let p = e.path();
-                // the staging folder goes too (unless it is a link); the job lock stays for its
-                // owner
-                if self.before.contains(&name) && (name != STAGING || is_link(&p)) {
-                    continue;
-                }
-                // symlink_metadata: a link is removed itself, never followed
-                let _ = match fs::symlink_metadata(&p) {
-                    Ok(m) if m.is_dir() => fs::remove_dir_all(&p),
-                    Ok(_) => fs::remove_file(&p).or_else(|_| fs::remove_dir(&p)),
-                    Err(e) => Err(e),
-                };
-            }
-        }
-        if self.created {
-            let _ = fs::remove_dir(self.install); // only when empty
+        if self.armed && !is_link(&self.dir) {
+            let _ = fs::remove_dir_all(&self.dir);
         }
     }
 }
 
-/// A first install into `install`, which is missing (its parent exists) or holds only the
-/// launcher's own entries: needs the FULL zip (`from_full`, and `bin/larp.exe` in it), creates
-/// the folder, checks the space for the extracted files, extracts into the staging folder and
-/// moves everything into place, `bin\larp.exe` last, so that the folder only counts as a larp
-/// folder once it is complete. There is nothing to back up: no `bin\previous` and no manifest.
-/// Protected paths are still left out. On any failure, a panic included, everything it put
-/// there is removed again (`FreshCleanup`).
-fn install_fresh<R: Read + Seek>(
+/// Test hook of `install_first`: called at its steps ("staged": everything extracted; "swap":
+/// right before the target is replaced); an Err there fails the install.
+#[cfg(test)]
+fn fresh_step(step: &str) -> Result<(), String> {
+    hooks::FRESH_STEP.with(|h| h.borrow().as_ref().map_or(Ok(()), |f| f(step)))
+}
+
+/// A first install into `install`, which must be missing (its parent exists) or hold only the
+/// launcher's own entries (`paths::is_fresh_dir`), else `err.target_not_empty`: needs the FULL
+/// zip (`from_full`, and `bin/larp.exe` in it). Builds the complete larp folder beside the
+/// target (`new_dir_of`, marker first) and only then puts it in place in one step: `unlock`
+/// releases the caller's job lock in the target, the empty target is removed (`remove_dir`,
+/// never more) and the new folder is renamed onto it. A target that is no longer empty then is
+/// refused (`err.target_not_empty`) and left as it is. On any failure, a panic included, only
+/// the folder beside it is removed, so nothing in the target is ever deleted; a killed install
+/// leaves that folder, which `clear_stale_new` recognises. There is nothing to back up: no
+/// `bin\previous`, no manifest. Protected paths are still left out.
+pub fn install_first(
     lang: &str,
     install: &Path,
-    archive: &mut ZipArchive<R>,
-    root: &str,
-    files: Vec<(usize, String, u64)>,
+    zip_path: &Path,
     from_full: bool,
+    unlock: &mut dyn FnMut(),
     on_line: &dyn Fn(&str),
 ) -> Result<Manifest, String> {
+    if larp_running() {
+        return Err(tr(lang, "err.running").to_string());
+    }
+    let shown = install.display().to_string();
+    if !crate::paths::is_fresh_dir(install) {
+        return Err(trf(lang, "err.target_not_empty", &[("p", &shown)]));
+    }
+    let parent = install.parent().filter(|p| p.is_dir());
+    let (Some(_), Some(new_dir)) = (parent, new_dir_of(install)) else {
+        let p = install.parent().unwrap_or(install).display().to_string();
+        return Err(trf(lang, "err.dir_not_found", &[("p", &p)]));
+    };
     if !from_full {
         return Err(tr(lang, "err.fresh_needs_full").to_string());
     }
+    let invalid = |e: &dyn std::fmt::Display| trf(lang, "err.zip_invalid", &[("e", &e.to_string())]);
+    let file = fs::File::open(zip_path).map_err(|e| {
+        trf(lang, "err.read_file", &[("file", &zip_path.display().to_string()), ("e", &e.to_string())])
+    })?;
+    let mut archive = ZipArchive::new(BufReader::new(file)).map_err(|e| invalid(&e))?;
+    let root = zip_root(lang, &mut archive)?;
+    let files = checked_files(lang, &mut archive)?;
     let own = own_exe_name();
     let mut plan: Vec<Planned> = Vec::new();
     let mut seen = HashSet::new();
     for (index, name, size) in files {
-        let Some(rel) = strip_root(&name, root) else { continue };
+        let Some(rel) = strip_root(&name, &root) else { continue };
         let rel = rel.to_string();
         if !seen.insert(rel.to_lowercase()) {
             return Err(trf(lang, "err.zip_unsafe", &[("name", &name)]));
@@ -1314,44 +1355,79 @@ fn install_fresh<R: Read + Seek>(
     if !plan.iter().any(is_exe) {
         return Err(tr(lang, "err.zip_layout").to_string());
     }
-    // larp.exe last: a folder that stops half-way is no larp folder
+    // larp.exe last: a new folder that stops half-way is no larp folder
     plan.sort_by_key(is_exe);
-
-    let created = !install.exists();
-    if created {
-        fs::create_dir(install).map_err(|e| write_err(lang, install, &e))?;
-    }
-    let before: HashSet<String> = fs::read_dir(install)
-        .map_err(|e| write_err(lang, install, &e))?
-        .flatten()
-        .map(|e| e.file_name().to_string_lossy().to_lowercase())
-        .collect();
-    let mut cleanup = FreshCleanup { install, created, before, armed: true };
-    on_line(&trf(lang, "msg.install_fresh", &[("p", &install.display().to_string())]));
     let staged_bytes: u64 = plan.iter().map(|p| p.size).sum();
-    check_space(lang, install, staged_bytes)?;
+    check_space(lang, parent.unwrap_or(install), staged_bytes)?;
 
-    let staging = install.join(STAGING);
-    if is_link(&staging) {
-        return Err(linked_err(lang, STAGING));
+    // the folder beside the target: a leftover of a killed install goes first (the caller holds
+    // the job slot and the target's lock); anything else of that name is not ours
+    clear_stale_new(lang, install)?;
+    if fs::symlink_metadata(&new_dir).is_ok() {
+        return Err(trf(lang, "err.target_not_empty", &[("p", &new_dir.display().to_string())]));
     }
-    let _staging_guard = DirGuard(staging.clone());
+    fs::create_dir(&new_dir).map_err(|e| write_err(lang, &new_dir, &e))?;
+    #[cfg_attr(not(test), allow(unused_mut))]
+    let mut guard = NewDirGuard { dir: new_dir.clone(), armed: true };
+    crate::durable::write_atomic(&new_dir.join(NEW_MARKER), shown.as_bytes())
+        .map_err(|e| write_err(lang, &new_dir.join(NEW_MARKER), &e))?;
+    on_line(&trf(lang, "msg.install_fresh", &[("p", &shown)]));
     on_line(tr(lang, "msg.install_extract"));
-    stage(lang, archive, &staging, &plan)?;
-
-    on_line(tr(lang, "msg.install_apply"));
-    for (i, p) in plan.iter().enumerate() {
-        #[cfg(test)]
-        if hooks::CRASH_AT_MOVE.with(|c| c.get()) == Some(i) {
-            cleanup.armed = false; // a killed process cleans nothing up
+    let content = new_dir.join(NEW_CONTENT);
+    stage(lang, &mut archive, &content, &plan)?;
+    #[cfg(test)]
+    {
+        if hooks::CRASH_FRESH.with(|c| c.get()) {
+            guard.armed = false; // a killed process cleans nothing up
             return Err("simulated crash".to_string());
         }
-        if let Err(e) = move_one(lang, &staging, install, p, i) {
-            return Err(trf(lang, "err.install_failed", &[("e", &e)]));
+        fresh_step("staged")?;
+    }
+
+    // put it in place
+    on_line(tr(lang, "msg.install_apply"));
+    unlock();
+    #[cfg(test)]
+    fresh_step("swap")?;
+    let existed = fs::symlink_metadata(install).is_ok();
+    if existed {
+        if !crate::paths::is_fresh_dir(install) {
+            return Err(trf(lang, "err.target_not_empty", &[("p", &shown)]));
+        }
+        // only the launcher's own entries are there: a lock file nobody holds, a staging folder
+        let _ = fs::remove_file(install.join(crate::joblock::LOCK_FILE));
+        let staging = install.join(STAGING);
+        let _ = if is_link(&staging) { fs::remove_dir(&staging) } else { fs::remove_dir_all(&staging) };
+        // only an empty folder goes; anything that arrived meanwhile stops the install
+        if fs::remove_dir(install).is_err() {
+            return Err(trf(lang, "err.target_not_empty", &[("p", &shown)]));
         }
     }
-    cleanup.armed = false;
+    if let Err(e) = rename_retrying(&content, install) {
+        if existed {
+            let _ = fs::create_dir(install); // the empty folder the user had
+        }
+        return Err(trf(lang, "err.install_failed", &[("e", &format!("{}: {e}", install.display()))]));
+    }
+    // the guard removes the folder beside it, only the marker is left there
+    drop(guard);
     Ok(Manifest::default())
+}
+
+/// `fs::rename` of a folder, tried a few times: right after extraction a virus scanner or the
+/// search indexer may still hold a file in it for a moment.
+fn rename_retrying(from: &Path, to: &Path) -> io::Result<()> {
+    let mut tries = 0;
+    loop {
+        match fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(e) if tries < 9 && e.kind() != io::ErrorKind::AlreadyExists && fs::symlink_metadata(to).is_err() => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 fn move_one(lang: &str, staging: &Path, install: &Path, p: &Planned, index: usize) -> Result<(), String> {
