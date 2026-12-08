@@ -519,3 +519,18 @@ NEVER touched: the game folder (`game-dir.txt` lives inside the larp folder), an
 - Log lines translated; all strings in all 5 languages; natural German.
 
 **Tests (temp dirs, never real paths):** inventory finds only existing items; refuses a folder holding `game_scarlett_master.exe`, a drive root, the profile root, a parent of the game folder; a junction inside the larp folder is unlinked and its target survives; saves moved to the chosen Documents path (fake profile root) with content intact before the folder is deleted; save-move failure aborts the whole uninstall before anything is deleted; staging folder without marker is kept; cleanup script contains only confirmed paths, quoted; shortcut removed only when its target is this exe. UI mock + screenshots of the dialog (de, 960 px and 480 px).
+
+### Task 13: Game settings before the first game start
+
+User question 2026-12-08: "Können diese Optionen nicht im Voraus von larp ausgelesen und dann bearbeitet werden?"
+
+Finding (larp source, `crates/larp-hle/src/settings.rs` `load`): larp writes `settings.ini` with `file::default_text()` only when the file is MISSING; an existing file is parsed as is, every key it lacks uses larp's default (`wanted: None`), unknown keys are only warned about and ignored. So a settings.ini holding just the keys the user changed is valid input for larp.
+
+**Decided:**
+- When `<larp>\data\7952987A\settings.ini` does not exist, the Spiel-Einstellungen page shows the settings anyway, from the launcher's known key table (the same data Task 7 uses for labels/abouts/`Standard (…)` values and `add_known_choices`), every row at "Standard (<effective value>)".
+- Saving creates settings.ini (durable write, refuse while larp runs) containing only the changed keys, each in the section larp's `default_text()` puts it in, in larp's `key = value` format. On the first start larp keeps that file and uses its defaults for the rest.
+- Settings whose choices only exist after larp ran (e.g. the resolution list, anything the current code fills from the existing file and cannot know otherwise) stay disabled before the first start with the existing translated hint; everything else is editable. The implementer lists in the report which keys fall in which group and why.
+- Remove/adjust `settings.unavailable`, `display.game_later`, `rec.no_game` texts so they only appear for the keys that really need a first start. "Empfohlene Einstellungen" applies to the editable keys before the first start too.
+- Reset-to-default before the first start removes the key from the new file (or doesn't create the file if nothing is left).
+
+**Tests:** no settings.ini → page lists the known keys with defaults; saving one change creates a file with exactly that key in the right section; larp-style parse of that file (use the launcher's own parser) yields the value; reset of the only key leaves no file / an empty one as decided; first-start-only keys stay disabled; refuse while larp runs. Mock + screenshot (de) of the page before the first start.
