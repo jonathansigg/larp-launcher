@@ -222,7 +222,8 @@ const errText = (e) => (typeof e === "string" ? e : (e && e.message) || String(e
 
 let polling = false;
 async function refreshState() {
-  if (polling) return;
+  // after an uninstall nothing is left to show (and nothing must write launcher.json again)
+  if (polling || unin.started) return;
   polling = true;
   try {
     const st = await invoke("get_state");
@@ -298,6 +299,7 @@ function renderRunState() {
   sourceRunState();
   modsRunState();
   renderRecButton();
+  renderUninstButton();
   updateSaveState();
   renderNav();
 }
@@ -1147,6 +1149,7 @@ async function init() {
   initControls();
   initSource();
   initMods();
+  initUninstall();
 
   const consoleSeg = $("console-seg");
   const pickConsole = (b) => saveNow({ console: b.dataset.console });

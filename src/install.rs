@@ -249,7 +249,7 @@ fn mark_pending(install: &Path) {
 /// Whether `p` is a symlink, junction or mount point: a reparse point whose tag is a name
 /// surrogate, which is what `is_symlink` reports on Windows. Other reparse points (OneDrive
 /// Files-On-Demand, dedup, containers) are ordinary folders here.
-fn is_link(p: &Path) -> bool {
+pub(crate) fn is_link(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
 }
 
@@ -637,7 +637,7 @@ fn free_bytes(dir: &Path) -> Option<u64> {
 }
 
 /// `1.5 GB`, `500 MB`.
-fn fmt_size(bytes: u64) -> String {
+pub(crate) fn fmt_size(bytes: u64) -> String {
     const MB: u64 = 1024 * 1024;
     const GB: u64 = 1024 * MB;
     if bytes >= GB {
@@ -674,7 +674,7 @@ fn volume_of(p: &Path) -> Option<String> {
 }
 
 /// Whether `a` and `b` lie on one volume; when that cannot be told, true (the stricter check).
-fn same_volume(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_volume(a: &Path, b: &Path) -> bool {
     match (volume_of(a), volume_of(b)) {
         (Some(x), Some(y)) => x == y,
         _ => true,
@@ -1259,7 +1259,7 @@ pub fn new_dir_of(install: &Path) -> Option<PathBuf> {
 
 /// Whether `dir` is a first install's folder the launcher made: a real folder (no link) with
 /// the marker file in it.
-fn is_own_new_dir(dir: &Path) -> bool {
+pub(crate) fn is_own_new_dir(dir: &Path) -> bool {
     fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
         && fs::symlink_metadata(dir.join(NEW_MARKER)).is_ok_and(|m| m.is_file())
 }

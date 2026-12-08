@@ -1,0 +1,867 @@
+//! The uninstaller: finds what the launcher and larp left on this PC (`inventory`), moves the
+//! saves to the Documents folder (`move_saves`) and deletes what the user confirmed (`run`).
+//! What the running launcher still uses (its WebView2 data, its exe) is deleted after it closed
+//! by a small PowerShell script in `%TEMP%` (`cleanup_script`).
+//!
+//! Safety rules:
+//! - only the fixed list below is ever looked at; the game folder and anything else never;
+//! - a larp folder must be recognised as one (`recognised_larp`) and must not hold the game;
+//! - drive roots, the user's own folders (profile, AppData, Documents, Desktop, Temp), Windows,
+//!   Program Files and anything around or inside the game folder are refused;
+//! - links (junctions, symlinks) are never followed: a link inside a folder is removed itself,
+//!   a listed path that is a link is refused;
+//! - a staging folder only with the launcher's marker, a shortcut only when it points to this
+//!   launcher: what the launcher did not create is never deleted;
+//! - the saves are moved before anything is deleted; when that fails nothing is deleted.
+
+use crate::i18n::{tr, trf};
+use serde::Serialize;
+use std::fs;
+use std::io;
+use std::path::{Component, Path, PathBuf};
+
+/// The folder in Documents the saves are moved to, one subfolder per uninstall.
+pub const SAVES_DIR: &str = "larp Spielstände";
+/// The launcher's shortcut on the Desktop and in the Start menu.
+pub const SHORTCUT: &str = "larp Launcher.lnk";
+/// `%LOCALAPPDATA%\larp-launcher` (build checkout) and `%APPDATA%\larp-launcher` (launcher.json).
+const LAUNCHER_DIR: &str = "larp-launcher";
+/// `%LOCALAPPDATA%\local.larp.launcher`: the WebView2 data of the Tauri identifier.
+const WEBVIEW_DIR: &str = "local.larp.launcher";
+/// `%LOCALAPPDATA%\larp`: larp's own data and cache root when `LARP_DATA_DIR` is not set.
+const LARP_ROOT: &str = "larp";
+/// What larp keeps in its data root.
+const LARP_ROOT_DIRS: [&str; 5] = ["data", "cache", "mods", "logs", "mfg"];
+/// v1 of the launcher kept its state beside the exe.
+const OLD_STATE_FILE: &str = "launcher.json";
+
+// ---------------------------------------------------------------- test hooks
+
+#[cfg(test)]
+pub(crate) mod hooks {
+    use std::cell::Cell;
+    thread_local! {
+        /// Move the saves by copying, as across drives.
+        pub static FORCE_COPY: Cell<bool> = const { Cell::new(false) };
+        /// Fail the move of the saves source with this index.
+        pub static FAIL_SAVES_AT: Cell<Option<usize>> = const { Cell::new(None) };
+    }
+}
+
+// ---------------------------------------------------------------- where things are
+
+/// The places the uninstaller looks at. `Env::real` reads them from Windows; the tests point
+/// them at temp folders.
+#[derive(Debug, Clone, Default)]
+pub struct Env {
+    /// The larp folder (`LARP_LAUNCHER_DIR`, launcher.json, else the default).
+    pub larp_dir: PathBuf,
+    /// `%LOCALAPPDATA%`
+    pub local: Option<PathBuf>,
+    /// `%APPDATA%`
+    pub appdata: Option<PathBuf>,
+    /// `%USERPROFILE%`
+    pub profile: Option<PathBuf>,
+    pub documents: Option<PathBuf>,
+    pub desktop: Option<PathBuf>,
+    /// The Start menu's Programs folder.
+    pub programs: Option<PathBuf>,
+    pub temp: Option<PathBuf>,
+    /// This launcher's exe.
+    pub exe: Option<PathBuf>,
+    /// Windows and Program Files.
+    pub system: Vec<PathBuf>,
+}
+
+fn env_dir(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
+impl Env {
+    pub fn real(larp_dir: PathBuf) -> Env {
+        let profile = env_dir("USERPROFILE");
+        let appdata = env_dir("APPDATA");
+        Env {
+            larp_dir,
+            local: env_dir("LOCALAPPDATA"),
+            documents: known_folder(Folder::Documents).or_else(|| profile.as_ref().map(|p| p.join("Documents"))),
+            desktop: known_folder(Folder::Desktop).or_else(|| profile.as_ref().map(|p| p.join("Desktop"))),
+            programs: known_folder(Folder::Programs).or_else(|| {
+                appdata.as_ref().map(|a| a.join("Microsoft").join("Windows").join("Start Menu").join("Programs"))
+            }),
+            temp: Some(std::env::temp_dir()),
+            exe: std::env::current_exe().ok(),
+            system: crate::paths::system_dirs(),
+            appdata,
+            profile,
+        }
+    }
+
+    /// The user's own folders: never deleted, nor any folder above them.
+    fn protected(&self) -> Vec<&Path> {
+        [&self.profile, &self.local, &self.appdata, &self.documents, &self.desktop, &self.programs, &self.temp]
+            .into_iter()
+            .flatten()
+            .map(PathBuf::as_path)
+            .collect()
+    }
+}
+
+enum Folder {
+    Documents,
+    Desktop,
+    Programs,
+}
+
+/// A known folder of the user (Documents may be redirected to OneDrive, say).
+#[cfg(windows)]
+fn known_folder(which: Folder) -> Option<PathBuf> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Programs, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+    let id = match which {
+        Folder::Documents => &FOLDERID_Documents,
+        Folder::Desktop => &FOLDERID_Desktop,
+        Folder::Programs => &FOLDERID_Programs,
+    };
+    // SAFETY: `id` is a valid GUID; the returned string is freed with CoTaskMemFree once copied.
+    unsafe {
+        let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
+        let s = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as *const _));
+        s.filter(|s| !s.is_empty()).map(PathBuf::from)
+    }
+}
+
+#[cfg(not(windows))]
+fn known_folder(_which: Folder) -> Option<PathBuf> {
+    None
+}
+
+// ---------------------------------------------------------------- path rules
+
+/// `a` and `b` name the same path (case and trailing separators aside).
+pub fn same_path(a: &Path, b: &Path) -> bool {
+    crate::paths::lower_path(a) == crate::paths::lower_path(b)
+}
+
+/// `inner` lies inside `outer` or is it.
+fn within(inner: &Path, outer: &Path) -> bool {
+    crate::paths::lower_path(inner).starts_with(crate::paths::lower_path(outer))
+}
+
+/// Exists (a broken link too).
+fn exists(p: &Path) -> bool {
+    fs::symlink_metadata(p).is_ok()
+}
+
+fn real_dir(p: &Path) -> bool {
+    fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+}
+
+/// The game folder game-dir.txt of `larp` names, if any.
+fn game_dir_of(larp: &Path) -> Option<PathBuf> {
+    let s = crate::launch::game_dir_setting(larp);
+    (!s.is_empty()).then(|| PathBuf::from(s))
+}
+
+/// Why `p` must not be deleted, or None. The cheap checks, without looking inside.
+fn refusal(lang: &str, env: &Env, game: Option<&Path>, p: &Path) -> Option<String> {
+    let shown = p.display().to_string();
+    let err = |key: &str| Some(trf(lang, key, &[("p", &shown)]));
+    if crate::install::is_link(p) {
+        return err("err.uninst_link");
+    }
+    let parts = p.components().filter(|c| !matches!(c, Component::Prefix(_) | Component::RootDir)).count();
+    if !p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) || parts == 0 {
+        return err("err.uninst_protected");
+    }
+    // the user's folders and everything above them (C:\Users, ...)
+    if env.protected().into_iter().any(|u| within(u, p)) {
+        return err("err.uninst_protected");
+    }
+    // Windows and Program Files, inside them and above them
+    if env.system.iter().any(|s| within(p, s) || within(s, p)) {
+        return err("err.uninst_protected");
+    }
+    if game.is_some_and(|g| within(p, g) || within(g, p)) || crate::paths::in_game_dir(p) {
+        return err("err.uninst_game");
+    }
+    None
+}
+
+/// A larp folder as the launcher knows it: `bin\larp.exe`, a damaged one, a BUILD file or the
+/// launcher's backup manifest.
+fn recognised_larp(p: &Path) -> bool {
+    crate::paths::is_larp_dir(p)
+        || crate::paths::is_damaged_larp_dir(p)
+        || p.join("BUILD.txt").is_file()
+        || p.join("BUILD-LOCAL.txt").is_file()
+        || p.join("bin").join("previous").join("manifest.json").is_file()
+}
+
+/// larp's own data root (`%LOCALAPPDATA%\larp`): one of its folders is in it.
+fn recognised_root(p: &Path) -> bool {
+    LARP_ROOT_DIRS.iter().any(|d| p.join(d).is_dir())
+}
+
+// ---------------------------------------------------------------- inventory
+
+#[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    /// The larp folder.
+    Larp,
+    /// `%LOCALAPPDATA%\larp`, larp's own data and cache root.
+    LarpRoot,
+    /// A first install's leftover `.<name>.larp-launcher-new` beside the larp folder.
+    Staging,
+    /// `%LOCALAPPDATA%\larp-launcher`: the build checkout.
+    Build,
+    /// `%APPDATA%\larp-launcher`: launcher.json and the download cache.
+    State,
+    /// `%LOCALAPPDATA%\local.larp.launcher`: the WebView2 data.
+    Webview,
+    /// `larp Launcher.lnk` on the Desktop or in the Start menu.
+    Shortcut,
+    /// The launcher's exe.
+    Exe,
+}
+
+/// One thing the uninstaller can remove.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct Item {
+    pub kind: Kind,
+    pub path: String,
+    pub is_dir: bool,
+    /// Why it is not removed (translated); the UI shows it, without a checkbox.
+    pub refused: Option<String>,
+    /// In use by the running launcher: removed after it closed.
+    pub after_exit: bool,
+    /// Holds saves (`data\`).
+    pub saves: bool,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct Inventory {
+    pub items: Vec<Item>,
+    /// Where kept saves go: `<Documents>\larp Spielstände`.
+    pub saves_root: Option<String>,
+}
+
+fn item(lang: &str, env: &Env, game: Option<&Path>, kind: Kind, p: &Path) -> Item {
+    let is_dir = real_dir(p);
+    let refused = match kind {
+        Kind::Shortcut | Kind::Exe => None,
+        _ => refusal(lang, env, game, p),
+    };
+    // the exe in a folder of the list (a launcher built in the build folder, say)
+    let holds_exe = is_dir && env.exe.as_deref().is_some_and(|e| within(e, p));
+    Item {
+        kind,
+        path: p.display().to_string(),
+        is_dir,
+        refused,
+        after_exit: matches!(kind, Kind::Webview | Kind::Exe) || holds_exe,
+        saves: matches!(kind, Kind::Larp | Kind::LarpRoot) && real_dir(&p.join("data")),
+    }
+}
+
+/// What exists of the list, in the order the dialog shows it. Nothing is written.
+pub fn inventory(lang: &str, env: &Env) -> Inventory {
+    let larp = env.larp_dir.as_path();
+    let game = game_dir_of(larp);
+    let game = game.as_deref();
+    let mut items = Vec::new();
+    let mut push = |kind: Kind, p: &Path, unknown: bool| {
+        let mut it = item(lang, env, game, kind, p);
+        if unknown && it.refused.is_none() {
+            it.refused = Some(trf(lang, "err.uninst_unknown", &[("p", &it.path)]));
+        }
+        if !items.iter().any(|i: &Item| same_path(Path::new(&i.path), p)) {
+            items.push(it);
+        }
+    };
+    // on most PCs the larp folder is `%LOCALAPPDATA%\Larp`, which is larp's data root too: listed
+    // once, as the larp folder when it is one, else as the data root
+    let root = env.local.as_ref().map(|l| l.join(LARP_ROOT));
+    let root_is_larp = root.as_deref().is_some_and(|r| same_path(r, larp));
+    if exists(larp) && !larp.as_os_str().is_empty() && (!root_is_larp || recognised_larp(larp) || !recognised_root(larp)) {
+        push(Kind::Larp, larp, !recognised_larp(larp) && !crate::install::is_link(larp));
+    }
+    if let Some(r) = root.as_deref().filter(|r| exists(r)) {
+        push(Kind::LarpRoot, r, !recognised_root(r) && !crate::install::is_link(r));
+    }
+    for s in staging_leftovers(larp) {
+        push(Kind::Staging, &s, false);
+    }
+    let fixed = [
+        (Kind::Build, env.local.as_ref().map(|l| l.join(LAUNCHER_DIR))),
+        (Kind::State, env.appdata.as_ref().map(|a| a.join(LAUNCHER_DIR))),
+        (Kind::Webview, env.local.as_ref().map(|l| l.join(WEBVIEW_DIR))),
+    ];
+    for (kind, p) in fixed {
+        if let Some(p) = p.filter(|p| exists(p)) {
+            push(kind, &p, false);
+        }
+    }
+    if let Some(exe) = env.exe.as_deref() {
+        for dir in [&env.desktop, &env.programs].into_iter().flatten() {
+            let lnk = dir.join(SHORTCUT);
+            if fs::read(&lnk).ok().and_then(|b| lnk_target(&b)).is_some_and(|t| same_path(&t, exe)) {
+                push(Kind::Shortcut, &lnk, false);
+            }
+        }
+        if exe.is_file() {
+            push(Kind::Exe, exe, false);
+        }
+    }
+    Inventory { items, saves_root: env.documents.as_ref().map(|d| d.join(SAVES_DIR).display().to_string()) }
+}
+
+/// The first installs' leftovers beside the larp folder: `.<name>.larp-launcher-new` folders
+/// with the launcher's marker in them (`install::is_own_new_dir`). Without it, never.
+fn staging_leftovers(larp: &Path) -> Vec<PathBuf> {
+    let Some(parent) = larp.parent().filter(|p| !p.as_os_str().is_empty()) else { return Vec::new() };
+    let Ok(entries) = fs::read_dir(parent) else { return Vec::new() };
+    let mut out: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().to_lowercase();
+            n.starts_with('.') && n.ends_with(crate::install::NEW_MARKER)
+        })
+        .map(|e| e.path())
+        .filter(|p| crate::install::is_own_new_dir(p))
+        .collect();
+    out.sort();
+    out
+}
+
+// ---------------------------------------------------------------- sizes and the deep check
+
+/// Size of `p` in bytes, links not followed (a link counts nothing). Err `err.uninst_game` when
+/// the game's exe is somewhere inside.
+fn walk_size(lang: &str, p: &Path) -> Result<u64, String> {
+    let Ok(m) = fs::symlink_metadata(p) else { return Ok(0) };
+    if m.file_type().is_symlink() {
+        return Ok(0);
+    }
+    if !m.is_dir() {
+        if p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(crate::launch::GAME_EXE)) {
+            let shown = p.parent().unwrap_or(p).display().to_string();
+            return Err(trf(lang, "err.uninst_game", &[("p", &shown)]));
+        }
+        return Ok(m.len());
+    }
+    let mut total = 0u64;
+    if let Ok(entries) = fs::read_dir(p) {
+        for e in entries.flatten() {
+            total = total.saturating_add(walk_size(lang, &e.path())?);
+        }
+    }
+    Ok(total)
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct Size {
+    pub bytes: u64,
+    /// The deep check refuses it (the game is inside).
+    pub refused: Option<String>,
+}
+
+/// The size of the listed item `path` (and whether the deep check refuses it). Err for a path
+/// that is not in the list.
+pub fn size_of(lang: &str, env: &Env, path: &str) -> Result<Size, String> {
+    let inv = inventory(lang, env);
+    let it = inv
+        .items
+        .iter()
+        .find(|i| same_path(Path::new(&i.path), Path::new(path)))
+        .ok_or_else(|| trf(lang, "err.dir_not_found", &[("p", path)]))?;
+    Ok(match walk_size(lang, Path::new(&it.path)) {
+        Ok(bytes) => Size { bytes, refused: None },
+        Err(e) => Size { bytes: 0, refused: Some(e) },
+    })
+}
+
+// ---------------------------------------------------------------- deleting
+
+/// Removes `p`: a link itself (never its target), a file (read-only too), a folder with all in
+/// it. Goes on after a failure and returns the first one.
+pub fn remove_tree(p: &Path) -> io::Result<()> {
+    let m = match fs::symlink_metadata(p) {
+        Ok(m) => m,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    if m.file_type().is_symlink() {
+        // a junction or folder symlink is a folder entry; a file symlink a file entry
+        return fs::remove_dir(p).or_else(|_| fs::remove_file(p));
+    }
+    if m.is_dir() {
+        let first = clear_dir(p, None).err();
+        let r = fs::remove_dir(p);
+        return match first {
+            Some(e) => Err(e),
+            None => r,
+        };
+    }
+    remove_file(p, &m)
+}
+
+fn remove_file(p: &Path, m: &fs::Metadata) -> io::Result<()> {
+    if m.permissions().readonly() {
+        let mut perm = m.permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        perm.set_readonly(false);
+        let _ = fs::set_permissions(p, perm);
+    }
+    fs::remove_file(p)
+}
+
+/// Removes everything in the folder `dir` except `keep`; goes on after a failure.
+fn clear_dir(dir: &Path, keep: Option<&Path>) -> io::Result<()> {
+    let mut first = None;
+    for e in fs::read_dir(dir)? {
+        let r = e.and_then(|e| {
+            let p = e.path();
+            if keep.is_some_and(|k| same_path(k, &p)) {
+                return Ok(());
+            }
+            remove_tree(&p)
+        });
+        if let Err(e) = r {
+            first.get_or_insert(e);
+        }
+    }
+    first.map_or(Ok(()), Err)
+}
+
+/// Removes the larp folder while its lock file is held: everything else first, then `unlock`
+/// lets go of the lock, then the lock file and the folder go.
+fn remove_larp(p: &Path, unlock: &mut dyn FnMut()) -> io::Result<()> {
+    let lock = p.join(crate::joblock::LOCK_FILE);
+    let r = clear_dir(p, Some(&lock));
+    unlock();
+    match fs::remove_file(&lock) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(r.err().unwrap_or(e)),
+        _ => {}
+    }
+    r?;
+    fs::remove_dir(p)
+}
+
+/// The translated reason of a failed delete.
+fn reason(lang: &str, e: &io::Error) -> String {
+    // access denied, sharing violation, lock violation
+    let in_use = e.kind() == io::ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(5 | 32 | 33));
+    trf(lang, if in_use { "err.uninst_in_use" } else { "err.uninst_remove" }, &[("e", &e.to_string())])
+}
+
+// ---------------------------------------------------------------- saves
+
+/// Copies the folder `src` to `dst` (links skipped: their targets are not the saves' own) and
+/// checks every copied file against the original (size and sha256).
+fn copy_verified(lang: &str, src: &Path, dst: &Path) -> Result<(), String> {
+    let werr = |p: &Path, e: &dyn std::fmt::Display| trf(lang, "err.write_file", &[("file", &p.display().to_string()), ("e", &e.to_string())]);
+    fs::create_dir_all(dst).map_err(|e| werr(dst, &e))?;
+    let entries = fs::read_dir(src).map_err(|e| werr(src, &e))?;
+    for e in entries {
+        let e = e.map_err(|e| werr(src, &e))?;
+        let (from, to) = (e.path(), dst.join(e.file_name()));
+        let m = fs::symlink_metadata(&from).map_err(|e| werr(&from, &e))?;
+        if m.file_type().is_symlink() {
+            continue;
+        }
+        if m.is_dir() {
+            copy_verified(lang, &from, &to)?;
+        } else {
+            crate::durable::copy_synced(&from, &to).map_err(|e| werr(&to, &e))?;
+            let same = fs::metadata(&to).is_ok_and(|t| t.len() == m.len()) && sha256(&from).is_some() && sha256(&from) == sha256(&to);
+            if !same {
+                return Err(trf(lang, "err.uninst_verify", &[("file", &from.display().to_string())]));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn sha256(p: &Path) -> Option<String> {
+    crate::mods::sha256_file(p).ok()
+}
+
+enum Moved {
+    Renamed,
+    Copied,
+}
+
+/// `root\<stamp>`, or `root\<stamp> (2)`, ... when taken.
+fn fresh_dest(root: &Path, stamp: &str) -> PathBuf {
+    let mut d = root.join(stamp);
+    let mut n = 2;
+    while exists(&d) {
+        d = root.join(format!("{stamp} ({n})"));
+        n += 1;
+    }
+    d
+}
+
+/// Moves each saves folder (`data\`) of `sources` (folder, name to keep it under) to
+/// `<root>\<stamp>\<name>\data`: a rename on one drive, else a verified copy and then the
+/// original is deleted. All or nothing: on a failure what was moved goes back and Err says why;
+/// the originals are deleted only once every copy is verified.
+pub fn move_saves(lang: &str, sources: &[(PathBuf, String)], root: &Path, stamp: &str) -> Result<PathBuf, String> {
+    let dest = fresh_dest(root, stamp);
+    let werr = |p: &Path, e: &dyn std::fmt::Display| trf(lang, "err.write_file", &[("file", &p.display().to_string()), ("e", &e.to_string())]);
+    fs::create_dir_all(&dest).map_err(|e| werr(&dest, &e))?;
+    let mut done: Vec<(&Path, PathBuf, Moved)> = Vec::new();
+    let mut failed = None;
+    for (i, (src, name)) in sources.iter().enumerate() {
+        let to = dest.join(name).join("data");
+        let r = (|| {
+            #[cfg(test)]
+            if hooks::FAIL_SAVES_AT.with(|c| c.get()) == Some(i) {
+                return Err("injected failure".to_string());
+            }
+            let _ = i;
+            fs::create_dir_all(dest.join(name)).map_err(|e| werr(&dest.join(name), &e))?;
+            #[cfg(test)]
+            let force_copy = hooks::FORCE_COPY.with(|c| c.get());
+            #[cfg(not(test))]
+            let force_copy = false;
+            if !force_copy && crate::install::same_volume(src, &dest) && fs::rename(src, &to).is_ok() {
+                return Ok(Moved::Renamed);
+            }
+            copy_verified(lang, src, &to).map(|_| Moved::Copied)
+        })();
+        match r {
+            Ok(m) => done.push((src.as_path(), to, m)),
+            Err(e) => {
+                failed = Some(e);
+                break;
+            }
+        }
+    }
+    if let Some(e) = failed {
+        // back where they were; the copies go
+        let mut all_back = true;
+        for (src, to, m) in done.iter().rev() {
+            if matches!(m, Moved::Renamed) && fs::rename(to, src).is_err() {
+                all_back = false;
+            }
+        }
+        if all_back {
+            let _ = remove_tree(&dest);
+            return Err(e);
+        }
+        return Err(trf(lang, "err.uninst_saves_kept", &[("e", &e), ("p", &dest.display().to_string())]));
+    }
+    for (src, _, m) in &done {
+        if matches!(m, Moved::Copied) {
+            // best effort: the folder around it is deleted next anyway
+            let _ = remove_tree(src);
+        }
+    }
+    Ok(dest)
+}
+
+// ---------------------------------------------------------------- the uninstall
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct Failure {
+    pub path: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Default)]
+pub struct Outcome {
+    /// Where the saves went.
+    pub saves_dir: Option<PathBuf>,
+    /// What could not be removed, and why.
+    pub failures: Vec<Failure>,
+    /// What the cleanup script removes after the launcher closed.
+    pub after_exit: Vec<PathBuf>,
+    pub removed: Vec<PathBuf>,
+}
+
+/// The order things are removed in: the small ones first, the launcher's own last.
+fn rank(k: Kind) -> u8 {
+    match k {
+        Kind::Shortcut => 0,
+        Kind::Staging => 1,
+        Kind::Larp => 2,
+        Kind::LarpRoot => 3,
+        Kind::Build => 4,
+        Kind::State => 5,
+        Kind::Webview => 6,
+        Kind::Exe => 7,
+    }
+}
+
+/// Uninstalls the items of `chosen` (paths from the dialog; only those also in a fresh
+/// `inventory` count): moves the saves first when `keep_saves` (`<stamp>` names their folder),
+/// then removes the rest, goes on after a failure and lists it. `unlock` lets go of the larp
+/// folder's lock file right before that file is deleted. Err: nothing was deleted (larp runs,
+/// the saves could not be moved).
+pub fn run(
+    lang: &str,
+    env: &Env,
+    chosen: &[String],
+    keep_saves: bool,
+    stamp: &str,
+    unlock: &mut dyn FnMut(),
+    on_line: &dyn Fn(&str),
+) -> Result<Outcome, String> {
+    if crate::install::larp_running() {
+        return Err(tr(lang, "err.running").to_string());
+    }
+    let inv = inventory(lang, env);
+    let mut out = Outcome::default();
+    let mut todo: Vec<&Item> = Vec::new();
+    for it in inv.items.iter().filter(|i| chosen.iter().any(|c| same_path(Path::new(c), Path::new(&i.path)))) {
+        // the deep check: the game must not be anywhere inside a folder
+        let refused = it.refused.clone().or_else(|| if it.is_dir { walk_size(lang, Path::new(&it.path)).err() } else { None });
+        match refused {
+            Some(reason) => {
+                on_line(&trf(lang, "msg.uninst_failed", &[("p", &it.path), ("e", &reason)]));
+                out.failures.push(Failure { path: it.path.clone(), reason });
+            }
+            None => todo.push(it),
+        }
+    }
+    todo.sort_by_key(|i| rank(i.kind));
+    if keep_saves {
+        let mut sources: Vec<(PathBuf, String)> = Vec::new();
+        for it in todo.iter().filter(|i| i.saves) {
+            let data = Path::new(&it.path).join("data");
+            if sources.iter().any(|(s, _)| same_path(s, &data)) {
+                continue;
+            }
+            let base = Path::new(&it.path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "larp".into());
+            let mut name = base.clone();
+            let mut n = 2;
+            while sources.iter().any(|(_, s)| s.eq_ignore_ascii_case(&name)) {
+                name = format!("{base} ({n})");
+                n += 1;
+            }
+            sources.push((data, name));
+        }
+        if !sources.is_empty() {
+            let root = env.documents.as_ref().map(|d| d.join(SAVES_DIR));
+            let root = root.ok_or_else(|| trf(lang, "err.uninst_saves", &[("e", tr(lang, "err.uninst_no_documents"))]))?;
+            on_line(&trf(lang, "msg.uninst_saves", &[("p", &root.display().to_string())]));
+            let dest = move_saves(lang, &sources, &root, stamp).map_err(|e| trf(lang, "err.uninst_saves", &[("e", &e)]))?;
+            on_line(&trf(lang, "msg.uninst_saves_done", &[("p", &dest.display().to_string())]));
+            out.saves_dir = Some(dest);
+        }
+    }
+    for it in todo {
+        let p = Path::new(&it.path);
+        if it.after_exit {
+            on_line(&trf(lang, "msg.uninst_later", &[("p", &it.path)]));
+            out.after_exit.push(p.to_path_buf());
+            if it.kind == Kind::Exe {
+                // v1's state file beside the exe
+                let old = p.with_file_name(OLD_STATE_FILE);
+                if old.is_file() {
+                    out.after_exit.push(old);
+                }
+            }
+            continue;
+        }
+        on_line(&trf(lang, "msg.uninst_removing", &[("p", &it.path)]));
+        let r = if it.kind == Kind::Larp { remove_larp(p, unlock) } else { remove_tree(p) };
+        match r {
+            Ok(()) => {
+                on_line(&trf(lang, "msg.uninst_removed", &[("p", &it.path)]));
+                out.removed.push(p.to_path_buf());
+            }
+            // launcher.json is the running launcher's: what is left goes after it closed
+            Err(_) if it.kind == Kind::State => {
+                on_line(&trf(lang, "msg.uninst_later", &[("p", &it.path)]));
+            }
+            Err(e) => {
+                let why = reason(lang, &e);
+                on_line(&trf(lang, "msg.uninst_failed", &[("p", &it.path), ("e", &why)]));
+                out.failures.push(Failure { path: it.path.clone(), reason: why });
+            }
+        }
+        // the launcher may write launcher.json again until it closes: the script removes it then
+        if it.kind == Kind::State {
+            out.after_exit.push(p.to_path_buf());
+        }
+    }
+    Ok(out)
+}
+
+// ---------------------------------------------------------------- the cleanup script
+
+/// `s` as a PowerShell single-quoted string: every quote character PowerShell reads as a single
+/// quote (also the typographic ones) is doubled, nothing else is special there.
+pub fn ps_quote(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('\'');
+    for c in s.chars() {
+        if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
+            out.push(c);
+        }
+        out.push(c);
+    }
+    out.push('\'');
+    out
+}
+
+/// A path the script may name: absolute, no `..`, no control characters.
+fn script_safe(p: &Path) -> bool {
+    let s = p.to_string_lossy();
+    p.is_absolute() && !p.components().any(|c| matches!(c, Component::ParentDir)) && !s.chars().any(char::is_control)
+}
+
+/// The cleanup script: waits until the launcher (`pid`) has exited, then deletes exactly
+/// `paths` (a folder with all in it; a link inside is removed itself, never followed: .NET
+/// Framework's recursive Directory.Delete refuses junctions), retrying for half a minute while
+/// something is still in use, then deletes itself. Paths `script_safe` refuses are left out. Windows PowerShell 5.1; to be saved as
+/// UTF-8 with a BOM.
+pub fn cleanup_script(pid: u32, paths: &[PathBuf]) -> String {
+    let list: Vec<String> = paths.iter().filter(|p| script_safe(p)).map(|p| format!("  {}", ps_quote(&p.to_string_lossy()))).collect();
+    let lines = [
+        "# larp Launcher uninstall: deletes what the launcher used while it ran, after it closed.".to_string(),
+        "# Only the paths listed here are deleted; then this script deletes itself.".to_string(),
+        "$ErrorActionPreference = 'SilentlyContinue'".to_string(),
+        "$paths = @(".to_string(),
+        list.join(",\r\n"),
+        ")".to_string(),
+        "# a link (junction, symlink) is removed itself, never followed".to_string(),
+        "function Remove-Tree([string]$p) {".to_string(),
+        "  $item = Get-Item -LiteralPath $p -Force".to_string(),
+        "  if ($null -eq $item) { return }".to_string(),
+        "  if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {".to_string(),
+        "    try { if ($item.PSIsContainer) { [System.IO.Directory]::Delete($p, $false) } else { [System.IO.File]::Delete($p) } } catch {}".to_string(),
+        "    return".to_string(),
+        "  }".to_string(),
+        "  if ($item.PSIsContainer) {".to_string(),
+        "    foreach ($c in @([System.IO.Directory]::EnumerateFileSystemEntries($p))) { Remove-Tree $c }".to_string(),
+        "    try { [System.IO.Directory]::Delete($p, $false) } catch {}".to_string(),
+        "  } else {".to_string(),
+        "    try { $item.Attributes = 'Normal'; [System.IO.File]::Delete($p) } catch {}".to_string(),
+        "  }".to_string(),
+        "}".to_string(),
+        format!("Wait-Process -Id {pid}"),
+        "for ($try = 0; $try -lt 15 -and $paths.Count -gt 0; $try++) {".to_string(),
+        "  if ($try -gt 0) { Start-Sleep -Seconds 2 }".to_string(),
+        "  $left = @()".to_string(),
+        "  foreach ($p in $paths) {".to_string(),
+        "    Remove-Tree $p".to_string(),
+        "    if (Test-Path -LiteralPath $p) { $left += $p }".to_string(),
+        "  }".to_string(),
+        "  $paths = $left".to_string(),
+        "}".to_string(),
+        "Remove-Item -LiteralPath $PSCommandPath -Force".to_string(),
+    ];
+    let mut s = lines.join("\r\n");
+    s.push_str("\r\n");
+    s
+}
+
+/// Writes the cleanup script for `paths` into `temp` and starts it hidden and detached; it waits
+/// for this process to exit. Returns the script's path.
+pub fn start_cleanup(temp: &Path, paths: &[PathBuf]) -> io::Result<PathBuf> {
+    let pid = std::process::id();
+    let script = temp.join(format!("larp-launcher-uninstall-{pid}.ps1"));
+    let mut bytes = "\u{feff}".as_bytes().to_vec();
+    bytes.extend_from_slice(cleanup_script(pid, paths).as_bytes());
+    crate::durable::write_atomic(&script, &bytes)?;
+    spawn_hidden(&script)?;
+    Ok(script)
+}
+
+#[cfg(windows)]
+fn spawn_hidden(script: &Path) -> io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    // the system's own PowerShell, never one found on PATH
+    let ps = env_dir("SystemRoot")
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+        .join("System32")
+        .join("WindowsPowerShell")
+        .join("v1.0")
+        .join("powershell.exe");
+    std::process::Command::new(ps)
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File"])
+        .arg(script)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
+        .spawn()
+        .map(|_| ())
+}
+
+#[cfg(not(windows))]
+fn spawn_hidden(_script: &Path) -> io::Result<()> {
+    Err(io::Error::other("not supported here"))
+}
+
+// ---------------------------------------------------------------- shortcuts
+
+fn u16_at(b: &[u8], at: usize) -> Option<usize> {
+    Some(u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?) as usize)
+}
+
+fn u32_at(b: &[u8], at: usize) -> Option<usize> {
+    Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?) as usize)
+}
+
+/// A NUL-terminated string at `at`: UTF-16 or (`wide` false) 8-bit, read as Latin-1, so a
+/// non-ASCII path in the ANSI field never matches by accident.
+fn cstr_at(b: &[u8], at: usize, wide: bool) -> Option<String> {
+    if wide {
+        let mut units = Vec::new();
+        let mut i = at;
+        loop {
+            let u = u16::from_le_bytes(b.get(i..i + 2)?.try_into().ok()?);
+            if u == 0 {
+                break;
+            }
+            units.push(u);
+            i += 2;
+        }
+        Some(String::from_utf16_lossy(&units))
+    } else {
+        let end = at + b.get(at..)?.iter().position(|&c| c == 0)?;
+        Some(b[at..end].iter().map(|&c| c as char).collect())
+    }
+}
+
+/// The local target path of a `.lnk` file (MS-SHLLINK: the LinkInfo's local base path plus its
+/// common path suffix, Unicode when stored). None when it is no shell link or has no local path.
+pub fn lnk_target(b: &[u8]) -> Option<PathBuf> {
+    const CLSID: [u8; 16] = [0x01, 0x14, 0x02, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0x46];
+    if u32_at(b, 0)? != 0x4C || b.get(4..20)? != CLSID {
+        return None;
+    }
+    let flags = u32_at(b, 0x14)?;
+    let mut pos = 0x4C;
+    if flags & 0x1 != 0 {
+        pos += 2 + u16_at(b, pos)?;
+    }
+    if flags & 0x2 == 0 {
+        return None;
+    }
+    let li = pos;
+    let header = u32_at(b, li + 4)?;
+    let li_flags = u32_at(b, li + 8)?;
+    if li_flags & 0x1 == 0 {
+        return None; // no local path (a network target)
+    }
+    let (base, suffix) = if header >= 0x24 {
+        (cstr_at(b, li + u32_at(b, li + 28)?, true)?, cstr_at(b, li + u32_at(b, li + 32)?, true)?)
+    } else {
+        (cstr_at(b, li + u32_at(b, li + 16)?, false)?, cstr_at(b, li + u32_at(b, li + 24)?, false)?)
+    };
+    (!base.is_empty()).then(|| PathBuf::from(base + &suffix))
+}
+
+#[cfg(test)]
+#[path = "uninstall_tests.rs"]
+mod tests;

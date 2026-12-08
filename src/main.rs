@@ -20,6 +20,7 @@ mod releases;
 mod settings;
 mod source;
 mod stores;
+mod uninstall;
 mod update;
 
 use serde::Serialize;
@@ -1810,6 +1811,124 @@ async fn save_controls(ops: Vec<controls::ControlOp>) -> Result<controls::Contro
     .await?
 }
 
+// ---------------------------------------------------------------- uninstall
+
+/// What the uninstaller would remove, for its dialog (`uninstall::inventory`). Reads only.
+#[tauri::command]
+async fn uninstall_inventory() -> Result<uninstall::Inventory, String> {
+    blocking(|| {
+        let (dir, lang) = current();
+        uninstall::inventory(&lang, &uninstall::Env::real(dir))
+    })
+    .await
+}
+
+/// The size of one listed item, and whether the deep check refuses it (the game inside).
+#[tauri::command]
+async fn uninstall_size(path: String) -> Result<uninstall::Size, String> {
+    blocking(move || {
+        let (dir, lang) = current();
+        uninstall::size_of(&lang, &uninstall::Env::real(dir), &path)
+    })
+    .await?
+}
+
+/// Where the last uninstall put the saves, for "Ordner öffnen".
+static SAVES_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+#[derive(Clone, Serialize)]
+struct UninstallDone {
+    /// false: refused or stopped before anything was deleted (`msg` says why).
+    ok: bool,
+    msg: String,
+    saves_dir: Option<String>,
+    /// What could not be removed, and why: the user deletes it by hand.
+    failures: Vec<uninstall::Failure>,
+    /// Removed once the launcher has closed.
+    after_exit: Vec<String>,
+}
+
+/// Takes the job slot for the uninstall: refused while larp runs or a job runs, in this window
+/// or (the larp folder's lock file) another one.
+fn uninstall_slot(lang: &str, dir: &Path) -> Result<UpdatingGuard, String> {
+    if procs::larp_running_strict() {
+        return Err(tr(lang, "err.running").into());
+    }
+    if UPDATING.swap(true, Ordering::SeqCst) {
+        return Err(tr(lang, "err.updating").into());
+    }
+    let guard = UpdatingGuard { folder_lock: SharedLock::default(), remove_if_empty: None };
+    let real = std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink());
+    if real {
+        *lock(&guard.folder_lock) = Some(folder_lock(lang, dir)?);
+    }
+    Ok(guard)
+}
+
+/// Uninstalls the items `paths` from the dialog (`uninstall::run`), keeping the saves when
+/// `keep_saves`, as a job: `uninstall-line` per step, then `uninstall-done`. What the launcher
+/// still uses goes into the cleanup script, started now; it waits until the launcher closed.
+/// Err: refused before anything started.
+#[tauri::command]
+async fn start_uninstall(app: AppHandle, paths: Vec<String>, keep_saves: bool) -> Result<(), String> {
+    let (dir, lang) = blocking(current).await?;
+    let (d, l) = (dir.clone(), lang.clone());
+    let guard = blocking(move || uninstall_slot(&l, &d)).await??;
+    tauri::async_runtime::spawn_blocking(move || {
+        let env = uninstall::Env::real(dir);
+        let held = guard.folder_lock.clone();
+        let stamp = build::local_now().replace(':', "-");
+        let line = |l: &str| {
+            let _ = app.emit("uninstall-line", JobLine { text: l, raw: false });
+        };
+        let result = run_caught(&lang, || {
+            uninstall::run(&lang, &env, &paths, keep_saves, &stamp, &mut || drop(lock(&held).take()), &line)
+        });
+        drop(guard);
+        let done = match result {
+            Err(msg) => UninstallDone { ok: false, msg, saves_dir: None, failures: Vec::new(), after_exit: Vec::new() },
+            Ok(mut out) => {
+                if !out.after_exit.is_empty() {
+                    let temp = env.temp.clone().unwrap_or_else(std::env::temp_dir);
+                    if let Err(e) = uninstall::start_cleanup(&temp, &out.after_exit) {
+                        let reason = trf(&lang, "err.uninst_script", &[("e", &e.to_string())]);
+                        for p in out.after_exit.drain(..) {
+                            out.failures.push(uninstall::Failure { path: p.display().to_string(), reason: reason.clone() });
+                        }
+                    }
+                }
+                *lock(&SAVES_DIR) = out.saves_dir.clone();
+                UninstallDone {
+                    ok: true,
+                    msg: String::new(),
+                    saves_dir: out.saves_dir.map(|p| p.display().to_string()),
+                    failures: out.failures,
+                    after_exit: out.after_exit.iter().map(|p| p.display().to_string()).collect(),
+                }
+            }
+        };
+        let _ = app.emit("uninstall-done", done);
+    });
+    Ok(())
+}
+
+/// Opens the folder the last uninstall put the saves in.
+#[tauri::command]
+async fn open_saves_folder() -> Result<(), String> {
+    blocking(|| {
+        let lang = lang();
+        let dir = lock(&SAVES_DIR).clone().ok_or_else(|| tr(&lang, "err.uninst_no_saves").to_string())?;
+        crash::open_url(&dir.to_string_lossy()).map_err(|e| trf(&lang, "err.open_folder", &[("e", &e)]))
+    })
+    .await?
+}
+
+/// Closes the launcher after an uninstall (its cleanup script then removes what it still used).
+#[tauri::command]
+fn quit_launcher(app: AppHandle) {
+    app.exit(0);
+}
+
 /// "larp Launcher 0.3.0": the window title with the version from Cargo.toml.
 fn window_title() -> String {
     format!("larp Launcher {}", env!("CARGO_PKG_VERSION"))
@@ -1893,7 +2012,12 @@ fn main() {
             load_controls,
             save_controls,
             crash_report,
-            open_chat
+            open_chat,
+            uninstall_inventory,
+            uninstall_size,
+            start_uninstall,
+            open_saves_folder,
+            quit_launcher
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| panic!("{}: {e}", tr(&lang(), "err.app_start")));

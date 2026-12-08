@@ -476,6 +476,15 @@
           <div class="sys-note" data-i18n="sys.shader_note"></div>
         </div>
       </section>
+
+      <section id="uninst" class="card uninst">
+        <div class="card-head"><h2 data-i18n="uninst.heading"></h2></div>
+        <p class="muted small uninst-text" data-i18n="uninst.text"></p>
+        <div class="uninst-go">
+          <button id="uninst-btn" class="btn danger-outline" type="button" aria-describedby="uninst-why" data-i18n="uninst.button"></button>
+          <span id="uninst-why" class="hint"></span>
+        </div>
+      </section>
     </div>
   </main>
 
@@ -549,6 +558,56 @@
     </div>
   </div>
 
+  <div id="uninst-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="uninst-title" aria-describedby="uninst-warn">
+    <div class="modal-card uninst-card">
+      <div class="modal-head">
+        <svg class="ico uninst-ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 2h5l.6 1.5H17v1.8H3V3.5h3.9zM4.5 6.5h11l-.8 10.2A1.5 1.5 0 0 1 13.2 18H6.8a1.5 1.5 0 0 1-1.5-1.3zM8 8.5v7.2h1.4V8.5zm2.6 0v7.2H12V8.5z" fill="currentColor"/></svg>
+        <h2 id="uninst-title" data-i18n="uninst.title"></h2>
+        <span class="spacer"></span>
+        <button id="uninst-x" class="icon-btn" type="button" data-i18n-title="uninst.cancel" data-i18n-aria-label="uninst.cancel">✕</button>
+      </div>
+      <div id="uninst-warn" class="uninst-warn" data-i18n="uninst.warning"></div>
+      <div id="uninst-form" class="uninst-form">
+        <div id="uninst-loading" class="muted small" data-i18n="uninst.loading"></div>
+        <ul id="uninst-list" class="rec-list uninst-list"></ul>
+        <div id="uninst-none" class="rec-empty hidden">
+          <span class="ok-ring" aria-hidden="true">✓</span>
+          <span data-i18n="uninst.none"></span>
+        </div>
+        <div id="uninst-opts" class="uninst-opts">
+          <div id="uninst-keep-row" class="uninst-opt hidden">
+            <label class="check"><input id="uninst-keep" type="checkbox" checked aria-describedby="uninst-keep-hint"><span class="box" aria-hidden="true"></span><span data-i18n="uninst.keep"></span></label>
+            <div id="uninst-keep-hint" class="muted small uninst-sub"></div>
+          </div>
+          <div id="uninst-self-row" class="uninst-opt hidden">
+            <label class="check"><input id="uninst-self" type="checkbox" checked aria-describedby="uninst-self-hint"><span class="box" aria-hidden="true"></span><span data-i18n="uninst.self"></span></label>
+            <div id="uninst-self-hint" class="muted small uninst-sub uninst-path"></div>
+          </div>
+        </div>
+        <div id="uninst-total" class="uninst-total" aria-live="polite"></div>
+      </div>
+      <div id="uninst-progress" class="uninst-progress hidden">
+        <div id="uninst-status" class="uninst-status" aria-live="polite"></div>
+        <div id="uninst-log" class="uninst-log" tabindex="0" data-i18n-aria-label="uninst.log"></div>
+        <div id="uninst-saves" class="uninst-saves hidden">
+          <span class="muted small" data-i18n="uninst.done_saves"></span>
+          <div class="uninst-saves-row">
+            <code id="uninst-saves-path" class="uninst-path"></code>
+            <button id="uninst-open" class="btn small-btn" type="button" data-i18n="uninst.open"></button>
+          </div>
+        </div>
+        <div id="uninst-fail" class="uninst-fail hidden">
+          <div data-i18n="uninst.partial"></div>
+          <ul id="uninst-fail-list" class="uninst-fail-list"></ul>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="uninst-cancel" class="btn ghost" type="button" data-i18n="uninst.cancel"></button>
+        <button id="uninst-ok" class="btn danger-solid" type="button" data-i18n="uninst.ok"></button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
   <script src="i18n.js"></script>
   <script src="flags.js"></script>
@@ -559,6 +618,7 @@
   <script src="controls.js"></script>
   <script src="source.js"></script>
   <script src="mods.js"></script>
+  <script src="uninstall.js"></script>
   <script src="nav.js"></script>
   <script src="larp-settings-i18n.js"></script>
   <script src="app.js"></script>

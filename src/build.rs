@@ -721,7 +721,7 @@ fn join_rel(base: &Path, rel: &str) -> PathBuf {
 }
 
 /// The local time as `yyyy-MM-dd HH:mm`, as the old script wrote it.
-fn local_now() -> String {
+pub(crate) fn local_now() -> String {
     #[cfg(windows)]
     {
         let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };

@@ -125,12 +125,12 @@ pub fn is_fresh_dir(p: &Path) -> bool {
 }
 
 /// `p` lowercased, component by component, for prefix tests.
-fn lower_path(p: &Path) -> PathBuf {
+pub(crate) fn lower_path(p: &Path) -> PathBuf {
     p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect()
 }
 
 /// System folders a first install must never go into: Program Files (both), Windows.
-fn system_dirs() -> Vec<PathBuf> {
+pub(crate) fn system_dirs() -> Vec<PathBuf> {
     ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "SystemRoot", "windir"]
         .iter()
         .filter_map(|v| std::env::var_os(v).filter(|s| !s.is_empty()).map(PathBuf::from))
@@ -139,7 +139,7 @@ fn system_dirs() -> Vec<PathBuf> {
 
 /// Whether `p` is or lies inside a game folder: it or a folder above it holds
 /// `game_scarlett_master.exe`, directly or in its `game` or `Content` subfolder.
-fn in_game_dir(p: &Path) -> bool {
+pub(crate) fn in_game_dir(p: &Path) -> bool {
     p.ancestors().any(|a| {
         !a.as_os_str().is_empty()
             && [a.to_path_buf(), a.join("game"), a.join("Content")]
