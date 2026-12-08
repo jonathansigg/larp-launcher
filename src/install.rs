@@ -199,6 +199,12 @@ fn safe_rel(rel: &str) -> bool {
     })
 }
 
+/// Whether `rel` lies under one of the user-data folders (`DATA_DIRS`).
+fn is_data_path(rel: &str) -> bool {
+    let parts = parts_of(rel);
+    parts.len() > 1 && DATA_DIRS.contains(&parts[0].to_lowercase().as_str())
+}
+
 fn is_build_file(rel: &str) -> bool {
     BUILD_FILES.iter().any(|b| b.eq_ignore_ascii_case(rel))
 }
@@ -711,20 +717,13 @@ fn file_len(p: &Path) -> u64 {
     fs::symlink_metadata(p).map(|m| m.len()).unwrap_or(0)
 }
 
-/// Copies `src` to `dst` (creating folders) and clears the copy's read-only flag, so the
-/// backup folder can always be removed.
+/// Copies `src` to `dst` (creating folders), clears the copy's read-only flag, so the backup
+/// folder can always be removed, and flushes it to disk before it counts as backed up.
 fn copy_plain(src: &Path, dst: &Path) -> io::Result<()> {
     if let Some(dir) = dst.parent() {
         fs::create_dir_all(dir)?;
     }
-    fs::copy(src, dst)?;
-    let mut perm = fs::metadata(dst)?.permissions();
-    if perm.readonly() {
-        #[allow(clippy::permissions_set_readonly_false)]
-        perm.set_readonly(false);
-        fs::set_permissions(dst, perm)?;
-    }
-    Ok(())
+    crate::durable::copy_synced(src, dst)
 }
 
 /// Backs up before a change, see `stage_backup`, and drops the older backup once the new one
@@ -868,9 +867,10 @@ fn backup_into(lang: &str, install: &Path, dir: &Path, rels: &[&str], added: &[&
         }
     }
     let json = serde_json::to_string_pretty(&m).map_err(|e| write_err(lang, dir, &e))?;
-    let tmp = dir.join("manifest.json.tmp");
-    fs::write(&tmp, json).map_err(|e| write_err(lang, &tmp, &e))?;
-    fs::rename(&tmp, dir.join("manifest.json")).map_err(|e| write_err(lang, &tmp, &e))?;
+    // flushed before the rename: an empty manifest after a power loss would make the backup
+    // look spent
+    let manifest = dir.join("manifest.json");
+    crate::durable::write_atomic(&manifest, json.as_bytes()).map_err(|e| write_err(lang, &manifest, &e))?;
     Ok(m)
 }
 
@@ -920,7 +920,11 @@ fn put_back(src: &Path, dst: &Path) -> io::Result<()> {
             return Ok(());
         }
     }
-    copy_plain(src, dst)
+    // a live file: written as `<file>.new`, flushed, then renamed over the old one
+    if let Some(dir) = dst.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    crate::durable::replace_with_copy(src, dst)
 }
 
 fn remove_if_there(p: &Path) -> io::Result<()> {
@@ -1083,8 +1087,9 @@ struct Planned {
 /// 1. refuses while larp runs or a failed restore waits; reads the zip, finds its root folder
 ///    and checks every entry;
 /// 2. plans the files to write, leaving out protected paths (`from_full`: the FULL zip, which
-///    may add missing files under `data\` etc.) and paths below a linked folder, and checks the
-///    free space;
+///    may add missing files under `data\` etc.) and checks the free space. A file below a
+///    linked folder (junction or symlink) refuses the install, except under the user-data
+///    folders, where it is skipped with a note;
 /// 3. extracts the planned files into `install\.larp-launcher-staging\`;
 /// 4. checks again that larp is not running, then backs up into `bin\previous\` (the older
 ///    backup is kept until the install has succeeded);
@@ -1122,6 +1127,7 @@ pub fn install_zip(
     let own = own_exe_name();
     let mut plan: Vec<Planned> = Vec::new();
     let mut seen = HashSet::new();
+    let mut skipped_links: Vec<String> = Vec::new();
     for (index, name, size) in files {
         let Some(rel) = strip_root(&name, &root) else { continue };
         let rel = rel.to_string();
@@ -1137,7 +1143,16 @@ pub fn install_zip(
             continue;
         }
         if let Some(dir) = linked_parent(install, &rel) {
-            return Err(linked_err(lang, &dir));
+            // a user-data folder moved elsewhere by a link (`mklink /J cache D:\...`): its new
+            // files are skipped, the rest is installed; any other linked folder refuses all
+            if !is_data_path(&rel) {
+                return Err(linked_err(lang, &dir));
+            }
+            if !skipped_links.contains(&dir) {
+                on_line(&trf(lang, "msg.install_skip_linked", &[("folder", &dir.replace('/', "\\"))]));
+                skipped_links.push(dir);
+            }
+            continue;
         }
         plan.push(Planned { index, rel, size, exists });
     }
@@ -1169,6 +1184,8 @@ pub fn install_zip(
         if n != p.size {
             return Err(invalid(&format!("{}: size", p.rel)));
         }
+        // on disk before it is moved into place
+        out.sync_all().map_err(|e| write_err(lang, &out_path, &e))?;
     }
 
     // back up

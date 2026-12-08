@@ -195,21 +195,49 @@ pub fn load_state() -> LauncherState {
         .unwrap_or_default()
 }
 
+/// Saves launcher.json atomically (`save_state_to`). The caller holds main's `STATE_LOCK` around
+/// its load-modify-save.
 pub fn save_state(state: &LauncherState) -> std::io::Result<()> {
     let path = state_path().ok_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::NotFound, i18n::tr(state.lang(), "err.state_path"))
     })?;
+    save_state_to(&path, state)
+}
+
+/// Writes `launcher.json.tmp`, flushes it and renames it over `path`: a full disk or a crash
+/// leaves the old file whole, never an empty or half one.
+fn save_state_to(path: &Path, state: &LauncherState) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let json = serde_json::to_string_pretty(state)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-    std::fs::write(path, json)
+    crate::durable::write_atomic(path, json.as_bytes())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn state_is_saved_atomically() {
+        let d = std::env::temp_dir().join(format!("larp-launcher-atomic-state-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let path = d.join("larp-launcher").join("launcher.json");
+        let mut st = LauncherState { lang: Some("de".into()), ..Default::default() };
+        save_state_to(&path, &st).unwrap();
+        st.lang = Some("fr".into());
+        save_state_to(&path, &st).unwrap();
+        let back = LauncherState::parse(&std::fs::read_to_string(&path).unwrap());
+        assert_eq!(back.lang.as_deref(), Some("fr"));
+        assert!(!d.join("larp-launcher").join("launcher.json.tmp").exists());
+        // a write that cannot finish keeps the old file whole
+        let blocked = d.join("blocked.json");
+        std::fs::create_dir_all(blocked.join("x")).unwrap();
+        assert!(save_state_to(&blocked, &st).is_err());
+        assert_eq!(LauncherState::parse(&std::fs::read_to_string(&path).unwrap()).lang.as_deref(), Some("fr"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn package_check_lists_each_part() {

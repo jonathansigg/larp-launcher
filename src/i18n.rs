@@ -108,6 +108,27 @@ static TEXTS: &[Row] = &[
         "Mise à jour en cours – veuillez patienter",
         "Atualização em andamento – aguarde",
     ]),
+    ("err.other_launcher", [
+        "Ein anderes Launcher-Fenster arbeitet gerade in diesem larp-Ordner – warte, bis es fertig ist, oder schließe es",
+        "Another launcher window is working in this larp folder – wait until it is done, or close it",
+        "Otra ventana del launcher está trabajando en esta carpeta de larp – espera a que termine o ciérrala",
+        "Une autre fenêtre du launcher travaille dans ce dossier larp – attendez qu’elle ait fini ou fermez-la",
+        "Outra janela do launcher está trabalhando nesta pasta do larp – aguarde até ela terminar ou feche-a",
+    ]),
+    ("msg.install_skip_linked", [
+        "Übersprungen: {folder} ist eine Verknüpfung (Junction oder Symlink), Dateien darin werden nicht installiert",
+        "Skipped: {folder} is a link (junction or symlink), files in it are not installed",
+        "Omitido: {folder} es un enlace (junction o symlink), los archivos que contiene no se instalan",
+        "Ignoré : {folder} est un lien (jonction ou lien symbolique), les fichiers qu’il contient ne sont pas installés",
+        "Ignorado: {folder} é um link (junção ou symlink), os arquivos dentro dele não são instalados",
+    ]),
+    ("msg.install_no_checksum", [
+        "GitHub nennt für {name} keine Prüfsumme – geprüft wird nur die Größe",
+        "GitHub gives no checksum for {name} – only its size is checked",
+        "GitHub no indica suma de comprobación para {name} – solo se comprueba el tamaño",
+        "GitHub ne fournit pas de somme de contrôle pour {name} – seule la taille est vérifiée",
+        "O GitHub não informa checksum para {name} – só o tamanho é verificado",
+    ]),
     ("err.running", [
         "Spiel läuft – erst beenden",
         "Game is running – close it first",

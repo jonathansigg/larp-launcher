@@ -238,6 +238,18 @@ fn git_path(git: &dyn Git, dir: &Path, name: &str) -> Result<PathBuf, String> {
     Ok(dir.join(p.trim()))
 }
 
+/// `prepare_cancellable` that is never cancelled.
+#[cfg(test)]
+pub fn prepare(
+    lang: &str,
+    git: &dyn Git,
+    plan: &BuildPlan,
+    recorded: Option<&str>,
+    on_line: &dyn Fn(&str),
+) -> Result<LocalBuild, String> {
+    prepare_cancellable(lang, git, plan, recorded, on_line, &AtomicBool::new(false))
+}
+
 /// Gets the build folder to the commit to build, without touching any branch:
 /// 1. checks every repo URL and branch name before git sees them;
 /// 2. clones the managed folder when it is missing, or moves a broken one aside and clones it
@@ -252,12 +264,16 @@ fn git_path(git: &dyn Git, dir: &Path, name: &str) -> Result<PathBuf, String> {
 ///
 /// `recorded`: the commit in the install's BUILD-LOCAL.txt (`recorded_commit`), the launcher's
 /// last installed build. The LocalBuild names the commit, the base tip and the extras merged.
-pub fn prepare(
+///
+/// `cancel`: the clone and the fetches stop when it is set (`Git::run_net`), and prepare checks
+/// it between its steps; then Err is `err.build_cancelled`.
+pub fn prepare_cancellable(
     lang: &str,
     git: &dyn Git,
     plan: &BuildPlan,
     recorded: Option<&str>,
     on_line: &dyn Fn(&str),
+    cancel: &AtomicBool,
 ) -> Result<LocalBuild, String> {
     let repo = checked_repo(lang, &plan.repo)?;
     checked_branch(lang, &plan.branch)?;
@@ -270,9 +286,16 @@ pub fn prepare(
     let dir = plan.dir.as_path();
     let shown = dir.display().to_string();
     let run = |step: &str, args: &[&str]| git.run(dir, args).map_err(|e| git_err(lang, step, &e));
+    let cancelled = || cancel.load(Ordering::SeqCst);
+    let cancelled_err = || tr(lang, "err.build_cancelled").to_string();
+    // a network step that failed because of a cancel reports the cancel
+    let net_err = |step: &str, e: &str| if cancelled() { cancelled_err() } else { git_err(lang, step, e) };
 
     if plan.managed {
-        prepare_managed(lang, git, &repo, dir, on_line)?;
+        prepare_managed(lang, git, &repo, dir, on_line, cancel)?;
+    }
+    if cancelled() {
+        return Err(cancelled_err());
     }
     let not_repo = || trf(lang, "err.build_not_repo", &[("dir", &shown)]);
     if !dir.is_dir() || git.run(dir, &["rev-parse", "--is-inside-work-tree"]).ok().as_deref() != Some("true") {
@@ -337,7 +360,7 @@ pub fn prepare(
 
     // from here on files and HEAD change
     on_line(&trf(lang, "msg.build_fetch", &[("branch", &plan.branch)]));
-    let base = fetch_tip(git, dir, &repo, &plan.branch).map_err(|e| git_err(lang, "fetch", &e))?;
+    let base = fetch_tip(git, dir, &repo, &plan.branch, cancel).map_err(|e| net_err("fetch", &e))?;
     git.run_logged(dir, &["checkout", "--detach", &base, "--"], &|l| on_line(&crate::procs::raw_line(l)))
         .map_err(|e| git_err(lang, "checkout", &e))?;
     // noted at once, so a prepare that stops later (a failed merge abort) leaves a HEAD the next
@@ -347,8 +370,12 @@ pub fn prepare(
     let mut merged = Vec::new();
     let mut skipped = Vec::new();
     for (xrepo, xbranch) in extras {
-        let tip = match fetch_tip(git, dir, &xrepo, &xbranch) {
+        if cancelled() {
+            return Err(cancelled_err());
+        }
+        let tip = match fetch_tip(git, dir, &xrepo, &xbranch, cancel) {
             Ok(t) => t,
+            Err(_) if cancelled() => return Err(cancelled_err()),
             Err(e) => {
                 on_line(&trf(lang, "msg.build_extra_fetch_failed", &[("branch", &xbranch), ("e", &e)]));
                 skipped.push(xbranch);
@@ -364,6 +391,7 @@ pub fn prepare(
         let r = git.run(dir, &[
             "-c", "user.name=larp-launcher",
             "-c", "user.email=larp-launcher@localhost",
+            "-c", "commit.gpgsign=false",
             "merge", "--no-edit", "--quiet", "--ff", "-m", &msg, "--", &tip,
         ]);
         match r {
@@ -433,13 +461,13 @@ fn ensure_clean(lang: &str, git: &dyn Git, dir: &Path) -> Result<(), String> {
 /// Fetches `refs/heads/<branch>` of `repo` into FETCH_HEAD only and returns its commit. The old
 /// FETCH_HEAD is deleted first, so a fetch that writes none (`fetch.writeFetchHEAD=false`)
 /// fails instead of giving an older tip.
-pub(crate) fn fetch_tip(git: &dyn Git, dir: &Path, repo: &str, branch: &str) -> Result<String, String> {
+pub(crate) fn fetch_tip(git: &dyn Git, dir: &Path, repo: &str, branch: &str, cancel: &AtomicBool) -> Result<String, String> {
     let fetch_head = git_path(git, dir, "FETCH_HEAD")?;
     match fs::remove_file(&fetch_head) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{}: {e}", fetch_head.display())),
         _ => {}
     }
-    git.run(dir, &["fetch", "--quiet", "--no-tags", "--", repo, &format!("refs/heads/{branch}")])?;
+    git.run_net(dir, &["fetch", "--quiet", "--no-tags", "--", repo, &format!("refs/heads/{branch}")], cancel)?;
     let tip = git.run(dir, &["rev-parse", "--verify", "FETCH_HEAD^{commit}"])?;
     if is_sha(&tip) {
         Ok(tip)
@@ -451,7 +479,14 @@ pub(crate) fn fetch_tip(git: &dyn Git, dir: &Path, repo: &str, branch: &str) -> 
 /// The managed folder, ready: cloned when missing or empty; when it exists but has no valid HEAD
 /// (or is no work tree of its own), it is moved aside to `<dir>.broken-<unix seconds>` and
 /// cloned again. Only for the launcher's own folder, never for one the user picked.
-fn prepare_managed(lang: &str, git: &dyn Git, repo: &str, dir: &Path, on_line: &dyn Fn(&str)) -> Result<(), String> {
+fn prepare_managed(
+    lang: &str,
+    git: &dyn Git,
+    repo: &str,
+    dir: &Path,
+    on_line: &dyn Fn(&str),
+    cancel: &AtomicBool,
+) -> Result<(), String> {
     if dir.exists() && !is_empty_dir(dir) {
         // broken_managed reads git's error text: asked in the C locale
         match git.run_c(dir, &["rev-parse", "--verify", "HEAD"]) {
@@ -481,7 +516,7 @@ fn prepare_managed(lang: &str, git: &dyn Git, repo: &str, dir: &Path, on_line: &
     } else if dir.exists() {
         fs::remove_dir(dir).map_err(|e| write_err(lang, dir, &e))?;
     }
-    clone_managed(lang, git, repo, dir, on_line)
+    clone_managed(lang, git, repo, dir, on_line, cancel)
 }
 
 /// Whether a managed folder whose `rev-parse HEAD` failed with `err` is broken and may be moved
@@ -500,7 +535,14 @@ fn write_err(lang: &str, p: &Path, e: &dyn std::fmt::Display) -> String {
 /// Clones `repo` into `<dir>.partial`, checks out its default branch there on a detached HEAD
 /// and only then renames it to `dir`, so an interrupted clone never leaves a half folder at
 /// `dir`. A leftover `.partial` from an earlier attempt is deleted first.
-fn clone_managed(lang: &str, git: &dyn Git, repo: &str, dir: &Path, on_line: &dyn Fn(&str)) -> Result<(), String> {
+fn clone_managed(
+    lang: &str,
+    git: &dyn Git,
+    repo: &str,
+    dir: &Path,
+    on_line: &dyn Fn(&str),
+    cancel: &AtomicBool,
+) -> Result<(), String> {
     let parent = dir.parent().ok_or_else(|| trf(lang, "err.build_not_repo", &[("dir", &dir.display().to_string())]))?;
     fs::create_dir_all(parent).map_err(|e| write_err(lang, parent, &e))?;
     let partial = sibling(dir, ".partial");
@@ -510,8 +552,8 @@ fn clone_managed(lang: &str, git: &dyn Git, repo: &str, dir: &Path, on_line: &dy
     on_line(&trf(lang, "msg.build_clone", &[("repo", repo)]));
     let target = partial.to_string_lossy().into_owned();
     let r = git
-        .run(parent, &["clone", "--quiet", "--no-checkout", "--", repo, &target])
-        .map_err(|e| git_err(lang, "clone", &e))
+        .run_net(parent, &["clone", "--quiet", "--no-checkout", "--", repo, &target], cancel)
+        .map_err(|e| if cancel.load(Ordering::SeqCst) { tr(lang, "err.build_cancelled").to_string() } else { git_err(lang, "clone", &e) })
         .and_then(|_| {
             git.run(&partial, &["checkout", "--quiet", "--detach"]).map(|_| ()).map_err(|e| git_err(lang, "checkout", &e))
         })
@@ -526,7 +568,7 @@ fn clone_managed(lang: &str, git: &dyn Git, repo: &str, dir: &Path, on_line: &dy
 
 /// How a streamed child process ended, when not with success.
 #[derive(Debug, PartialEq, Eq)]
-enum RunEnd {
+pub(crate) enum RunEnd {
     Spawn(String),
     Code(Option<i32>),
     Cancelled,
@@ -537,7 +579,9 @@ enum RunEnd {
 pub fn cargo_build(lang: &str, dir: &Path, on_line: &dyn Fn(&str), cancel: &AtomicBool) -> Result<(), String> {
     on_line(tr(lang, "msg.build_cargo"));
     let mut cmd = crate::procs::command("cargo");
-    cmd.args(["build", "--release", "-p", "larp"]).current_dir(dir);
+    // `--target-dir target`: the copy step reads `<dir>\target`, whatever CARGO_TARGET_DIR or a
+    // `.cargo\config.toml` says
+    cmd.args(["build", "--release", "-p", "larp", "--target-dir", "target"]).current_dir(dir);
     // cargo's own lines, marked as raw tool output
     run_streamed(cmd, &|l| on_line(&crate::procs::raw_line(l)), cancel).map_err(|end| match end {
         RunEnd::Spawn(e) => trf(lang, "err.cargo_start", &[("e", &e)]),
@@ -561,7 +605,7 @@ fn kill_tree(child: &mut std::process::Child) {
 /// Runs `cmd`, passing its stdout and stderr lines to `on_line` on this thread, until it exits
 /// or `cancel` is set. The readers are detached threads, so a grandchild that keeps a pipe
 /// open cannot hold this up for more than a moment after the exit.
-fn run_streamed(mut cmd: Command, on_line: &dyn Fn(&str), cancel: &AtomicBool) -> Result<(), RunEnd> {
+pub(crate) fn run_streamed(mut cmd: Command, on_line: &dyn Fn(&str), cancel: &AtomicBool) -> Result<(), RunEnd> {
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -735,7 +779,8 @@ pub fn copy_outputs(lang: &str, install: &Path, dir: &Path, build: &LocalBuild, 
             if let Some(parent) = dst.parent() {
                 fs::create_dir_all(parent).map_err(w)?;
             }
-            fs::copy(src, dst).map(|_| ()).map_err(w)
+            // `<file>.new`, flushed, then renamed over the live file
+            crate::durable::replace_with_copy(src, dst).map_err(w)
         };
         put(&exe, &install.join("bin").join("larp.exe"))?;
         for f in &new_files {
@@ -759,7 +804,7 @@ pub fn copy_outputs(lang: &str, install: &Path, dir: &Path, build: &LocalBuild, 
             return Err("injected copy failure".to_string());
         }
         let bl = install.join("BUILD-LOCAL.txt");
-        fs::write(&bl, format_build_local(build, &local_now()))
+        crate::durable::write_atomic(&bl, format_build_local(build, &local_now()).as_bytes())
             .map_err(|e| trf(lang, "err.write_file", &[("file", &bl.display().to_string()), ("e", &e.to_string())]))
     })();
     if let Err(e) = copied {
@@ -769,10 +814,8 @@ pub fn copy_outputs(lang: &str, install: &Path, dir: &Path, build: &LocalBuild, 
             Err(re) => trf(lang, "err.install_restore_failed", &[("e", &e), ("restore", &re)]),
         });
     }
-    let warning = install::commit_backup(install).err().map(|e| trf(lang, "err.install_commit", &[("e", &e)]));
-    let commit = format!("{} {}", build.short, build.subject);
-    on_line(&trf(lang, "msg.build_done", &[("commit", commit.trim())]));
-    Ok(warning)
+    // the job's done message names the commit
+    Ok(install::commit_backup(install).err().map(|e| trf(lang, "err.install_commit", &[("e", &e)])))
 }
 
 #[cfg(test)]

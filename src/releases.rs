@@ -175,7 +175,7 @@ pub fn visible(releases: &[Release], line: Line, show_test: bool) -> Vec<&Releas
         .collect();
     // by version, not date: a back-ported hotfix may be published later than a newer version.
     // Stable sort: equal versions keep the API's order.
-    v.sort_by(|a, b| version_key(&b.tag).cmp(&version_key(&a.tag)));
+    v.sort_by_key(|r| std::cmp::Reverse(version_key(&r.tag)));
     v
 }
 
@@ -417,9 +417,16 @@ fn fetch_aged(
         // the network failed: an old list is better than none
         Err(e) => match cached {
             Some(c) => Ok((c.json, c.fallback)),
+            // the rate-limit text is a whole sentence of its own
+            None if is_rate_limit(lang, &e) => Err(e),
             None => Err(trf(lang, "err.releases_fetch", &[("e", &e)])),
         },
     }
+}
+
+/// Whether `e` is `http_get`'s rate-limit text.
+fn is_rate_limit(lang: &str, e: &str) -> bool {
+    ["403", "429"].iter().any(|code| e == trf(lang, "err.rate_limit", &[("code", code)]))
 }
 
 fn http_get(lang: &str, owner: &str, repo: &str) -> Result<String, String> {
@@ -666,6 +673,14 @@ mod tests {
         fetch_aged("en", "o", "r", Some(&dir), 1030, REFRESH_SECS, &ok).unwrap();
         assert_eq!(calls.get(), 2);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rate_limit_text_is_not_wrapped_twice() {
+        let limited = |_: &str, _: &str| Err(trf("de", "err.rate_limit", &[("code", "403")]));
+        assert_eq!(fetch_with("de", "o", "r", None, 1000, &limited).unwrap_err(), trf("de", "err.rate_limit", &[("code", "403")]));
+        let down = |_: &str, _: &str| Err("timeout".to_string());
+        assert_eq!(fetch_with("de", "o", "r", None, 1000, &down).unwrap_err(), trf("de", "err.releases_fetch", &[("e", "timeout")]));
     }
 
     #[test]

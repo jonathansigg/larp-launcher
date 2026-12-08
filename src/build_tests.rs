@@ -598,7 +598,7 @@ fn managed_dir_refused_by_git_is_not_moved() {
         Refusing { err: "fatal: detected dubious ownership in repository at 'C:/x'", git_ok: true },
         Refusing { err: "program not found", git_ok: false },
     ] {
-        let e = prepare_managed("en", &git, "https://github.com/a/b", &dir, &|_| {}).unwrap_err();
+        let e = prepare_managed("en", &git, "https://github.com/a/b", &dir, &|_| {}, &AtomicBool::new(false)).unwrap_err();
         assert!(e.contains(git.err), "{e}");
         assert!(dir.join(".git").join("HEAD").is_file(), "left in place");
         assert_eq!(fs::read_dir(&root).unwrap().count(), 1, "nothing moved aside or cloned");
@@ -708,7 +708,9 @@ fn copy_outputs_mirrors_and_backs_up() {
     assert!(text.starts_with("\u{feff}Gebaut aus git: abc1234 Merge branch"));
     let am = text.lines().last().unwrap().strip_prefix("Am: ").unwrap();
     assert_eq!(am.len(), "2026-12-07 10:00".len(), "{am}");
-    assert!(lines.borrow().iter().any(|l| l.contains("abc1234")));
+    // the done line with the commit is the job's message (main.rs), not logged twice
+    assert!(!lines.borrow().iter().any(|l| l.contains("abc1234")), "{:?}", lines.borrow());
+    assert!(!install.join("bin/larp.exe.new").exists() && !install.join("BUILD-LOCAL.txt.tmp").exists());
     assert!(install::has_previous(&install) && !install::restore_pending(&install), "committed, not pending");
 
     // the backup lists the replaced, removed and added files
@@ -939,4 +941,56 @@ fn git_children_get_the_locale() {
     // the UI-language git still works (and answers plumbing the same)
     let ui = crate::source::UiGit("de");
     assert_eq!(ui.run(Path::new("."), &["rev-parse", "--is-inside-work-tree"]).unwrap(), "true");
+}
+
+// ---------------------------------------------------------------- cancel (final review I5)
+
+#[test]
+fn cancel_stops_clone_and_fetch() {
+    local_repos();
+    let (root, remote) = remote("cancel");
+    let cancel = AtomicBool::new(true);
+    let cancelled = tr("en", "err.build_cancelled").to_string();
+    // the managed clone: nothing is left behind
+    let dir = root.join("build").join("abc");
+    let mut p = plan_for(&dir, &remote, &[]);
+    p.managed = true;
+    assert_eq!(prepare_cancellable("en", &SystemGit, &p, None, &|_| {}, &cancel).unwrap_err(), cancelled);
+    assert!(!dir.exists() && !sibling(&dir, ".partial").exists());
+    // a picked folder: the fetch stops before HEAD moves
+    let w = work(&root, &remote);
+    let before = head(&w);
+    let e = prepare_cancellable("en", &SystemGit, &plan_for(&w, &remote, &["fix"]), None, &|_| {}, &cancel).unwrap_err();
+    assert_eq!(e, cancelled);
+    assert_eq!(head(&w), before);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_stalled_network_command_is_killed_by_cancel() {
+    // a "remote" that never answers: git's ext transport runs a command that only sleeps
+    let cancel = std::sync::Arc::new(AtomicBool::new(false));
+    let c = cancel.clone();
+    let stopper = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1500));
+        c.store(true, Ordering::SeqCst);
+    });
+    let started = Instant::now();
+    let r = SystemGit.run_net(
+        &std::env::temp_dir(),
+        &["-c", "protocol.ext.allow=always", "ls-remote", "--", "ext::powershell -NoProfile -Command Start-Sleep% 60"],
+        &cancel,
+    );
+    stopper.join().unwrap();
+    assert_eq!(r, Err(crate::source::NET_CANCELLED.to_string()));
+    assert!(started.elapsed() < Duration::from_secs(20), "{:?}", started.elapsed());
+}
+
+#[test]
+fn network_git_has_a_low_speed_limit() {
+    let cmd = crate::source::git_command_for_test(Path::new("."), &["fetch"], "C");
+    let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+    assert!(args.windows(2).any(|w| w == ["-c", "http.lowSpeedLimit=1000"]), "{args:?}");
+    assert!(args.windows(2).any(|w| w == ["-c", "http.lowSpeedTime=60"]), "{args:?}");
 }

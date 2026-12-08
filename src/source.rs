@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::process::Stdio;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The repo larp comes from unless the user picks another.
 pub const DEFAULT_REPO: &str = "https://github.com/larpcity/larp";
@@ -297,6 +298,16 @@ pub trait Git {
         self.run(dir, args)
     }
 
+    /// A network command (`clone`, `fetch`) of a build: it ends early, as an Err, when `cancel`
+    /// is set. The real git also kills a transfer that stalls (see `git_command`). The default,
+    /// for test doubles, checks `cancel` once and runs `run`.
+    fn run_net(&self, dir: &Path, args: &[&str], cancel: &AtomicBool) -> Result<String, String> {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(NET_CANCELLED.to_string());
+        }
+        self.run(dir, args)
+    }
+
     /// Like `run`, but git's messages are in the C locale (English): for a call whose error
     /// text is read (`build::broken_managed`). Every other parse uses a plumbing or porcelain
     /// format, which no locale changes.
@@ -320,11 +331,15 @@ pub fn git_locale(lang: &str) -> &'static str {
 /// The locale-neutral locale: git's messages in English.
 const C_LOCALE: &str = "C";
 
+/// The error text of a network command that `cancel` stopped (`Git::run_net`).
+pub const NET_CANCELLED: &str = "cancelled";
+
 /// The git child process for `args` in `dir`, with `LANG`, `LC_ALL` and `LANGUAGE` set to
-/// `locale`.
+/// `locale`. A transfer slower than 1000 bytes/s for 60 s is aborted by git itself, so a
+/// stalled network cannot hold a clone, fetch or ls-remote forever.
 fn git_command(dir: &Path, args: &[&str], locale: &str) -> std::process::Command {
     let mut cmd = crate::procs::command("git");
-    cmd.args(["-c", "core.quotepath=off"])
+    cmd.args(["-c", "core.quotepath=off", "-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60"])
         .args(args)
         .current_dir(dir)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -358,9 +373,31 @@ impl Git for UiGit<'_> {
     fn run_c(&self, dir: &Path, args: &[&str]) -> Result<String, String> {
         SystemGit.run(dir, args)
     }
+
+    fn run_net(&self, dir: &Path, args: &[&str], cancel: &AtomicBool) -> Result<String, String> {
+        SystemGit::net(dir, args, git_locale(self.0), cancel)
+    }
 }
 
 impl SystemGit {
+    /// `args` as a streamed child process that `cancel` kills (with its children); git's output
+    /// lines are kept for the error text (and are the Ok text).
+    fn net(dir: &Path, args: &[&str], locale: &str, cancel: &AtomicBool) -> Result<String, String> {
+        let lines = std::cell::RefCell::new(Vec::<String>::new());
+        let r = crate::build::run_streamed(git_command(dir, args, locale), &|l| lines.borrow_mut().push(l.to_string()), cancel);
+        let text = lines.into_inner().join("
+").trim().to_string();
+        match r {
+            Ok(()) => Ok(text),
+            Err(crate::build::RunEnd::Cancelled) => Err(NET_CANCELLED.to_string()),
+            Err(crate::build::RunEnd::Spawn(e)) => Err(e),
+            Err(crate::build::RunEnd::Code(c)) if text.is_empty() => {
+                Err(format!("git exited with {}", c.map_or("?".to_string(), |c| c.to_string())))
+            }
+            Err(crate::build::RunEnd::Code(_)) => Err(text),
+        }
+    }
+
     /// (stdout, stderr), both trimmed, or the error text.
     fn output(dir: &Path, args: &[&str], locale: &str) -> Result<(String, String), String> {
         let out = git_command(dir, args, locale).output().map_err(|e| e.to_string())?;
@@ -395,6 +432,10 @@ impl Git for SystemGit {
 
     fn run_logged(&self, dir: &Path, args: &[&str], on_line: &dyn Fn(&str)) -> Result<String, String> {
         SystemGit::logged(dir, args, C_LOCALE, on_line)
+    }
+
+    fn run_net(&self, dir: &Path, args: &[&str], cancel: &AtomicBool) -> Result<String, String> {
+        SystemGit::net(dir, args, C_LOCALE, cancel)
     }
 }
 
@@ -776,9 +817,7 @@ mod tests {
         let b = temp("key-b");
         let mut st = LauncherState::default();
         assert_eq!(source_for(&st, &a), None);
-        let mut sa = Source::default();
-        sa.mode = Mode::Branch;
-        sa.branch = "dev".into();
+        let sa = Source { mode: Mode::Branch, branch: "dev".into(), ..Default::default() };
         set_source(&mut st, &a, sa.clone());
         assert_eq!(source_for(&st, &a), Some(sa.clone()));
         assert_eq!(source_for(&st, &b), None);

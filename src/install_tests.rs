@@ -837,6 +837,69 @@ fn linked_parent_folder_refused() {
     let _ = fs::remove_dir_all(&d);
 }
 
+/// A junction at `link` to `target`; false when mklink is not available.
+#[cfg(windows)]
+fn junction(link: &Path, target: &Path) -> bool {
+    std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(link)
+        .arg(target)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+#[cfg(windows)]
+#[test]
+fn full_install_skips_linked_data_folders() {
+    let _h = Hooks::new();
+    let d = tmp("datajunction");
+    let inst = d.join("larp");
+    fake_install(&inst);
+    // the shader cache moved to another drive with `mklink /J cache D:\...`
+    let outside = d.join("outside-cache");
+    fs::create_dir_all(&outside).unwrap();
+    if !junction(&inst.join("cache"), &outside) {
+        eprintln!("mklink /J not available, skipped");
+        return;
+    }
+    let z = d.join("a.zip");
+    make_zip(
+        &z,
+        &[
+            ("Larp/bin/larp.exe", b"new"),
+            ("Larp/cache/shaders/x.bin", b"default cache"),
+            ("Larp/cache/y.bin", b"default cache 2"),
+            ("Larp/data/x.ini", b"default x"),
+        ],
+    );
+    let lines = std::cell::RefCell::new(Vec::<String>::new());
+    let m = install_zip("en", &inst, &z, true, &|l| lines.borrow_mut().push(l.to_string())).unwrap();
+    // installed, except the linked folder's files
+    assert_eq!(fs::read(inst.join("bin/larp.exe")).unwrap(), b"new");
+    assert_eq!(fs::read(inst.join("data/x.ini")).unwrap(), b"default x");
+    assert!(fs::read_dir(&outside).unwrap().next().is_none(), "nothing written through the junction");
+    assert!(!m.added.iter().any(|a| a.starts_with("cache/")), "{m:?}");
+    // one translated note, naming the folder
+    let notes: Vec<_> = lines.borrow().iter().filter(|l| l.contains("is a link")).cloned().collect();
+    assert_eq!(notes, vec![crate::i18n::trf("en", "msg.install_skip_linked", &[("folder", "cache")])]);
+    assert!(notes[0].contains("cache"));
+    // a restore leaves the junction alone too
+    restore("en", &inst).unwrap();
+    assert_eq!(fs::read(inst.join("bin/larp.exe")).unwrap(), b"old larp");
+    assert!(fs::read_dir(&outside).unwrap().next().is_none());
+    // any other linked folder still refuses the whole install
+    let other = d.join("outside-tools");
+    fs::create_dir_all(&other).unwrap();
+    assert!(junction(&inst.join("tools"), &other));
+    make_zip(&z, &[("Larp/bin/larp.exe", b"new"), ("Larp/tools/t.txt", b"t")]);
+    assert_eq!(install_zip("en", &inst, &z, true, &no_ui).unwrap_err(), linked_err("en", "tools"));
+    let _ = fs::remove_dir(inst.join("tools"));
+    let _ = fs::remove_dir(inst.join("cache")); // removes the junctions only
+    let _ = fs::remove_dir_all(&d);
+}
+
 // ---------------------------------------------------------------- fix round 2
 
 /// The single `bin\previous.abandoned-*` folder.

@@ -3,10 +3,12 @@
 mod controls;
 mod build;
 mod crash;
+mod durable;
 mod hardware;
 mod i18n;
 mod install;
 mod ini;
+mod joblock;
 mod launch;
 mod options;
 mod paths;
@@ -28,7 +30,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter};
 
-/// True while a job (an install or a build) or a restore runs: one at a time.
+/// True while a job (an install or a build), a restore or a tidy runs in this process: one at
+/// a time. Across processes (two launcher windows) the larp folder's lock file (`joblock`)
+/// keeps them apart.
 static UPDATING: AtomicBool = AtomicBool::new(false);
 
 /// Keys the options.ini migration moved since the launcher started.
@@ -95,6 +99,7 @@ async fn get_state() -> Result<StateInfo, String> {
 /// Stores the UI language: one of `i18n::LANGS`.
 #[tauri::command]
 fn set_lang(lang: String) -> Result<(), String> {
+    let _l = lock(&STATE_LOCK);
     let mut st = paths::load_state();
     let Some(code) = i18n::supported(&lang) else {
         return Err(trf(st.lang(), "err.unknown_lang", &[("lang", &lang)]));
@@ -107,6 +112,7 @@ fn set_lang(lang: String) -> Result<(), String> {
 #[tauri::command]
 fn set_larp_dir(p: String) -> Result<(), String> {
     let p = p.trim().trim_matches('"').trim();
+    let _l = lock(&STATE_LOCK);
     let mut st = paths::load_state();
     let lang = st.lang().to_string();
     if p.is_empty() {
@@ -162,8 +168,8 @@ static MIGRATED_SOURCES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// One update check at a time (they share the build folder's private check ref).
 static CHECK_LOCK: Mutex<()> = Mutex::new(());
 
-/// Serializes the read-modify-write of launcher.json's sources.
-static SOURCES_LOCK: Mutex<()> = Mutex::new(());
+/// Serializes every read-modify-write of launcher.json (language, folder, sources).
+static STATE_LOCK: Mutex<()> = Mutex::new(());
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -176,7 +182,7 @@ fn vendor() -> hardware::Vendor {
 /// The source of the larp folder `dir`; on first use it is migrated (`source::migrate`) and
 /// saved. The flag: it was set up by the migration in this session.
 fn source_of(lang: &str, dir: &Path) -> (Source, bool) {
-    let _l = lock(&SOURCES_LOCK);
+    let _l = lock(&STATE_LOCK);
     let key = source::install_key(dir);
     let mut st = paths::load_state();
     if let Some(s) = paths::source_for(&st, dir) {
@@ -193,7 +199,7 @@ fn source_of(lang: &str, dir: &Path) -> (Source, bool) {
 
 /// Changes the stored source of `dir` with `f` and saves it.
 fn update_source(lang: &str, dir: &Path, f: impl FnOnce(&mut Source)) -> Result<Source, String> {
-    let _l = lock(&SOURCES_LOCK);
+    let _l = lock(&STATE_LOCK);
     let mut st = paths::load_state();
     let mut s = paths::source_for(&st, dir).unwrap_or_else(|| Source::default_for(vendor()));
     f(&mut s);
@@ -226,9 +232,9 @@ fn installed_release(dir: &Path, src: &Source) -> Option<String> {
 /// the backup aside: exactly when a restore is pending (`install::restore_pending`). A staging
 /// folder alone (killed during extraction, no live file touched) and a lone `previous.old`
 /// (healed by the next restore or install) are not. False while a job runs, since then these
-/// are its own working state.
+/// are its own working state, and false while another launcher window runs a job there.
 fn interrupted(dir: &Path) -> bool {
-    !UPDATING.load(Ordering::SeqCst) && install::restore_pending(dir)
+    !UPDATING.load(Ordering::SeqCst) && install::restore_pending(dir) && !joblock::held_elsewhere(dir)
 }
 
 /// The refusal text while a restore is pending, by cause: a failed restore, a backup that
@@ -243,13 +249,28 @@ fn interrupted_text(lang: &str, dir: &Path) -> String {
 
 /// Best-effort cleanup of the launcher's own leftovers in a larp folder: the
 /// `bin\previous.trash-*` folders and a stale staging folder (`install::clear_stale_staging`).
-/// Never while a job runs or larp runs, nor outside a larp folder.
+/// Holds the job slot meanwhile, so it never runs during a job of this or another launcher
+/// window; never while larp runs, nor outside a larp folder. Takes the slot only when there is
+/// something to tidy.
 fn tidy(dir: &Path) {
-    if UPDATING.load(Ordering::SeqCst) || !paths::is_larp_dir(dir) || procs::larp_running_strict() {
+    if UPDATING.load(Ordering::SeqCst) || !paths::is_larp_dir(dir) || !has_leftovers(dir) {
+        return;
+    }
+    let lang = lang();
+    let Ok(Some(_slot)) = take_slot(&lang, dir) else { return };
+    if procs::larp_running_strict() {
         return;
     }
     remove_trash(dir);
-    let _ = install::clear_stale_staging(&lang(), dir);
+    let _ = install::clear_stale_staging(&lang, dir);
+}
+
+/// Whether `dir` has a staging folder or a `bin\previous.trash-*` folder.
+fn has_leftovers(dir: &Path) -> bool {
+    std::fs::symlink_metadata(dir.join(install::STAGING)).is_ok()
+        || std::fs::read_dir(dir.join("bin")).is_ok_and(|es| {
+            es.flatten().any(|e| e.file_name().to_string_lossy().to_lowercase().starts_with("previous.trash-"))
+        })
 }
 
 /// Deletes the `bin\previous.trash-*` folders. `previous.abandoned-*` folders are the user's
@@ -454,18 +475,39 @@ struct JobDone {
     warnings: Vec<String>,
 }
 
-/// Clears `UPDATING` when dropped, also on an early return or a panic.
-struct UpdatingGuard;
+/// The job slot: clears `UPDATING` and lets go of the larp folder's lock file when dropped,
+/// also on an early return or a panic.
+struct UpdatingGuard {
+    folder_lock: Option<joblock::FolderLock>,
+}
 
 impl Drop for UpdatingGuard {
     fn drop(&mut self) {
+        drop(self.folder_lock.take());
         UPDATING.store(false, Ordering::SeqCst);
     }
 }
 
-/// Takes the one-job slot: None when a job (or a restore) already runs.
-fn take_slot() -> Option<UpdatingGuard> {
-    (!UPDATING.swap(true, Ordering::SeqCst)).then_some(UpdatingGuard)
+/// Takes the one-job slot for the larp folder `dir`: this process's flag, then the folder's
+/// lock file (`joblock`). Ok(None): a job (or a restore) already runs in this window.
+/// Err(`err.other_launcher`): another launcher window runs one in this folder. A folder that
+/// is no larp folder gets no lock file; the job's own checks refuse it.
+fn take_slot(lang: &str, dir: &Path) -> Result<Option<UpdatingGuard>, String> {
+    if UPDATING.swap(true, Ordering::SeqCst) {
+        return Ok(None);
+    }
+    let mut guard = UpdatingGuard { folder_lock: None };
+    if paths::is_larp_dir(dir) {
+        match joblock::acquire(dir) {
+            Ok(l) => guard.folder_lock = Some(l),
+            Err(joblock::LockError::Busy) => return Err(tr(lang, "err.other_launcher").to_string()),
+            Err(joblock::LockError::Io(e)) => {
+                let file = dir.join(joblock::LOCK_FILE).display().to_string();
+                return Err(trf(lang, "err.write_file", &[("file", &file), ("e", &e.to_string())]));
+            }
+        }
+    }
+    Ok(Some(guard))
 }
 
 /// What every install and build checks before it starts: larp not running (strict), a larp
@@ -572,10 +614,11 @@ fn resolve_release(lang: &str, dir: &Path, tag: &str) -> Result<(releases::Relea
     let (src, _) = source_of(lang, dir);
     let (all, _) = releases_of(lang, &src, false)?;
     let vis = releases::visible(&all, releases::effective_line(&src, vendor()), src.show_test);
-    let release = all
+    // only a release the list offers
+    let release = vis
         .iter()
         .find(|r| releases::same_tag(&r.tag, tag))
-        .cloned()
+        .map(|r| (*r).clone())
         .ok_or_else(|| trf(lang, "err.release_not_found", &[("tag", tag)]))?;
     let installed = installed_release(dir, &src);
     let package = releases::choose_package(installed.as_deref(), &release, &vis);
@@ -610,6 +653,9 @@ fn run_install(
     } else {
         install::check_download_space(lang, &dl, dir, asset.size)?;
         emit_line(app, &trf(lang, "msg.install_download", &[("name", &asset.name)]));
+        if asset.sha256.is_none() {
+            emit_line(app, &trf(lang, "msg.install_no_checksum", &[("name", &asset.name)]));
+        }
         let progress = |done: u64, total: u64| {
             let _ = app.emit("job-progress", JobProgress { done, total });
         };
@@ -644,9 +690,10 @@ fn run_install(
 /// before anything started (larp runs, interrupted install, unknown release, ...).
 #[tauri::command]
 async fn start_install(app: AppHandle, tag: String) -> Result<bool, String> {
-    let Some(guard) = take_slot() else { return Ok(false) };
-    CANCEL.store(false, Ordering::SeqCst);
     let (dir, lang) = blocking(current).await?;
+    let (d, l) = (dir.clone(), lang.clone());
+    let Some(guard) = blocking(move || take_slot(&l, &d)).await?? else { return Ok(false) };
+    CANCEL.store(false, Ordering::SeqCst);
     let (d, l) = (dir.clone(), lang.clone());
     let (release, asset, from_full) = blocking(move || {
         job_precheck(&l, &d)?;
@@ -662,9 +709,10 @@ async fn start_install(app: AppHandle, tag: String) -> Result<bool, String> {
 /// `start_install`). An extra branch that could not be fetched or merged gives a warning.
 #[tauri::command]
 async fn start_build(app: AppHandle) -> Result<bool, String> {
-    let Some(guard) = take_slot() else { return Ok(false) };
-    CANCEL.store(false, Ordering::SeqCst);
     let (dir, lang) = blocking(current).await?;
+    let (d, l) = (dir.clone(), lang.clone());
+    let Some(guard) = blocking(move || take_slot(&l, &d)).await?? else { return Ok(false) };
+    CANCEL.store(false, Ordering::SeqCst);
     let (d, l) = (dir.clone(), lang.clone());
     let src = blocking(move || {
         job_precheck(&l, &d)?;
@@ -692,8 +740,8 @@ async fn start_build(app: AppHandle) -> Result<bool, String> {
         let line = |l: &str| emit_line(app, l);
         let plan = build::plan(&src);
         let recorded = build::recorded_commit(&dir);
-        let built = build::prepare(&lang, &UiGit(&lang), &plan, recorded.as_deref(), &line)?;
-        // a cancel during a long fetch or clone takes effect here, before cargo starts
+        // a cancel stops a running clone or fetch (`Git::run_net`)
+        let built = build::prepare_cancellable(&lang, &UiGit(&lang), &plan, recorded.as_deref(), &line, &CANCEL)?;
         if CANCEL.load(Ordering::SeqCst) {
             return Err(tr(&lang, "err.build_cancelled").into());
         }
@@ -727,7 +775,7 @@ fn cancel_job() {
 async fn restore_previous() -> Result<(), String> {
     blocking(|| {
         let (dir, lang) = current();
-        let Some(_guard) = take_slot() else { return Err(tr(&lang, "err.updating").to_string()) };
+        let Some(_guard) = take_slot(&lang, &dir)? else { return Err(tr(&lang, "err.updating").to_string()) };
         if procs::larp_running_strict() {
             return Err(tr(&lang, "err.running").into());
         }
@@ -762,7 +810,7 @@ async fn restore_previous() -> Result<(), String> {
 async fn discard_previous() -> Result<(), String> {
     blocking(|| {
         let (dir, lang) = current();
-        let Some(_guard) = take_slot() else { return Err(tr(&lang, "err.updating").to_string()) };
+        let Some(_guard) = take_slot(&lang, &dir)? else { return Err(tr(&lang, "err.updating").to_string()) };
         if procs::larp_running_strict() {
             return Err(tr(&lang, "err.running").into());
         }
@@ -839,6 +887,9 @@ async fn play(app: AppHandle) -> Result<(), String> {
         let (dir, lang) = current();
         if UPDATING.load(Ordering::SeqCst) {
             return Err(tr(&lang, "err.updating").into());
+        }
+        if joblock::held_elsewhere(&dir) {
+            return Err(tr(&lang, "err.other_launcher").into());
         }
         if procs::larp_running() {
             return Err(tr(&lang, "err.running").into());
@@ -1114,7 +1165,7 @@ fn main() {
             open_chat
         ])
         .run(tauri::generate_context!())
-        .expect(tr(&lang(), "err.app_start"));
+        .unwrap_or_else(|e| panic!("{}: {e}", tr(&lang(), "err.app_start")));
 }
 
 #[cfg(test)]
@@ -1130,5 +1181,30 @@ mod tests {
         let n = 3;
         let e = run_caught::<()>("en", || panic!("index {n}")).unwrap_err();
         assert_eq!(e, "Internal error: index 3");
+    }
+
+    #[test]
+    fn a_second_launcher_window_is_refused_by_the_folder_lock() {
+        let d = std::env::temp_dir().join(format!("larp-launcher-slot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("bin")).unwrap();
+        std::fs::write(d.join("bin").join("larp.exe"), b"").unwrap();
+        // another window holds the folder (the same lock file, opened without sharing)
+        let other = joblock::acquire(&d).unwrap();
+        assert_eq!(take_slot("de", &d).err(), Some(tr("de", "err.other_launcher").to_string()));
+        assert!(!UPDATING.load(Ordering::SeqCst), "a refused slot is not left taken");
+        // the other window's job blocks this window's tidy too, and hides its working state
+        std::fs::create_dir_all(d.join(install::STAGING)).unwrap();
+        tidy(&d);
+        assert!(d.join(install::STAGING).is_dir(), "tidy never clears another job's staging");
+        drop(other);
+        // free again: one slot per process
+        let slot = take_slot("en", &d).unwrap().expect("taken");
+        assert!(take_slot("en", &d).unwrap().is_none());
+        assert!(joblock::held_elsewhere(&d), "held while the slot is");
+        drop(slot);
+        assert!(!UPDATING.load(Ordering::SeqCst));
+        assert!(!d.join(joblock::LOCK_FILE).exists());
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

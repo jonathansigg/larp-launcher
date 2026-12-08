@@ -276,6 +276,9 @@ const MOVES: &[(&str, Store)] = &[
     ("pipeline_wait", Store::Launcher),
 ];
 
+/// A (section, key, value) the options.ini migration adds to a store.
+type Entry = (String, String, String);
+
 /// Moves the options of a v1 options.ini into the stores they now live in, so that the stock
 /// launch.ps1 can read options.ini again and F10 and the launcher share the values. Returns
 /// the keys taken out of options.ini (in file order), or None when there was nothing to move.
@@ -329,7 +332,8 @@ pub fn migrate_options(install: &Path) -> Result<Option<Vec<String>>, String> {
 
     let backup = install.join(OPTIONS_BACKUP);
     let first = !backup.exists();
-    let mut to: Vec<(Store, Vec<(String, String, String)>)> =
+    // per store: (section, key, value) to add
+    let mut to: Vec<(Store, Vec<Entry>)> =
         vec![(Store::Settings, Vec::new()), (Store::Menu, Vec::new()), (Store::Launcher, Vec::new())];
     let mut add = |store: Store, key: &str, value: String| {
         let section = if store == Store::Settings { PICTURE } else { "" };

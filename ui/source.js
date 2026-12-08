@@ -550,7 +550,9 @@ function sourceRunState() {
 
 async function startJob(kind, tag) {
   const s = srcInfo();
-  const job = { kind, cancellable: true, cancelling: false };
+  // Cancel appears with the backend's job-cancellable, once the job has really started and
+  // can still stop
+  const job = { kind, cancellable: false, cancelling: false };
   SRC.job = job;
   openLog(kind === "install" ? ["job.install", { tag }] : ["job.build", { branch: s ? s.branch : "" }]);
   renderRunState();
@@ -575,8 +577,9 @@ function openLog(status) {
   $("log-close").classList.add("hidden");
   renderJob();
   wrap.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  // the clicked button is blocked now; the panel's Cancel is the next thing to reach
-  $("job-cancel").focus({ preventScroll: true });
+  // the clicked button is blocked now: the focus goes to the panel, and to its Cancel once the
+  // job can be cancelled (jobCancellable)
+  $("log").focus({ preventScroll: true });
 }
 
 // One log line. The launcher's own lines are in the UI language; raw ones (raw: true) are git's or
@@ -639,6 +642,7 @@ function jobCancellable(on) {
   if (!SRC.job) return;
   SRC.job.cancellable = !!on;
   renderJob();
+  if (on && document.activeElement === $("log")) $("job-cancel").focus({ preventScroll: true });
 }
 
 // job-done of an install or build
