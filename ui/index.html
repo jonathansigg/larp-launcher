@@ -38,6 +38,12 @@
         <span class="nav-dot hidden" aria-hidden="true"></span>
         <span class="nav-dot-text sr-only"></span>
       </button>
+      <button type="button" class="nav-item" data-page="controls">
+        <svg class="nav-ico" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 5.5h7a4 4 0 0 1 3.9 3.1l.9 4.1a2.2 2.2 0 0 1-3.8 1.9L12.6 12.5H7.4l-1.9 2.1a2.2 2.2 0 0 1-3.8-1.9l.9-4.1a4 4 0 0 1 3.9-3.1z"/><path d="M6.5 8v3M5 9.5h3"/><circle cx="13" cy="8.6" r=".4" fill="currentColor"/><circle cx="14.6" cy="10.3" r=".4" fill="currentColor"/></svg>
+        <span class="nav-label" data-i18n="nav.controls"></span>
+        <span class="nav-dot hidden" aria-hidden="true"></span>
+        <span class="nav-dot-text sr-only"></span>
+      </button>
       <button type="button" class="nav-item" data-page="system">
         <svg class="nav-ico" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="15" height="10.5" rx="1.5"/><path d="M7 17.5h6M10 14v3.5"/></svg>
         <span class="nav-label" data-i18n="nav.system"></span>
@@ -404,9 +410,6 @@
         </button>
       </header>
 
-      <!-- The key-mapping editor (controls.js): shown for Automatisch, Maus & Tastatur and a custom input mode. -->
-      <section id="controls-card" class="card installed-only hidden"></section>
-
       <div id="settings-error" class="error installed-only hidden"></div>
 
       <section class="card installed-only">
@@ -435,6 +438,20 @@
           <div id="groups"></div>
         </div>
       </section>
+    </div>
+
+    <div id="page-controls" class="page hidden" data-page="controls">
+      <header class="page-head">
+        <div class="page-titles">
+          <h1 id="page-controls-title" tabindex="-1" data-i18n="page.controls.title"></h1>
+          <p class="page-sub" data-i18n="page.controls.sub"></p>
+        </div>
+      </header>
+
+      <!-- The key-mapping editor (controls.js): shown for Automatisch, Maus & Tastatur and a custom input mode. -->
+      <section id="controls-card" class="card installed-only hidden"></section>
+      <!-- In a controller mode there is no key mapping: says so instead of an empty page. -->
+      <p id="controls-none" class="game-note installed-only hidden" data-i18n="controls.none"></p>
     </div>
 
     <div id="page-system" class="page hidden" data-page="system">

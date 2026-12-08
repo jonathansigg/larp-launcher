@@ -5,10 +5,10 @@
 // a control on another page (banner, crash pill, focus targets) goes through it. The banner and
 // the notes above the pages stay on every page.
 
-const PAGES = ["start", "source", "mods", "settings", "system"];
+const PAGES = ["start", "source", "mods", "settings", "controls", "system"];
 // Pages that need an installed larp. The first install itself lives on Source (source.js), so
 // Source is never one of them.
-const NEEDS_INSTALL = new Set(["mods", "settings"]);
+const NEEDS_INSTALL = new Set(["mods", "settings", "controls"]);
 
 const nav = {
   page: "start",

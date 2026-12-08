@@ -222,6 +222,7 @@ function ctlLocked() {
 function ctlRunState() {
   const card = $("controls-card");
   card.classList.toggle("hidden", card.dataset.allowed !== "true" || (!ctl.saved && !ctl.error));
+  $("controls-none").classList.toggle("hidden", card.dataset.allowed === "true");
   const locked = ctlLocked();
   for (const el of card.querySelectorAll("button, input, select")) el.disabled = locked;
   const note = card.querySelector(".ctl-running");

@@ -1554,7 +1554,7 @@ mod tests {
     /// texts exist in all five languages.
     #[test]
     fn ui_menu_pages_exist() {
-        const PAGES: [&str; 5] = ["start", "source", "mods", "settings", "system"];
+        const PAGES: [&str; 6] = ["start", "source", "mods", "settings", "controls", "system"];
         let html = ui_file("index.html");
         let nav = ui_file("nav.js");
         let ui = ui_keys();
@@ -1598,7 +1598,8 @@ mod tests {
             ("<button id=\"crash-link\"", "start"),
             ("<section id=\"source-card\"", "source"),
             ("<section id=\"mods-card\"", "mods"),
-            ("<section id=\"controls-card\"", "settings"),
+            ("<section id=\"controls-card\"", "controls"),
+            ("<p id=\"controls-none\"", "controls"),
             ("<button id=\"rec-btn\"", "settings"),
             ("<div id=\"display-grid\"", "settings"),
             ("<input id=\"search\"", "settings"),
