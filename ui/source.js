@@ -3,6 +3,10 @@
 // The "Quelle" (install source) card, the update banner that follows the source, and the job
 // panel (the log of an install or build, its download progress and Cancel). Loaded before
 // app.js, which calls initSource() and the render hooks (sourceRunState, renderSource).
+//
+// Before the first install (app.installed false) the card is the main place: Release only
+// (Branch needs an installed larp), the newest non-test release preselected, "Install larp"
+// (always the FULL package), and the banner welcomes instead of checking for updates.
 
 const DEFAULT_REPO = "https://github.com/larpcity/larp";
 // prerequisite (SourceInfo.prereqs field), its label, its fixed download page (open_prereq_link)
@@ -37,6 +41,7 @@ const SRC = {
   checkTimer: 0,
   confirm: null, // { resolve, lastFocus } while the dialog is open
   busy: false, // restore or discard in flight
+  freshModeSwitched: false, // a Branch source was switched to Release for a first install
   logLines: 0,
   rawNoted: false, // the job log's note on raw tool output is shown once per job
 };
@@ -188,14 +193,16 @@ function renderSource() {
 
   // current build and the migration note
   const cur = $("src-current");
-  if (info.local_build) {
+  if (!app.installed) {
+    setI18n(cur, "fresh.current");
+  } else if (info.local_build) {
     if (info.local_build.branch) setI18n(cur, "src.current_build", { commit: info.local_build.short, branch: info.local_build.branch });
     else setI18n(cur, "src.current_build_nobranch", { commit: info.local_build.short });
   } else if (info.installed_tag) {
     setI18n(cur, "src.current_release", { tag: info.installed_tag });
   } else setI18n(cur, "src.current_unknown");
   const mig = $("src-migrated");
-  mig.classList.toggle("hidden", !info.migrated);
+  mig.classList.toggle("hidden", !info.migrated || !app.installed);
   if (info.migrated) {
     let what;
     if (s.mode === "branch") {
@@ -224,9 +231,20 @@ function renderSource() {
   else setRaw(msg, "");
   $("src-repo-reset").classList.toggle("hidden", s.repo === DEFAULT_REPO && repo.value.trim() === DEFAULT_REPO);
 
-  // mode
-  for (const b of $("src-mode").querySelectorAll("button")) setRadio(b, b.dataset.mode === s.mode);
-  setI18n($("src-mode-help"), s.mode === "branch" ? "src.mode_branch_help" : "src.mode_release_help");
+  // mode; Branch waits for a first release install
+  for (const b of $("src-mode").querySelectorAll("button")) {
+    setRadio(b, b.dataset.mode === s.mode);
+    if (b.dataset.mode === "branch") setBlocked(b, null, app.installed ? null : ["fresh.branch_note"]);
+  }
+  const help = $("src-mode-help");
+  if (!app.installed) setI18n(help, "fresh.branch_note");
+  else setI18n(help, s.mode === "branch" ? "src.mode_branch_help" : "src.mode_release_help");
+  // a source stored in Branch mode for this folder (an install moved away): Release for the
+  // first install
+  if (!app.installed && s.mode === "branch" && !SRC.freshModeSwitched) {
+    SRC.freshModeSwitched = true;
+    saveSource({ mode: "release" });
+  }
   $("src-release").classList.toggle("hidden", s.mode !== "release");
   $("src-branch").classList.toggle("hidden", s.mode !== "branch");
 
@@ -287,8 +305,9 @@ function renderReleases() {
   $("src-rel-older").classList.toggle("hidden", !rows.length);
 
   if (!rows.some((r) => r.tag === SRC.selected)) {
-    // the newest one not installed, else the newest
-    const pick = rows.find((r) => !r.installed) || rows[0];
+    // the newest one not installed, else the newest; for a first install the newest that is
+    // not a test release
+    const pick = (!app.installed && rows.find((r) => !r.prerelease)) || rows.find((r) => !r.installed) || rows[0];
     SRC.selected = pick ? pick.tag : null;
   }
   const list = $("src-rel-list");
@@ -508,6 +527,8 @@ function jobBlock(kind) {
   if (run) return run;
   if (!SRC.info) return ["src.reason_loading"];
   if (SRC.info.interrupted) return ["src.reason_interrupted"];
+  if (!app.installed && app.targetError) return ["src.reason_target", { e: app.targetError }];
+  if (kind === "build" && !app.installed) return ["fresh.branch_note"];
   if (kind === "build") {
     const miss = missingPrereqs();
     if (miss.length) return ["src.reason_prereqs", { list: miss.join(", ") }];
@@ -537,6 +558,7 @@ function sourceRunState() {
     else if (r.installed) inst = ["src.reason_installed"];
   }
   setBlocked($("src-install"), $("src-install-why"), inst);
+  setI18n($("src-install"), app.installed ? "src.install" : "fresh.install");
   setBlocked($("src-build"), $("src-build-why"), jobBlock("build"));
   const showRestore = !!info && info.has_previous && !info.interrupted;
   $("src-restore-row").classList.toggle("hidden", !showRestore);
@@ -553,7 +575,8 @@ async function startJob(kind, tag) {
   const s = srcInfo();
   // Cancel appears with the backend's job-cancellable, once the job has really started and
   // can still stop
-  const job = { kind, cancellable: false, cancelling: false };
+  // fresh: a first install, which ends in afterFreshInstall (app.js)
+  const job = { kind, cancellable: false, cancelling: false, fresh: kind === "install" && !app.installed };
   SRC.job = job;
   openLog(kind === "install" ? ["job.install", { tag }] : ["job.build", { branch: s ? s.branch : "" }]);
   renderRunState();
@@ -653,6 +676,7 @@ function jobDone(p) {
 
 function jobEnded(ok, msg, warnings) {
   const cancelled = !ok && !!SRC.job && SRC.job.cancelling;
+  const fresh = !!SRC.job && SRC.job.fresh;
   SRC.job = null;
   app.updating = false;
   $("log-wrap").classList.remove("hidden");
@@ -667,6 +691,11 @@ function jobEnded(ok, msg, warnings) {
   if (ok) toast(msg || t("job.done"));
   else if (cancelled) toast(t("job.cancelled"));
   else toast(msg ? `${t("job.failed")}: ${msg}` : t("job.failed"), true);
+  if (ok && fresh) {
+    afterFreshInstall();
+    renderRunState();
+    return;
+  }
   refreshState();
   SRC.releasesFor = ""; // the installed row changed
   loadSource();
@@ -810,12 +839,25 @@ function setBanner(kind, key, params) {
   setI18n(el, key, params);
 }
 
+// The banner before the first install: a welcome instead of an update check.
+function renderFreshBanner() {
+  setBanner("new", "fresh.banner");
+  $("banner-extra").classList.add("hidden");
+  $("banner-toggle").classList.add("hidden");
+  $("commits").classList.add("hidden");
+  renderBannerAction();
+}
+
 function scheduleCheck() {
   clearTimeout(SRC.checkTimer);
   SRC.checkTimer = setTimeout(checkUpdates, 800);
 }
 
 async function checkUpdates() {
+  if (!app.installed) {
+    renderFreshBanner();
+    return;
+  }
   if (SRC.checking) {
     SRC.recheck = true;
     return;
@@ -850,6 +892,10 @@ async function checkUpdates() {
 function renderBanner() {
   const info = SRC.update;
   if (!info) return;
+  if (!app.installed) {
+    renderFreshBanner();
+    return;
+  }
   const commits = info.commits || [];
   const extras = info.extras_changed || [];
   const branch = srcInfo() ? srcInfo().branch : "main";
@@ -900,6 +946,8 @@ function renderBanner() {
 function bannerAction() {
   const u = SRC.update;
   if (SRC.info && SRC.info.interrupted) return null;
+  // before the first install the card's own button installs
+  if (!app.installed) return null;
   // while a job runs its panel is the banner's content
   if (!u || SRC.checking || SRC.job) return null;
   if (u.kind === "release" && u.newer_tag) return { kind: "install", tag: u.newer_tag };
@@ -968,7 +1016,7 @@ function initSource() {
   modeSeg.querySelectorAll("button").forEach((b) =>
     b.addEventListener("click", () => {
       const s = srcInfo();
-      if (!s || s.mode === b.dataset.mode) return;
+      if (!s || s.mode === b.dataset.mode || isBlocked(b)) return;
       // a refused repo URL that is still typed goes along: it may be valid in the other mode
       const patch = { mode: b.dataset.mode };
       if (SRC.repoError) patch.repo = $("src-repo").value.trim();

@@ -52,22 +52,123 @@ pub fn package_check(install: &Path) -> Vec<PackageItem> {
         .collect()
 }
 
-/// Default larp install dir: a known packaged-app redirect location, checked only if it exists,
-/// otherwise the plain `%LOCALAPPDATA%` location.
+/// Default larp install dir, when launcher.json names none: the v1.2.3 folder (its packaged-app
+/// redirect location first, then the plain `%LOCALAPPDATA%` one) when it is a larp folder,
+/// otherwise `%LOCALAPPDATA%\Larp`, the release zips' root folder name, for a first install.
 pub fn default_larp_dir() -> PathBuf {
     let local = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_default();
+    default_larp_dir_in(&local)
+}
+
+fn default_larp_dir_in(local: &Path) -> PathBuf {
     let packaged = local
         .join("Packages")
         .join(STORE_PACKAGE)
         .join("LocalCache")
         .join("Local")
         .join(LARP_DIR_NAME);
-    if packaged.exists() {
-        packaged
-    } else {
-        local.join(LARP_DIR_NAME)
+    [packaged, local.join(LARP_DIR_NAME)]
+        .into_iter()
+        .find(|d| is_larp_dir(d))
+        .unwrap_or_else(|| local.join(FRESH_DIR_NAME))
+}
+
+/// The default folder of a first install, as the release zips name their root folder.
+const FRESH_DIR_NAME: &str = "Larp";
+
+/// What a chosen larp folder is: a larp folder already, or a place for a first install.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    Larp,
+    /// Missing (its parent exists) or empty: a first install creates and fills it.
+    Fresh,
+}
+
+/// Entries the launcher itself may leave in a folder before anything is installed there: its
+/// job lock and a staging folder.
+fn launcher_own(name: &std::ffi::OsStr) -> bool {
+    let n = name.to_string_lossy();
+    n.eq_ignore_ascii_case(crate::joblock::LOCK_FILE) || n.eq_ignore_ascii_case(crate::install::STAGING)
+}
+
+/// Whether `p` is missing, or a folder that holds nothing but the launcher's own entries
+/// (`launcher_own`). A link is never fresh.
+pub fn is_fresh_dir(p: &Path) -> bool {
+    match std::fs::symlink_metadata(p) {
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        Ok(m) if m.is_dir() => {
+            std::fs::read_dir(p).is_ok_and(|mut es| es.all(|e| e.is_ok_and(|e| launcher_own(&e.file_name()))))
+        }
+        Ok(_) => false,
+    }
+}
+
+/// `p` lowercased, component by component, for prefix tests.
+fn lower_path(p: &Path) -> PathBuf {
+    p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect()
+}
+
+/// System folders a first install must never go into: Program Files (both), Windows.
+fn system_dirs() -> Vec<PathBuf> {
+    ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "SystemRoot", "windir"]
+        .iter()
+        .filter_map(|v| std::env::var_os(v).filter(|s| !s.is_empty()).map(PathBuf::from))
+        .collect()
+}
+
+/// Whether `p` is or lies inside a game folder: it or a folder above it holds
+/// `game_scarlett_master.exe`, directly or in its `game` or `Content` subfolder.
+fn in_game_dir(p: &Path) -> bool {
+    p.ancestors().any(|a| {
+        !a.as_os_str().is_empty()
+            && [a.to_path_buf(), a.join("game"), a.join("Content")]
+                .iter()
+                .any(|d| d.join(crate::launch::GAME_EXE).is_file())
+    })
+}
+
+/// Checks a folder chosen as the larp folder (`set_larp_dir`, a first install):
+/// - a larp folder is taken as it is;
+/// - a folder that does not exist yet (its parent does) or is empty is a place for a first
+///   install, unless it is relative, inside a game folder (`in_game_dir`) or inside Program
+///   Files or Windows;
+/// - anything else is refused, above all a folder with other files in it (Documents, ...).
+///
+/// Err: the translated reason.
+pub fn check_target(lang: &str, dir: &Path) -> Result<Target, String> {
+    check_target_with(lang, dir, &system_dirs())
+}
+
+fn check_target_with(lang: &str, dir: &Path, system: &[PathBuf]) -> Result<Target, String> {
+    if is_larp_dir(dir) {
+        return Ok(Target::Larp);
+    }
+    let shown = dir.display().to_string();
+    let err = |key: &str| Err(i18n::trf(lang, key, &[("p", &shown)]));
+    if !dir.is_absolute() || dir.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return err("err.target_relative");
+    }
+    let lower = lower_path(dir);
+    if system.iter().any(|s| lower.starts_with(lower_path(s))) {
+        return err("err.target_system");
+    }
+    if in_game_dir(dir) {
+        return err("err.target_game");
+    }
+    match std::fs::symlink_metadata(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if dir.parent().is_some_and(Path::is_dir) {
+                Ok(Target::Fresh)
+            } else {
+                let parent = dir.parent().unwrap_or(dir).display().to_string();
+                Err(i18n::trf(lang, "err.dir_not_found", &[("p", &parent)]))
+            }
+        }
+        Err(e) => Err(i18n::trf(lang, "err.read_file", &[("file", &shown), ("e", &e.to_string())])),
+        Ok(_) if is_fresh_dir(dir) => Ok(Target::Fresh),
+        Ok(_) => err("err.target_not_empty"),
     }
 }
 
@@ -395,6 +496,112 @@ mod tests {
         assert_eq!(st.sources[r"d:\good"].branch, "dev");
         let st = LauncherState::parse(r#"{"series":"s","sources":[1,2]}"#);
         assert_eq!((st.series.as_str(), st.sources.len()), ("s", 0));
+    }
+
+    fn tmp_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("larp-launcher-target-{}-{}", name, std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn make_larp(d: &Path) {
+        std::fs::create_dir_all(d.join("bin")).unwrap();
+        std::fs::write(d.join("bin").join("larp.exe"), b"").unwrap();
+    }
+
+    #[test]
+    fn target_accepts_larp_missing_and_empty_folders() {
+        let root = tmp_dir("ok");
+        let sys = [root.join("Program Files")];
+        let check = |p: &Path| check_target_with("de", p, &sys);
+        // a larp folder
+        let larp = root.join("CNF-Larp-v1.2.3");
+        make_larp(&larp);
+        assert_eq!(check(&larp), Ok(Target::Larp));
+        // missing, its parent exists
+        assert_eq!(check(&root.join("Larp")), Ok(Target::Fresh));
+        assert!(!root.join("Larp").exists(), "nothing is created");
+        // empty, or holding only the launcher's lock file and staging folder
+        let empty = root.join("Empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        assert_eq!(check(&empty), Ok(Target::Fresh));
+        std::fs::write(empty.join(crate::joblock::LOCK_FILE), b"").unwrap();
+        std::fs::create_dir_all(empty.join(crate::install::STAGING).join("bin")).unwrap();
+        assert_eq!(check(&empty), Ok(Target::Fresh));
+        assert!(is_fresh_dir(&empty) && is_fresh_dir(&root.join("Larp")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn target_refuses_other_folders() {
+        let root = tmp_dir("refuse");
+        let pf = root.join("Program Files");
+        std::fs::create_dir_all(&pf).unwrap();
+        let sys = [pf.clone(), root.join("Windows")];
+        let check = |p: &Path| check_target_with("de", p, &sys);
+        let msg = |key: &str, p: &Path| Err(i18n::trf("de", key, &[("p", &p.display().to_string())]));
+        // a folder with other files in it (Documents) never gets larp dumped into it
+        let docs = root.join("Documents");
+        std::fs::create_dir_all(&docs).unwrap();
+        std::fs::write(docs.join("letter.txt"), b"keep").unwrap();
+        assert_eq!(check(&docs), msg("err.target_not_empty", &docs));
+        assert!(!is_fresh_dir(&docs));
+        // a file
+        assert_eq!(check(&docs.join("letter.txt")), msg("err.target_not_empty", &docs.join("letter.txt")));
+        // the game folder, inside it, and inside the install root around its `game` folder
+        let gta = root.join("Grand Theft Auto VI");
+        let game = gta.join("game");
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::write(game.join(crate::launch::GAME_EXE), b"").unwrap();
+        assert_eq!(check(&game), msg("err.target_game", &game));
+        assert_eq!(check(&game.join("Larp")), msg("err.target_game", &game.join("Larp")));
+        assert_eq!(check(&gta.join("Larp")), msg("err.target_game", &gta.join("Larp")));
+        // Program Files and Windows, any case, also when the folder does not exist yet
+        let inside = root.join("program files").join("Larp");
+        assert_eq!(check(&inside), msg("err.target_system", &inside));
+        let win = root.join("Windows").join("Larp");
+        assert_eq!(check(&win), msg("err.target_system", &win));
+        // a missing parent
+        let deep = root.join("nope").join("Larp");
+        assert_eq!(check(&deep), msg("err.dir_not_found", &root.join("nope")));
+        // relative paths and `..`
+        assert_eq!(check(Path::new("Larp")), msg("err.target_relative", Path::new("Larp")));
+        let dotted = root.join("Documents").join("..").join("Larp");
+        assert_eq!(check(&dotted), msg("err.target_relative", &dotted));
+        // a larp folder is taken wherever it is
+        make_larp(&pf.join("Larp"));
+        assert_eq!(check(&pf.join("Larp")), Ok(Target::Larp));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn real_program_files_is_refused() {
+        // the real environment's folders, without writing anything there
+        let Some(pf) = std::env::var_os("ProgramFiles").map(PathBuf::from) else { return };
+        let p = pf.join(format!("larp-launcher-test-{}", std::process::id()));
+        assert_eq!(
+            check_target("en", &p),
+            Err(i18n::trf("en", "err.target_system", &[("p", &p.display().to_string())]))
+        );
+        assert!(!p.exists());
+    }
+
+    #[test]
+    fn default_folder_is_the_old_larp_folder_else_larp() {
+        let local = tmp_dir("default");
+        // nothing there: the zip's root folder name
+        assert_eq!(default_larp_dir_in(&local), local.join("Larp"));
+        // an old folder that is no larp folder (moved away, left empty) does not count
+        std::fs::create_dir_all(local.join(LARP_DIR_NAME)).unwrap();
+        assert_eq!(default_larp_dir_in(&local), local.join("Larp"));
+        make_larp(&local.join(LARP_DIR_NAME));
+        assert_eq!(default_larp_dir_in(&local), local.join(LARP_DIR_NAME));
+        // the packaged-app redirect location first
+        let packaged = local.join("Packages").join(STORE_PACKAGE).join("LocalCache").join("Local").join(LARP_DIR_NAME);
+        make_larp(&packaged);
+        assert_eq!(default_larp_dir_in(&local), packaged);
+        let _ = std::fs::remove_dir_all(&local);
     }
 
     #[test]

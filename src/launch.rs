@@ -19,7 +19,8 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-const GAME_EXE: &str = "game_scarlett_master.exe";
+/// The game's exe in the game folder.
+pub const GAME_EXE: &str = "game_scarlett_master.exe";
 
 /// The environment larp gets, on top of the launcher's own with every `LARP_*` variable removed.
 /// Paths and the trainer switch as the stock script sets them. Not set, so that larp's own files
@@ -69,18 +70,24 @@ pub fn build_args(game_exe: &Path, intro: bool) -> Vec<String> {
 /// `game_scarlett_master.exe` in the folder game-dir.txt names (first line; BOM, blanks and
 /// quotes stripped). Err in `lang`: no or empty game-dir.txt, or no game in that folder.
 pub fn game_exe(lang: &str, install: &Path) -> Result<PathBuf, String> {
-    let text = std::fs::read(install.join("game-dir.txt")).unwrap_or_default();
-    let text = String::from_utf8_lossy(&text);
-    let first = text.trim_start_matches('\u{feff}').lines().next().unwrap_or("");
-    let dir = first.trim().trim_matches('"').trim();
+    let dir = game_dir_setting(install);
     if dir.is_empty() {
         return Err(tr(lang, "err.no_game_dir").into());
     }
-    let exe = Path::new(dir).join(GAME_EXE);
+    let exe = Path::new(&dir).join(GAME_EXE);
     if !exe.is_file() {
         return Err(trf(lang, "err.game_missing", &[("p", &exe.to_string_lossy())]));
     }
     Ok(exe)
+}
+
+/// The game folder game-dir.txt names: its first line with BOM, blanks and quotes stripped; ""
+/// when the file is missing or empty.
+pub fn game_dir_setting(install: &Path) -> String {
+    let text = std::fs::read(install.join("game-dir.txt")).unwrap_or_default();
+    let text = String::from_utf8_lossy(&text);
+    let first = text.trim_start_matches('\u{feff}').lines().next().unwrap_or("");
+    first.trim().trim_matches('"').trim().to_string()
 }
 
 /// A run of larp that did not end well.

@@ -6,6 +6,8 @@ A small Windows desktop launcher for [larp](https://github.com/larpcity/larp), a
 
 ## What it does
 
+- **First install.** No larp yet? Start the launcher, pick a version and click **Install larp**. It downloads the full package into a new folder (`%LOCALAPPDATA%\Larp` unless you choose another empty one), finds your game folder for you and is ready to play.
+
 - **Install source: Release or Branch.** In the Source card you pick where larp comes from.
   - **Release** downloads a finished version from GitHub (larpcity/larp or a fork with releases). You see the size, the release notes and whether the shader cache is rebuilt, and install with one click. The download is checked against the size and the checksum GitHub gives.
   - **Branch** builds a branch on this PC with git and Rust (cargo and the MSVC Build Tools), optionally with extra branches (extensions) merged in. A branch that does not merge cleanly is left out with a note. Branch mode builds and runs the code of the repos you choose, so only pick repos you trust.
@@ -28,8 +30,18 @@ Get the latest `larp-launcher-vX.Y.Z.exe` from the [Releases page](https://githu
 ## Requirements
 
 - Windows 10 or 11, x64, with the WebView2 runtime (preinstalled on current Windows 11 and most up-to-date Windows 10)
-- An existing larp install. The launcher updates it but does not create a new one.
+- The game installed on this PC (the folder with `game_scarlett_master.exe`). larp itself is not needed: the launcher installs it.
 - For Branch mode only: git, Rust (cargo) and the MSVC Build Tools. The Source card links to each download.
+
+## First start
+
+1. Download `larp-launcher-vX.Y.Z.exe` from the [Releases page](https://github.com/jonathansigg/larp-launcher/releases) and start it.
+2. The banner says that larp is not installed yet. In the **Source** card, check the larp folder (the default is `%LOCALAPPDATA%\Larp`; **Choose folder …** picks another one, which must be new or empty).
+3. Pick a version (the newest one is preselected) and click **Install larp**. The full package is downloaded, checked and unpacked.
+4. Pick the game folder: the launcher looks for `game_scarlett_master.exe` in the usual places and offers what it finds. Click **Apply**, or **Choose folder …** if it found nothing.
+5. Click **Play**. The first start compiles the shaders and can take 10–60 minutes; later starts are quick.
+
+Branch mode becomes available once a release is installed.
 
 ## Build from source
 
@@ -67,6 +79,6 @@ Bug reports, translations and pull requests are welcome. See [CONTRIBUTING.md](C
 
 Der larp Launcher ist ein inoffizielles Community-Werkzeug für [larp](https://github.com/larpcity/larp) und steht in keiner Verbindung zu LarpCity. Unter „Quelle“ wählst du, woher larp kommt: ein fertiges Release von GitHub oder ein Branch, den der Launcher mit git und Rust auf deinem PC baut (auf Wunsch mit zusätzlichen Branches). Im Branch-Modus wird der Code der gewählten Repos gebaut und ausgeführt, wähle also nur Repos, denen du vertraust. Vor jeder Installation sichert er, was er ersetzt; „Vorherige Version wiederherstellen“ holt es zurück. Deine Einstellungsdateien und die Ordner `data`, `cache`, `mods` und `logs` werden nie überschrieben. Ein Hinweis meldet neue Releases oder neue Commits; lange Downloads und Builds lassen sich abbrechen. Außerdem startet er das Spiel, zeigt die Spieleinstellungen in deiner Sprache mit ihrem Standardwert und einem Knopf zum Zurücksetzen, übernimmt empfohlene Einstellungen mit einem Klick, prüft dein System, hilft nach Abstürzen (Prompt für einen KI-Chat, der nie automatisch gesendet wird) und enthält einen Editor für die Steuerung. Er nutzt dieselben Einstellungsdateien wie das F10-Menü im Spiel und ist auf Deutsch, Englisch, Spanisch, Französisch und brasilianischem Portugiesisch verfügbar.
 
-Download: [Releases](https://github.com/jonathansigg/larp-launcher/releases). Voraussetzung: Windows 10/11 (x64) mit WebView2 und eine vorhandene larp-Installation; für den Branch-Modus zusätzlich git, Rust und die MSVC Build Tools. Selbst bauen: `cargo build --release`. Lizenz: GPL-3.0-or-later.
+Download: [Releases](https://github.com/jonathansigg/larp-launcher/releases). Voraussetzung: Windows 10/11 (x64) mit WebView2 und das installierte Spiel; larp selbst installiert der Launcher beim ersten Start (Version wählen, „larp installieren“, Spielordner übernehmen, spielen – der erste Start kompiliert die Shader und kann 10–60 Minuten dauern). Für den Branch-Modus zusätzlich git, Rust und die MSVC Build Tools. Selbst bauen: `cargo build --release`. Lizenz: GPL-3.0-or-later.
 
 **KI-Hinweis:** Der Launcher wurde mit starker Unterstützung eines KI-Programmierassistenten (Claude von Anthropic) geschrieben. Ein Mensch hat entschieden, was gebaut wird, die Änderungen geprüft und an einer echten larp-Installation getestet; dazu kommen automatische Tests und KI-Code-Reviews. Fehler sind trotzdem möglich, also sichere wichtige Dateien selbst. Beiträge sind willkommen, siehe [CONTRIBUTING.md](CONTRIBUTING.md).

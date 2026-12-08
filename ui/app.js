@@ -164,6 +164,12 @@ const app = {
   running: false,
   updating: false,
   larpDir: "",
+  // the larp folder has bin\larp.exe; false before a first install (the welcome state)
+  installed: true,
+  targetError: null, // why a first install cannot go into the folder (get_state.target_error)
+  dirEditing: false,
+  stateKnown: false, // the first get_state has answered
+  freshEnding: false, // a first install has ended; afterFreshInstall reloads
   startingUntil: 0,
   start: [], // start options: { store, key, value, choices, range, ... }
   game: [],
@@ -218,6 +224,17 @@ async function refreshState() {
     app.running = st.running;
     app.updating = st.updating;
     app.larpDir = st.larp_dir;
+    const wasInstalled = app.installed;
+    app.installed = st.installed !== false;
+    app.targetError = st.target_error || null;
+    if (wasInstalled !== app.installed) {
+      applyInstalled();
+      // larp put into or taken out of the folder from outside; a first install's own end
+      // reloads in afterFreshInstall
+      if (app.stateKnown && !(SRC.job && SRC.job.fresh) && !app.freshEnding) reloadAll();
+    }
+    app.stateKnown = true;
+    renderDirRow();
     if (st.running) app.startingUntil = 0;
     $("build").textContent = st.build;
     $("build").title = st.build;
@@ -235,10 +252,18 @@ async function refreshState() {
   }
 }
 
+// Why Play cannot start larp yet: no larp installed, or no game folder set. A key or "".
+function playBlock() {
+  if (!app.installed) return "play.need_install";
+  if (sys.game && !sys.game.ok) return "play.need_game";
+  return "";
+}
+
 function renderRunState() {
   const starting = Date.now() < app.startingUntil;
   const play = $("play");
-  play.disabled = app.running || app.updating || starting;
+  const blocked = playBlock();
+  play.disabled = app.running || app.updating || starting || !!blocked;
   play.classList.toggle("busy", app.running || starting);
   setI18n(play, app.running ? "play.running" : starting ? "play.starting" : "play.button");
   const rs = $("run-status");
@@ -249,7 +274,7 @@ function renderRunState() {
       ? "job.running"
       : starting
         ? "run.starting"
-        : "";
+        : blocked;
   if (status) setI18n(rs, status);
   else setRaw(rs, "");
   $("first-start").classList.toggle("hidden", !app.loaded || app.gameAvailable || app.running);
@@ -286,7 +311,7 @@ function setRadio(btn, on) {
 function renderHero() {
   // not locked by app.saving: disabling the focused control would drop the keyboard focus
   // (saveNow ignores picks while a save runs)
-  const locked = app.running || app.updating || !app.loaded;
+  const locked = app.running || app.updating || !app.loaded || !app.installed;
   // console: a missing key reads as larp's default, series-x; nothing is written until a click
   const cons = startVal("console") || "series-x";
   const recd = recommendedConsole();
@@ -824,6 +849,15 @@ function applySearch() {
 }
 
 async function loadSettings() {
+  if (!app.installed) {
+    // nothing to read before the first install
+    app.start = [];
+    app.game = [];
+    app.loaded = false;
+    $("settings-error").classList.add("hidden");
+    renderSettings();
+    return;
+  }
   try {
     const all = await invoke("load_settings");
     app.start = all.start;
@@ -877,13 +911,26 @@ async function save() {
 
 /* ---------- larp folder ---------- */
 
+// The larp folder row: "Open folder" only for a folder with larp in it; why a first install
+// cannot go into the chosen folder, under the row.
+function renderDirRow() {
+  const editing = app.dirEditing;
+  $("dir-open").classList.toggle("hidden", editing || !app.installed);
+  $("dir-pick").classList.toggle("hidden", editing);
+  const err = $("dir-error");
+  const show = !app.installed && !!app.targetError;
+  err.classList.toggle("hidden", !show);
+  setRaw(err, show ? app.targetError : "");
+}
+
 function editDir(on) {
+  app.dirEditing = on;
   $("dir-view").classList.toggle("hidden", on);
   $("dir-input").classList.toggle("hidden", !on);
   $("dir-edit").classList.toggle("hidden", on);
-  $("dir-open").classList.toggle("hidden", on);
   $("dir-save").classList.toggle("hidden", !on);
   $("dir-cancel").classList.toggle("hidden", !on);
+  renderDirRow();
   if (on) {
     $("dir-input").value = app.larpDir;
     $("dir-input").focus();
@@ -893,21 +940,92 @@ function editDir(on) {
   }
 }
 
+// After the larp folder changed (or larp was installed into it): everything that reads it.
+function reloadAll() {
+  loadSettings();
+  loadControls();
+  SRC.releasesFor = "";
+  SRC.branchesFor = null;
+  loadSource();
+  checkUpdates();
+  refreshSysCheck();
+}
+
 async function saveDir() {
   try {
     await invoke("set_larp_dir", { p: $("dir-input").value });
     await refreshState();
     editDir(false);
     toast(t("dir.saved"));
-    loadSettings();
-    loadControls();
-    SRC.releasesFor = "";
-    SRC.branchesFor = null;
-    loadSource();
-    checkUpdates();
-    refreshSysCheck();
+    reloadAll();
   } catch (e) {
     toast(errText(e), true);
+  }
+}
+
+// "Choose folder …": the folder picker (tauri-plugin-dialog). A folder with other files in it
+// (D:\Games, say) is not taken as the larp folder; larp then goes into a "Larp" folder inside
+// it, when that is allowed. Without the picker the path can be typed (Change).
+async function pickDir() {
+  let picked;
+  try {
+    picked = await invoke("plugin:dialog|open", {
+      options: { directory: true, title: t("dir.pick_title"), defaultPath: app.larpDir || undefined },
+    });
+  } catch (e) {
+    console.error(e);
+    editDir(true);
+    return;
+  }
+  if (typeof picked !== "string" || !picked) return;
+  let used = picked;
+  try {
+    await invoke("set_larp_dir", { p: picked });
+  } catch (e) {
+    const sub = `${picked.replace(/[\\/]+$/, "")}\\Larp`;
+    try {
+      await invoke("set_larp_dir", { p: sub });
+      used = sub;
+    } catch (_) {
+      toast(errText(e), true);
+      return;
+    }
+  }
+  await refreshState();
+  editDir(false);
+  toast(used === picked ? t("dir.saved") : t("dir.sub_used", { p: used }));
+  reloadAll();
+  $("dir-pick").focus();
+}
+
+/* ---------- first install ---------- */
+
+// The welcome state while the larp folder has no larp (body.fresh hides the recommendations,
+// the settings and controls cards and the crash panel), and back.
+function applyInstalled() {
+  document.body.classList.toggle("fresh", !app.installed);
+  renderRunState();
+  renderSysCheck();
+  renderSource();
+  renderGameCard();
+  if (!app.installed) renderFreshBanner();
+}
+
+// A first install succeeded: reload everything, say that the first start compiles the shaders,
+// and ask for the game folder when none is set.
+async function afterFreshInstall() {
+  app.freshEnding = true;
+  try {
+    await refreshState();
+  } finally {
+    app.freshEnding = false;
+  }
+  reloadAll();
+  const box = $("notes");
+  if (!box.querySelector(".note.fresh-done")) {
+    const n = makeNote("info", "fresh.done_note");
+    n.classList.add("fresh-done");
+    box.prepend(n);
   }
 }
 
@@ -926,6 +1044,8 @@ function setLang(code, store) {
   renderSysCheck();
   renderCrash();
   renderSource();
+  renderGameCard();
+  if (!app.installed) renderFreshBanner();
   if (recOpen()) renderRecDialog();
   if (store) invoke("set_lang", { lang: currentLang }).catch((e) => toast(errText(e), true));
 }
@@ -1021,6 +1141,7 @@ async function init() {
   $("dir-edit").addEventListener("click", () => editDir(true));
   $("dir-open").addEventListener("click", () => invoke("open_install_folder").catch((e) => toast(errText(e), true)));
   $("dir-cancel").addEventListener("click", () => editDir(false));
+  $("dir-pick").addEventListener("click", pickDir);
   $("dir-save").addEventListener("click", saveDir);
   $("dir-input").addEventListener("keydown", (e) => {
     if (e.key === "Enter") saveDir();
@@ -1031,7 +1152,9 @@ async function init() {
 
   // the language first, so backend messages already use it
   await initLang();
-  refreshState().then(() => editDir(false));
+  // then whether larp is installed at all, which decides what the page shows
+  await refreshState();
+  editDir(false);
   loadSettings();
   loadControls();
   loadHardware();

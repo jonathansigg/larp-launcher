@@ -1109,10 +1109,12 @@ pub fn install_zip(
     if larp_running() {
         return Err(tr(lang, "err.running").to_string());
     }
-    if !install.is_dir() {
+    // nothing there yet (or an empty folder): a first install
+    let fresh = crate::paths::is_fresh_dir(install);
+    if !fresh && !install.is_dir() {
         return Err(trf(lang, "err.dir_not_found", &[("p", &install.display().to_string())]));
     }
-    if restore_pending(install) {
+    if !fresh && restore_pending(install) {
         return Err(tr(lang, "err.restore_pending").to_string());
     }
     let invalid = |e: &dyn std::fmt::Display| trf(lang, "err.zip_invalid", &[("e", &e.to_string())]);
@@ -1122,6 +1124,9 @@ pub fn install_zip(
     let mut archive = ZipArchive::new(BufReader::new(file)).map_err(|e| invalid(&e))?;
     let root = zip_root(lang, &mut archive)?;
     let files = checked_files(lang, &mut archive)?;
+    if fresh {
+        return install_fresh(lang, install, &mut archive, &root, files, from_full, on_line);
+    }
 
     // plan
     let own = own_exe_name();
@@ -1166,27 +1171,9 @@ pub fn install_zip(
     if is_link(&staging) {
         return Err(linked_err(lang, STAGING));
     }
-    if staging.exists() {
-        fs::remove_dir_all(&staging).map_err(|e| write_err(lang, &staging, &e))?;
-    }
     let _staging_guard = DirGuard(staging.clone());
-    fs::create_dir_all(&staging).map_err(|e| write_err(lang, &staging, &e))?;
     on_line(tr(lang, "msg.install_extract"));
-    for p in &plan {
-        let mut entry = archive.by_index(p.index).map_err(|e| invalid(&e))?;
-        let out_path = join_rel(&staging, &p.rel);
-        if let Some(dir) = out_path.parent() {
-            fs::create_dir_all(dir).map_err(|e| write_err(lang, dir, &e))?;
-        }
-        let mut out = fs::File::create(&out_path).map_err(|e| write_err(lang, &out_path, &e))?;
-        // at most one byte more than announced; the zip crate checks the CRC at the end
-        let n = io::copy(&mut (&mut entry).take(p.size.saturating_add(1)), &mut out).map_err(|e| invalid(&e))?;
-        if n != p.size {
-            return Err(invalid(&format!("{}: size", p.rel)));
-        }
-        // on disk before it is moved into place
-        out.sync_all().map_err(|e| write_err(lang, &out_path, &e))?;
-    }
+    stage(lang, &mut archive, &staging, &plan)?;
 
     // back up
     if larp_running() {
@@ -1220,6 +1207,151 @@ pub fn install_zip(
     let mut manifest = manifest;
     manifest.commit_warning = commit_backup(install).err().map(|e| trf(lang, "err.install_commit", &[("e", &e)]));
     Ok(manifest)
+}
+
+/// Extracts the planned files into `staging` (created anew), each one size-checked and flushed
+/// to disk. The caller has refused a `staging` that is a link and removes it afterwards (a
+/// `DirGuard`).
+fn stage<R: Read + Seek>(lang: &str, archive: &mut ZipArchive<R>, staging: &Path, plan: &[Planned]) -> Result<(), String> {
+    let invalid = |e: &dyn std::fmt::Display| trf(lang, "err.zip_invalid", &[("e", &e.to_string())]);
+    if staging.exists() {
+        fs::remove_dir_all(staging).map_err(|e| write_err(lang, staging, &e))?;
+    }
+    fs::create_dir_all(staging).map_err(|e| write_err(lang, staging, &e))?;
+    for p in plan {
+        let mut entry = archive.by_index(p.index).map_err(|e| invalid(&e))?;
+        let out_path = join_rel(staging, &p.rel);
+        if let Some(dir) = out_path.parent() {
+            fs::create_dir_all(dir).map_err(|e| write_err(lang, dir, &e))?;
+        }
+        let mut out = fs::File::create(&out_path).map_err(|e| write_err(lang, &out_path, &e))?;
+        // at most one byte more than announced; the zip crate checks the CRC at the end
+        let n = io::copy(&mut (&mut entry).take(p.size.saturating_add(1)), &mut out).map_err(|e| invalid(&e))?;
+        if n != p.size {
+            return Err(invalid(&format!("{}: size", p.rel)));
+        }
+        // on disk before it is moved into place
+        out.sync_all().map_err(|e| write_err(lang, &out_path, &e))?;
+    }
+    Ok(())
+}
+
+/// Takes back a first install that did not finish: removes every entry it put into `install`
+/// (all but those there before, which are only the launcher's own, see `paths::is_fresh_dir`),
+/// and `install` itself when the install created it. Runs on every early return and on a
+/// panic while armed.
+struct FreshCleanup<'a> {
+    install: &'a Path,
+    /// The folder did not exist before the install.
+    created: bool,
+    /// The (lowercased) names in the folder before the install.
+    before: HashSet<String>,
+    armed: bool,
+}
+
+impl Drop for FreshCleanup<'_> {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        if let Ok(entries) = fs::read_dir(self.install) {
+            for e in entries.flatten() {
+                let name = e.file_name().to_string_lossy().to_lowercase();
+                let p = e.path();
+                // the staging folder goes too (unless it is a link); the job lock stays for its
+                // owner
+                if self.before.contains(&name) && (name != STAGING || is_link(&p)) {
+                    continue;
+                }
+                // symlink_metadata: a link is removed itself, never followed
+                let _ = match fs::symlink_metadata(&p) {
+                    Ok(m) if m.is_dir() => fs::remove_dir_all(&p),
+                    Ok(_) => fs::remove_file(&p).or_else(|_| fs::remove_dir(&p)),
+                    Err(e) => Err(e),
+                };
+            }
+        }
+        if self.created {
+            let _ = fs::remove_dir(self.install); // only when empty
+        }
+    }
+}
+
+/// A first install into `install`, which is missing (its parent exists) or holds only the
+/// launcher's own entries: needs the FULL zip (`from_full`, and `bin/larp.exe` in it), creates
+/// the folder, checks the space for the extracted files, extracts into the staging folder and
+/// moves everything into place, `bin\larp.exe` last, so that the folder only counts as a larp
+/// folder once it is complete. There is nothing to back up: no `bin\previous` and no manifest.
+/// Protected paths are still left out. On any failure, a panic included, everything it put
+/// there is removed again (`FreshCleanup`).
+fn install_fresh<R: Read + Seek>(
+    lang: &str,
+    install: &Path,
+    archive: &mut ZipArchive<R>,
+    root: &str,
+    files: Vec<(usize, String, u64)>,
+    from_full: bool,
+    on_line: &dyn Fn(&str),
+) -> Result<Manifest, String> {
+    if !from_full {
+        return Err(tr(lang, "err.fresh_needs_full").to_string());
+    }
+    let own = own_exe_name();
+    let mut plan: Vec<Planned> = Vec::new();
+    let mut seen = HashSet::new();
+    for (index, name, size) in files {
+        let Some(rel) = strip_root(&name, root) else { continue };
+        let rel = rel.to_string();
+        if !seen.insert(rel.to_lowercase()) {
+            return Err(trf(lang, "err.zip_unsafe", &[("name", &name)]));
+        }
+        if is_protected(Path::new(&rel), true, false, &own) {
+            continue;
+        }
+        plan.push(Planned { index, rel, size, exists: false });
+    }
+    let is_exe = |p: &Planned| norm(&p.rel).eq_ignore_ascii_case("bin/larp.exe");
+    if !plan.iter().any(is_exe) {
+        return Err(tr(lang, "err.zip_layout").to_string());
+    }
+    // larp.exe last: a folder that stops half-way is no larp folder
+    plan.sort_by_key(is_exe);
+
+    let created = !install.exists();
+    if created {
+        fs::create_dir(install).map_err(|e| write_err(lang, install, &e))?;
+    }
+    let before: HashSet<String> = fs::read_dir(install)
+        .map_err(|e| write_err(lang, install, &e))?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_lowercase())
+        .collect();
+    let mut cleanup = FreshCleanup { install, created, before, armed: true };
+    on_line(&trf(lang, "msg.install_fresh", &[("p", &install.display().to_string())]));
+    let staged_bytes: u64 = plan.iter().map(|p| p.size).sum();
+    check_space(lang, install, staged_bytes)?;
+
+    let staging = install.join(STAGING);
+    if is_link(&staging) {
+        return Err(linked_err(lang, STAGING));
+    }
+    let _staging_guard = DirGuard(staging.clone());
+    on_line(tr(lang, "msg.install_extract"));
+    stage(lang, archive, &staging, &plan)?;
+
+    on_line(tr(lang, "msg.install_apply"));
+    for (i, p) in plan.iter().enumerate() {
+        #[cfg(test)]
+        if hooks::CRASH_AT_MOVE.with(|c| c.get()) == Some(i) {
+            cleanup.armed = false; // a killed process cleans nothing up
+            return Err("simulated crash".to_string());
+        }
+        if let Err(e) = move_one(lang, &staging, install, p, i) {
+            return Err(trf(lang, "err.install_failed", &[("e", &e)]));
+        }
+    }
+    cleanup.armed = false;
+    Ok(Manifest::default())
 }
 
 fn move_one(lang: &str, staging: &Path, install: &Path, p: &Planned, index: usize) -> Result<(), String> {

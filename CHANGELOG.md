@@ -17,6 +17,9 @@
 - The larp folder is now shown at the top of the Source card, with "Open folder".
 - The window title shows the launcher version.
 - The launcher log is in your language; output of git and cargo is shown dimmed as the tools write it.
+- **First install:** the launcher no longer needs an existing larp. Without one it welcomes you, installs the full package of the version you pick into a new or empty folder (`%LOCALAPPDATA%\Larp` by default), and then asks for the game folder, which it looks for in the usual places (Games and XboxGames folders, Program Files, Steam libraries) and writes to `game-dir.txt` like larp's own configure step. A failed or cancelled first install leaves nothing behind.
+- The game folder can be set from the launcher whenever it is missing or wrong; Play waits until it is set.
+- A folder with other files in it, the game folder, Program Files and Windows are refused as the larp folder.
 
 ## 0.2.0
 

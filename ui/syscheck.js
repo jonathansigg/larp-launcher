@@ -2,6 +2,7 @@
 
 // The collapsible "Systemcheck": Windows x64, GPU vendor, VRAM, game folder and larp package,
 // each ok (✓), a warning (!) or a problem (✗). Nothing is blocked: a red row only warns.
+// Before the first install (app.installed false) only the hardware rows are shown.
 
 const MARKS = { ok: "✓", warn: "!", err: "✗" };
 
@@ -39,6 +40,7 @@ function sysRows() {
     else if (vram < 8) rows.push({ level: "warn", label: "sys.vram", detailKey: "sys.vram_tight", args: { vram } });
     else rows.push({ level: "ok", label: "sys.vram", detailKey: "sys.vram_value", args: { vram } });
   }
+  if (!app.installed) return rows;
   if (sys.game) {
     rows.push(
       sys.game.ok
@@ -80,7 +82,7 @@ function renderSysCheck() {
     li.append(mark, label, detail);
     list.append(li);
   }
-  const loading = !app.hw || !sys.game || !sys.pkg;
+  const loading = !app.hw || (app.installed && (!sys.game || !sys.pkg));
   const errs = rows.filter((r) => r.level === "err").length;
   const warns = rows.filter((r) => r.level === "warn").length;
   const mark = $("sys-mark");
@@ -111,9 +113,114 @@ async function refreshSysCheck() {
   sys.game =
     game.status === "fulfilled" ? { ok: true, text: game.value } : { ok: false, text: errText(game.reason) };
   renderSysCheck();
+  // no game folder: the game folder card offers the folders it finds (source of Play's block)
+  renderRunState();
+  if (app.installed && !sys.game.ok) loadGameDirs();
+  else renderGameCard();
+}
+
+/* ---------- game folder card ---------- */
+
+const GD = {
+  info: null, // detect_game_dirs: { current, current_ok, found }
+  loading: false,
+  saving: false,
+};
+
+async function loadGameDirs() {
+  if (GD.loading) return;
+  GD.loading = true;
+  renderGameCard();
+  try {
+    GD.info = await invoke("detect_game_dirs");
+  } catch (e) {
+    console.error(e);
+    GD.info = { current: "", current_ok: false, found: [] };
+  } finally {
+    GD.loading = false;
+  }
+  renderGameCard();
+}
+
+// Shown while larp is installed and game_check fails: what is set now, then the one folder
+// found (Apply), a select of several, or none (Choose folder …).
+function renderGameCard() {
+  const card = $("game-card");
+  const show = app.installed && !!sys.game && !sys.game.ok;
+  if (!show) {
+    if (card.contains(document.activeElement)) $("play").focus({ preventScroll: true });
+    card.classList.add("hidden");
+    return;
+  }
+  card.classList.remove("hidden");
+  const info = GD.info;
+  const cur = $("game-current");
+  if (info && info.current) setI18n(cur, info.current_ok ? "game.current" : "game.current_bad", { p: info.current });
+  else setI18n(cur, "game.current_none");
+  cur.title = (info && info.current) || "";
+  const found = (info && info.found) || [];
+  const text = $("game-found");
+  const sel = $("game-select");
+  const apply = $("game-apply");
+  if (GD.loading || !info) setI18n(text, "game.searching");
+  else if (found.length === 1) setI18n(text, "game.found_one", { p: found[0] });
+  else if (found.length > 1) setI18n(text, "game.found_many", { n: found.length });
+  else setI18n(text, "game.found_none");
+  const many = !GD.loading && found.length > 1;
+  sel.classList.toggle("hidden", !many);
+  if (many) {
+    const keep = sel.value;
+    sel.replaceChildren(...found.map((f) => {
+      const o = document.createElement("option");
+      o.value = f;
+      o.textContent = f;
+      return o;
+    }));
+    if (found.includes(keep)) sel.value = keep;
+  }
+  const canApply = !GD.loading && found.length > 0;
+  if (!canApply && document.activeElement === apply) $("game-pick").focus({ preventScroll: true });
+  apply.classList.toggle("hidden", !canApply);
+  // with nothing found the picker is the way: it becomes the main button
+  $("game-pick").classList.toggle("primary", !GD.loading && !found.length);
+  for (const b of [apply, $("game-pick")]) b.disabled = GD.saving || app.updating;
+}
+
+async function setGameDir(p) {
+  if (!p || GD.saving) return;
+  GD.saving = true;
+  renderGameCard();
+  try {
+    await invoke("set_game_dir", { p });
+    toast(t("game.saved"));
+  } catch (e) {
+    toast(errText(e), true);
+  } finally {
+    GD.saving = false;
+  }
+  await refreshSysCheck();
+  if (sys.game && sys.game.ok) $("play").focus({ preventScroll: true });
+}
+
+async function pickGameDir() {
+  let picked;
+  try {
+    picked = await invoke("plugin:dialog|open", {
+      options: { directory: true, title: t("game.pick_title") },
+    });
+  } catch (e) {
+    toast(errText(e), true);
+    return;
+  }
+  if (typeof picked === "string" && picked) setGameDir(picked);
 }
 
 function initSysCheck() {
+  $("game-apply").addEventListener("click", () => {
+    const found = (GD.info && GD.info.found) || [];
+    setGameDir(found.length > 1 ? $("game-select").value : found[0]);
+  });
+  $("game-pick").addEventListener("click", pickGameDir);
   $("sys-toggle").addEventListener("click", () => {
     const open = $("sys-body").classList.toggle("hidden") === false;
     $("sys-toggle").setAttribute("aria-expanded", String(open));
