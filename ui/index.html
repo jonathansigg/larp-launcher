@@ -40,19 +40,31 @@
     <section id="banner" class="card banner">
       <div class="banner-row">
         <span id="banner-dot" class="dot busy"></span>
-        <span id="banner-text" data-i18n="banner.checking"></span>
-        <button id="banner-toggle" class="link hidden" type="button" data-i18n="banner.details"></button>
+        <span class="banner-texts" aria-live="polite">
+          <span id="banner-text" data-i18n="banner.checking"></span>
+          <span id="banner-extra" class="banner-extra hidden"></span>
+        </span>
+        <button id="banner-toggle" class="link hidden" type="button" aria-expanded="false" aria-controls="commits" data-i18n="banner.details"></button>
+        <button id="banner-goto" class="link hidden" type="button" data-i18n="banner.goto_source"></button>
         <span class="spacer"></span>
-        <button id="update-btn" class="btn hidden" type="button" data-i18n="update.button"></button>
+        <button id="update-btn" class="btn primary hidden" type="button" data-i18n="src.install"></button>
       </div>
+      <div id="update-why" class="banner-why muted small hidden"></div>
       <ul id="commits" class="commits hidden"></ul>
       <div id="log-wrap" class="log-wrap hidden">
         <div id="log-head" class="log-head">
-          <span id="log-status" data-i18n="update.running"></span>
+          <span id="log-status" role="status" data-i18n="job.running"></span>
           <span class="spacer"></span>
+          <button id="job-cancel" class="btn ghost small-btn hidden" type="button" data-i18n="job.cancel"></button>
           <button id="log-close" class="link hidden" type="button" data-i18n="log.close"></button>
         </div>
-        <pre id="log" class="log"></pre>
+        <div id="job-progress" class="progress-row hidden">
+          <div id="job-bar" class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-i18n-aria-label="job.progress_label">
+            <span id="job-bar-fill" class="progress-fill"></span>
+          </div>
+          <span id="job-bytes" class="muted small progress-text"></span>
+        </div>
+        <pre id="log" class="log" tabindex="0" data-i18n-aria-label="job.log_label"></pre>
       </div>
     </section>
 
@@ -142,6 +154,137 @@
     <section id="controls-card" class="card hidden"></section>
 
     <div id="settings-error" class="error hidden"></div>
+
+    <section id="source-card" class="card source" aria-labelledby="src-heading">
+      <div class="card-head">
+        <h2 id="src-heading" tabindex="-1" data-i18n="src.heading"></h2>
+        <span id="src-current" class="muted small src-current"></span>
+      </div>
+      <div id="src-load-error" class="error hidden"></div>
+      <div id="src-migrated" class="src-note muted small hidden"></div>
+
+      <div id="src-interrupted" class="src-alert hidden" role="alert">
+        <div class="src-alert-text">
+          <span class="crash-icon small-icon" aria-hidden="true">!</span>
+          <div>
+            <div data-i18n="src.interrupted"></div>
+            <div id="src-int-error" class="muted small hidden"></div>
+          </div>
+        </div>
+        <div class="src-actions">
+          <button id="src-int-restore" class="btn primary" type="button" data-i18n="src.restore_ok"></button>
+          <button id="src-int-discard" class="btn" type="button" data-i18n="src.discard"></button>
+          <button id="src-int-open" class="link" type="button" data-i18n="src.open_folder"></button>
+        </div>
+      </div>
+
+      <div class="src-block">
+        <label for="src-repo" class="label" data-i18n="src.repo"></label>
+        <div class="src-inline">
+          <input id="src-repo" type="text" spellcheck="false" autocomplete="off" inputmode="url"
+            placeholder="https://github.com/larpcity/larp" aria-describedby="src-repo-msg">
+          <button id="src-repo-reset" class="btn ghost" type="button" data-i18n="src.repo_reset"
+            data-i18n-title="src.repo_reset_title" data-i18n-aria-label="src.repo_reset_title"></button>
+        </div>
+        <div id="src-repo-msg" class="src-msg" aria-live="polite"></div>
+      </div>
+
+      <div class="src-block">
+        <div id="src-mode" class="segmented" role="radiogroup" data-i18n-aria-label="src.mode">
+          <button type="button" role="radio" data-mode="release" data-i18n="src.mode_release"></button>
+          <button type="button" role="radio" data-mode="branch" data-i18n="src.mode_branch"></button>
+        </div>
+        <div id="src-mode-help" class="detail"></div>
+      </div>
+
+      <div id="src-release" class="src-pane hidden">
+        <div class="src-inline src-filters">
+          <label class="check">
+            <input id="src-show-test" type="checkbox">
+            <span class="box" aria-hidden="true"></span>
+            <span data-i18n="src.show_test"></span>
+          </label>
+          <span class="spacer"></span>
+          <label for="src-line" class="muted small" data-i18n="src.line"></label>
+          <select id="src-line" class="src-line"></select>
+        </div>
+        <div id="src-fallback" class="later hidden" data-i18n="src.fallback"></div>
+        <div id="src-rel-status" class="src-status hidden" aria-live="polite">
+          <span id="src-rel-status-text"></span>
+          <button id="src-rel-retry" class="link hidden" type="button" data-i18n="src.retry"></button>
+        </div>
+        <div id="src-rel-list" class="src-list" role="radiogroup" data-i18n-aria-label="src.releases"></div>
+        <div id="src-rel-older" class="muted small hidden" data-i18n="src.older_note"></div>
+        <div id="src-rel-detail" class="src-detail hidden">
+          <div id="src-cache" class="src-cache"></div>
+          <div class="label" data-i18n="src.notes"></div>
+          <div id="src-rel-notes" class="src-notes" tabindex="0" data-i18n-aria-label="src.notes"></div>
+        </div>
+        <div class="src-go">
+          <button id="src-install" class="btn primary" type="button" aria-describedby="src-install-why" data-i18n="src.install"></button>
+          <span id="src-install-why" class="muted small"></span>
+        </div>
+      </div>
+
+      <div id="src-branch" class="src-pane hidden">
+        <div class="src-block">
+          <label for="src-branch-sel" class="label" data-i18n="src.branch"></label>
+          <div class="src-inline src-branch-pick">
+            <input id="src-branch-search" type="search" autocomplete="off" spellcheck="false"
+              data-i18n-placeholder="src.branch_search" data-i18n-aria-label="src.branch_search">
+            <select id="src-branch-sel"></select>
+          </div>
+          <div id="src-branch-status" class="src-status hidden" aria-live="polite">
+            <span id="src-branch-status-text"></span>
+            <button id="src-branch-retry" class="link hidden" type="button" data-i18n="src.retry"></button>
+          </div>
+        </div>
+
+        <div class="src-block">
+          <div class="label" id="src-extras-label" data-i18n="src.extras"></div>
+          <div class="muted small" data-i18n="src.extras_help"></div>
+          <ul id="src-extras" class="src-extras" aria-labelledby="src-extras-label"></ul>
+          <div class="src-inline src-extra-add">
+            <input id="src-extra-repo" type="text" spellcheck="false" autocomplete="off" data-i18n-aria-label="src.extra_repo" data-i18n-placeholder="src.extra_repo">
+            <input id="src-extra-branch" type="text" spellcheck="false" autocomplete="off" data-i18n-aria-label="src.extra_branch" data-i18n-placeholder="src.extra_branch">
+            <button id="src-extra-add" class="btn" type="button" data-i18n="src.extra_add"></button>
+          </div>
+        </div>
+
+        <div class="src-block">
+          <div class="label" data-i18n="src.build_dir"></div>
+          <div class="src-inline src-dir">
+            <span id="src-dir-text" class="src-dir-text"></span>
+            <span class="spacer"></span>
+            <button id="src-dir-pick" class="btn" type="button" data-i18n="src.build_dir_pick"></button>
+            <button id="src-dir-managed" class="btn ghost hidden" type="button" data-i18n="src.build_dir_use_managed"></button>
+          </div>
+          <div id="src-dir-edit" class="src-inline hidden">
+            <input id="src-dir-input" type="text" spellcheck="false" autocomplete="off" data-i18n-aria-label="src.build_dir_path" data-i18n-placeholder="src.build_dir_path">
+            <button id="src-dir-apply" class="btn" type="button" data-i18n="src.build_dir_apply"></button>
+          </div>
+        </div>
+
+        <div class="src-block">
+          <div class="src-inline">
+            <div class="label" id="src-prereq-label" data-i18n="src.prereqs"></div>
+            <span class="spacer"></span>
+            <button id="src-prereq-recheck" class="link" type="button" data-i18n="src.prereq_recheck"></button>
+          </div>
+          <ul id="src-prereqs" class="src-prereqs" aria-labelledby="src-prereq-label"></ul>
+        </div>
+
+        <div class="src-go">
+          <button id="src-build" class="btn primary" type="button" aria-describedby="src-build-why" data-i18n="src.build"></button>
+          <span id="src-build-why" class="muted small"></span>
+        </div>
+      </div>
+
+      <div id="src-restore-row" class="src-foot hidden">
+        <button id="src-restore" class="btn ghost" type="button" aria-describedby="src-restore-why" data-i18n="src.restore"></button>
+        <span id="src-restore-why" class="muted small"></span>
+      </div>
+    </section>
 
     <section class="card">
       <div class="card-head">
@@ -248,6 +391,17 @@
     </div>
   </div>
 
+  <div id="src-confirm" class="modal hidden" role="alertdialog" aria-modal="true" aria-labelledby="src-confirm-title" aria-describedby="src-confirm-text">
+    <div class="modal-card confirm-card">
+      <h2 id="src-confirm-title"></h2>
+      <div id="src-confirm-text" class="confirm-text"></div>
+      <div class="modal-actions">
+        <button id="src-confirm-cancel" class="btn ghost" type="button" data-i18n="src.dialog_cancel"></button>
+        <button id="src-confirm-ok" class="btn primary" type="button"></button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
   <script src="i18n.js"></script>
   <script src="flags.js"></script>
@@ -256,6 +410,7 @@
   <script src="crash.js"></script>
   <script src="syscheck.js"></script>
   <script src="controls.js"></script>
+  <script src="source.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

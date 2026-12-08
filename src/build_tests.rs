@@ -817,3 +817,13 @@ fn copy_into_folder_without_shaders() {
     assert!(!install.join("bin/shader-replace").exists(), "added folder removed again");
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn prereq_links_are_the_fixed_download_pages() {
+    assert_eq!(prereq_url("git"), Some("https://git-scm.com/download/win"));
+    assert_eq!(prereq_url("rust"), Some("https://rustup.rs/"));
+    assert_eq!(prereq_url("msvc"), Some("https://visualstudio.microsoft.com/visual-cpp-build-tools/"));
+    for bad in ["", "cargo", "https://example.com", "git "] {
+        assert_eq!(prereq_url(bad), None, "{bad:?}");
+    }
+}

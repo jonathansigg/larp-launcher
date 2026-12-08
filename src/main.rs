@@ -773,6 +773,18 @@ async fn open_install_folder() -> Result<(), String> {
     .await?
 }
 
+/// Opens the fixed download page of a missing prerequisite (`build::prereq_url`: git, rust or
+/// msvc) in the default browser.
+#[tauri::command]
+async fn open_prereq_link(name: String) -> Result<(), String> {
+    blocking(move || {
+        let lang = lang();
+        let url = build::prereq_url(&name).ok_or_else(|| trf(&lang, "err.unknown_link", &[("name", &name)]))?;
+        crash::open_url(url).map_err(|e| trf(&lang, "err.open_chat", &[("e", &e)]))
+    })
+    .await?
+}
+
 /// The update check of the source: Release mode compares the installed release with the list,
 /// Branch mode the built tips with the remote (and lists the new commits). Its fetch goes into
 /// a private ref of the build folder (see `update::branch_check`), never FETCH_HEAD, so a build
@@ -1071,6 +1083,7 @@ fn main() {
             restore_previous,
             discard_previous,
             open_install_folder,
+            open_prereq_link,
             check_source_updates,
             play,
             load_settings,

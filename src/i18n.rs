@@ -301,6 +301,13 @@ static TEXTS: &[Row] = &[
         "Site de chat inconnu : {site}",
         "Site de chat desconhecido: {site}",
     ]),
+    ("err.unknown_link", [
+        "Unbekannter Link: {name}",
+        "Unknown link: {name}",
+        "Enlace desconocido: {name}",
+        "Lien inconnu : {name}",
+        "Link desconhecido: {name}",
+    ]),
     ("err.open_chat", [
         "Browser konnte nicht geöffnet werden: {e}",
         "Could not open the browser: {e}",
@@ -1203,6 +1210,35 @@ mod tests {
                     assert!(en.contains(lit), "{file}: unknown key {lit}");
                 }
             }
+        }
+    }
+
+    /// The Source card, the banner and the job panel (ui/source.js): every key the script
+    /// names exists in all five languages (the scan above checks English only), and no key is
+    /// built from a template string, which no scan could see.
+    #[test]
+    fn ui_source_keys_exist() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+        let src = std::fs::read_to_string(root.join("source.js")).unwrap();
+        let ui = ui_keys();
+        let mut used = BTreeSet::new();
+        for (pos, _) in src.match_indices('"') {
+            let rest = &src[pos + 1..];
+            let Some(end) = rest.find('"') else { continue };
+            let lit = &rest[..end];
+            let keyish = ["src.", "job.", "banner.", "update."].iter().any(|p| lit.starts_with(p) && lit.len() > p.len())
+                && lit.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'_');
+            if keyish {
+                for lang in LANGS {
+                    assert!(ui[lang].contains(&lit.to_string()), "{lang}: source.js uses unknown key {lit}");
+                }
+                used.insert(lit);
+            }
+        }
+        assert!(used.len() > 40, "only {} keys found in source.js", used.len());
+        for (i, _) in src.match_indices("t(`").chain(src.match_indices("setI18n(")) {
+            let call = &src[i..src[i..].find(')').map_or(src.len(), |e| i + e)];
+            assert!(!call.contains('`'), "source.js builds a key from a template: {call}");
         }
     }
 }

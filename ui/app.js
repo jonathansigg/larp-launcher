@@ -1,8 +1,8 @@
 "use strict";
 
 // The main view. Feature parts live in their own files (loaded before this one in
-// index.html): langpicker.js, recommend.js, crash.js, syscheck.js. They only define
-// functions; init() at the end of this file wires everything.
+// index.html): langpicker.js, recommend.js, crash.js, syscheck.js, controls.js, source.js.
+// They only define functions; init() at the end of this file wires everything.
 
 const tauri = window.__TAURI__;
 const invoke = (cmd, args) => tauri.core.invoke(cmd, args);
@@ -160,15 +160,15 @@ function renderRunState() {
   const status = app.running
     ? "run.running"
     : app.updating
-      ? "update.running"
+      ? "job.running"
       : starting
         ? "run.starting"
         : "";
   if (status) setI18n(rs, status);
   else setRaw(rs, "");
   $("first-start").classList.toggle("hidden", !app.loaded || app.gameAvailable || app.running);
-  $("update-btn").disabled = app.running || app.updating || starting;
   renderHero();
+  sourceRunState();
   renderRecButton();
   updateSaveState();
 }
@@ -310,99 +310,7 @@ function playFailed(msg) {
 
 /* ---------- updates ---------- */
 
-function setBanner(kind, key, params) {
-  $("banner-dot").className = `dot ${kind}`;
-  setI18n($("banner-text"), key, params);
-}
-
-let checking = false;
-async function checkUpdates() {
-  if (checking) return;
-  checking = true;
-  setBanner("busy", "banner.checking");
-  $("banner-toggle").classList.add("hidden");
-  $("update-btn").classList.add("hidden");
-  $("commits").classList.add("hidden");
-  try {
-    // the source's check; installing from the banner comes with the Source card
-    const info = await invoke("check_source_updates");
-    const commits = info.commits || [];
-    const extras = info.extras_changed || [];
-    const list = $("commits");
-    list.replaceChildren();
-    if (info.kind === "release") {
-      if (info.newer_tag) setBanner("new", "banner.new_release", { tag: info.newer_tag });
-      else setBanner("ok", "banner.up_to_date");
-    } else if (info.kind === "unknown") {
-      setBanner("ok", info.note || "banner.up_to_date");
-    } else if (commits.length === 0) {
-      if (info.note) setBanner("new", info.note);
-      else if (extras.length) setBanner("new", "banner.extras_changed", { branches: extras.join(", ") });
-      else setBanner("ok", "banner.up_to_date");
-    } else {
-      if (commits.length === 1) setBanner("new", "banner.new_one");
-      else setBanner("new", "banner.new_many", { n: commits.length });
-      for (const line of commits) {
-        const i = line.indexOf(" ");
-        const li = document.createElement("li");
-        const code = document.createElement("code");
-        code.textContent = i > 0 ? line.slice(0, i) : line;
-        const span = document.createElement("span");
-        span.textContent = i > 0 ? line.slice(i + 1) : "";
-        li.append(code, span);
-        list.append(li);
-      }
-      setI18n($("banner-toggle"), "banner.details");
-      $("banner-toggle").classList.remove("hidden");
-    }
-  } catch (e) {
-    setBanner("err", "banner.check_failed", { e: errText(e) });
-  } finally {
-    checking = false;
-    renderRunState();
-  }
-}
-
-function toggleCommits() {
-  const list = $("commits");
-  const open = list.classList.toggle("hidden") === false;
-  setI18n($("banner-toggle"), open ? "banner.hide" : "banner.details");
-}
-
-const MAX_LOG_LINES = 4000;
-let logLines = 0;
-function appendLog(line) {
-  const log = $("log");
-  log.append(document.createTextNode(line + "\n"));
-  logLines++;
-  if (logLines > MAX_LOG_LINES && log.firstChild) {
-    log.removeChild(log.firstChild);
-    logLines--;
-  }
-  log.scrollTop = log.scrollHeight;
-}
-
-// a job's end (install or build; started from the Source card)
-function jobDone(p) {
-  app.updating = false;
-  $("log-close").classList.remove("hidden");
-  if (p.ok) {
-    $("log-head").className = "log-head ok";
-    setI18n($("log-status"), "update.done");
-    for (const w of p.warnings || []) appendLog(w);
-    toast(t("update.done"));
-    refreshState();
-    checkUpdates();
-    refreshSysCheck();
-  } else {
-    $("log-head").className = "log-head err";
-    setI18n($("log-status"), "update.failed");
-    if (p.msg) appendLog(p.msg);
-    toast(t("update.failed"), true);
-    refreshState();
-  }
-  renderRunState();
-}
+// The update banner, the Source card and the job panel live in source.js.
 
 /* ---------- notes (options.ini migration) ---------- */
 
@@ -619,7 +527,7 @@ function updateSaveState() {
   const hint = $("save-hint");
   let key = "";
   if (app.running && changed) key = "settings.running";
-  else if (app.updating && changed) key = "update.busy";
+  else if (app.updating && changed) key = "job.busy";
   else if (bad) key = "settings.invalid";
   if (key) setI18n(hint, key);
   else setRaw(hint, "");
@@ -794,6 +702,9 @@ async function saveDir() {
     toast(t("dir.saved"));
     loadSettings();
     loadControls();
+    SRC.releasesFor = "";
+    SRC.branchesFor = null;
+    loadSource();
     checkUpdates();
     refreshSysCheck();
   } catch (e) {
@@ -814,6 +725,7 @@ function setLang(code, store) {
   renderRunState();
   renderSysCheck();
   renderCrash();
+  renderSource();
   if (recOpen()) renderRecDialog();
   if (store) invoke("set_lang", { lang: currentLang }).catch((e) => toast(errText(e), true));
 }
@@ -851,6 +763,7 @@ async function loadHardware() {
   }
   renderRunState();
   renderSysCheck();
+  renderSource(); // the line select names the GPU vendor
 }
 
 async function init() {
@@ -867,6 +780,7 @@ async function init() {
   initCrash();
   initSysCheck();
   initControls();
+  initSource();
 
   const consoleSeg = $("console-seg");
   const pickConsole = (b) => saveNow({ console: b.dataset.console });
@@ -889,8 +803,6 @@ async function init() {
   });
 
   $("play").addEventListener("click", play);
-  $("banner-toggle").addEventListener("click", toggleCommits);
-  $("log-close").addEventListener("click", () => $("log-wrap").classList.add("hidden"));
   $("save").addEventListener("click", save);
   $("discard").addEventListener("click", () => {
     ctlDiscard();
@@ -911,8 +823,6 @@ async function init() {
     if (e.key === "Escape") editDir(false);
   });
 
-  tauri.event.listen("job-line", (e) => appendLog(String(e.payload)));
-  tauri.event.listen("job-done", (e) => jobDone(e.payload || {}));
   tauri.event.listen("play-failed", (e) => playFailed(e.payload));
 
   // the language first, so backend messages already use it
@@ -922,6 +832,7 @@ async function init() {
   loadControls();
   loadHardware();
   refreshSysCheck();
+  loadSource();
   checkUpdates();
   setInterval(refreshState, 2000);
 }

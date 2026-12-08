@@ -37,6 +37,17 @@ pub struct Prereqs {
     pub msvc: bool,
 }
 
+/// The fixed download page of a prerequisite the Source card links to: git, rust (rustup) or
+/// msvc (the Build Tools). Nothing else can be opened through it.
+pub fn prereq_url(name: &str) -> Option<&'static str> {
+    match name {
+        "git" => Some("https://git-scm.com/download/win"),
+        "rust" => Some("https://rustup.rs/"),
+        "msvc" => Some("https://visualstudio.microsoft.com/visual-cpp-build-tools/"),
+        _ => None,
+    }
+}
+
 static PREREQS: OnceLock<Mutex<Option<Prereqs>>> = OnceLock::new();
 
 /// Checks git, cargo and the MSVC C++ tools once per process; `refresh` checks again.

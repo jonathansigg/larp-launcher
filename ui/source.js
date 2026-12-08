@@ -1,0 +1,983 @@
+"use strict";
+
+// The "Quelle" (install source) card, the update banner that follows the source, and the job
+// panel (the log of an install or build, its download progress and Cancel). Loaded before
+// app.js, which calls initSource() and the render hooks (sourceRunState, renderSource).
+
+const DEFAULT_REPO = "https://github.com/larpcity/larp";
+// prerequisite (SourceInfo.prereqs field), its label, its fixed download page (open_prereq_link)
+const PREREQS = [
+  ["git", "src.prereq_git", "git"],
+  ["cargo", "src.prereq_cargo", "rust"],
+  ["msvc", "src.prereq_msvc", "msvc"],
+];
+const LINE_NAMES = { nvidia: "NVIDIA", amd: "AMD" };
+const REPO_DELAY = 700; // ms after the last keystroke before the repo URL is saved
+const MAX_LOG_LINES = 4000;
+
+const SRC = {
+  info: null, // SourceInfo of get_source / set_source
+  loadError: null,
+  releases: null, // ReleaseList
+  releasesFor: "", // the source fields the list was loaded for
+  releasesError: null,
+  releasesLoading: false,
+  selected: null, // the tag picked in the list (not saved: it is what Install installs)
+  branches: null,
+  branchesFor: null, // repo the branch list belongs to
+  branchesError: null,
+  branchesLoading: false,
+  repoError: null,
+  repoTimer: 0,
+  queue: Promise.resolve(), // set_source calls, one after the other
+  job: null, // { kind, cancellable, cancelling } while an install or build runs
+  update: null, // last UpdateInfo
+  checking: false,
+  recheck: false,
+  checkTimer: 0,
+  confirm: null, // { resolve, lastFocus } while the dialog is open
+  logLines: 0,
+};
+
+const srcInfo = () => SRC.info && SRC.info.source;
+const isBlocked = (btn) => btn.getAttribute("aria-disabled") === "true";
+
+// A size in MB in the current language.
+function megabytes(bytes) {
+  const n = new Intl.NumberFormat(currentLang, { maximumFractionDigits: bytes >= 1e8 ? 0 : 1 });
+  return `${n.format(bytes / 1e6)} MB`;
+}
+
+// A short repo name for texts: github.com/owner/repo without the scheme.
+function repoShort(url) {
+  return String(url || "").replace(/^https?:\/\//, "").replace(/\.git$/, "").replace(/\/$/, "");
+}
+
+/* ---------- loading and saving ---------- */
+
+async function loadSource(refresh = false) {
+  try {
+    SRC.info = await invoke("get_source", { refresh });
+    SRC.loadError = null;
+  } catch (e) {
+    SRC.loadError = errText(e);
+  }
+  renderSource();
+  loadModeData();
+}
+
+// What the shown mode needs from the network: the release list or the branch list.
+function loadModeData() {
+  const s = srcInfo();
+  if (!s) return;
+  if (s.mode === "release" && SRC.releasesFor !== releaseKey(s)) loadReleases(false);
+  if (s.mode === "branch" && SRC.branchesFor !== s.repo) loadBranches();
+}
+
+// The source fields a release list depends on.
+const releaseKey = (s) => `${s.repo}|${s.show_test}|${s.line}`;
+
+async function loadReleases(refresh) {
+  const s = srcInfo();
+  if (!s) return;
+  const key = releaseKey(s);
+  SRC.releasesFor = key;
+  SRC.releasesLoading = true;
+  SRC.releasesError = null;
+  renderReleases();
+  try {
+    const list = await invoke("list_releases", { refresh });
+    if (SRC.releasesFor !== key) return; // the source changed meanwhile
+    SRC.releases = list;
+  } catch (e) {
+    if (SRC.releasesFor !== key) return;
+    SRC.releases = null;
+    SRC.releasesError = errText(e);
+    SRC.releasesFor = ""; // a later look tries again
+  } finally {
+    if (SRC.releasesFor === key || SRC.releasesFor === "") SRC.releasesLoading = false;
+  }
+  renderReleases();
+}
+
+async function loadBranches() {
+  const s = srcInfo();
+  if (!s) return;
+  const repo = s.repo;
+  SRC.branchesFor = repo;
+  SRC.branchesLoading = true;
+  SRC.branchesError = null;
+  renderBranches();
+  try {
+    const list = await invoke("list_branches", { repo });
+    if (SRC.branchesFor !== repo) return;
+    SRC.branches = list;
+  } catch (e) {
+    if (SRC.branchesFor !== repo) return;
+    SRC.branches = null;
+    SRC.branchesError = errText(e);
+    SRC.branchesFor = null;
+  } finally {
+    SRC.branchesLoading = false;
+  }
+  renderBranches();
+}
+
+// Stores the source with `patch` applied (one call at a time; each starts from the newest
+// stored source). Resolves to true when it was stored. A repo or mode error is shown under the
+// repo field, others as a toast; the controls then show the stored source again.
+function saveSource(patch) {
+  const run = async () => {
+    if (!SRC.info) return false;
+    const next = { ...SRC.info.source, ...patch };
+    try {
+      SRC.info = await invoke("set_source", { source: next });
+      if ("repo" in patch || "mode" in patch) SRC.repoError = null;
+      renderSource();
+      loadModeData();
+      scheduleCheck();
+      return true;
+    } catch (e) {
+      if ("repo" in patch || "mode" in patch) SRC.repoError = errText(e);
+      else toast(errText(e), true);
+      renderSource();
+      return false;
+    }
+  };
+  const p = SRC.queue.then(run, run);
+  SRC.queue = p.catch(() => false);
+  return p;
+}
+
+function saveRepoNow() {
+  clearTimeout(SRC.repoTimer);
+  SRC.repoTimer = 0;
+  const s = srcInfo();
+  const v = $("src-repo").value.trim();
+  if (!s || (v === s.repo && !SRC.repoError)) return;
+  saveSource({ repo: v });
+}
+
+/* ---------- rendering ---------- */
+
+function renderSource() {
+  const info = SRC.info;
+  const errBox = $("src-load-error");
+  errBox.classList.toggle("hidden", !SRC.loadError);
+  if (SRC.loadError) setI18n(errBox, "src.load_failed", { e: SRC.loadError });
+  if (!info) {
+    for (const id of ["src-release", "src-branch", "src-restore-row", "src-interrupted"]) $(id).classList.add("hidden");
+    setRaw($("src-current"), "");
+    sourceRunState();
+    return;
+  }
+  const s = info.source;
+
+  // current build and the migration note
+  const cur = $("src-current");
+  if (info.local_build) {
+    setI18n(cur, "src.current_build", { commit: info.local_build.short, branch: info.local_build.branch || "?" });
+  } else if (info.installed_tag) {
+    setI18n(cur, "src.current_release", { tag: info.installed_tag });
+  } else setI18n(cur, "src.current_unknown");
+  const mig = $("src-migrated");
+  mig.classList.toggle("hidden", !info.migrated);
+  if (info.migrated) {
+    let what;
+    if (s.mode === "branch") {
+      what = t("src.migrated_branch", { branch: s.branch, repo: repoShort(s.repo) });
+      for (const x of s.extras) what += ` ${t("src.migrated_extra", { branch: x.branch, repo: repoShort(x.repo) })}`;
+    } else {
+      what = t("src.mode_release") + (info.installed_tag ? ` ${info.installed_tag}` : "");
+    }
+    setI18n(mig, "src.migrated", { what });
+  }
+
+  // interrupted install
+  $("src-interrupted").classList.toggle("hidden", !info.interrupted);
+  const ie = $("src-int-error");
+  ie.classList.toggle("hidden", !info.restore_error);
+  if (info.restore_error) setI18n(ie, "src.interrupted_error", { e: info.restore_error });
+
+  // repo field: the typed text stays while it is being edited or was refused
+  const repo = $("src-repo");
+  if (document.activeElement !== repo && !SRC.repoError && !SRC.repoTimer) repo.value = s.repo;
+  const msg = $("src-repo-msg");
+  repo.classList.toggle("bad", !!SRC.repoError);
+  repo.setAttribute("aria-invalid", String(!!SRC.repoError));
+  msg.classList.toggle("err", !!SRC.repoError);
+  if (SRC.repoError) setRaw(msg, SRC.repoError);
+  else setRaw(msg, "");
+  $("src-repo-reset").classList.toggle("hidden", s.repo === DEFAULT_REPO && repo.value.trim() === DEFAULT_REPO);
+
+  // mode
+  for (const b of $("src-mode").querySelectorAll("button")) setRadio(b, b.dataset.mode === s.mode);
+  setI18n($("src-mode-help"), s.mode === "branch" ? "src.mode_branch_help" : "src.mode_release_help");
+  $("src-release").classList.toggle("hidden", s.mode !== "release");
+  $("src-branch").classList.toggle("hidden", s.mode !== "branch");
+
+  // release filters
+  $("src-show-test").checked = s.show_test;
+  const line = $("src-line");
+  const autoLine = s.line ? autoVendorLine() : info.line;
+  const opts = [
+    textOption("", "src.line_auto", { vendor: LINE_NAMES[autoLine] || "NVIDIA" }),
+    rawOption("nvidia", "NVIDIA"),
+    rawOption("amd", "AMD"),
+  ];
+  line.replaceChildren(...opts);
+  line.value = s.line || "";
+
+  renderReleases();
+  renderBranches();
+  renderBuildSide();
+  sourceRunState();
+}
+
+function rawOption(value, text) {
+  const o = document.createElement("option");
+  o.value = value;
+  o.textContent = text;
+  return o;
+}
+
+// The line "automatic" would pick: from the GPU vendor (hardware_info), NVIDIA otherwise.
+function autoVendorLine() {
+  return app.hw && app.hw.vendor === "amd" ? "amd" : "nvidia";
+}
+
+function releaseRows() {
+  return (SRC.releases && SRC.releases.releases) || [];
+}
+
+function renderReleases() {
+  const rows = releaseRows();
+  const status = $("src-rel-status");
+  const text = $("src-rel-status-text");
+  const retry = $("src-rel-retry");
+  if (SRC.releasesLoading) {
+    status.classList.remove("hidden");
+    setI18n(text, "src.releases_loading");
+    retry.classList.add("hidden");
+  } else if (SRC.releasesError) {
+    status.classList.remove("hidden");
+    setI18n(text, "src.releases_failed", { e: SRC.releasesError });
+    retry.classList.remove("hidden");
+  } else if (SRC.releases && !rows.length) {
+    status.classList.remove("hidden");
+    setI18n(text, "src.releases_none");
+    retry.classList.add("hidden");
+  } else status.classList.add("hidden");
+  status.classList.toggle("err", !!SRC.releasesError && !SRC.releasesLoading);
+  $("src-fallback").classList.toggle("hidden", !(SRC.releases && SRC.releases.fallback));
+  $("src-rel-older").classList.toggle("hidden", !rows.length);
+
+  if (!rows.some((r) => r.tag === SRC.selected)) {
+    // the newest one not installed, else the newest
+    const pick = rows.find((r) => !r.installed) || rows[0];
+    SRC.selected = pick ? pick.tag : null;
+  }
+  const list = $("src-rel-list");
+  const had = list.contains(document.activeElement) ? document.activeElement.dataset.tag : null;
+  list.replaceChildren();
+  for (const r of rows) list.append(releaseButton(r));
+  if (had) {
+    const again = [...list.children].find((b) => b.dataset.tag === had);
+    if (again) again.focus();
+  }
+  renderReleaseDetail();
+}
+
+function releaseButton(r) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "src-rel";
+  b.setAttribute("role", "radio");
+  b.dataset.tag = r.tag;
+  const tag = document.createElement("span");
+  tag.className = "src-rel-tag";
+  tag.textContent = r.tag;
+  const date = document.createElement("span");
+  date.className = "src-rel-date";
+  const d = new Date(r.published);
+  date.textContent = isNaN(d) ? "" : d.toLocaleDateString(currentLang, { year: "numeric", month: "short", day: "numeric" });
+  const badges = document.createElement("span");
+  badges.className = "src-rel-badges";
+  if (r.prerelease) {
+    const t1 = document.createElement("span");
+    t1.className = "badge test";
+    setI18n(t1, "src.badge_test");
+    badges.append(t1);
+  }
+  if (r.installed) {
+    const t2 = document.createElement("span");
+    t2.className = "badge";
+    setI18n(t2, "src.badge_installed");
+    badges.append(t2);
+  }
+  const size = document.createElement("span");
+  size.className = "src-rel-size";
+  const bytes = r.package === "update" && r.size_update != null ? r.size_update : r.size_full;
+  setI18n(size, r.package === "update" ? "src.pkg_update" : "src.pkg_full", { size: megabytes(bytes) });
+  b.append(tag, badges, date, size);
+  setRadio(b, r.tag === SRC.selected);
+  b.addEventListener("click", () => {
+    SRC.selected = r.tag;
+    for (const x of $("src-rel-list").children) setRadio(x, x.dataset.tag === r.tag);
+    renderReleaseDetail();
+    sourceRunState();
+  });
+  return b;
+}
+
+function selectedRelease() {
+  return releaseRows().find((r) => r.tag === SRC.selected) || null;
+}
+
+function renderReleaseDetail() {
+  const r = selectedRelease();
+  const list = $("src-rel-list");
+  // nothing selected: the first row stays reachable by Tab
+  if (!r && list.firstChild) list.firstChild.tabIndex = 0;
+  $("src-rel-detail").classList.toggle("hidden", !r);
+  if (!r) return;
+  const cache = $("src-cache");
+  const key =
+    r.impact === "full"
+      ? r.impact_certain
+        ? "src.cache_full"
+        : "src.cache_full_maybe"
+      : r.impact_certain
+        ? "src.cache_none"
+        : "src.cache_none_maybe";
+  setI18n(cache, key);
+  cache.className = `src-cache ${r.impact === "full" ? "warn" : "ok"}`;
+  const notes = $("src-rel-notes");
+  const text = (r.notes_excerpt || "").trim();
+  if (text) setRaw(notes, text.length >= 600 ? `${text} …` : text);
+  else setI18n(notes, "src.notes_none");
+}
+
+function renderBranches() {
+  const s = srcInfo();
+  if (!s) return;
+  const status = $("src-branch-status");
+  const text = $("src-branch-status-text");
+  const retry = $("src-branch-retry");
+  const q = $("src-branch-search").value.trim().toLowerCase();
+  const all = SRC.branches || [];
+  const shown = all.filter((b) => !q || b.toLowerCase().includes(q));
+  if (SRC.branchesLoading) {
+    status.classList.remove("hidden");
+    setI18n(text, "src.branches_loading");
+    retry.classList.add("hidden");
+  } else if (SRC.branchesError) {
+    status.classList.remove("hidden");
+    setI18n(text, "src.branches_failed", { e: SRC.branchesError });
+    retry.classList.remove("hidden");
+  } else if (q && !shown.length) {
+    status.classList.remove("hidden");
+    setI18n(text, "src.branches_nomatch");
+    retry.classList.add("hidden");
+  } else status.classList.add("hidden");
+  status.classList.toggle("err", !!SRC.branchesError && !SRC.branchesLoading);
+
+  // the stored branch is always an option, so the select shows it while the search filters
+  const sel = $("src-branch-sel");
+  const names = shown.includes(s.branch) ? shown : [s.branch, ...shown];
+  sel.replaceChildren(...names.map((n) => rawOption(n, n)));
+  sel.value = s.branch;
+
+  const ul = $("src-extras");
+  const focusedIdx = [...ul.querySelectorAll("button")].indexOf(document.activeElement);
+  ul.replaceChildren();
+  if (!s.extras.length) {
+    const li = document.createElement("li");
+    li.className = "muted small src-extras-none";
+    setI18n(li, "src.extras_none");
+    ul.append(li);
+  }
+  s.extras.forEach((x, i) => {
+    const li = document.createElement("li");
+    const name = document.createElement("span");
+    name.className = "src-extra-branch";
+    name.textContent = x.branch;
+    const repo = document.createElement("span");
+    repo.className = "src-extra-repo muted small";
+    repo.textContent = repoShort(x.repo);
+    repo.title = x.repo;
+    const rm = document.createElement("button");
+    rm.type = "button";
+    rm.className = "icon-btn";
+    rm.textContent = "✕";
+    rm.title = t("src.extra_remove", { branch: x.branch });
+    rm.setAttribute("aria-label", t("src.extra_remove", { branch: x.branch }));
+    rm.addEventListener("click", () => removeExtra(i));
+    li.append(name, repo, rm);
+    ul.append(li);
+  });
+  if (focusedIdx >= 0) {
+    const btns = ul.querySelectorAll("button");
+    if (btns.length) btns[Math.min(focusedIdx, btns.length - 1)].focus();
+    else $("src-extra-branch").focus();
+  }
+  $("src-extra-repo").placeholder = s.repo;
+}
+
+function renderBuildSide() {
+  const info = SRC.info;
+  const s = info.source;
+  const dirText = $("src-dir-text");
+  if (s.build_dir) setRaw(dirText, s.build_dir);
+  else setI18n(dirText, "src.build_dir_managed");
+  dirText.title = s.build_dir || "";
+  dirText.classList.toggle("muted", !s.build_dir);
+  $("src-dir-managed").classList.toggle("hidden", !s.build_dir);
+
+  const ul = $("src-prereqs");
+  ul.replaceChildren();
+  for (const [field, label, link] of PREREQS) {
+    const ok = !!info.prereqs[field];
+    const li = document.createElement("li");
+    li.className = ok ? "ok" : "missing";
+    const mark = document.createElement("span");
+    mark.className = "mark";
+    mark.setAttribute("aria-hidden", "true");
+    mark.textContent = ok ? "✓" : "✗";
+    const name = document.createElement("span");
+    name.className = "src-prereq-name";
+    setI18n(name, label);
+    const state = document.createElement("span");
+    state.className = "muted small";
+    setI18n(state, ok ? "src.prereq_ok" : "src.prereq_missing");
+    li.append(mark, name, state);
+    if (!ok) {
+      const get = document.createElement("button");
+      get.type = "button";
+      get.className = "link";
+      setI18n(get, "src.prereq_get");
+      get.setAttribute("aria-label", t("src.prereq_get_label", { name: t(label) }));
+      get.addEventListener("click", () => invoke("open_prereq_link", { name: link }).catch((e) => toast(errText(e), true)));
+      li.append(get);
+    }
+    ul.append(li);
+  }
+}
+
+function missingPrereqs() {
+  if (!SRC.info) return [];
+  return PREREQS.filter(([field]) => !SRC.info.prereqs[field]).map(([, label]) => t(label));
+}
+
+// Why a job of `kind` ("install" | "build") cannot start now: [key, params] or null.
+function jobBlock(kind) {
+  if (app.running) return ["src.reason_running"];
+  if (app.updating || SRC.job) return ["src.reason_job"];
+  if (!SRC.info) return ["src.reason_loading"];
+  if (SRC.info.interrupted) return ["src.reason_interrupted"];
+  if (kind === "build") {
+    const miss = missingPrereqs();
+    if (miss.length) return ["src.reason_prereqs", { list: miss.join(", ") }];
+  }
+  return null;
+}
+
+// Blocks a button without disabling it (aria-disabled), so the keyboard focus stays on it;
+// its click handler checks isBlocked. The reason goes into `why`.
+function setBlocked(btn, why, reason) {
+  const off = !!reason;
+  btn.setAttribute("aria-disabled", String(off));
+  btn.classList.toggle("blocked", off);
+  if (why) {
+    if (off) setI18n(why, reason[0], reason[1]);
+    else setRaw(why, "");
+  }
+}
+
+// Enables or blocks the job buttons for the run state (larp, a job, the interrupted install).
+function sourceRunState() {
+  const info = SRC.info;
+  let inst = jobBlock("install");
+  if (!inst) {
+    const r = selectedRelease();
+    if (!r) inst = ["src.reason_no_release"];
+    else if (r.installed) inst = ["src.reason_installed"];
+  }
+  setBlocked($("src-install"), $("src-install-why"), inst);
+  setBlocked($("src-build"), $("src-build-why"), jobBlock("build"));
+  const showRestore = !!info && info.has_previous && !info.interrupted;
+  $("src-restore-row").classList.toggle("hidden", !showRestore);
+  const restoreBlock = app.running ? ["src.reason_running"] : app.updating || SRC.job ? ["src.reason_job"] : null;
+  setBlocked($("src-restore"), $("src-restore-why"), restoreBlock);
+  setBlocked($("src-int-restore"), null, restoreBlock);
+  setBlocked($("src-int-discard"), null, restoreBlock);
+  for (const id of ["src-int-restore", "src-int-discard"]) {
+    if (restoreBlock) $(id).title = t(restoreBlock[0]);
+    else $(id).removeAttribute("title");
+  }
+  renderBannerAction();
+}
+
+/* ---------- jobs ---------- */
+
+async function startJob(kind, tag) {
+  const s = srcInfo();
+  const job = { kind, cancellable: true, cancelling: false };
+  SRC.job = job;
+  openLog(kind === "install" ? ["job.install", { tag }] : ["job.build", { branch: s ? s.branch : "" }]);
+  renderRunState();
+  try {
+    const ok = kind === "install" ? await invoke("start_install", { tag }) : await invoke("start_build");
+    if (!ok && SRC.job === job) jobEnded(false, t("job.not_started"), []);
+  } catch (e) {
+    // refused before anything started (larp runs, interrupted install, ...)
+    if (SRC.job === job) jobEnded(false, errText(e), []);
+  }
+}
+
+function openLog(status) {
+  const wrap = $("log-wrap");
+  wrap.classList.remove("hidden");
+  $("log").replaceChildren();
+  SRC.logLines = 0;
+  $("log-head").className = "log-head";
+  setI18n($("log-status"), status[0], status[1]);
+  $("job-progress").classList.add("hidden");
+  $("log-close").classList.add("hidden");
+  renderJob();
+  wrap.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  // the clicked button is blocked now; the panel's Cancel is the next thing to reach
+  $("job-cancel").focus({ preventScroll: true });
+}
+
+function appendLog(line) {
+  const log = $("log");
+  log.append(document.createTextNode(line + "\n"));
+  SRC.logLines++;
+  if (SRC.logLines > MAX_LOG_LINES && log.firstChild) {
+    log.removeChild(log.firstChild);
+    SRC.logLines--;
+  }
+  log.scrollTop = log.scrollHeight;
+}
+
+// Cancel is shown while the job can still stop (before the extract or copy step).
+function renderJob() {
+  const j = SRC.job;
+  const cancel = $("job-cancel");
+  const show = !!j && j.cancellable;
+  if (!show && document.activeElement === cancel) {
+    // keep the focus in the panel
+    ($("log-close").classList.contains("hidden") ? $("log") : $("log-close")).focus({ preventScroll: true });
+  }
+  cancel.classList.toggle("hidden", !show);
+  setBlocked(cancel, null, j && j.cancelling ? ["job.cancelling"] : null);
+  setI18n(cancel, j && j.cancelling ? "job.cancelling" : "job.cancel");
+}
+
+function cancelJob() {
+  const j = SRC.job;
+  if (!j || !j.cancellable || j.cancelling) return;
+  j.cancelling = true;
+  renderJob();
+  invoke("cancel_job").catch((e) => toast(errText(e), true));
+}
+
+function jobProgress(p) {
+  if (!SRC.job || !p || !p.total) return;
+  $("job-progress").classList.remove("hidden");
+  const pct = Math.max(0, Math.min(100, Math.round((p.done / p.total) * 100)));
+  $("job-bar-fill").style.width = `${pct}%`;
+  const bar = $("job-bar");
+  bar.setAttribute("aria-valuenow", String(pct));
+  const text = t("job.progress", { done: megabytes(p.done), total: megabytes(p.total) });
+  bar.setAttribute("aria-valuetext", text);
+  setI18n($("job-bytes"), "job.progress", { done: megabytes(p.done), total: megabytes(p.total) });
+}
+
+function jobCancellable(on) {
+  if (!SRC.job) return;
+  SRC.job.cancellable = !!on;
+  renderJob();
+}
+
+// job-done of an install or build
+function jobDone(p) {
+  jobEnded(!!p.ok, p.msg || "", p.warnings || []);
+}
+
+function jobEnded(ok, msg, warnings) {
+  const cancelled = !ok && !!SRC.job && SRC.job.cancelling;
+  SRC.job = null;
+  app.updating = false;
+  $("log-wrap").classList.remove("hidden");
+  $("log-close").classList.remove("hidden");
+  $("job-progress").classList.add("hidden");
+  renderJob();
+  if (msg) appendLog(msg);
+  for (const w of warnings) appendLog(w);
+  $("log-head").className = `log-head ${ok ? "ok" : "err"}`;
+  const status = ok ? "job.done" : cancelled ? "job.cancelled" : "job.failed";
+  setI18n($("log-status"), status);
+  if (ok) toast(msg || t("job.done"));
+  else if (cancelled) toast(t("job.cancelled"));
+  else toast(msg ? `${t("job.failed")}: ${msg}` : t("job.failed"), true);
+  refreshState();
+  SRC.releasesFor = ""; // the installed row changed
+  loadSource();
+  checkUpdates();
+  if (ok) refreshSysCheck();
+  renderRunState();
+}
+
+/* ---------- restore and discard ---------- */
+
+// A small yes/no dialog; resolves to true for OK. The focus goes back where it was.
+function confirmDialog(titleKey, textKey, okKey) {
+  return new Promise((resolve) => {
+    SRC.confirm = { resolve, lastFocus: document.activeElement };
+    setI18n($("src-confirm-title"), titleKey);
+    setI18n($("src-confirm-text"), textKey);
+    setI18n($("src-confirm-ok"), okKey);
+    $("src-confirm").classList.remove("hidden");
+    $("src-confirm-cancel").focus();
+  });
+}
+
+function closeConfirmDialog(ok) {
+  const c = SRC.confirm;
+  if (!c) return;
+  SRC.confirm = null;
+  $("src-confirm").classList.add("hidden");
+  if (c.lastFocus && document.body.contains(c.lastFocus)) c.lastFocus.focus();
+  c.resolve(ok);
+}
+
+// After restore or discard the clicked button may be gone: the card heading takes the focus.
+function keepFocus(btn) {
+  if (!btn.offsetParent) $("src-heading").focus();
+}
+
+async function restorePrevious(btn) {
+  if (isBlocked(btn)) return;
+  if (!(await confirmDialog("src.restore_title", "src.restore_text", "src.restore_ok"))) return;
+  try {
+    await invoke("restore_previous");
+    toast(t("src.restored"));
+  } catch (e) {
+    toast(errText(e), true);
+  }
+  await afterRestore();
+  keepFocus(btn);
+}
+
+async function discardPrevious(btn) {
+  if (isBlocked(btn)) return;
+  if (!(await confirmDialog("src.discard_title", "src.discard_text", "src.discard"))) return;
+  try {
+    await invoke("discard_previous");
+    toast(t("src.discarded"));
+  } catch (e) {
+    toast(errText(e), true);
+  }
+  await afterRestore();
+  keepFocus(btn);
+}
+
+async function afterRestore() {
+  SRC.releasesFor = "";
+  await refreshState();
+  await loadSource();
+  checkUpdates();
+}
+
+/* ---------- branch mode edits ---------- */
+
+function removeExtra(i) {
+  const s = srcInfo();
+  if (!s) return;
+  saveSource({ extras: s.extras.filter((_, j) => j !== i) });
+}
+
+async function addExtra() {
+  const s = srcInfo();
+  const branch = $("src-extra-branch").value.trim();
+  if (!s || !branch) {
+    $("src-extra-branch").focus();
+    return;
+  }
+  const repo = $("src-extra-repo").value.trim() || s.repo;
+  if (await saveSource({ extras: [...s.extras, { repo, branch }] })) {
+    $("src-extra-branch").value = "";
+    $("src-extra-repo").value = "";
+  }
+}
+
+async function pickBuildDir() {
+  const s = srcInfo();
+  if (!s) return;
+  let picked;
+  try {
+    const d = tauri.dialog;
+    picked = d && d.open
+      ? await d.open({ directory: true, defaultPath: s.build_dir || undefined })
+      : await invoke("plugin:dialog|open", { options: { directory: true, defaultPath: s.build_dir || undefined } });
+  } catch (e) {
+    // no folder picker: the path can be typed instead
+    console.error(e);
+    $("src-dir-edit").classList.remove("hidden");
+    $("src-dir-input").value = s.build_dir || "";
+    $("src-dir-input").focus();
+    return;
+  }
+  if (typeof picked === "string" && picked) saveSource({ build_dir: picked });
+}
+
+/* ---------- update banner ---------- */
+
+function setBanner(kind, key, params) {
+  $("banner-dot").className = `dot ${kind}`;
+  setI18n($("banner-text"), key, params);
+}
+
+function scheduleCheck() {
+  clearTimeout(SRC.checkTimer);
+  SRC.checkTimer = setTimeout(checkUpdates, 800);
+}
+
+async function checkUpdates() {
+  if (SRC.checking) {
+    SRC.recheck = true;
+    return;
+  }
+  SRC.checking = true;
+  SRC.update = null;
+  setBanner("busy", "banner.checking");
+  $("banner-extra").classList.add("hidden");
+  $("banner-toggle").classList.add("hidden");
+  $("commits").classList.add("hidden");
+  renderBannerAction();
+  try {
+    SRC.update = await invoke("check_source_updates");
+    renderBanner();
+  } catch (e) {
+    setBanner("err", "banner.check_failed", { e: errText(e) });
+  } finally {
+    SRC.checking = false;
+    renderBannerAction();
+    if (SRC.recheck) {
+      SRC.recheck = false;
+      checkUpdates();
+    }
+  }
+}
+
+function renderBanner() {
+  const info = SRC.update;
+  if (!info) return;
+  const commits = info.commits || [];
+  const extras = info.extras_changed || [];
+  const branch = srcInfo() ? srcInfo().branch : "main";
+  const list = $("commits");
+  list.replaceChildren();
+  const extra = $("banner-extra");
+  extra.classList.add("hidden");
+  if (info.kind === "release") {
+    if (info.newer_tag) setBanner("new", info.note || "banner.new_release", { tag: info.newer_tag });
+    else setBanner("ok", "banner.up_to_date");
+  } else if (info.kind === "unknown") {
+    setBanner("ok", info.note || "banner.up_to_date");
+  } else if (commits.length === 0) {
+    if (info.note) setBanner("new", info.note);
+    else if (extras.length) setBanner("new", "banner.extras_changed", { branches: extras.join(", ") });
+    else setBanner("ok", "banner.up_to_date");
+  } else {
+    if (commits.length === 1) setBanner("new", "banner.commits_one", { branch });
+    else setBanner("new", "banner.commits_many", { n: commits.length, branch });
+    if (extras.length) {
+      setI18n(extra, "banner.extras_changed", { branches: extras.join(", ") });
+      extra.classList.remove("hidden");
+    }
+    for (const line of commits) {
+      const i = line.indexOf(" ");
+      const li = document.createElement("li");
+      const code = document.createElement("code");
+      code.textContent = i > 0 ? line.slice(0, i) : line;
+      const span = document.createElement("span");
+      span.textContent = i > 0 ? line.slice(i + 1) : "";
+      li.append(code, span);
+      list.append(li);
+    }
+    setI18n($("banner-toggle"), "banner.details");
+    $("banner-toggle").setAttribute("aria-expanded", "false");
+    $("banner-toggle").classList.remove("hidden");
+  }
+}
+
+// What the banner offers: install the newer release, or build the new commits. While the
+// install is interrupted the banner says so and points to the card instead.
+function bannerAction() {
+  const u = SRC.update;
+  if (SRC.info && SRC.info.interrupted) return null;
+  // while a job runs its panel is the banner's content
+  if (!u || SRC.checking || SRC.job) return null;
+  if (u.kind === "release" && u.newer_tag) return { kind: "install", tag: u.newer_tag };
+  if (u.kind === "branch" && ((u.commits || []).length || (u.extras_changed || []).length || u.note === "update.commits_unknown")) {
+    return { kind: "build" };
+  }
+  return null;
+}
+
+function renderBannerAction() {
+  const btn = $("update-btn");
+  const why = $("update-why");
+  const interrupted = !!(SRC.info && SRC.info.interrupted);
+  $("banner-goto").classList.toggle("hidden", !interrupted);
+  if (interrupted && !SRC.checking) setBanner("err", "src.interrupted");
+  const a = bannerAction();
+  btn.classList.toggle("hidden", !a);
+  if (!a) {
+    why.classList.add("hidden");
+    return;
+  }
+  setI18n(btn, a.kind === "install" ? "src.install" : "src.build");
+  const reason = jobBlock(a.kind);
+  setBlocked(btn, why, reason);
+  why.classList.toggle("hidden", !reason);
+}
+
+function bannerGo() {
+  const btn = $("update-btn");
+  const a = bannerAction();
+  if (!a || isBlocked(btn)) return;
+  startJob(a.kind, a.tag);
+}
+
+function toggleCommits() {
+  const list = $("commits");
+  const open = list.classList.toggle("hidden") === false;
+  $("banner-toggle").setAttribute("aria-expanded", String(open));
+  setI18n($("banner-toggle"), open ? "banner.hide" : "banner.details");
+}
+
+/* ---------- wiring ---------- */
+
+function initSource() {
+  const repo = $("src-repo");
+  repo.addEventListener("input", () => {
+    clearTimeout(SRC.repoTimer);
+    SRC.repoTimer = setTimeout(saveRepoNow, REPO_DELAY);
+    $("src-repo-reset").classList.toggle("hidden", repo.value.trim() === DEFAULT_REPO && srcInfo() && srcInfo().repo === DEFAULT_REPO);
+  });
+  repo.addEventListener("blur", () => {
+    if (SRC.repoTimer) saveRepoNow();
+  });
+  repo.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") saveRepoNow();
+  });
+  $("src-repo-reset").addEventListener("click", () => {
+    repo.value = DEFAULT_REPO;
+    clearTimeout(SRC.repoTimer);
+    SRC.repoTimer = 0;
+    SRC.repoError = null;
+    saveSource({ repo: DEFAULT_REPO }).then(() => repo.focus());
+  });
+
+  const modeSeg = $("src-mode");
+  modeSeg.querySelectorAll("button").forEach((b) =>
+    b.addEventListener("click", () => {
+      const s = srcInfo();
+      if (s && s.mode !== b.dataset.mode) saveSource({ mode: b.dataset.mode });
+    }),
+  );
+  segmentedKeys(modeSeg);
+  segmentedKeys($("src-rel-list"));
+
+  $("src-show-test").addEventListener("change", (e) => saveSource({ show_test: e.target.checked }));
+  $("src-line").addEventListener("change", (e) => saveSource({ line: e.target.value || null }));
+  $("src-rel-retry").addEventListener("click", () => loadReleases(true));
+  $("src-install").addEventListener("click", (e) => {
+    const r = selectedRelease();
+    if (!isBlocked(e.currentTarget) && r) startJob("install", r.tag);
+  });
+
+  $("src-branch-search").addEventListener("input", renderBranches);
+  $("src-branch-search").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      // Enter picks the first match
+      const s = srcInfo();
+      const q = e.target.value.trim().toLowerCase();
+      const hit = (SRC.branches || []).find((b) => b.toLowerCase().includes(q));
+      if (s && hit && hit !== s.branch) saveSource({ branch: hit });
+    }
+  });
+  $("src-branch-sel").addEventListener("change", (e) => saveSource({ branch: e.target.value }));
+  $("src-branch-retry").addEventListener("click", loadBranches);
+  $("src-extra-add").addEventListener("click", addExtra);
+  $("src-extra-branch").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") addExtra();
+  });
+  $("src-dir-pick").addEventListener("click", pickBuildDir);
+  $("src-dir-managed").addEventListener("click", () =>
+    saveSource({ build_dir: null }).then(() => $("src-dir-pick").focus()),
+  );
+  $("src-dir-apply").addEventListener("click", async () => {
+    const v = $("src-dir-input").value.trim();
+    if (await saveSource({ build_dir: v || null })) {
+      $("src-dir-edit").classList.add("hidden");
+      $("src-dir-pick").focus();
+    }
+  });
+  $("src-dir-input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") $("src-dir-apply").click();
+    if (e.key === "Escape") {
+      $("src-dir-edit").classList.add("hidden");
+      $("src-dir-pick").focus();
+    }
+  });
+  $("src-prereq-recheck").addEventListener("click", () => loadSource(true));
+  $("src-build").addEventListener("click", (e) => {
+    if (!isBlocked(e.currentTarget)) startJob("build");
+  });
+
+  $("src-restore").addEventListener("click", (e) => restorePrevious(e.currentTarget));
+  $("src-int-restore").addEventListener("click", (e) => restorePrevious(e.currentTarget));
+  $("src-int-discard").addEventListener("click", (e) => discardPrevious(e.currentTarget));
+  $("src-int-open").addEventListener("click", () => invoke("open_install_folder").catch((e) => toast(errText(e), true)));
+
+  $("src-confirm-ok").addEventListener("click", () => closeConfirmDialog(true));
+  $("src-confirm-cancel").addEventListener("click", () => closeConfirmDialog(false));
+  $("src-confirm").addEventListener("mousedown", (e) => {
+    if (e.target === $("src-confirm")) closeConfirmDialog(false);
+  });
+  $("src-confirm").addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeConfirmDialog(false);
+    } else if (e.key === "Tab") {
+      const f = [$("src-confirm-cancel"), $("src-confirm-ok")];
+      const i = f.indexOf(document.activeElement);
+      f[(i + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus();
+      e.preventDefault();
+    }
+  });
+
+  $("update-btn").addEventListener("click", bannerGo);
+  $("banner-toggle").addEventListener("click", toggleCommits);
+  $("banner-goto").addEventListener("click", () => {
+    $("source-card").scrollIntoView({ block: "start", behavior: "smooth" });
+    $("src-int-restore").focus({ preventScroll: true });
+  });
+  $("job-cancel").addEventListener("click", cancelJob);
+  $("log-close").addEventListener("click", () => {
+    $("log-wrap").classList.add("hidden");
+    // the panel is gone: back to the card
+    $("src-heading").focus();
+  });
+
+  tauri.event.listen("job-line", (e) => appendLog(String(e.payload)));
+  tauri.event.listen("job-progress", (e) => jobProgress(e.payload));
+  tauri.event.listen("job-cancellable", (e) => jobCancellable(e.payload));
+  tauri.event.listen("job-done", (e) => jobDone(e.payload || {}));
+}
