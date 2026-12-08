@@ -303,3 +303,30 @@
 - [ ] **Step 2:** Implement. Extend the browser mock used in package 1 with source data: a release list, branches, prerequisites, and a fake job that streams lines.
 - [ ] **Step 3:** `cargo test` and `cargo build --release` pass with 0 warnings. Take screenshots of the card in Release mode, the card in Branch mode, and a job running, at 960 px and 480 px. Save them in the scratchpad `ui-shots` folder as 20-*.png.
 - [ ] **Step 4:** Commit `feat: Quelle card, source update banner and job panel`.
+
+### Task 7: Settings in the user's language, visible defaults, reset, translated log
+
+Added 2026-12-08 from user feedback on the installed launcher: game setting labels and descriptions show in English although German is chosen; "Standard" does not say which value is really in effect; there is no button to go back to the default; the log ("console") in the launcher should follow the chosen language.
+
+**Files:**
+- Create: `tools/import-larp-locales.py`, `ui/larp-settings-i18n.js` (generated, committed)
+- Modify: `ui/app.js`, `ui/index.html`, `ui/i18n.js`, `ui/style.css`, `src/i18n.rs` (tests), `src/build.rs` / `src/source.rs` / `src/procs.rs` (child-process language), `README.md` (one line on regenerating)
+
+**Interfaces:**
+- Consumes: `fieldText(id)`, `makeControl(s, id)`, `labelField(id)`, `VALUE_KEYS`, `appendLog(line)`, `jobDone(p)` in `ui/app.js`; `procs` line streaming; the `lang` already passed to build/install code.
+- Produces: `window.LARP_SETTING_TEXT = { <lang>: { <settings.ini key>: { label, about } } }` for the launcher's languages `de, en, es, fr, pt-BR`; a per-field reset control; a per-card "all to default" action.
+
+**Decisions (controller rulings):**
+1. **Texts come from larp itself.** larp ships its own translations of every setting (`locales/<lang>.json`, keys `setting.<key>.label` and `setting.<key>.about`, 102 settings, GPL like the launcher). `tools/import-larp-locales.py <larp-source-dir>` reads `locales/{de,en,es,fr,pt-BR}.json` read-only and writes `ui/larp-settings-i18n.js` with a header comment naming the larp commit (`git -C <dir> rev-parse --short HEAD`, read-only) and the date. `fieldText(id)` order for game settings: launcher's own label key (existing `labelKeys`) → `LARP_SETTING_TEXT[lang][key]` → `LARP_SETTING_TEXT.en[key]` → settings.ini title/help. Search text includes both the translated and the settings.ini text, so English search words still find a field.
+2. **What "Standard" means is shown.** The default option reads `Standard (<effective>)` where the effective value is known:
+   - larp's own options: the value from larp's `Target::layer_default` (crates/larp-game/src/settings.rs) mapped by settings.ini key and translated through `ui/i18n.js` (e.g. Reflex → "an", upscaler → "DLSS, sonst FSR", scale → "Leistung").
+   - the game's own fields: larp does not store the game's value anywhere the launcher can read (checked: no export in larp-game). Spend at most a short look at larp's source for a readable file holding the title's current values; if none exists, the option reads `Standard (Wert des Spiels)` and the field's help line adds one translated sentence: the game decides this value itself, change it in the game's menu or pick a value here to override it.
+   - Values the launcher's recommendations would set are not "defaults"; do not mix them in.
+3. **Reset.** Each field whose current (pending) value is not `default` shows a small reset button (↺, translated tooltip "Auf Standard zurücksetzen") that sets the pending value to `default` like any edit (marked changed, saved with Save, undone with Discard). Each settings card gets "Alle auf Standard" which asks for confirmation (count of fields that change) and then sets them pending. Start options without a `default` word reset to their documented default from the existing option table; fields with no known default get no button.
+4. **Log language.** Every line the launcher itself writes to the log, toast or status is an i18n key (audit `ui/*.js` and `emit_line` / `on_line` callers for hard-coded text). Output of git, cargo and PowerShell scripts is shown as the programs write it, dimmed, and once per job a translated note says so. For git child processes set `LANG`/`LC_ALL` to the UI language (`de_DE.UTF-8`, `fr_FR.UTF-8`, `es_ES.UTF-8`, `pt_BR.UTF-8`, `en_US.UTF-8`) and `LANGUAGE` likewise, so Git for Windows prints its own translated messages; never parse git's human-readable output (parsing uses plumbing/porcelain formats only — verify every existing parse still uses one, or force `LC_ALL=C` for those calls).
+
+- [ ] **Step 1: Tests first** in `src/i18n.rs`: `larp_setting_texts_cover_fixture` (every key of `tests/fixtures/settings-v1.2.3-default.ini` that has a larp translation has `label` and `about` in all five languages; at most 5 keys may be missing in total, listed in the failure), `larp_setting_texts_header_names_commit`, `reset_and_default_keys_exist` (new UI keys in all languages), plus a JS-free check that `ui/index.html` loads `larp-settings-i18n.js` before `app.js`.
+- [ ] **Step 2: Import script and generated file.** Run it against `C:\Users\Jonat\source\larp-daily` (read-only; no git command that changes it).
+- [ ] **Step 3: UI** for decisions 1–3; screenshots `ui-shots/30-settings-de.png` (German labels, `Standard (…)`, a reset button), `31-reset-all-confirm.png`.
+- [ ] **Step 4: Log language** for decision 4, with a test that git commands used for parsing run with `LC_ALL=C` or a porcelain format.
+- [ ] **Step 5:** `cargo test`, `cargo build --release` with 0 warnings; commit.
