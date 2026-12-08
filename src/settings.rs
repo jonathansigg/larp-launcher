@@ -181,7 +181,7 @@ fn prepare_game_with(lang: &str, text: &str, changes: &[&Change], added: &[Setti
 }
 
 /// The start options and settings.ini of `install`. Missing files give defaults (start
-/// options) or no game settings with `game_available` false.
+/// options) or, for settings.ini, larp's key table (`firststart`) with `game_available` false.
 pub fn load_all(lang: &str, install: &Path) -> Result<AllSettings, String> {
     let start = stores::load_start(lang, install)?;
     let game_text = match read_game(&stores::store_path(install, Store::Settings)) {
