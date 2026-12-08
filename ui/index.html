@@ -40,7 +40,7 @@
     <section id="banner" class="card banner">
       <div class="banner-row">
         <span id="banner-dot" class="dot busy"></span>
-        <span class="banner-texts" aria-live="polite">
+        <span id="banner-texts" class="banner-texts" tabindex="-1" aria-live="polite">
           <span id="banner-text" data-i18n="banner.checking"></span>
           <span id="banner-extra" class="banner-extra hidden"></span>
         </span>
@@ -172,9 +172,10 @@
           </div>
         </div>
         <div class="src-actions">
-          <button id="src-int-restore" class="btn primary" type="button" data-i18n="src.restore_ok"></button>
-          <button id="src-int-discard" class="btn" type="button" data-i18n="src.discard"></button>
+          <button id="src-int-restore" class="btn primary" type="button" aria-describedby="src-int-why" data-i18n="src.restore_ok"></button>
+          <button id="src-int-discard" class="btn" type="button" aria-describedby="src-int-why" data-i18n="src.discard"></button>
           <button id="src-int-open" class="link" type="button" data-i18n="src.open_folder"></button>
+          <span id="src-int-why" class="muted small"></span>
         </div>
       </div>
 
@@ -210,7 +211,7 @@
         </div>
         <div id="src-fallback" class="later hidden" data-i18n="src.fallback"></div>
         <div id="src-rel-status" class="src-status hidden" aria-live="polite">
-          <span id="src-rel-status-text"></span>
+          <span id="src-rel-status-text" tabindex="-1"></span>
           <button id="src-rel-retry" class="link hidden" type="button" data-i18n="src.retry"></button>
         </div>
         <div id="src-rel-list" class="src-list" role="radiogroup" data-i18n-aria-label="src.releases"></div>
@@ -235,7 +236,7 @@
             <select id="src-branch-sel"></select>
           </div>
           <div id="src-branch-status" class="src-status hidden" aria-live="polite">
-            <span id="src-branch-status-text"></span>
+            <span id="src-branch-status-text" tabindex="-1"></span>
             <button id="src-branch-retry" class="link hidden" type="button" data-i18n="src.retry"></button>
           </div>
         </div>
@@ -259,9 +260,11 @@
             <button id="src-dir-pick" class="btn" type="button" data-i18n="src.build_dir_pick"></button>
             <button id="src-dir-managed" class="btn ghost hidden" type="button" data-i18n="src.build_dir_use_managed"></button>
           </div>
+          <div id="src-dir-hint" class="muted small hidden" data-i18n="src.build_dir_no_picker"></div>
           <div id="src-dir-edit" class="src-inline hidden">
-            <input id="src-dir-input" type="text" spellcheck="false" autocomplete="off" data-i18n-aria-label="src.build_dir_path" data-i18n-placeholder="src.build_dir_path">
+            <input id="src-dir-input" type="text" spellcheck="false" autocomplete="off" data-i18n-aria-label="src.build_dir_path" data-i18n-placeholder="src.build_dir_path" aria-describedby="src-dir-hint">
             <button id="src-dir-apply" class="btn" type="button" data-i18n="src.build_dir_apply"></button>
+            <button id="src-dir-cancel" class="btn ghost" type="button" data-i18n="src.dialog_cancel"></button>
           </div>
         </div>
 

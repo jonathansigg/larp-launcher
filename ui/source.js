@@ -36,10 +36,18 @@ const SRC = {
   recheck: false,
   checkTimer: 0,
   confirm: null, // { resolve, lastFocus } while the dialog is open
+  busy: false, // restore or discard in flight
   logLines: 0,
 };
 
 const srcInfo = () => SRC.info && SRC.info.source;
+
+// Hides (or shows) `el`; when it held the keyboard focus, the focus moves to `to` first
+// (an element with tabindex -1 or a control), so it never falls back to the page.
+function showKeepFocus(el, show, to) {
+  if (!show && el.contains(document.activeElement) && to) to.focus({ preventScroll: true });
+  el.classList.toggle("hidden", !show);
+}
 const isBlocked = (btn) => btn.getAttribute("aria-disabled") === "true";
 
 // A size in MB in the current language.
@@ -124,11 +132,15 @@ async function loadBranches() {
 }
 
 // Stores the source with `patch` applied (one call at a time; each starts from the newest
-// stored source). Resolves to true when it was stored. A repo or mode error is shown under the
-// repo field, others as a toast; the controls then show the stored source again.
-function saveSource(patch) {
+// stored source). `patch` is an object or a function of the newest stored source returning
+// one; a function is evaluated inside the queued call, so list edits (extras) made in quick
+// succession build on each other. Resolves to true when it was stored. A repo or mode error is
+// shown under the repo field, others as a toast; the controls then show the stored source again.
+function saveSource(patchOrFn) {
   const run = async () => {
     if (!SRC.info) return false;
+    const patch = typeof patchOrFn === "function" ? patchOrFn(SRC.info.source) : patchOrFn;
+    if (!patch) return false;
     const next = { ...SRC.info.source, ...patch };
     try {
       SRC.info = await invoke("set_source", { source: next });
@@ -258,7 +270,7 @@ function renderReleases() {
   if (SRC.releasesLoading) {
     status.classList.remove("hidden");
     setI18n(text, "src.releases_loading");
-    retry.classList.add("hidden");
+    showKeepFocus(retry, false, text);
   } else if (SRC.releasesError) {
     status.classList.remove("hidden");
     setI18n(text, "src.releases_failed", { e: SRC.releasesError });
@@ -266,7 +278,7 @@ function renderReleases() {
   } else if (SRC.releases && !rows.length) {
     status.classList.remove("hidden");
     setI18n(text, "src.releases_none");
-    retry.classList.add("hidden");
+    showKeepFocus(retry, false, text);
   } else status.classList.add("hidden");
   status.classList.toggle("err", !!SRC.releasesError && !SRC.releasesLoading);
   $("src-fallback").classList.toggle("hidden", !(SRC.releases && SRC.releases.fallback));
@@ -317,8 +329,8 @@ function releaseButton(r) {
   }
   const size = document.createElement("span");
   size.className = "src-rel-size";
-  const bytes = r.package === "update" && r.size_update != null ? r.size_update : r.size_full;
-  setI18n(size, r.package === "update" ? "src.pkg_update" : "src.pkg_full", { size: megabytes(bytes) });
+  const useUpdate = r.package === "update" && r.size_update != null;
+  setI18n(size, useUpdate ? "src.pkg_update" : "src.pkg_full", { size: megabytes(useUpdate ? r.size_update : r.size_full) });
   b.append(tag, badges, date, size);
   setRadio(b, r.tag === SRC.selected);
   b.addEventListener("click", () => {
@@ -353,8 +365,10 @@ function renderReleaseDetail() {
   setI18n(cache, key);
   cache.className = `src-cache ${r.impact === "full" ? "warn" : "ok"}`;
   const notes = $("src-rel-notes");
-  const text = (r.notes_excerpt || "").trim();
-  if (text) setRaw(notes, text.length >= 600 ? `${text} …` : text);
+  const raw = r.notes_excerpt || "";
+  const text = raw.trim();
+  // the backend sends the first 600 chars (code points); a full excerpt was cut
+  if (text) setRaw(notes, [...raw].length >= 600 ? `${text} …` : text);
   else setI18n(notes, "src.notes_none");
 }
 
@@ -370,7 +384,7 @@ function renderBranches() {
   if (SRC.branchesLoading) {
     status.classList.remove("hidden");
     setI18n(text, "src.branches_loading");
-    retry.classList.add("hidden");
+    showKeepFocus(retry, false, text);
   } else if (SRC.branchesError) {
     status.classList.remove("hidden");
     setI18n(text, "src.branches_failed", { e: SRC.branchesError });
@@ -378,7 +392,7 @@ function renderBranches() {
   } else if (q && !shown.length) {
     status.classList.remove("hidden");
     setI18n(text, "src.branches_nomatch");
-    retry.classList.add("hidden");
+    showKeepFocus(retry, false, text);
   } else status.classList.add("hidden");
   status.classList.toggle("err", !!SRC.branchesError && !SRC.branchesLoading);
 
@@ -412,7 +426,8 @@ function renderBranches() {
     rm.textContent = "✕";
     rm.title = t("src.extra_remove", { branch: x.branch });
     rm.setAttribute("aria-label", t("src.extra_remove", { branch: x.branch }));
-    rm.addEventListener("click", () => removeExtra(i));
+    rm.dataset.extra = `${x.repo} ${x.branch}`;
+    rm.addEventListener("click", () => removeExtra({ repo: x.repo, branch: x.branch }));
     li.append(name, repo, rm);
     ul.append(li);
   });
@@ -435,6 +450,7 @@ function renderBuildSide() {
   $("src-dir-managed").classList.toggle("hidden", !s.build_dir);
 
   const ul = $("src-prereqs");
+  const focused = ul.contains(document.activeElement) ? document.activeElement.dataset.prereq : null;
   ul.replaceChildren();
   for (const [field, label, link] of PREREQS) {
     const ok = !!info.prereqs[field];
@@ -457,10 +473,16 @@ function renderBuildSide() {
       get.className = "link";
       setI18n(get, "src.prereq_get");
       get.setAttribute("aria-label", t("src.prereq_get_label", { name: t(label) }));
+      get.dataset.prereq = link;
       get.addEventListener("click", () => invoke("open_prereq_link", { name: link }).catch((e) => toast(errText(e), true)));
       li.append(get);
     }
     ul.append(li);
+  }
+  if (focused) {
+    // the same row's button again; it is gone once the tool is found: the recheck link
+    const again = ul.querySelector(`[data-prereq="${focused}"]`);
+    (again || $("src-prereq-recheck")).focus({ preventScroll: true });
   }
 }
 
@@ -469,10 +491,19 @@ function missingPrereqs() {
   return PREREQS.filter(([field]) => !SRC.info.prereqs[field]).map(([, label]) => t(label));
 }
 
+// Why nothing may touch the larp folder now: larp runs or is starting (the window after a Play
+// click, before the state poll sees it), or a job, restore or discard runs. [key] or null.
+function runBlock() {
+  if (app.running) return ["src.reason_running"];
+  if (Date.now() < app.startingUntil) return ["src.reason_starting"];
+  if (app.updating || SRC.job || SRC.busy) return ["src.reason_job"];
+  return null;
+}
+
 // Why a job of `kind` ("install" | "build") cannot start now: [key, params] or null.
 function jobBlock(kind) {
-  if (app.running) return ["src.reason_running"];
-  if (app.updating || SRC.job) return ["src.reason_job"];
+  const run = runBlock();
+  if (run) return run;
   if (!SRC.info) return ["src.reason_loading"];
   if (SRC.info.interrupted) return ["src.reason_interrupted"];
   if (kind === "build") {
@@ -507,14 +538,10 @@ function sourceRunState() {
   setBlocked($("src-build"), $("src-build-why"), jobBlock("build"));
   const showRestore = !!info && info.has_previous && !info.interrupted;
   $("src-restore-row").classList.toggle("hidden", !showRestore);
-  const restoreBlock = app.running ? ["src.reason_running"] : app.updating || SRC.job ? ["src.reason_job"] : null;
+  const restoreBlock = runBlock();
   setBlocked($("src-restore"), $("src-restore-why"), restoreBlock);
-  setBlocked($("src-int-restore"), null, restoreBlock);
+  setBlocked($("src-int-restore"), $("src-int-why"), restoreBlock);
   setBlocked($("src-int-discard"), null, restoreBlock);
-  for (const id of ["src-int-restore", "src-int-discard"]) {
-    if (restoreBlock) $(id).title = t(restoreBlock[0]);
-    else $(id).removeAttribute("title");
-  }
   renderBannerAction();
 }
 
@@ -658,58 +685,66 @@ function keepFocus(btn) {
   if (!btn.offsetParent) $("src-heading").focus();
 }
 
-async function restorePrevious(btn) {
-  if (isBlocked(btn)) return;
-  if (!(await confirmDialog("src.restore_title", "src.restore_text", "src.restore_ok"))) return;
+// Restore or discard after a confirmation. While it runs (SRC.busy) every job, restore and
+// discard button is blocked, so a second click opens no second dialog.
+async function backupAction(btn, cmd, dialog, doneKey) {
+  if (isBlocked(btn) || SRC.busy || SRC.confirm) return;
+  if (!(await confirmDialog(...dialog))) return;
+  if (SRC.busy || runBlock()) return; // something started while the dialog was open
+  SRC.busy = true;
+  sourceRunState();
   try {
-    await invoke("restore_previous");
-    toast(t("src.restored"));
+    await invoke(cmd);
+    toast(t(doneKey));
   } catch (e) {
     toast(errText(e), true);
   }
-  await afterRestore();
-  keepFocus(btn);
-}
-
-async function discardPrevious(btn) {
-  if (isBlocked(btn)) return;
-  if (!(await confirmDialog("src.discard_title", "src.discard_text", "src.discard"))) return;
-  try {
-    await invoke("discard_previous");
-    toast(t("src.discarded"));
-  } catch (e) {
-    toast(errText(e), true);
-  }
-  await afterRestore();
-  keepFocus(btn);
-}
-
-async function afterRestore() {
   SRC.releasesFor = "";
-  await refreshState();
-  await loadSource();
+  try {
+    await refreshState();
+    await loadSource();
+  } finally {
+    SRC.busy = false;
+    sourceRunState();
+  }
   checkUpdates();
+  keepFocus(btn);
 }
+
+const restorePrevious = (btn) =>
+  backupAction(btn, "restore_previous", ["src.restore_title", "src.restore_text", "src.restore_ok"], "src.restored");
+const discardPrevious = (btn) =>
+  backupAction(btn, "discard_previous", ["src.discard_title", "src.discard_text", "src.discard"], "src.discarded");
 
 /* ---------- branch mode edits ---------- */
 
-function removeExtra(i) {
-  const s = srcInfo();
-  if (!s) return;
-  saveSource({ extras: s.extras.filter((_, j) => j !== i) });
+// An extra is identified by repo and branch, not by its row, and removed from the source as
+// stored when the queued save runs.
+const sameExtra = (a, b) => a.repo === b.repo && a.branch === b.branch;
+
+function removeExtra(x) {
+  return saveSource((cur) => ({ extras: cur.extras.filter((y) => !sameExtra(x, y)) }));
 }
 
 async function addExtra() {
-  const s = srcInfo();
   const branch = $("src-extra-branch").value.trim();
-  if (!s || !branch) {
+  if (!srcInfo() || !branch) {
     $("src-extra-branch").focus();
     return;
   }
-  const repo = $("src-extra-repo").value.trim() || s.repo;
-  if (await saveSource({ extras: [...s.extras, { repo, branch }] })) {
-    $("src-extra-branch").value = "";
-    $("src-extra-repo").value = "";
+  const typedRepo = $("src-extra-repo").value.trim();
+  $("src-extra-branch").value = "";
+  $("src-extra-repo").value = "";
+  // appended to the source as stored when the queued save runs; an extra already listed is
+  // not added twice
+  const ok = await saveSource((cur) => {
+    const x = { repo: typedRepo || cur.repo, branch };
+    return cur.extras.some((y) => sameExtra(x, y)) ? null : { extras: [...cur.extras, x] };
+  });
+  if (!ok && !$("src-extra-branch").value) {
+    // refused or already listed: the typed values come back for a correction
+    $("src-extra-branch").value = branch;
+    $("src-extra-repo").value = typedRepo;
   }
 }
 
@@ -718,26 +753,42 @@ async function pickBuildDir() {
   if (!s) return;
   let picked;
   try {
-    const d = tauri.dialog;
-    picked = d && d.open
-      ? await d.open({ directory: true, defaultPath: s.build_dir || undefined })
-      : await invoke("plugin:dialog|open", { options: { directory: true, defaultPath: s.build_dir || undefined } });
+    // tauri-plugin-dialog; null when the user cancels the picker
+    picked = await invoke("plugin:dialog|open", {
+      options: { directory: true, title: t("src.build_dir"), defaultPath: s.build_dir || undefined },
+    });
   } catch (e) {
-    // no folder picker: the path can be typed instead
+    // the picker failed: the path can be typed instead, with a note why
     console.error(e);
-    $("src-dir-edit").classList.remove("hidden");
-    $("src-dir-input").value = s.build_dir || "";
-    $("src-dir-input").focus();
+    showDirEdit(true, s.build_dir || "");
     return;
   }
-  if (typeof picked === "string" && picked) saveSource({ build_dir: picked });
+  if (typeof picked === "string" && picked) {
+    if (await saveSource({ build_dir: picked })) $("src-dir-pick").focus();
+  }
+}
+
+// The typed-path fallback of the folder picker.
+function showDirEdit(on, value) {
+  if (!on && $("src-dir-edit").contains(document.activeElement)) $("src-dir-pick").focus();
+  $("src-dir-edit").classList.toggle("hidden", !on);
+  $("src-dir-hint").classList.toggle("hidden", !on);
+  if (on) {
+    $("src-dir-input").value = value;
+    $("src-dir-input").focus();
+  }
 }
 
 /* ---------- update banner ---------- */
 
+// Sets the banner line; an unchanged text is not rewritten, so the live region does not
+// announce it again on every state poll.
 function setBanner(kind, key, params) {
   $("banner-dot").className = `dot ${kind}`;
-  setI18n($("banner-text"), key, params);
+  const el = $("banner-text");
+  const args = params ? JSON.stringify(params) : undefined;
+  if (el.dataset.i18n === key && el.dataset.i18nArgs === args) return;
+  setI18n(el, key, params);
 }
 
 function scheduleCheck() {
@@ -752,6 +803,10 @@ async function checkUpdates() {
   }
   SRC.checking = true;
   SRC.update = null;
+  // a focused banner control is hidden during the check: the focus waits on the banner text
+  // and comes back when the control is shown again
+  const held = ["banner-toggle", "update-btn"].find((id) => document.activeElement === $(id));
+  if (held) $("banner-texts").focus({ preventScroll: true });
   setBanner("busy", "banner.checking");
   $("banner-extra").classList.add("hidden");
   $("banner-toggle").classList.add("hidden");
@@ -765,6 +820,7 @@ async function checkUpdates() {
   } finally {
     SRC.checking = false;
     renderBannerAction();
+    if (held && document.activeElement === $("banner-texts") && !$(held).classList.contains("hidden")) $(held).focus();
     if (SRC.recheck) {
       SRC.recheck = false;
       checkUpdates();
@@ -783,7 +839,13 @@ function renderBanner() {
   const extra = $("banner-extra");
   extra.classList.add("hidden");
   if (info.kind === "release") {
-    if (info.newer_tag) setBanner("new", info.note || "banner.new_release", { tag: info.newer_tag });
+    if (info.newer_tag) {
+      setBanner("new", "banner.new_release", { tag: info.newer_tag });
+      if (info.note) {
+        setI18n(extra, info.note);
+        extra.classList.remove("hidden");
+      }
+    }
     else setBanner("ok", "banner.up_to_date");
   } else if (info.kind === "unknown") {
     setBanner("ok", info.note || "banner.up_to_date");
@@ -887,7 +949,11 @@ function initSource() {
   modeSeg.querySelectorAll("button").forEach((b) =>
     b.addEventListener("click", () => {
       const s = srcInfo();
-      if (s && s.mode !== b.dataset.mode) saveSource({ mode: b.dataset.mode });
+      if (!s || s.mode === b.dataset.mode) return;
+      // a refused repo URL that is still typed goes along: it may be valid in the other mode
+      const patch = { mode: b.dataset.mode };
+      if (SRC.repoError) patch.repo = $("src-repo").value.trim();
+      saveSource(patch);
     }),
   );
   segmentedKeys(modeSeg);
@@ -907,6 +973,7 @@ function initSource() {
       // Enter picks the first match
       const s = srcInfo();
       const q = e.target.value.trim().toLowerCase();
+      if (!q) return; // an empty search picks nothing
       const hit = (SRC.branches || []).find((b) => b.toLowerCase().includes(q));
       if (s && hit && hit !== s.branch) saveSource({ branch: hit });
     }
@@ -923,17 +990,12 @@ function initSource() {
   );
   $("src-dir-apply").addEventListener("click", async () => {
     const v = $("src-dir-input").value.trim();
-    if (await saveSource({ build_dir: v || null })) {
-      $("src-dir-edit").classList.add("hidden");
-      $("src-dir-pick").focus();
-    }
+    if (await saveSource({ build_dir: v || null })) showDirEdit(false);
   });
+  $("src-dir-cancel").addEventListener("click", () => showDirEdit(false));
   $("src-dir-input").addEventListener("keydown", (e) => {
     if (e.key === "Enter") $("src-dir-apply").click();
-    if (e.key === "Escape") {
-      $("src-dir-edit").classList.add("hidden");
-      $("src-dir-pick").focus();
-    }
+    if (e.key === "Escape") showDirEdit(false);
   });
   $("src-prereq-recheck").addEventListener("click", () => loadSource(true));
   $("src-build").addEventListener("click", (e) => {

@@ -1069,6 +1069,8 @@ fn main() {
     // leftover trash of an earlier backup swap, before any job can start
     std::thread::spawn(|| tidy(&current().0));
     tauri::Builder::default()
+        // the Source card's build-folder picker
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             get_state,
             set_lang,
