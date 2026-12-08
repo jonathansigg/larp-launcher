@@ -330,3 +330,67 @@ Added 2026-12-08 from user feedback on the installed launcher: game setting labe
 - [ ] **Step 3: UI** for decisions 1–3; screenshots `ui-shots/30-settings-de.png` (German labels, `Standard (…)`, a reset button), `31-reset-all-confirm.png`.
 - [ ] **Step 4: Log language** for decision 4, with a test that git commands used for parsing run with `LC_ALL=C` or a porcelain format.
 - [ ] **Step 5:** `cargo test`, `cargo build --release` with 0 warnings; commit.
+
+### Task 8: First-time install (no larp yet)
+
+Added 2026-12-08 from user feedback. The user wants to start the launcher on a PC where larp was never installed. Today the launcher only updates an existing larp folder: `set_larp_dir` and `job_precheck` refuse a folder without `bin\larp.exe`. larp's own first-run steps (from its README.txt and `bin\configure.ps1`) are: extract the FULL zip into a folder, write `game-dir.txt` with the game folder (the one with `game_scarlett_master.exe`), then start. The first start compiles shaders.
+
+**Files:**
+- Modify: `src/paths.rs`, `src/main.rs`, `src/install.rs` (+ tests), `src/launch.rs`, `ui/index.html`, `ui/app.js`, `ui/source.js`, `ui/i18n.js`, `ui/style.css`, `README.md`, `CHANGELOG.md`
+- Create: `src/gamedir.rs` (+ tests)
+
+**Decisions (controller rulings):**
+1. **No larp yet** means that the chosen (or default) larp folder has no `bin\larp.exe`. `get_state` reports `installed: false`. Default folder: keep the configured one. With none configured, keep `%LOCALAPPDATA%\CNF-Larp-v1.2.3` if it is a larp folder. Otherwise the new default is `%LOCALAPPDATA%\Larp`, which matches the zip's root folder name.
+2. **Welcome state in the UI** while `installed` is false:
+   - The banner shows a translated welcome: "larp ist noch nicht installiert – wähle unten eine Version und installiere sie."
+   - SPIELEN is disabled, with the reason "Erst larp installieren".
+   - Recommended settings, the settings cards, the controls card and the crash panel are hidden.
+   - The system check shows only the hardware rows, without the "package incomplete" errors.
+   - The Quelle card is the main place:
+     - The larp folder row shows the target folder with "Ändern" and "Ordner wählen …" (dialog plugin, folder picker).
+     - Release mode is preselected.
+     - Branch mode is disabled, with the note "Zuerst ein Release installieren, danach kannst du auf Branch wechseln."
+     - The install button reads "larp installieren". It always uses the FULL package of the selected release, which defaults to the newest non-test release of the effective line.
+3. **Target folder rules** (`set_larp_dir` and fresh install):
+   - Accepted: a larp folder; a folder that does not exist yet but whose parent exists; an empty folder.
+   - Refused, with a translated message: a non-empty folder that is not a larp folder. Example: picking Documents must never dump larp into it.
+   - Refused: a path inside the game folder, or inside Program Files / Windows.
+   - The fresh install creates the folder.
+4. **Fresh install engine:**
+   - `install_zip` with an empty or missing target extracts the FULL zip.
+   - No backup is made: there is nothing to back up, so `has_previous` stays false, no manifest is written, and Restore is not offered.
+   - The disk-space check counts the extracted size.
+   - The per-folder job lock is taken once the folder exists. Create the folder first, then lock.
+   - If the install fails or is cancelled, the folder is left as it was before: delete what this job created, but only if the folder did not exist or was empty before.
+   - `job_precheck` allows a fresh target for release installs only. Builds still need a larp folder.
+5. **Game folder (configure step), new module `src/gamedir.rs`:**
+   - `detect_game_dirs() -> Vec<PathBuf>` looks for `game_scarlett_master.exe`. It checks, on every fixed drive: `<d>:\Games\*` and `<d>:\XboxGames\*`, then `Program Files`, `Program Files (x86)` and the Steam libraries listed in `steamapps\libraryfolders.vdf`, plus each folder's `game` and `Content` subfolders. It descends at most 3 levels and never recurses through a whole drive.
+   - `set_game_dir(path)` validates that the exe is there and writes `game-dir.txt` the way `configure.ps1` does: the resolved full path, UTF-8, plus CRLF.
+   - New commands: `detect_game_dirs` and `set_game_dir`.
+   - After a fresh install, and any time `game_check` fails, the UI shows a "Spielordner" row:
+     - With exactly one found folder, it is offered prefilled with a "Übernehmen" button.
+     - With several, a select.
+     - With none, "Ordner wählen …".
+     - The row also says which folder is set now.
+   - SPIELEN stays disabled until the game folder is set.
+6. **After a fresh install:**
+   - Reload everything and leave the welcome state.
+   - Show a translated note that the first start compiles shaders and can take 10–60 minutes.
+   - Show the game folder row if no game folder is set.
+   - Then the normal UI.
+7. **README and CHANGELOG:**
+   - Requirements no longer say an existing larp install is needed.
+   - The README gets a short first-start walkthrough: download the exe, start it, pick a version, install, pick the game folder, play.
+
+- [ ] **Step 1: Tests first:**
+  - `set_larp_dir` accepts missing, empty and larp folders, and refuses a non-empty other folder, the game folder and Program Files.
+  - A fresh `install_zip` into a missing folder: the files are there, there is no `bin\previous`, and no manifest.
+  - A failed or cancelled fresh install leaves no folder behind, and an empty folder stays empty.
+  - `job_precheck` allows a fresh target for release installs and refuses it for builds.
+  - `detect_game_dirs` finds a fake game in temp trees, including a Steam `libraryfolders.vdf`, and respects the depth limit.
+  - `set_game_dir` writes exactly what `configure.ps1` would write, refuses a folder without the exe, and its output round-trips through `launch::game_exe`.
+  - `get_state.installed` is false for a fresh folder.
+  - New i18n keys exist in all 5 languages.
+- [ ] **Step 2: Backend.**
+- [ ] **Step 3: UI.** Extend the mock with a fresh state and a fake install job. Screenshots `40-welcome-de.png`, `41-fresh-installing.png`, `42-game-dir-de.png`, `43-after-install.png`, at 960 px; also `40-welcome-480.png`.
+- [ ] **Step 4:** `cargo test`, `cargo build --release` and `cargo clippy --all-targets` with 0 warnings. Commit.
