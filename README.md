@@ -1,3 +1,5 @@
+<img src="icons/icon.png" alt="" width="96" align="right">
+
 # larp Launcher
 
 A small Windows desktop launcher for [larp](https://github.com/larpcity/larp), a community compatibility layer.
