@@ -97,6 +97,8 @@ struct StateInfo {
     target_error: Option<String>,
     /// The larp folder exists (also before a first install), so it can be opened.
     dir_exists: bool,
+    /// "larp Launcher 0.3.0", the window title (the sidebar shows it).
+    launcher: String,
 }
 
 #[tauri::command]
@@ -122,6 +124,7 @@ fn state_of(st: &paths::LauncherState, dir: &Path, running: bool) -> StateInfo {
         lang: st.lang.clone(),
         running,
         updating: UPDATING.load(Ordering::SeqCst),
+        launcher: window_title(),
     }
 }
 
@@ -1759,6 +1762,8 @@ mod tests {
         let s = state_of(&st, &root.join("Larp"), false);
         assert!(!s.installed);
         assert_eq!(s.target_error, None);
+        // the sidebar's version line is the window title
+        assert_eq!(s.launcher, window_title());
         let docs = root.join("Docs");
         std::fs::create_dir_all(&docs).unwrap();
         std::fs::write(docs.join("a.txt"), b"").unwrap();

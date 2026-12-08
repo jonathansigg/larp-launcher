@@ -942,6 +942,18 @@ function renderBanner() {
   }
 }
 
+// The last update check found a newer release, or new commits to build (also the menu's dot
+// on Source, nav.js).
+function updateAvailable() {
+  const u = SRC.update;
+  if (!app.installed || !u) return false;
+  if (u.kind === "release") return !!u.newer_tag;
+  if (u.kind === "branch") {
+    return !!((u.commits || []).length || (u.extras_changed || []).length || u.note === "update.commits_unknown");
+  }
+  return false;
+}
+
 // What the banner offers: install the newer release, or build the new commits. While the
 // install is interrupted the banner says so and points to the card instead.
 function bannerAction() {
@@ -950,20 +962,19 @@ function bannerAction() {
   // before the first install the card's own button installs
   if (!app.installed) return null;
   // while a job runs its panel is the banner's content
-  if (!u || SRC.checking || SRC.job) return null;
-  if (u.kind === "release" && u.newer_tag) return { kind: "install", tag: u.newer_tag };
-  if (u.kind === "branch" && ((u.commits || []).length || (u.extras_changed || []).length || u.note === "update.commits_unknown")) {
-    return { kind: "build" };
-  }
-  return null;
+  if (SRC.checking || SRC.job || !updateAvailable()) return null;
+  return u.kind === "release" ? { kind: "install", tag: u.newer_tag } : { kind: "build" };
 }
 
 function renderBannerAction() {
   const btn = $("update-btn");
   const why = $("update-why");
   const interrupted = !!(SRC.info && SRC.info.interrupted);
-  $("banner-goto").classList.toggle("hidden", !interrupted);
+  // "Zur Quelle": to the interrupted install's buttons, and to the first install (not needed
+  // on the Source page itself)
+  $("banner-goto").classList.toggle("hidden", !interrupted && (app.installed || nav.page === "source"));
   if (interrupted && !SRC.checking) setBanner("err", "src.interrupted");
+  renderNav();
   const a = bannerAction();
   btn.classList.toggle("hidden", !a);
   if (!a) {
@@ -1096,14 +1107,15 @@ function initSource() {
   $("update-btn").addEventListener("click", bannerGo);
   $("banner-toggle").addEventListener("click", toggleCommits);
   $("banner-goto").addEventListener("click", () => {
-    $("source-card").scrollIntoView({ block: "start", behavior: "smooth" });
-    $("src-int-restore").focus({ preventScroll: true });
+    const interrupted = !!(SRC.info && SRC.info.interrupted);
+    showPage("source", { focus: interrupted ? $("src-int-restore") : $("src-install") });
   });
   $("job-cancel").addEventListener("click", cancelJob);
   $("log-close").addEventListener("click", () => {
     $("log-wrap").classList.add("hidden");
-    // the panel is gone: back to the card
-    $("src-heading").focus();
+    // the panel is gone: back to the Source card, else to the page shown (a mod job's log)
+    if (nav.page === "source") $("src-heading").focus();
+    else focusPage();
   });
 
   // job-line: { text, raw } (main.rs JobLine)

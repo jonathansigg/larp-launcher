@@ -22,6 +22,7 @@
 - A folder with other files in it, the game folder, Program Files and Windows are refused as the larp folder.
 - New **Mods** card: install, update, step back or delete WorldSmith Trainer VI and MFG Unlocker (NVIDIA only, experimental under larp) from their GitHub releases. Downloads are sha256-checked (and checked against the release's `SHA256SUMS.txt` when there is one); only one DLL is written: `mods\worldsmith.dll`, or MFG Unlocker as `mfg\winmm.dll`, where larp loads it while menu_style.ini `mfg_unlocker` is on (the install turns it on; on RTX 40/50 larp's built-in unlocker does the same job). A changed install can be reinstalled after a confirmation; releases without a sha256 are not offered. No mod script or program is ever run, a file the launcher did not write is never overwritten, and Delete removes only the launcher's own unchanged files. Other `.dll` and `.asi` files in `mods\` are listed, not touched.
 - **Start without mods:** a one-time switch on the start card that starts larp with `LARP_NO_MODS=1` (it skips `mods\`, not MFG Unlocker).
+- **Menu instead of one long page:** a sidebar on the left with Start, Source, Mods, Game settings and System, each its own page. The update banner and a running job's log stay at the top of every page; dots mark an available update (Source) and a crash (Start). Before the first install, Mods and Game settings wait until larp is installed. The sidebar also shows the build, the launcher version and the language picker; in a narrow window it shrinks to icons.
 
 ## 0.2.0
 

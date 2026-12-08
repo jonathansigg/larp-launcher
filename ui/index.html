@@ -7,36 +7,63 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div class="app">
-    <header class="top">
-      <div class="brand">
-        <span class="logo">larp</span>
-        <span class="sub">Launcher</span>
+  <aside class="sidebar">
+    <div class="side-brand">
+      <span class="logo">larp</span>
+      <span class="sub">Launcher</span>
+    </div>
+    <nav id="side-nav" class="side-nav" data-i18n-aria-label="nav.label">
+      <button type="button" class="nav-item" data-page="start">
+        <svg class="nav-ico" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 9 10 3.5 16.5 9v7.5a1 1 0 0 1-1 1H12v-5H8v5H4.5a1 1 0 0 1-1-1z"/></svg>
+        <span class="nav-label" data-i18n="nav.start"></span>
+        <span class="nav-dot hidden" aria-hidden="true"></span>
+        <span class="nav-dot-text sr-only"></span>
+      </button>
+      <button type="button" class="nav-item" data-page="source">
+        <svg class="nav-ico" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="4.5" r="2"/><circle cx="6" cy="15.5" r="2"/><circle cx="14.5" cy="7" r="2"/><path d="M6 6.5v7M14.5 9c0 3.5-8.5 2.5-8.5 4.5"/></svg>
+        <span class="nav-label" data-i18n="nav.source"></span>
+        <span class="nav-dot hidden" aria-hidden="true"></span>
+        <span class="nav-dot-text sr-only"></span>
+      </button>
+      <button type="button" class="nav-item" data-page="mods">
+        <svg class="nav-ico" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.5 17 6v8l-7 3.5L3 14V6z"/><path d="M3 6l7 3.5L17 6M10 9.5v8"/></svg>
+        <span class="nav-label" data-i18n="nav.mods"></span>
+        <span class="nav-dot hidden" aria-hidden="true"></span>
+        <span class="nav-dot-text sr-only"></span>
+      </button>
+      <button type="button" class="nav-item" data-page="settings">
+        <svg class="nav-ico" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h7M14 5h3M3 10h2M9 10h8M3 15h9M16 15h1"/><circle cx="12" cy="5" r="2"/><circle cx="7" cy="10" r="2"/><circle cx="14" cy="15" r="2"/></svg>
+        <span class="nav-label" data-i18n="nav.settings"></span>
+        <span class="nav-dot hidden" aria-hidden="true"></span>
+        <span class="nav-dot-text sr-only"></span>
+      </button>
+      <button type="button" class="nav-item" data-page="system">
+        <svg class="nav-ico" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="15" height="10.5" rx="1.5"/><path d="M7 17.5h6M10 14v3.5"/></svg>
+        <span class="nav-label" data-i18n="nav.system"></span>
+        <span class="nav-dot hidden" aria-hidden="true"></span>
+        <span class="nav-dot-text sr-only"></span>
+      </button>
+    </nav>
+    <div class="side-foot">
+      <div class="side-build installed-only" data-i18n-title="build.title">
+        <span class="muted" data-i18n="build.label"></span>
+        <span id="build">…</span>
       </div>
-      <div class="top-right">
-        <button id="crash-link" class="pill crash-pill installed-only hidden" type="button">
-          <span class="pill-dot"></span><span data-i18n="crash.last"></span>
+      <div id="launcher-version" class="side-version">larp Launcher</div>
+      <div id="lang-picker" class="lang-picker">
+        <button id="lang-btn" class="lang-btn" type="button" aria-haspopup="menu" aria-expanded="false"
+          aria-controls="lang-menu" data-i18n-title="lang.label" data-i18n-aria-label="lang.label">
+          <span id="lang-flag" class="flag"></span>
+          <span id="lang-code" class="lang-code">EN</span>
+          <span id="lang-name" class="lang-current"></span>
+          <svg class="caret" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         </button>
-        <div class="pill build installed-only" data-i18n-title="build.title">
-          <span class="muted" data-i18n="build.label"></span>
-          <span id="build">…</span>
-        </div>
-        <button id="rec-btn" class="btn ghost rec-btn installed-only" type="button" data-i18n-aria-label="rec.button">
-          <svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5l1.9 4.6 4.6 1.9-4.6 1.9L10 14.5l-1.9-4.6L3.5 8l4.6-1.9zM16 13l.9 2.1L19 16l-2.1.9L16 19l-.9-2.1L13 16l2.1-.9z" fill="currentColor"/></svg>
-          <span data-i18n="rec.button"></span>
-        </button>
-        <div id="lang-picker" class="lang-picker">
-          <button id="lang-btn" class="lang-btn" type="button" aria-haspopup="menu" aria-expanded="false"
-            aria-controls="lang-menu" data-i18n-title="lang.label" data-i18n-aria-label="lang.label">
-            <span id="lang-flag" class="flag"></span>
-            <span id="lang-code" class="lang-code">EN</span>
-            <svg class="caret" viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-          </button>
-          <ul id="lang-menu" class="lang-menu hidden" role="menu" data-i18n-aria-label="lang.label"></ul>
-        </div>
+        <ul id="lang-menu" class="lang-menu hidden" role="menu" data-i18n-aria-label="lang.label"></ul>
       </div>
-    </header>
+    </div>
+  </aside>
 
+  <main class="app">
     <section id="banner" class="card banner">
       <div class="banner-row">
         <span id="banner-dot" class="dot busy"></span>
@@ -70,316 +97,366 @@
 
     <div id="notes" class="notes"></div>
 
-    <!-- The game folder (larp's configure step): shown while game-dir.txt names no folder with the game. -->
-    <section id="game-card" class="card game-card hidden" aria-labelledby="game-heading">
-      <div class="card-head">
-        <h2 id="game-heading" tabindex="-1" data-i18n="game.heading"></h2>
-        <span id="game-current" class="muted small game-current"></span>
-      </div>
-      <div class="muted small" data-i18n="game.help"></div>
-      <div class="game-row">
-        <span id="game-found" class="game-found" aria-live="polite"></span>
-        <select id="game-select" class="game-select hidden" data-i18n-aria-label="game.heading"></select>
-        <span class="spacer"></span>
-        <button id="game-apply" class="btn primary hidden" type="button" data-i18n="game.apply"></button>
-        <button id="game-pick" class="btn" type="button" data-i18n="game.pick"></button>
-      </div>
-    </section>
-
-    <section id="crash-panel" class="card crash installed-only hidden" aria-live="polite">
-      <div class="crash-head">
-        <span class="crash-icon" aria-hidden="true">!</span>
-        <div class="crash-titles">
-          <h2 data-i18n="crash.title"></h2>
-          <div id="crash-sub" class="muted small"></div>
+    <div id="page-start" class="page" data-page="start">
+      <header class="page-head">
+        <div class="page-titles">
+          <h1 id="page-start-title" tabindex="-1" data-i18n="page.start.title"></h1>
+          <p class="page-sub" data-i18n="page.start.sub"></p>
         </div>
-        <span class="spacer"></span>
-        <button id="crash-close" class="icon-btn" type="button" data-i18n-title="crash.close" data-i18n-aria-label="crash.close">✕</button>
-      </div>
-      <div id="crash-cause" class="cause hidden">
-        <div class="cause-label" data-i18n="crash.cause"></div>
-        <div id="crash-cause-title" class="cause-title"></div>
-        <div id="crash-cause-fix" class="cause-fix"></div>
-      </div>
-      <div id="crash-msg" class="crash-msg hidden"></div>
-      <div id="crash-help" class="crash-help">
-        <label for="crash-prompt" class="field-label" data-i18n="crash.prompt_label"></label>
-        <textarea id="crash-prompt" class="prompt-box" readonly spellcheck="false"></textarea>
-        <div class="crash-actions">
-          <button id="crash-copy" class="btn primary" type="button" data-i18n="crash.copy"></button>
-          <span class="muted small" data-i18n="crash.hint"></span>
+        <button id="crash-link" class="pill crash-pill installed-only hidden" type="button">
+          <span class="pill-dot"></span><span data-i18n="crash.last"></span>
+        </button>
+      </header>
+
+      <!-- The game folder (larp's configure step): shown while game-dir.txt names no folder with the game. -->
+      <section id="game-card" class="card game-card hidden" aria-labelledby="game-heading">
+        <div class="card-head">
+          <h2 id="game-heading" tabindex="-1" data-i18n="game.heading"></h2>
+          <span id="game-current" class="muted small game-current"></span>
+        </div>
+        <div class="muted small" data-i18n="game.help"></div>
+        <div class="game-row">
+          <span id="game-found" class="game-found" aria-live="polite"></span>
+          <select id="game-select" class="game-select hidden" data-i18n-aria-label="game.heading"></select>
           <span class="spacer"></span>
-          <label for="crash-site" class="muted small" data-i18n="crash.site"></label>
-          <select id="crash-site" class="site-select">
-            <option value="claude">Claude</option>
-            <option value="chatgpt">ChatGPT</option>
-            <option value="gemini">Gemini</option>
-          </select>
-          <button id="crash-open" class="btn" type="button" data-i18n="crash.open"></button>
+          <button id="game-apply" class="btn primary hidden" type="button" data-i18n="game.apply"></button>
+          <button id="game-pick" class="btn" type="button" data-i18n="game.pick"></button>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <section class="card hero">
-      <div class="hero-main">
-        <div class="block">
-          <div class="label-row">
-            <span class="label" data-i18n="console.label"></span>
-            <div class="info-wrap">
-              <button id="console-info" class="info-btn" type="button" aria-expanded="false" aria-controls="console-pop"
-                data-i18n-title="console.info" data-i18n-aria-label="console.info">i</button>
-              <div id="console-pop" class="popover hidden" role="dialog">
-                <p><b>Series X</b> <span data-i18n="console.x_help"></span></p>
-                <p><b>Series S</b> <span data-i18n="console.s_help"></span></p>
+      <section id="crash-panel" class="card crash installed-only hidden" aria-live="polite">
+        <div class="crash-head">
+          <span class="crash-icon" aria-hidden="true">!</span>
+          <div class="crash-titles">
+            <h2 data-i18n="crash.title"></h2>
+            <div id="crash-sub" class="muted small"></div>
+          </div>
+          <span class="spacer"></span>
+          <button id="crash-close" class="icon-btn" type="button" data-i18n-title="crash.close" data-i18n-aria-label="crash.close">✕</button>
+        </div>
+        <div id="crash-cause" class="cause hidden">
+          <div class="cause-label" data-i18n="crash.cause"></div>
+          <div id="crash-cause-title" class="cause-title"></div>
+          <div id="crash-cause-fix" class="cause-fix"></div>
+        </div>
+        <div id="crash-msg" class="crash-msg hidden"></div>
+        <div id="crash-help" class="crash-help">
+          <label for="crash-prompt" class="field-label" data-i18n="crash.prompt_label"></label>
+          <textarea id="crash-prompt" class="prompt-box" readonly spellcheck="false"></textarea>
+          <div class="crash-actions">
+            <button id="crash-copy" class="btn primary" type="button" data-i18n="crash.copy"></button>
+            <span class="muted small" data-i18n="crash.hint"></span>
+            <span class="spacer"></span>
+            <label for="crash-site" class="muted small" data-i18n="crash.site"></label>
+            <select id="crash-site" class="site-select">
+              <option value="claude">Claude</option>
+              <option value="chatgpt">ChatGPT</option>
+              <option value="gemini">Gemini</option>
+            </select>
+            <button id="crash-open" class="btn" type="button" data-i18n="crash.open"></button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card hero">
+        <div class="hero-main">
+          <div class="block">
+            <div class="label-row">
+              <span class="label" data-i18n="console.label"></span>
+              <div class="info-wrap">
+                <button id="console-info" class="info-btn" type="button" aria-expanded="false" aria-controls="console-pop"
+                  data-i18n-title="console.info" data-i18n-aria-label="console.info">i</button>
+                <div id="console-pop" class="popover hidden" role="dialog">
+                  <p><b>Series X</b> <span data-i18n="console.x_help"></span></p>
+                  <p><b>Series S</b> <span data-i18n="console.s_help"></span></p>
+                </div>
               </div>
             </div>
+            <div id="console-seg" class="segmented" role="radiogroup" data-i18n-aria-label="console.label">
+              <button type="button" role="radio" data-console="series-x">Series X<span class="badge hidden" data-i18n="console.recommended"></span></button>
+              <button type="button" role="radio" data-console="series-s">Series S<span class="badge hidden" data-i18n="console.recommended"></span></button>
+            </div>
+            <div id="console-warn" class="soft-warn hidden"></div>
           </div>
-          <div id="console-seg" class="segmented" role="radiogroup" data-i18n-aria-label="console.label">
-            <button type="button" role="radio" data-console="series-x">Series X<span class="badge hidden" data-i18n="console.recommended"></span></button>
-            <button type="button" role="radio" data-console="series-s">Series S<span class="badge hidden" data-i18n="console.recommended"></span></button>
+
+          <div class="block">
+            <div class="label-row"><span class="label" data-i18n="input.label"></span></div>
+            <div id="input-seg" class="segmented wide" role="radiogroup" data-i18n-aria-label="input.label">
+              <button type="button" role="radio" data-mode="auto" data-i18n="input.auto"></button>
+              <button type="button" role="radio" data-mode="xbox" data-i18n="input.xbox"></button>
+              <button type="button" role="radio" data-mode="playstation" data-i18n="input.playstation"></button>
+              <button type="button" role="radio" data-mode="mnk" data-i18n="input.mnk"></button>
+            </div>
+            <div id="input-detail" class="detail"></div>
           </div>
-          <div id="console-warn" class="soft-warn hidden"></div>
-        </div>
 
-        <div class="block">
-          <div class="label-row"><span class="label" data-i18n="input.label"></span></div>
-          <div id="input-seg" class="segmented wide" role="radiogroup" data-i18n-aria-label="input.label">
-            <button type="button" role="radio" data-mode="auto" data-i18n="input.auto"></button>
-            <button type="button" role="radio" data-mode="xbox" data-i18n="input.xbox"></button>
-            <button type="button" role="radio" data-mode="playstation" data-i18n="input.playstation"></button>
-            <button type="button" role="radio" data-mode="mnk" data-i18n="input.mnk"></button>
-          </div>
-          <div id="input-detail" class="detail"></div>
-        </div>
-
-        <div class="start-checks">
-          <label class="check" data-i18n-title="opt.intro.help">
-            <input id="intro" type="checkbox">
-            <span class="box" aria-hidden="true"></span>
-            <span data-i18n="opt.intro"></span>
-          </label>
-          <label class="check installed-only" data-i18n-title="play.no_mods_help">
-            <input id="no-mods" type="checkbox">
-            <span class="box" aria-hidden="true"></span>
-            <span data-i18n="play.no_mods"></span>
-          </label>
-        </div>
-      </div>
-
-      <div class="hero-play">
-        <button id="play" class="play" type="button" data-i18n="play.button"></button>
-        <div id="run-status" class="run-status"></div>
-        <div id="first-start" class="first-start hidden" data-i18n="sys.shader_note"></div>
-      </div>
-    </section>
-
-    <section id="source-card" class="card source" aria-labelledby="src-heading">
-      <div class="card-head">
-        <h2 id="src-heading" tabindex="-1" data-i18n="src.heading"></h2>
-        <span id="src-current" class="muted small src-current"></span>
-      </div>
-      <div class="dir-row">
-        <span id="dir-label-text" class="dir-label" data-i18n="dir.label"></span>
-        <span id="dir-view" class="dir"></span>
-        <input id="dir-input" class="dir-input hidden" type="text" spellcheck="false" data-i18n-placeholder="dir.placeholder" aria-labelledby="dir-label-text">
-        <button id="dir-open" class="link" type="button" data-i18n="src.open_folder"></button>
-        <button id="dir-edit" class="link" type="button" data-i18n="dir.edit"></button>
-        <button id="dir-pick" class="link" type="button" data-i18n="dir.pick"></button>
-        <button id="dir-save" class="link hidden" type="button" data-i18n="dir.apply"></button>
-        <button id="dir-cancel" class="link hidden" type="button" data-i18n="dir.cancel"></button>
-      </div>
-      <div id="dir-error" class="error dir-error hidden" role="alert"></div>
-      <div id="dir-note" class="dir-note hidden" role="status"></div>
-      <div id="src-load-error" class="error hidden"></div>
-      <div id="src-migrated" class="src-note muted small hidden"></div>
-
-      <div id="src-interrupted" class="src-alert hidden" role="alert">
-        <div class="src-alert-text">
-          <span class="crash-icon small-icon" aria-hidden="true">!</span>
-          <div>
-            <div data-i18n="src.interrupted"></div>
-            <div id="src-int-error" class="muted small hidden"></div>
+          <div class="start-checks">
+            <label class="check" data-i18n-title="opt.intro.help">
+              <input id="intro" type="checkbox">
+              <span class="box" aria-hidden="true"></span>
+              <span data-i18n="opt.intro"></span>
+            </label>
+            <label class="check installed-only" data-i18n-title="play.no_mods_help">
+              <input id="no-mods" type="checkbox">
+              <span class="box" aria-hidden="true"></span>
+              <span data-i18n="play.no_mods"></span>
+            </label>
           </div>
         </div>
-        <div class="src-actions">
-          <button id="src-int-restore" class="btn primary" type="button" aria-describedby="src-int-why" data-i18n="src.restore_ok"></button>
-          <button id="src-int-discard" class="btn" type="button" aria-describedby="src-int-why" data-i18n="src.discard"></button>
-          <button id="src-int-open" class="link" type="button" data-i18n="src.open_folder"></button>
-          <span id="src-int-why" class="muted small"></span>
-        </div>
-      </div>
 
-      <div class="src-block">
-        <label for="src-repo" class="label" data-i18n="src.repo"></label>
-        <div class="src-inline">
-          <input id="src-repo" type="text" spellcheck="false" autocomplete="off" inputmode="url"
-            placeholder="https://github.com/larpcity/larp" aria-describedby="src-repo-msg">
-          <button id="src-repo-reset" class="btn ghost" type="button" data-i18n="src.repo_reset"
-            data-i18n-title="src.repo_reset_title" data-i18n-aria-label="src.repo_reset_title"></button>
+        <div class="hero-play">
+          <button id="play" class="play" type="button" data-i18n="play.button"></button>
+          <div id="run-status" class="run-status"></div>
+          <div id="first-start" class="first-start hidden" data-i18n="sys.shader_note"></div>
         </div>
-        <div id="src-repo-msg" class="src-msg" aria-live="polite"></div>
-      </div>
+      </section>
+    </div>
 
-      <div class="src-block">
-        <div id="src-mode" class="segmented" role="radiogroup" data-i18n-aria-label="src.mode">
-          <button type="button" role="radio" data-mode="release" data-i18n="src.mode_release"></button>
-          <button type="button" role="radio" data-mode="branch" data-i18n="src.mode_branch"></button>
+    <div id="page-source" class="page hidden" data-page="source">
+      <header class="page-head">
+        <div class="page-titles">
+          <h1 id="page-source-title" tabindex="-1" data-i18n="page.source.title"></h1>
+          <p class="page-sub" data-i18n="page.source.sub"></p>
         </div>
-        <div id="src-mode-help" class="detail"></div>
-      </div>
+      </header>
 
-      <div id="src-release" class="src-pane hidden">
-        <div class="src-inline src-filters">
-          <label class="check">
-            <input id="src-show-test" type="checkbox">
-            <span class="box" aria-hidden="true"></span>
-            <span data-i18n="src.show_test"></span>
-          </label>
-          <span class="spacer"></span>
-          <label for="src-line" class="muted small" data-i18n="src.line"></label>
-          <select id="src-line" class="src-line"></select>
+      <section id="source-card" class="card source" aria-labelledby="src-heading">
+        <div class="card-head">
+          <h2 id="src-heading" tabindex="-1" data-i18n="src.heading"></h2>
+          <span id="src-current" class="muted small src-current"></span>
         </div>
-        <div id="src-fallback" class="later hidden" data-i18n="src.fallback"></div>
-        <div id="src-rel-status" class="src-status hidden" aria-live="polite">
-          <span id="src-rel-status-text" tabindex="-1"></span>
-          <button id="src-rel-retry" class="link hidden" type="button" data-i18n="src.retry"></button>
+        <div class="dir-row">
+          <span id="dir-label-text" class="dir-label" data-i18n="dir.label"></span>
+          <span id="dir-view" class="dir"></span>
+          <input id="dir-input" class="dir-input hidden" type="text" spellcheck="false" data-i18n-placeholder="dir.placeholder" aria-labelledby="dir-label-text">
+          <button id="dir-open" class="link" type="button" data-i18n="src.open_folder"></button>
+          <button id="dir-edit" class="link" type="button" data-i18n="dir.edit"></button>
+          <button id="dir-pick" class="link" type="button" data-i18n="dir.pick"></button>
+          <button id="dir-save" class="link hidden" type="button" data-i18n="dir.apply"></button>
+          <button id="dir-cancel" class="link hidden" type="button" data-i18n="dir.cancel"></button>
         </div>
-        <div id="src-rel-list" class="src-list" role="radiogroup" data-i18n-aria-label="src.releases"></div>
-        <div id="src-rel-older" class="muted small hidden" data-i18n="src.older_note"></div>
-        <div id="src-rel-detail" class="src-detail hidden">
-          <div id="src-cache" class="src-cache"></div>
-          <div class="label" data-i18n="src.notes"></div>
-          <div id="src-rel-notes" class="src-notes" tabindex="0" data-i18n-aria-label="src.notes"></div>
-        </div>
-        <div class="src-go">
-          <button id="src-install" class="btn primary" type="button" aria-describedby="src-install-why" data-i18n="src.install"></button>
-          <span id="src-install-why" class="muted small"></span>
-        </div>
-      </div>
+        <div id="dir-error" class="error dir-error hidden" role="alert"></div>
+        <div id="dir-note" class="dir-note hidden" role="status"></div>
+        <div id="src-load-error" class="error hidden"></div>
+        <div id="src-migrated" class="src-note muted small hidden"></div>
 
-      <div id="src-branch" class="src-pane hidden">
-        <div class="src-block">
-          <label for="src-branch-sel" class="label" data-i18n="src.branch"></label>
-          <div class="src-inline src-branch-pick">
-            <input id="src-branch-search" type="search" autocomplete="off" spellcheck="false"
-              data-i18n-placeholder="src.branch_search" data-i18n-aria-label="src.branch_search">
-            <select id="src-branch-sel"></select>
+        <div id="src-interrupted" class="src-alert hidden" role="alert">
+          <div class="src-alert-text">
+            <span class="crash-icon small-icon" aria-hidden="true">!</span>
+            <div>
+              <div data-i18n="src.interrupted"></div>
+              <div id="src-int-error" class="muted small hidden"></div>
+            </div>
           </div>
-          <div id="src-branch-status" class="src-status hidden" aria-live="polite">
-            <span id="src-branch-status-text" tabindex="-1"></span>
-            <button id="src-branch-retry" class="link hidden" type="button" data-i18n="src.retry"></button>
+          <div class="src-actions">
+            <button id="src-int-restore" class="btn primary" type="button" aria-describedby="src-int-why" data-i18n="src.restore_ok"></button>
+            <button id="src-int-discard" class="btn" type="button" aria-describedby="src-int-why" data-i18n="src.discard"></button>
+            <button id="src-int-open" class="link" type="button" data-i18n="src.open_folder"></button>
+            <span id="src-int-why" class="muted small"></span>
           </div>
         </div>
 
         <div class="src-block">
-          <div class="label" id="src-extras-label" data-i18n="src.extras"></div>
-          <div class="muted small" data-i18n="src.extras_help"></div>
-          <ul id="src-extras" class="src-extras" aria-labelledby="src-extras-label"></ul>
-          <div class="src-inline src-extra-add">
-            <input id="src-extra-repo" type="text" spellcheck="false" autocomplete="off" data-i18n-aria-label="src.extra_repo" data-i18n-placeholder="src.extra_repo">
-            <input id="src-extra-branch" type="text" spellcheck="false" autocomplete="off" data-i18n-aria-label="src.extra_branch" data-i18n-placeholder="src.extra_branch">
-            <button id="src-extra-add" class="btn" type="button" data-i18n="src.extra_add"></button>
-          </div>
-        </div>
-
-        <div class="src-block">
-          <div class="label" data-i18n="src.build_dir"></div>
-          <div class="src-inline src-dir">
-            <span id="src-dir-text" class="src-dir-text"></span>
-            <span class="spacer"></span>
-            <button id="src-dir-pick" class="btn" type="button" data-i18n="src.build_dir_pick"></button>
-            <button id="src-dir-managed" class="btn ghost hidden" type="button" data-i18n="src.build_dir_use_managed"></button>
-          </div>
-          <div id="src-dir-hint" class="muted small hidden" data-i18n="src.build_dir_no_picker"></div>
-          <div id="src-dir-edit" class="src-inline hidden">
-            <input id="src-dir-input" type="text" spellcheck="false" autocomplete="off" data-i18n-aria-label="src.build_dir_path" data-i18n-placeholder="src.build_dir_path" aria-describedby="src-dir-hint">
-            <button id="src-dir-apply" class="btn" type="button" data-i18n="src.build_dir_apply"></button>
-            <button id="src-dir-cancel" class="btn ghost" type="button" data-i18n="src.dialog_cancel"></button>
-          </div>
-        </div>
-
-        <div class="src-block">
+          <label for="src-repo" class="label" data-i18n="src.repo"></label>
           <div class="src-inline">
-            <div class="label" id="src-prereq-label" data-i18n="src.prereqs"></div>
-            <span class="spacer"></span>
-            <button id="src-prereq-recheck" class="link" type="button" data-i18n="src.prereq_recheck"></button>
+            <input id="src-repo" type="text" spellcheck="false" autocomplete="off" inputmode="url"
+              placeholder="https://github.com/larpcity/larp" aria-describedby="src-repo-msg">
+            <button id="src-repo-reset" class="btn ghost" type="button" data-i18n="src.repo_reset"
+              data-i18n-title="src.repo_reset_title" data-i18n-aria-label="src.repo_reset_title"></button>
           </div>
-          <ul id="src-prereqs" class="src-prereqs" aria-labelledby="src-prereq-label"></ul>
+          <div id="src-repo-msg" class="src-msg" aria-live="polite"></div>
         </div>
 
-        <div class="src-go">
-          <button id="src-build" class="btn primary" type="button" aria-describedby="src-build-why" data-i18n="src.build"></button>
-          <span id="src-build-why" class="muted small"></span>
+        <div class="src-block">
+          <div id="src-mode" class="segmented" role="radiogroup" data-i18n-aria-label="src.mode">
+            <button type="button" role="radio" data-mode="release" data-i18n="src.mode_release"></button>
+            <button type="button" role="radio" data-mode="branch" data-i18n="src.mode_branch"></button>
+          </div>
+          <div id="src-mode-help" class="detail"></div>
         </div>
-      </div>
 
-      <div id="src-restore-row" class="src-foot hidden">
-        <button id="src-restore" class="btn ghost" type="button" aria-describedby="src-restore-why" data-i18n="src.restore"></button>
-        <span id="src-restore-why" class="muted small"></span>
-      </div>
-    </section>
+        <div id="src-release" class="src-pane hidden">
+          <div class="src-inline src-filters">
+            <label class="check">
+              <input id="src-show-test" type="checkbox">
+              <span class="box" aria-hidden="true"></span>
+              <span data-i18n="src.show_test"></span>
+            </label>
+            <span class="spacer"></span>
+            <label for="src-line" class="muted small" data-i18n="src.line"></label>
+            <select id="src-line" class="src-line"></select>
+          </div>
+          <div id="src-fallback" class="later hidden" data-i18n="src.fallback"></div>
+          <div id="src-rel-status" class="src-status hidden" aria-live="polite">
+            <span id="src-rel-status-text" tabindex="-1"></span>
+            <button id="src-rel-retry" class="link hidden" type="button" data-i18n="src.retry"></button>
+          </div>
+          <div id="src-rel-list" class="src-list" role="radiogroup" data-i18n-aria-label="src.releases"></div>
+          <div id="src-rel-older" class="muted small hidden" data-i18n="src.older_note"></div>
+          <div id="src-rel-detail" class="src-detail hidden">
+            <div id="src-cache" class="src-cache"></div>
+            <div class="label" data-i18n="src.notes"></div>
+            <div id="src-rel-notes" class="src-notes" tabindex="0" data-i18n-aria-label="src.notes"></div>
+          </div>
+          <div class="src-go">
+            <button id="src-install" class="btn primary" type="button" aria-describedby="src-install-why" data-i18n="src.install"></button>
+            <span id="src-install-why" class="muted small"></span>
+          </div>
+        </div>
 
-    <!-- The Mods card (mods.js): a curated installer for the catalog's mods, once larp is installed. -->
-    <section id="mods-card" class="card mods installed-only" aria-labelledby="mods-heading">
-      <div class="card-head">
-        <h2 id="mods-heading" tabindex="-1" data-i18n="mods.heading"></h2>
-        <span class="muted small mods-sub" data-i18n="mods.sub"></span>
-      </div>
-      <div id="mods-error" class="error hidden" role="alert"></div>
-      <ul id="mods-list" class="mods-list" aria-labelledby="mods-heading"></ul>
-      <div id="mods-live" class="sr-only" aria-live="polite"></div>
-      <div id="mods-others" class="mods-others muted small hidden"></div>
-      <div class="mods-warning" role="note" data-i18n="mods.warning"></div>
-    </section>
+        <div id="src-branch" class="src-pane hidden">
+          <div class="src-block">
+            <label for="src-branch-sel" class="label" data-i18n="src.branch"></label>
+            <div class="src-inline src-branch-pick">
+              <input id="src-branch-search" type="search" autocomplete="off" spellcheck="false"
+                data-i18n-placeholder="src.branch_search" data-i18n-aria-label="src.branch_search">
+              <select id="src-branch-sel"></select>
+            </div>
+            <div id="src-branch-status" class="src-status hidden" aria-live="polite">
+              <span id="src-branch-status-text" tabindex="-1"></span>
+              <button id="src-branch-retry" class="link hidden" type="button" data-i18n="src.retry"></button>
+            </div>
+          </div>
 
-    <!-- The key-mapping editor (controls.js): shown for Automatisch, Maus & Tastatur and a custom input mode. -->
-    <section id="controls-card" class="card installed-only hidden"></section>
+          <div class="src-block">
+            <div class="label" id="src-extras-label" data-i18n="src.extras"></div>
+            <div class="muted small" data-i18n="src.extras_help"></div>
+            <ul id="src-extras" class="src-extras" aria-labelledby="src-extras-label"></ul>
+            <div class="src-inline src-extra-add">
+              <input id="src-extra-repo" type="text" spellcheck="false" autocomplete="off" data-i18n-aria-label="src.extra_repo" data-i18n-placeholder="src.extra_repo">
+              <input id="src-extra-branch" type="text" spellcheck="false" autocomplete="off" data-i18n-aria-label="src.extra_branch" data-i18n-placeholder="src.extra_branch">
+              <button id="src-extra-add" class="btn" type="button" data-i18n="src.extra_add"></button>
+            </div>
+          </div>
 
-    <div id="settings-error" class="error installed-only hidden"></div>
+          <div class="src-block">
+            <div class="label" data-i18n="src.build_dir"></div>
+            <div class="src-inline src-dir">
+              <span id="src-dir-text" class="src-dir-text"></span>
+              <span class="spacer"></span>
+              <button id="src-dir-pick" class="btn" type="button" data-i18n="src.build_dir_pick"></button>
+              <button id="src-dir-managed" class="btn ghost hidden" type="button" data-i18n="src.build_dir_use_managed"></button>
+            </div>
+            <div id="src-dir-hint" class="muted small hidden" data-i18n="src.build_dir_no_picker"></div>
+            <div id="src-dir-edit" class="src-inline hidden">
+              <input id="src-dir-input" type="text" spellcheck="false" autocomplete="off" data-i18n-aria-label="src.build_dir_path" data-i18n-placeholder="src.build_dir_path" aria-describedby="src-dir-hint">
+              <button id="src-dir-apply" class="btn" type="button" data-i18n="src.build_dir_apply"></button>
+              <button id="src-dir-cancel" class="btn ghost" type="button" data-i18n="src.dialog_cancel"></button>
+            </div>
+          </div>
 
+          <div class="src-block">
+            <div class="src-inline">
+              <div class="label" id="src-prereq-label" data-i18n="src.prereqs"></div>
+              <span class="spacer"></span>
+              <button id="src-prereq-recheck" class="link" type="button" data-i18n="src.prereq_recheck"></button>
+            </div>
+            <ul id="src-prereqs" class="src-prereqs" aria-labelledby="src-prereq-label"></ul>
+          </div>
 
-    <section class="card installed-only">
-      <div class="card-head">
-        <h2 data-i18n="display.heading"></h2>
-        <span class="spacer"></span>
-        <button class="link reset-all" type="button" data-i18n="settings.reset_all"></button>
-      </div>
-      <div id="display-game-note" class="game-note hidden" data-i18n="field.game_default_note"></div>
-      <div id="display-grid" class="grid"></div>
-      <div id="display-later" class="later hidden" data-i18n="display.game_later"></div>
-    </section>
+          <div class="src-go">
+            <button id="src-build" class="btn primary" type="button" aria-describedby="src-build-why" data-i18n="src.build"></button>
+            <span id="src-build-why" class="muted small"></span>
+          </div>
+        </div>
 
-    <section class="card installed-only">
-      <div class="card-head">
-        <h2 data-i18n="graphics.heading"></h2>
-        <span class="spacer"></span>
-        <button class="link reset-all" type="button" data-i18n="settings.reset_all"></button>
-      </div>
-      <div id="quick" class="grid"></div>
-      <button id="drawer-toggle" class="drawer-toggle" type="button" aria-expanded="false">
-        <span data-i18n="settings.all"></span><span id="drawer-arrow" class="arrow">▸</span>
-      </button>
-      <div id="drawer" class="drawer hidden">
-        <input id="search" class="search" type="search" data-i18n-placeholder="settings.search" autocomplete="off">
-        <div id="groups"></div>
-      </div>
-    </section>
+        <div id="src-restore-row" class="src-foot hidden">
+          <button id="src-restore" class="btn ghost" type="button" aria-describedby="src-restore-why" data-i18n="src.restore"></button>
+          <span id="src-restore-why" class="muted small"></span>
+        </div>
+      </section>
+    </div>
 
-    <section id="syscheck" class="card syscheck">
-      <button id="sys-toggle" class="sys-head" type="button" aria-expanded="false" aria-controls="sys-body">
-        <span id="sys-mark" class="mark busy" aria-hidden="true"></span>
-        <h2 data-i18n="sys.heading"></h2>
-        <span id="sys-summary" class="muted small" data-i18n="sys.loading"></span>
-        <span class="spacer"></span>
-        <span id="sys-arrow" class="arrow">▸</span>
-      </button>
-      <div id="sys-body" class="sys-body hidden">
-        <ul id="sys-rows" class="sys-rows"></ul>
-        <div class="sys-note" data-i18n="sys.shader_note"></div>
-      </div>
-    </section>
+    <div id="page-mods" class="page hidden" data-page="mods">
+      <header class="page-head">
+        <div class="page-titles">
+          <h1 id="page-mods-title" tabindex="-1" data-i18n="page.mods.title"></h1>
+          <p class="page-sub" data-i18n="page.mods.sub"></p>
+        </div>
+      </header>
 
-  </div>
+      <!-- The Mods card (mods.js): a curated installer for the catalog's mods, once larp is installed. -->
+      <section id="mods-card" class="card mods installed-only" aria-labelledby="mods-heading">
+        <div class="card-head">
+          <h2 id="mods-heading" tabindex="-1" data-i18n="mods.heading"></h2>
+          <span class="muted small mods-sub" data-i18n="mods.sub"></span>
+        </div>
+        <div id="mods-error" class="error hidden" role="alert"></div>
+        <ul id="mods-list" class="mods-list" aria-labelledby="mods-heading"></ul>
+        <div id="mods-live" class="sr-only" aria-live="polite"></div>
+        <div id="mods-others" class="mods-others muted small hidden"></div>
+        <div class="mods-warning" role="note" data-i18n="mods.warning"></div>
+      </section>
+    </div>
+
+    <div id="page-settings" class="page hidden" data-page="settings">
+      <header class="page-head">
+        <div class="page-titles">
+          <h1 id="page-settings-title" tabindex="-1" data-i18n="page.settings.title"></h1>
+          <p class="page-sub" data-i18n="page.settings.sub"></p>
+        </div>
+        <button id="rec-btn" class="btn ghost rec-btn installed-only" type="button" data-i18n-aria-label="rec.button">
+          <svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5l1.9 4.6 4.6 1.9-4.6 1.9L10 14.5l-1.9-4.6L3.5 8l4.6-1.9zM16 13l.9 2.1L19 16l-2.1.9L16 19l-.9-2.1L13 16l2.1-.9z" fill="currentColor"/></svg>
+          <span data-i18n="rec.button"></span>
+        </button>
+      </header>
+
+      <!-- The key-mapping editor (controls.js): shown for Automatisch, Maus & Tastatur and a custom input mode. -->
+      <section id="controls-card" class="card installed-only hidden"></section>
+
+      <div id="settings-error" class="error installed-only hidden"></div>
+
+      <section class="card installed-only">
+        <div class="card-head">
+          <h2 data-i18n="display.heading"></h2>
+          <span class="spacer"></span>
+          <button class="link reset-all" type="button" data-i18n="settings.reset_all"></button>
+        </div>
+        <div id="display-game-note" class="game-note hidden" data-i18n="field.game_default_note"></div>
+        <div id="display-grid" class="grid"></div>
+        <div id="display-later" class="later hidden" data-i18n="display.game_later"></div>
+      </section>
+
+      <section class="card installed-only">
+        <div class="card-head">
+          <h2 data-i18n="graphics.heading"></h2>
+          <span class="spacer"></span>
+          <button class="link reset-all" type="button" data-i18n="settings.reset_all"></button>
+        </div>
+        <div id="quick" class="grid"></div>
+        <button id="drawer-toggle" class="drawer-toggle" type="button" aria-expanded="false">
+          <span data-i18n="settings.all"></span><span id="drawer-arrow" class="arrow">▸</span>
+        </button>
+        <div id="drawer" class="drawer hidden">
+          <input id="search" class="search" type="search" data-i18n-placeholder="settings.search" autocomplete="off">
+          <div id="groups"></div>
+        </div>
+      </section>
+    </div>
+
+    <div id="page-system" class="page hidden" data-page="system">
+      <header class="page-head">
+        <div class="page-titles">
+          <h1 id="page-system-title" tabindex="-1" data-i18n="page.system.title"></h1>
+          <p class="page-sub" data-i18n="page.system.sub"></p>
+        </div>
+      </header>
+
+      <section id="syscheck" class="card syscheck">
+        <button id="sys-toggle" class="sys-head" type="button" aria-expanded="true" aria-controls="sys-body">
+          <span id="sys-mark" class="mark busy" aria-hidden="true"></span>
+          <h2 data-i18n="sys.heading"></h2>
+          <span id="sys-summary" class="muted small" data-i18n="sys.loading"></span>
+          <span class="spacer"></span>
+          <span id="sys-arrow" class="arrow open">▸</span>
+        </button>
+        <div id="sys-body" class="sys-body">
+          <ul id="sys-rows" class="sys-rows"></ul>
+          <div class="sys-note" data-i18n="sys.shader_note"></div>
+        </div>
+      </section>
+    </div>
+  </main>
 
   <div id="savebar" class="savebar" aria-live="polite">
     <span class="savebar-dot"></span>
@@ -461,6 +538,7 @@
   <script src="controls.js"></script>
   <script src="source.js"></script>
   <script src="mods.js"></script>
+  <script src="nav.js"></script>
   <script src="larp-settings-i18n.js"></script>
   <script src="app.js"></script>
 </body>

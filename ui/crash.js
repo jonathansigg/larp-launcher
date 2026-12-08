@@ -3,7 +3,7 @@
 // The crash panel, shown instead of an error toast when larp ends with a non-zero exit code:
 // the known cause in plain words, the AI prompt (read-only, so the user sees what is shared),
 // [Prompt kopieren], a chat site and [Öffnen]. After it is closed, "Letzter Absturz" in the
-// header brings it back until the next clean run (larp was seen running and then ended
+// Start page's head (and a dot on Start in the menu, nav.js) brings it back until the next clean run (larp was seen running and then ended
 // without a crash). The report is kept here: the backend drops it at the next start.
 
 const SITE_KEY = "larp.chatSite";
@@ -24,10 +24,14 @@ function storedSite() {
   }
 }
 
+// A crash is kept (the panel or the pill can show it).
+const crashPending = () => Boolean(crash.report || crash.message);
+
 function renderCrash() {
   const r = crash.report;
-  const has = Boolean(r || crash.message);
+  const has = crashPending();
   $("crash-link").classList.toggle("hidden", !has || !$("crash-panel").classList.contains("hidden"));
+  renderNav();
   if (!has) return;
   const sub = $("crash-sub");
   if (r && r.exit_code != null) setI18n(sub, "crash.code", { code: r.exit_code });
@@ -122,5 +126,9 @@ function initCrash() {
   );
   $("crash-copy").addEventListener("click", copyPrompt);
   $("crash-close").addEventListener("click", hideCrashPanel);
-  $("crash-link").addEventListener("click", showCrashPanel);
+  // the pill is on Start; the panel opens there
+  $("crash-link").addEventListener("click", () => {
+    showPage("start");
+    showCrashPanel();
+  });
 }

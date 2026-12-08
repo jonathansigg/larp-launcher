@@ -1,7 +1,8 @@
 "use strict";
 
 // The main view. Feature parts live in their own files (loaded before this one in
-// index.html): langpicker.js, recommend.js, crash.js, syscheck.js, controls.js, source.js.
+// index.html): langpicker.js, recommend.js, crash.js, syscheck.js, controls.js, source.js,
+// mods.js and nav.js (the sidebar menu and its pages).
 // They only define functions; init() at the end of this file wires everything.
 
 const tauri = window.__TAURI__;
@@ -242,6 +243,8 @@ async function refreshState() {
     if (st.running) app.startingUntil = 0;
     $("build").textContent = st.build;
     $("build").title = st.build;
+    // "larp Launcher 0.3.0", as the window title (main.rs window_title)
+    if (st.launcher && $("launcher-version").textContent !== st.launcher) $("launcher-version").textContent = st.launcher;
     if (!$("dir-view").classList.contains("hidden")) $("dir-view").textContent = st.larp_dir;
     $("dir-view").title = st.larp_dir;
     renderRunState();
@@ -287,6 +290,7 @@ function renderRunState() {
   modsRunState();
   renderRecButton();
   updateSaveState();
+  renderNav();
 }
 
 /* ---------- start card: console, input mode, intro ---------- */
@@ -1029,6 +1033,7 @@ async function pickDir() {
 // the settings and controls cards and the crash panel), and back.
 function applyInstalled() {
   document.body.classList.toggle("fresh", !app.installed);
+  // the menu blocks the pages that need larp (renderNav, via renderRunState)
   renderRunState();
   renderSysCheck();
   renderSource();
@@ -1046,6 +1051,8 @@ async function afterFreshInstall() {
     app.freshEnding = false;
   }
   reloadAll();
+  // the next steps (game folder, Play) are on Start; the job's log stays in the banner
+  showPage("start");
   const box = $("notes");
   if (!box.querySelector(".note.fresh-done")) {
     const n = makeNote("info", "fresh.done_note");
@@ -1073,6 +1080,7 @@ function setLang(code, store) {
   renderGameCard();
   if (!app.installed) renderFreshBanner();
   if (recOpen()) renderRecDialog();
+  renderNav(); // the items' tooltips
   if (store) invoke("set_lang", { lang: currentLang }).catch((e) => toast(errText(e), true));
 }
 
@@ -1113,6 +1121,7 @@ async function loadHardware() {
 }
 
 async function init() {
+  initNav();
   initLangPicker((code) => setLang(code, true));
   setLang(pickLang(navigator.language), false);
   if (!tauri || !tauri.core) {

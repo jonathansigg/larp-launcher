@@ -1,8 +1,9 @@
 "use strict";
 
-// The language picker at the top right: a button (flag + short code) and a menu (flag +
-// native name). Esc closes the menu, arrow keys / Home / End move through it, Enter or Space
-// picks. Needs flags.js and i18n.js; calls onPick(code) with the chosen code.
+// The language picker at the bottom of the sidebar: a button (flag and native name; the narrow
+// sidebar shows the flag only) and a menu (flag + native name) that opens upward. Esc closes the
+// menu, arrow keys / Home / End move through it, Enter or Space picks. Needs flags.js and
+// i18n.js; calls onPick(code) with the chosen code.
 
 const langPicker = {
   onPick: null,
@@ -15,6 +16,7 @@ function langItems() {
 function renderLangButton() {
   $("lang-flag").innerHTML = flagSvg(currentLang);
   $("lang-code").textContent = langShort(currentLang);
+  $("lang-name").textContent = (LANGS.find(([c]) => c === currentLang) || ["", ""])[1];
   for (const li of langItems()) li.setAttribute("aria-checked", String(li.dataset.lang === currentLang));
 }
 
