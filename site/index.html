@@ -28,6 +28,7 @@
         <a href="#features" data-i18n="nav.features">Features</a>
         <a href="#how" data-i18n="nav.how">How it works</a>
         <a href="#screenshots" data-i18n="nav.shots">Screenshots</a>
+        <a href="#roadmap" data-i18n="nav.roadmap">Roadmap</a>
         <a href="#faq" data-i18n="nav.faq">FAQ</a>
       </nav>
       <div class="header-actions">
@@ -273,8 +274,70 @@
       </div>
     </section>
 
+    <!-- ================= ROADMAP ================= -->
+    <section class="section section-alt" id="roadmap" aria-labelledby="roadmap-title">
+      <div class="wrap">
+        <header class="section-head reveal">
+          <p class="kicker" data-i18n="rm.kicker">Roadmap</p>
+          <h2 id="roadmap-title" data-i18n="rm.title">What's next for the launcher</h2>
+          <p class="section-sub" data-i18n="rm.sub">What's done, what's being worked on, and what comes later. Plans can change – nothing here is a promise or a date.</p>
+        </header>
+
+        <figure class="roadmap-figure reveal">
+          <img src="assets/roadmap.svg" data-roadmap-img width="1600" height="897" loading="lazy" decoding="async"
+               alt="Roadmap graphic: Done in 0.3.1, Now, Next and Later. The same items are listed below as text."
+               data-i18n-attr="alt:rm.img">
+        </figure>
+
+        <div class="roadmap-done reveal">
+          <h3 data-i18n="rm.done.t">Done in 0.3.1</h3>
+          <ul>
+            <li data-i18n="rm.done.1">The game's own values, with a "Game" tag</li>
+            <li data-i18n="rm.done.2">Upscaler shows the internal render size</li>
+            <li data-i18n="rm.done.3">Branch picker with search and checkboxes</li>
+            <li data-i18n="rm.done.4">VISE plugins and scripts, each with a switch</li>
+            <li data-i18n="rm.done.5">Load order for the <code>mods</code> folder</li>
+            <li data-i18n="rm.done.6">"Ask AI for help" after a failed action</li>
+            <li data-i18n="rm.done.7">Stable download link for the newest exe</li>
+          </ul>
+        </div>
+
+        <ul class="feature-grid roadmap-grid">
+          <li class="feature rm-col rm-now reveal">
+            <h3 class="rm-head"><span class="rm-name" data-i18n="rm.now.t">Now</span> <span class="rm-tag" data-i18n="rm.now.tag">0.3.x</span></h3>
+            <ul class="rm-list">
+              <li data-i18n="rm.now.1">VISE plugin load order</li>
+              <li data-i18n="rm.now.2">WorldSmith Trainer keeps its file name (never renamed by the load order) if it needs it</li>
+              <li data-i18n="rm.now.3">The unchanged VISE demo trainer is switched off once on existing installs</li>
+              <li data-i18n="rm.now.4">Consistent capitalisation of English choice words</li>
+              <li data-i18n="rm.now.5">Long values in the "Game" tag are no longer cut off</li>
+            </ul>
+          </li>
+          <li class="feature rm-col rm-next reveal">
+            <h3 class="rm-head"><span class="rm-name" data-i18n="rm.next.t">Next</span> <span class="rm-tag" data-i18n="rm.next.tag">planned</span></h3>
+            <ul class="rm-list">
+              <li data-i18n="rm.next.1">A hint when Resizable BAR is off in the BIOS</li>
+              <li data-i18n="rm.next.2">More curated mods, e.g. a recommended VISE character editor</li>
+              <li data-i18n="rm.next.3">Settings profiles (e.g. "Performance" / "Quality") to save and switch</li>
+              <li data-i18n="rm.next.4">Save-game backup and restore</li>
+            </ul>
+          </li>
+          <li class="feature rm-col rm-later reveal">
+            <h3 class="rm-head"><span class="rm-name" data-i18n="rm.later.t">Later</span> <span class="rm-tag" data-i18n="rm.later.tag">ideas</span></h3>
+            <ul class="rm-list">
+              <li data-i18n="rm.later.1">Linux / Steam Deck support (larp runs under Proton)</li>
+              <li data-i18n="rm.later.2">A signed exe – no SmartScreen warning</li>
+              <li data-i18n="rm.later.3">A changelog page and a short demo video on this website</li>
+            </ul>
+          </li>
+        </ul>
+
+        <p class="roadmap-ideas reveal" data-i18n="rm.ideas">Ideas and wishes: <a href="https://github.com/jonathansigg/larp-launcher/issues">open an issue on GitHub</a>.</p>
+      </div>
+    </section>
+
     <!-- ================= FAQ ================= -->
-    <section class="section section-alt" id="faq" aria-labelledby="faq-title">
+    <section class="section" id="faq" aria-labelledby="faq-title">
       <div class="wrap wrap-narrow">
         <header class="section-head reveal">
           <p class="kicker" data-i18n="faq.kicker">FAQ</p>

@@ -1,5 +1,5 @@
 /* larp Launcher website – small progressive enhancements:
-   EN/DE text toggle, latest release tag from the GitHub API, screenshot auto-swap,
+   EN/DE text toggle, latest release tag from the GitHub API, screenshot and roadmap image swap,
    scroll reveal. The page is complete in English without this file. */
 (function () {
   "use strict";
@@ -18,6 +18,7 @@
     "nav.features": "Funktionen",
     "nav.how": "So geht’s",
     "nav.shots": "Screenshots",
+    "nav.roadmap": "Roadmap",
     "nav.faq": "FAQ",
     "lang.label": "Sprache",
     "gh.aria": "Quellcode auf GitHub",
@@ -82,6 +83,37 @@
     "shot.controls.alt": "Screenshot-Platzhalter: die Seite Steuerung",
     "shot.controls.cap": "Steuerung: Tastenbelegung, Empfindlichkeit, Profile",
     "shot.controls.img": "Seite Steuerung: Tastenbelegung für Maus und Tastatur",
+    "rm.kicker": "Roadmap",
+    "rm.title": "Was als Nächstes kommt",
+    "rm.sub": "Was fertig ist, woran gearbeitet wird und was später kommt. Pläne können sich ändern – nichts hier ist ein Versprechen oder ein Termin.",
+    "rm.img": "Roadmap-Grafik: Fertig in 0.3.1, Jetzt, Als Nächstes und Später. Dieselben Punkte stehen unten als Text.",
+    "rm.done.t": "Fertig in 0.3.1",
+    "rm.done.1": "Eigene Werte des Spiels, mit „Spiel“-Tag",
+    "rm.done.2": "Upscaler zeigt die interne Renderauflösung",
+    "rm.done.3": "Branch-Auswahl mit Suche und Checkboxen",
+    "rm.done.4": "VISE-Plugins und -Skripte, je mit Schalter",
+    "rm.done.5": "Ladereihenfolge für den <code>mods</code>-Ordner",
+    "rm.done.6": "„KI um Hilfe bitten“ nach einer fehlgeschlagenen Aktion",
+    "rm.done.7": "Fester Download-Link für die neueste exe",
+    "rm.now.t": "Jetzt",
+    "rm.now.tag": "0.3.x",
+    "rm.now.1": "Ladereihenfolge der VISE-Plugins",
+    "rm.now.2": "WorldSmith Trainer behält seinen Dateinamen (wird von der Ladereihenfolge nie umbenannt), wenn er ihn braucht",
+    "rm.now.3": "Der unveränderte VISE-Demo-Trainer wird bei bestehenden Installationen einmalig ausgeschaltet",
+    "rm.now.4": "Einheitliche Groß-/Kleinschreibung englischer Auswahlwörter",
+    "rm.now.5": "Lange Werte im „Spiel“-Tag werden nicht mehr abgeschnitten",
+    "rm.next.t": "Als Nächstes",
+    "rm.next.tag": "geplant",
+    "rm.next.1": "Ein Hinweis, wenn Resizable BAR im BIOS aus ist",
+    "rm.next.2": "Mehr kuratierte Mods, z. B. ein empfohlener VISE-Charakter-Editor",
+    "rm.next.3": "Einstellungsprofile (z. B. „Leistung“ / „Qualität“) speichern und wechseln",
+    "rm.next.4": "Spielstände sichern und wiederherstellen",
+    "rm.later.t": "Später",
+    "rm.later.tag": "Ideen",
+    "rm.later.1": "Unterstützung für Linux / Steam Deck (larp läuft unter Proton)",
+    "rm.later.2": "Eine signierte exe – keine SmartScreen-Warnung",
+    "rm.later.3": "Eine Changelog-Seite und ein kurzes Demo-Video auf dieser Website",
+    "rm.ideas": "Ideen und Wünsche: <a href=\"https://github.com/jonathansigg/larp-launcher/issues\">eröffne ein Issue auf GitHub</a>.",
     "faq.kicker": "FAQ",
     "faq.title": "Fragen &amp; Antworten",
     "faq.safe.q": "Ist das sicher?",
@@ -178,6 +210,11 @@
     renderDownloads();
     document.querySelectorAll("[data-shot] .win-body img[data-shot-img]").forEach(function (img) {
       img.src = shotSrc(img.getAttribute("data-shot-img"));
+    });
+    /* roadmap graphic: English in assets/roadmap.svg, German in assets/roadmap-de.svg */
+    document.querySelectorAll("img[data-roadmap-img]").forEach(function (img) {
+      var src = lang === "de" ? "assets/roadmap-de.svg" : "assets/roadmap.svg";
+      if (img.getAttribute("src") !== src) img.setAttribute("src", src);
     });
     try { localStorage.setItem(LANG_KEY, lang); } catch (e) { /* storage blocked */ }
   }

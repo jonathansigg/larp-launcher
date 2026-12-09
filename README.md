@@ -39,6 +39,12 @@ Requirements: Windows 10 or 11 (x64) with the WebView2 runtime (already on curre
 - **Crash help:** after a crash it shows the exit code and any known cause and fix. It can also build a prompt for an AI chat with your user and PC name removed. You copy it yourself; nothing is sent automatically.
 - **Languages:** German, English, Spanish, French, Brazilian Portuguese.
 
+## Roadmap
+
+![Roadmap: Done in 0.3.1, Now, Next and Later](docs/images/roadmap.svg)
+
+The full list is in [ROADMAP.md](ROADMAP.md).
+
 ## Mods
 
 The **Mods** page installs, updates and deletes mods in one click each; the curated single-file mods can also step back to an older version.

@@ -1,3 +1,4 @@
 Preview: open `site/index.html` in a browser (no build step); screenshots go in `site/assets/shots/` as `<name>-en.png` and `<name>-de.png` (start, source, settings, mods, controls) and replace the placeholders automatically, following the EN/DE switch.
 GitHub Pages: in the repository's Settings → Pages, set Source to "GitHub Actions"; `.github/workflows/pages.yml` then deploys this folder on every push to master that touches `site/**` (or run it by hand).
 Pages' "Deploy from a branch" option only offers the folders `/` and `/docs`, not `/site`, which is why the workflow exists.
+Roadmap graphic: `assets/roadmap.svg` (English, a copy of `docs/images/roadmap.svg`) and `assets/roadmap-de.svg` (German); script.js swaps them with the EN/DE switch. Keep them in step with ROADMAP.md and the roadmap section of index.html.

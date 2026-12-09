@@ -536,6 +536,53 @@ main:focus { outline: none; }
 .gallery .win { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 24px 60px -24px rgba(0, 0, 0, 0.7); transition: transform 0.3s, box-shadow 0.3s; }
 .gallery .shot:hover .win { transform: translateY(-4px); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 30px 70px -24px rgba(0, 0, 0, 0.8), 0 0 70px -30px rgba(255, 45, 149, 0.5); }
 
+/* roadmap */
+.roadmap-figure { margin: 0 0 clamp(28px, 4vw, 44px); }
+.roadmap-figure img {
+  display: block; width: 100%; height: auto; border-radius: var(--radius);
+  border: 1px solid var(--line);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 24px 60px -24px rgba(0, 0, 0, 0.7), 0 0 80px -40px rgba(255, 45, 149, 0.45);
+}
+.roadmap-done {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px;
+  margin-bottom: 18px; padding: 18px 22px; border-radius: var(--radius);
+  border: 1px solid rgba(61, 220, 151, 0.28); background: linear-gradient(110deg, rgba(61, 220, 151, 0.08), rgba(23, 26, 33, 0.6) 45%);
+}
+.roadmap-done h3 { margin: 0; font-size: 1.05rem; color: var(--ok); white-space: nowrap; }
+.roadmap-done ul { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.roadmap-done li {
+  display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px;
+  max-width: 100%; background: rgba(23, 26, 33, 0.85); border: 1px solid var(--line-2); color: var(--text-2); font-size: 0.88rem;
+}
+.roadmap-done li::before {
+  content: ""; flex: none; width: 9px; height: 5px; margin-top: -3px;
+  border-left: 2px solid var(--ok); border-bottom: 2px solid var(--ok); transform: rotate(-45deg);
+}
+.roadmap-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.feature .rm-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0 16px; }
+.rm-name { font-family: var(--font-display); font-size: 1.4rem; font-weight: 800; letter-spacing: -0.015em; }
+.rm-tag {
+  padding: 3px 11px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.02em;
+  border: 1px solid var(--line-2); color: var(--muted); background: rgba(144, 151, 167, 0.1);
+}
+.rm-now .rm-tag { color: #ff7ab8; border-color: rgba(255, 45, 149, 0.45); background: rgba(255, 45, 149, 0.12); }
+.rm-next .rm-tag { color: var(--accent-b); border-color: rgba(255, 138, 61, 0.45); background: rgba(255, 138, 61, 0.12); }
+.rm-col::after { content: ""; position: absolute; top: 24px; left: 26px; width: 36px; height: 4px; border-radius: 2px; background: #5a6273; }
+.rm-now::after { background: var(--grad); }
+.rm-next::after { background: var(--accent-b); }
+.rm-now { border-color: rgba(255, 45, 149, 0.35); }
+.rm-list { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.rm-list li { position: relative; padding-left: 22px; color: var(--text-2); font-size: 0.97rem; line-height: 1.55; }
+.rm-list li::before {
+  content: ""; position: absolute; left: 2px; top: 0.5em; width: 8px; height: 8px; border-radius: 50%;
+  border: 2px solid #5a6273;
+}
+.rm-now .rm-list li::before { border: 0; width: 10px; height: 10px; left: 1px; background: linear-gradient(135deg, var(--accent-a), var(--accent-b)); }
+.rm-next .rm-list li::before { border-color: var(--accent-b); }
+.rm-later .rm-list li::before { border-style: dashed; }
+.roadmap-ideas { margin: 26px 0 0; text-align: center; color: var(--text-2); }
+.roadmap-ideas a { font-weight: 650; }
+
 /* FAQ */
 .faq { display: flex; flex-direction: column; gap: 12px; }
 .faq details {
@@ -601,6 +648,7 @@ main:focus { outline: none; }
 
 /* ---------- responsive ---------- */
 @media (max-width: 1080px) {
+  .roadmap-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hero-inner { grid-template-columns: 1fr; }
   .hero-copy { text-align: center; }
   .hero-copy .lead { margin-inline: auto; }
@@ -615,6 +663,7 @@ main:focus { outline: none; }
   .steps { grid-template-columns: 1fr; gap: 36px; }
   .steps::before { display: none; }
   .gallery { grid-template-columns: 1fr; }
+  .roadmap-grid { grid-template-columns: 1fr; }
   .footer-inner { grid-template-columns: 1fr; }
 }
 @media (max-width: 480px) {
