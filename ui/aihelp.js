@@ -63,6 +63,12 @@ function aiCmdAction(cmd, args = {}, tag = "") {
       return "check all mods for updates";
     case "custom_mod_lookup":
       return `look up the newest release of the GitHub repo "${args.input}" to add it as an own mod`;
+    case "backup_export":
+      return "export a backup of the larp settings and saves to a zip file";
+    case "backup_preview":
+      return "read a backup zip of the larp settings and saves to import it";
+    case "backup_import":
+      return "import a backup zip of the larp settings and saves (the current files were backed up first)";
     case "start_uninstall":
       return "uninstall larp and the launcher (delete the chosen folders)";
     default:

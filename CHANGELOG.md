@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+- System page: **Sichern & Wiederherstellen** exports your larp settings (settings.ini, menu_style.ini, controls.ini, launcher-options.ini, options.ini, the launcher's language and source) and saves (`data\<title>\saves` and `storage`) as a checked zip, and imports one with a preview (date, version, parts, which saves are added or replaced); before an import the current files go to `<larp>ackups\pre-import-<time>.zip`, and a failed import puts everything back. Optionally, a backup is written automatically after every game session into a folder of your choice (e.g. OneDrive or Google Drive; the newest 10 are kept).
+
 ## 0.3.1
 
 - Mods page: **Ladereihenfolge** lists the `.dll`/`.asi` files larp loads from `mods\`, in its order (by file name), and moves the launcher's own mod files up or down by giving them an order prefix (`10-`, `20-`, …). Files added by hand and files that need their name (proxy DLLs such as `dxgi.dll`, plugin hosts) are never renamed and show a lock; VISE plugins are ordered by VISE. Renames are all or nothing, never over an existing file, and only while larp and no job run; the order is kept per larp folder and an update or a new mod takes its place in it.

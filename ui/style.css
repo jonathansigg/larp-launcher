@@ -1351,3 +1351,22 @@ body.fresh .installed-only { display: none !important; }
 .lo-btns { display: flex; gap: 4px; }
 .lo-move { min-width: 2.2em; }
 .lo-inexact { margin-top: 8px; color: var(--warn); }
+
+/* ---------- backup and restore (backup.js) ---------- */
+.backup { margin-top: 16px; }
+.backup-text { margin: 0 0 12px; max-width: 70ch; line-height: 1.5; }
+.backup-parts { display: flex; gap: 22px; flex-wrap: wrap; margin-bottom: 12px; }
+.backup-go { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.backup-auto { margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; gap: 6px; }
+.backup-auto-hint { max-width: 70ch; line-height: 1.5; padding-left: 27px; }
+.backup-auto-row { margin: 4px 0 0; }
+.backup-card { width: min(620px, 100%); }
+.backup-form, .backup-done { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; }
+.backup-m-parts { flex-direction: column; gap: 8px; margin: 4px 0 0; }
+.backup-list { max-height: 220px; overflow: auto; }
+.backup-unit { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; }
+.backup-unit code { font-family: var(--mono); overflow-wrap: anywhere; }
+.backup-unit-status { color: var(--muted); white-space: nowrap; }
+.backup-unit.replaced .backup-unit-status { color: var(--warn); }
+.backup-unit.added .backup-unit-status { color: var(--accent-b); }
+#backup-m-status.err { color: var(--err); }
