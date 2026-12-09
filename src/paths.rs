@@ -281,6 +281,10 @@ pub struct LauncherState {
     /// them in play.log on its last run (`titlevalues`): key → larp's value word.
     #[serde(default, deserialize_with = "lenient_per_dir", skip_serializing_if = "BTreeMap::is_empty")]
     pub title_values: BTreeMap<String, BTreeMap<String, String>>,
+    /// The mod load order the user chose per larp folder (`source::install_key`), see
+    /// `loadorder`. Missing: larp's own order by file name, nothing renamed.
+    #[serde(default, deserialize_with = "lenient_per_dir", skip_serializing_if = "BTreeMap::is_empty")]
+    pub load_order: BTreeMap<String, Vec<crate::loadorder::OrderEntry>>,
 }
 
 impl Default for LauncherState {
@@ -294,6 +298,7 @@ impl Default for LauncherState {
             custom_mods: BTreeMap::new(),
             bundles: BTreeMap::new(),
             title_values: BTreeMap::new(),
+            load_order: BTreeMap::new(),
         }
     }
 }

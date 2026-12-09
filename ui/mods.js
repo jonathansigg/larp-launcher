@@ -26,6 +26,7 @@ const modRow = (id) => ((MODS.info && MODS.info.mods) || []).find((m) => m.id ==
 /* ---------- loading ---------- */
 
 async function loadMods() {
+  loadLoadOrder(); // loadorder.js
   if (!app.installed) {
     MODS.info = null;
     renderMods();
@@ -334,6 +335,7 @@ function modsRunState() {
     else setRaw(why, "");
   }
   modsExtraRunState();
+  loadOrderRunState(); // loadorder.js
 }
 
 /* ---------- jobs ---------- */

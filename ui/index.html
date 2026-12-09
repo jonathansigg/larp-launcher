@@ -405,6 +405,18 @@
         <ul id="mods-extra-list" class="mods-list mods-extra" aria-labelledby="mods-heading"></ul>
         <div id="mods-live" class="sr-only" aria-live="polite"></div>
         <div id="mods-others" class="mods-others muted small hidden"></div>
+        <!-- The load order of mods\ (loadorder.js) -->
+        <details id="loadorder" class="loadorder">
+          <summary id="loadorder-summary" data-i18n="mods.order.title"></summary>
+          <p class="muted small" data-i18n="mods.order.note"></p>
+          <p class="muted small" data-i18n="mods.order.vise_note"></p>
+          <p id="loadorder-host" class="muted small hidden"></p>
+          <div id="loadorder-error" class="error hidden" role="alert"></div>
+          <div id="loadorder-inexact" class="lo-inexact small hidden" role="status" data-i18n="mods.order.inexact"></div>
+          <ol id="loadorder-list" class="lo-list" aria-labelledby="loadorder-summary"></ol>
+          <p id="loadorder-empty" class="muted small hidden" data-i18n="mods.order.empty"></p>
+          <span id="loadorder-why" class="muted small"></span>
+        </details>
         <div id="mods-add" class="mods-add">
           <h3 id="mods-add-title" class="mods-add-title" data-i18n="mods.custom.heading"></h3>
           <p class="muted small" data-i18n="mods.custom.help"></p>
@@ -698,6 +710,7 @@
   <script src="controls.js"></script>
   <script src="source.js"></script>
   <script src="mods.js"></script>
+  <script src="loadorder.js"></script>
   <script src="uninstall.js"></script>
   <script src="selfupdate.js"></script>
   <script src="nav.js"></script>

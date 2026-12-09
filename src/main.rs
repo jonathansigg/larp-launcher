@@ -15,6 +15,7 @@ mod install;
 mod ini;
 mod joblock;
 mod launch;
+mod loadorder;
 mod mods;
 mod options;
 mod paths;
@@ -1398,9 +1399,12 @@ fn run_mod_install(
     let dl = mods::Downloaded { path: &file, asset_name: &release.asset.name, sums: sums.as_deref() };
     let save = |r: Option<&mods::ModRecord>| save_mod_record(lang, dir, entry.id, r.cloned());
     let recording = mods::Recording { old: rec.as_ref(), repair, save: &save };
-    mods::install_downloaded(lang, dir, entry, &release.tag, &dl, &recording, &|l| emit_line(app, l))?;
+    let new_rec = mods::install_downloaded(lang, dir, entry, &release.tag, &dl, &recording, &|l| emit_line(app, l))?;
     let _ = std::fs::remove_file(&file);
     let mut warnings = Vec::new();
+    if entry.dir == mods::MODS_DIR {
+        warnings.extend(settle_load_order(app, lang, dir, rec.as_ref().map_or(&[][..], |r| &r.files), &new_rec.files));
+    }
     // larp loads the external DLL only while its start option is on (F10's own write); only a
     // first install turns it on: after Update, Reinstall or an older version it stays as the user
     // set it (the card's experimental note says to turn it off when larp does not start)
@@ -1569,6 +1573,57 @@ async fn open_launcher_release(tag: String) -> Result<(), String> {
         let lang = lang();
         let url = selfupdate::release_url(&tag).ok_or_else(|| trf(&lang, "err.unknown_link", &[("name", &tag)]))?;
         crash::open_url(&url).map_err(|e| trf(&lang, "err.open_chat", &[("e", &e)]))
+    })
+    .await?
+}
+
+// ---------------------------------------------------------------- mod load order (loadorder.rs)
+
+/// Saves launcher.json for the load order (the caller holds `STATE_LOCK`).
+fn save_state_locked(lang: &str, st: &paths::LauncherState) -> Result<(), String> {
+    paths::save_state(st).map_err(|e| trf(lang, "err.save_choice", &[("e", &e.to_string())]))
+}
+
+/// After a mod install into `mods\` (inside its job): `loadorder::settle`. Warnings only.
+fn settle_load_order(app: &AppHandle, lang: &str, dir: &Path, old: &[mods::ModFile], new: &[mods::ModFile]) -> Vec<String> {
+    let _l = lock(&STATE_LOCK);
+    let mut st = paths::load_state();
+    loadorder::settle(lang, dir, (old, new), &mut st, &|s| save_state_locked(lang, s), &|l| emit_line(app, l))
+}
+
+/// The files larp loads from `mods\`, in its order (`loadorder::view`). Local only.
+#[tauri::command]
+async fn get_load_order() -> Result<loadorder::View, String> {
+    blocking(|| {
+        let (dir, lang) = current();
+        need_larp(&lang, &dir)?;
+        Ok(loadorder::view(&paths::load_state(), &dir))
+    })
+    .await?
+}
+
+/// What a move did: the new list, and whether it is the order asked for.
+#[derive(Serialize)]
+struct LoadOrderMoved {
+    view: loadorder::View,
+    exact: bool,
+}
+
+/// Moves the launcher's mod file `file` one place up or down by renaming the managed files
+/// (`loadorder::move_file`). Refused while larp runs or a job runs.
+#[tauri::command]
+async fn move_load_order(file: String, up: bool) -> Result<LoadOrderMoved, String> {
+    blocking(move || {
+        let (dir, lang) = current();
+        need_larp(&lang, &dir)?;
+        let Some(_guard) = take_slot(&lang, &dir)? else { return Err(tr(&lang, "err.updating").to_string()) };
+        if procs::larp_running_strict() {
+            return Err(tr(&lang, "err.running").to_string());
+        }
+        let _l = lock(&STATE_LOCK);
+        let mut st = paths::load_state();
+        let exact = loadorder::move_file(&lang, &dir, &mut st, &file, up, &|s| save_state_locked(&lang, s))?;
+        Ok(LoadOrderMoved { view: loadorder::view(&st, &dir), exact })
     })
     .await?
 }
@@ -1791,7 +1846,11 @@ fn run_custom_install(
     let rec = custom_mods::install_custom(lang, dir, &download.files, &ci, &|l| emit_line(app, l))?;
     let _ = std::fs::remove_file(&file);
     // a VISE plugin's files the user changed stay: named
-    let warnings = custom_mods::custom_state(dir, &rec).changed.iter().map(|f| trf(lang, "msg.mod_kept", &[("file", &custom_mods::shown_in(rec.kind, f))])).collect();
+    let mut warnings: Vec<String> = custom_mods::custom_state(dir, &rec).changed.iter().map(|f| trf(lang, "msg.mod_kept", &[("file", &custom_mods::shown_in(rec.kind, f))])).collect();
+    if rec.kind == custom_mods::ModKind::Mods {
+        let old_files = old.as_ref().filter(|o| o.kind == custom_mods::ModKind::Mods).map_or(&[][..], |o| &o.files);
+        warnings.extend(settle_load_order(app, lang, dir, old_files, &rec.files));
+    }
     Ok(JobOk { msg: trf(lang, "msg.mod_installed", &[("name", repo), ("tag", &release.tag)]), warnings, commit_warning: None })
 }
 
@@ -2694,6 +2753,8 @@ fn main() {
             mod_releases,
             start_mod_install,
             start_mod_delete,
+            get_load_order,
+            move_load_order,
             open_mod_link,
             check_launcher_update,
             install_launcher_update,
