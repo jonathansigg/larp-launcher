@@ -19,9 +19,11 @@ mod ini;
 mod joblock;
 mod launch;
 mod loadorder;
+mod logs;
 mod mods;
 mod options;
 mod paths;
+mod perf;
 mod procs;
 mod recommend;
 mod releases;
@@ -2238,6 +2240,7 @@ async fn play(app: AppHandle, no_mods: Option<bool>) -> Result<(), String> {
         let on_end = move || {
             store_title_values(&ended);
             auto_backup_after_run(&ended_app, &ended);
+            logs::after_run(&ended_app, &ended);
         };
         launch::start(&lang, &dir, no_mods.unwrap_or(false), on_end, move |f: launch::Failure| {
             let ctx = crash::capture(&install, &hardware_cached().hw, f.code, f.started_unix);
@@ -3461,6 +3464,14 @@ fn main() {
             gdrive_download,
             gdrive_delete,
             gdrive_set_keep,
+            logs::logs_list,
+            logs::logs_read,
+            logs::logs_mask,
+            logs::logs_save,
+            logs::logs_open_folder,
+            logs::logs_follow,
+            logs::logs_unfollow,
+            logs::perf_analyze,
             quit_launcher
         ])
         .run(tauri::generate_context!())

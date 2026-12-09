@@ -26,6 +26,7 @@ Details in the [changelog](CHANGELOG.md).
 - [ ] Back up and restore settings and saves (export and import as a zip)
 - [ ] Automatic backup into a folder of your choice (e.g. OneDrive/Google Drive) after every game session
 - [ ] Google Drive sign-in: back up into your own Google Drive without the Drive app (free, no own server)
+- [ ] Logs page with live view and performance tips
 
 ## Next
 
