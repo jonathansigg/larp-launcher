@@ -700,7 +700,14 @@
       RECS.map((r) => {
         const cur = (r.store === "settings" ? game.find((g) => g.key === r.key) : START.find((g) => g.key === r.key)) || {};
         const rec = { store: r.store, section: r.section, key: r.key, value: r.value };
-        return { rec, current: cur.value || "default", label_key: REC_LABELS[r.key] || `opt.${r.key}` };
+        const current = cur.value || "default";
+        const p = { rec, current, label_key: REC_LABELS[r.key] || `opt.${r.key}` };
+        // an adapted row: its value over the hardware one, which stays the standard
+        if (r.adapted) {
+          p.adapted = r.adapted;
+          if (r.hardware != null && r.hardware !== current) p.standard = r.hardware;
+        }
+        return p;
       }).filter((p) => p.current !== p.rec.value),
     apply_recommendations: () => null,
     rebar_check: () => ({
