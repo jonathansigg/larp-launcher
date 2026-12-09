@@ -1989,6 +1989,7 @@ static TEXTS: &[Row] = &[
         "No se subió a Google Drive: no hay espacio, se necesitan {size}, libres {free}",
         "Pas envoyé dans Google Drive – pas assez de place : {size} nécessaires, {free} libres",
         "Não enviado ao Google Drive – espaço insuficiente: {size} necessários, {free} livres",
+    ]),
     // ---- installations (installs.rs)
     ("inst.name_release", [
         "Release {tag}",
