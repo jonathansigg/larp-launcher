@@ -2489,6 +2489,19 @@ async fn preview_recommendations() -> Result<Vec<recommend::Preview>, String> {
     .await?
 }
 
+/// Every recommendation for this PC the files can take, also those already set, for the
+/// marks on the recommended choices.
+#[tauri::command]
+async fn recommended_values() -> Result<Vec<recommend::Rec>, String> {
+    blocking(|| {
+        let (dir, lang) = current();
+        let all = settings::load_all(&lang, &dir)?;
+        let recs = recommend::recommend(&hardware_cached().hw, !all.game.is_empty());
+        Ok(recommend::recommended(&all, recs))
+    })
+    .await?
+}
+
 /// Writes the recommendations the user ticked (by key), taken from a fresh preview so that
 /// nothing outside it is written; never while larp runs (strict check).
 #[tauri::command]
@@ -3420,6 +3433,7 @@ fn main() {
             detect_game_dirs,
             set_game_dir,
             preview_recommendations,
+            recommended_values,
             apply_recommendations,
             load_controls,
             save_controls,

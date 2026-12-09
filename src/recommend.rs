@@ -265,23 +265,36 @@ pub fn preview(all: &AllSettings, recs: Vec<Rec>) -> Vec<Preview> {
         .find(|r| r.key == "frame_generator")
         .is_some_and(|r| game_value("frame_generator") == Some(r.value.as_str()));
     recs.into_iter()
-        .filter_map(|mut rec| {
-            let label_key = label_key(&rec.key)?;
-            let current = if rec.store == Store::Settings {
-                let s = resolve(&all.game, &rec)?;
-                if all.game_defaults && crate::firststart::needs_first_start(&s) {
-                    return None;
-                }
-                settings::validate_game_value(crate::i18n::FALLBACK, &s, &rec.value).ok()?;
-                rec.section = s.section;
-                s.value
-            } else {
-                all.start.iter().find(|s| s.store == rec.store && s.setting.key == rec.key)?.setting.value.clone()
-            };
+        .filter_map(|rec| {
+            let (rec, current, label_key) = located(all, rec)?;
             let keep = current == rec.value || satisfied(&rec, &current, generator_kept) || weakens_switch(&rec, &current);
             (!keep).then_some(Preview { rec, current, label_key })
         })
         .collect()
+}
+
+/// `rec` with the section its key is in, the value it would replace and its label key; None
+/// when it could not be applied to `all` (see `preview`).
+fn located(all: &AllSettings, mut rec: Rec) -> Option<(Rec, String, &'static str)> {
+    let label_key = label_key(&rec.key)?;
+    let current = if rec.store == Store::Settings {
+        let s = resolve(&all.game, &rec)?;
+        if all.game_defaults && crate::firststart::needs_first_start(&s) {
+            return None;
+        }
+        settings::validate_game_value(crate::i18n::FALLBACK, &s, &rec.value).ok()?;
+        rec.section = s.section;
+        s.value
+    } else {
+        all.start.iter().find(|s| s.store == rec.store && s.setting.key == rec.key)?.setting.value.clone()
+    };
+    Some((rec, current, label_key))
+}
+
+/// Every recommendation `all` can take, also those its value already matches, with the section
+/// its key is in: the UI marks the recommended choice of each field with them.
+pub fn recommended(all: &AllSettings, recs: Vec<Rec>) -> Vec<Rec> {
+    recs.into_iter().filter_map(|rec| located(all, rec).map(|(rec, _, _)| rec)).collect()
 }
 
 /// The recommendations of `previews` the user ticked, by key. Err (in `lang`) for a key that
@@ -632,6 +645,38 @@ mod tests {
                 ("layer", "keep_graphics_pipelines"),
             ]
         );
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// The marks in the UI take every recommendation the file can take, the ones it already
+    /// has too (unlike the preview), each with the section its key is in.
+    #[test]
+    fn recommended_lists_matching_values_too() {
+        let d = temp_install("recommended");
+        fs::write(store_path(&d, Store::Settings), REAL_SETTINGS).unwrap();
+        fs::write(store_path(&d, Store::Menu), "console = series-x
+style = classic
+").unwrap();
+        fs::write(store_path(&d, Store::Launcher), "hdr = on
+").unwrap();
+        let all = settings::load_all("en", &d).unwrap();
+        let got: Vec<(Store, String, String, String)> = recommended(&all, recommend(&rtx5080(), all.game_available))
+            .into_iter()
+            .map(|r| (r.store, r.section, r.key, r.value))
+            .collect();
+        let has = |store: Store, section: &str, key: &str, value: &str| {
+            got.contains(&(store, section.to_string(), key.to_string(), value.to_string()))
+        };
+        // equal already: left out of the preview, listed here
+        assert!(has(Store::Menu, "", "console", "series-x"));
+        assert!(has(Store::Settings, "picture", "frame_rate", "60"));
+        assert!(has(Store::Settings, "", "keep_graphics_pipelines", "on"));
+        assert!(has(Store::Settings, "picture", "reflex", "on"));
+        // changes, as in the preview
+        assert!(has(Store::Menu, "", "display_mode", "borderless"));
+        assert!(has(Store::Settings, "picture", "hud_placement", "centered"));
+        let preview_keys = preview(&all, recommend(&rtx5080(), true)).len();
+        assert!(got.len() > preview_keys);
         let _ = fs::remove_dir_all(&d);
     }
 
