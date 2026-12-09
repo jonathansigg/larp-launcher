@@ -372,6 +372,9 @@ pub fn migrate_options(install: &Path) -> Result<Option<Vec<String>>, String> {
             // a key settings.ini lists values for takes only those, and a value the user chose
             // there (anything but `default`) is never replaced, except the stock frame_rate
             let current = ini::parse(&old);
+            // the launcher's own file holds only the user's choices: the stock frame_rate wins
+            // in larp's own file only
+            let larps_own = !crate::firststart::is_minimal(&old);
             list.iter()
                 .filter(|(sec, key, v)| {
                     current
@@ -380,7 +383,7 @@ pub fn migrate_options(install: &Path) -> Result<Option<Vec<String>>, String> {
                         .find(|s| &s.section == sec && &s.key == key)
                         .is_none_or(|s| {
                             // the stock frame_rate wins as launch.ps1 made it (once, `first`)
-                            (key == "frame_rate" || s.value.trim().eq_ignore_ascii_case("default"))
+                            ((larps_own && key == "frame_rate") || s.value.trim().eq_ignore_ascii_case("default"))
                                 && crate::settings::validate_game_value(lang, s, v).is_ok()
                         })
                 })
@@ -427,7 +430,8 @@ pub fn larp_has_run(install: &Path) -> bool {
     if plain_value(&ini::parse(&launcher), STARTED_MARKER).is_some() {
         return true;
     }
-    let own = [Store::Settings.file_name(), Store::Menu.file_name()];
+    // the launcher's own files, and the temp file of its atomic write
+    let own = [Store::Settings.file_name(), Store::Menu.file_name(), "settings.ini.tmp", "menu_style.ini.tmp"];
     std::fs::read_dir(title_dir(install)).is_ok_and(|mut d| {
         d.any(|e| e.is_ok_and(|e| !own.iter().any(|o| e.file_name().to_string_lossy().eq_ignore_ascii_case(o))))
     })
@@ -1022,6 +1026,24 @@ desired_fps = default
         let e = temp_install("has-run-data");
         fs::write(title_dir(&e).join("crashes.log"), "x").unwrap();
         assert!(larp_has_run(&e));
+        let _ = fs::remove_dir_all(&d);
+        let _ = fs::remove_dir_all(&e);
+    }
+
+    /// A frame_rate the user set in the launcher-made file survives the migration after larp ran.
+    #[test]
+    fn migrate_keeps_a_frame_rate_chosen_in_the_launchers_file() {
+        let d = temp_install("migrate-fps-keep");
+        fs::write(opts_path(&d), "frame_rate = 40\nresolution = 5120x1440\n").unwrap();
+        fs::write(store_path(&d, Store::Settings), "[picture]\nframe_rate = 30\n").unwrap();
+        fs::write(title_dir(&d).join("crashes.log"), "x").unwrap();
+        migrate_options(&d).unwrap();
+        assert_eq!(picture_value(&d, "frame_rate"), "30");
+        assert_eq!(picture_value(&d, "resolution"), "5120x1440");
+        // and a leftover temp file of the launcher's write is no sign of larp
+        let e = temp_install("has-run-tmp");
+        fs::write(title_dir(&e).join("settings.ini.tmp"), "x").unwrap();
+        assert!(!larp_has_run(&e));
         let _ = fs::remove_dir_all(&d);
         let _ = fs::remove_dir_all(&e);
     }
