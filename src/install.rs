@@ -1137,6 +1137,8 @@ pub fn install_zip(
 
     // plan
     let own = own_exe_name();
+    // files a bundle mod (VISE) recorded under bin\ stay as they are (bundle.rs)
+    let kept = crate::bundle::kept_paths(install);
     let mut plan: Vec<Planned> = Vec::new();
     let mut seen = HashSet::new();
     let mut skipped_links: Vec<String> = Vec::new();
@@ -1151,7 +1153,7 @@ pub fn install_zip(
             Ok(_) => return Err(trf(lang, "err.install_conflict", &[("file", &rel)])),
             Err(_) => false,
         };
-        if is_protected(Path::new(&rel), from_full, exists, &own) {
+        if is_protected(Path::new(&rel), from_full, exists, &own) || kept.contains(&norm(&rel).to_lowercase()) {
             continue;
         }
         if let Some(dir) = linked_parent(install, &rel) {

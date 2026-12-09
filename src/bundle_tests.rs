@@ -1,0 +1,525 @@
+use super::*;
+use crate::i18n::tr;
+use std::cell::RefCell;
+use std::io::Write;
+use zip::write::SimpleFileOptions;
+
+fn tmp(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("larp-launcher-bundle-{}-{}", name, std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// A temp larp folder (`bin\larp.exe`) under `root`.
+fn larp(root: &Path) -> PathBuf {
+    let d = root.join("Larp");
+    fs::create_dir_all(d.join("bin")).unwrap();
+    fs::write(d.join("bin").join("larp.exe"), b"exe").unwrap();
+    d
+}
+
+fn make_zip(path: &Path, entries: &[(String, Vec<u8>)]) {
+    let mut w = zip::ZipWriter::new(fs::File::create(path).unwrap());
+    let opt = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for (name, data) in entries {
+        w.start_file(name.as_str(), opt).unwrap();
+        w.write_all(data).unwrap();
+    }
+    w.finish().unwrap();
+}
+
+const MANIFEST: &str = r#"{"schema":"vise.bundle_manifest.v1","version":"0.3.1","platform":"windows-x64","target_build":"1.0.2.1","abi":"1.1","entry_proxy":"xinput1_4.dll","core_library":"vise_core.dll","bundled_plugins":["plugins/hello.asi","plugins/vise-luau.asi","plugins/vise-menu.asi","plugins/vise-mnk.asi","plugins/vise-vfs.asi"],"preserved_user_files":["vise.ini","plugins/vise-menu-settings.json","plugins/vise-mnk.ini"]}"#;
+
+/// The files of the bundle fixture (relative to its top folder), with contents that carry
+/// `ver`, so two versions differ.
+fn bundle_files(ver: &str) -> Vec<(String, Vec<u8>)> {
+    let mut v: Vec<(String, Vec<u8>)> = [
+        "Install-VISE.cmd",
+        "licenses/Luau.txt",
+        "licenses/VISE.txt",
+        "mods/README.txt",
+        "mods/stream/README.txt",
+        "plugins/hello.asi",
+        "plugins/vise-luau.asi",
+        "plugins/vise-menu.asi",
+        "plugins/vise-mnk.asi",
+        "plugins/vise-vfs.asi",
+        "profiles/1.0.2.1.json",
+        "profiles/natives.1.0.2.1.json",
+        "profiles/natives.example.json",
+        "README.md",
+        "scripts/examples/hello.luau",
+        "scripts/lib/util.luau",
+        "scripts/reminder.luau",
+        "scripts/vise_trainer.luau",
+        "sdk/include/vise.h",
+        "tools/vise-doctor.exe",
+        "vise_core.dll",
+        "vise.ini",
+        "xinput1_4.dll",
+    ]
+    .iter()
+    .map(|n| (n.to_string(), format!("{n} {ver}").into_bytes()))
+    .collect();
+    v.push(("vise-bundle.json".into(), MANIFEST.replace("0.3.1", ver).into_bytes()));
+    v
+}
+
+/// The inner SHA256SUMS.txt for `files` (`<hex>  <path>`; `star`: `<hex> *<path>`).
+fn sums_of(files: &[(String, Vec<u8>)], star: bool) -> String {
+    files
+        .iter()
+        .map(|(n, d)| if star { format!("{} *{n}\n", crate::mods::sha256_hex(d)) } else { format!("{}  {n}\n", crate::mods::sha256_hex(d)) })
+        .collect()
+}
+
+fn asset_name(ver: &str) -> String {
+    format!("VISE-Runner-Bundle-{ver}-windows-x64.zip")
+}
+
+/// Builds the release zip of `ver` from `files` under the top folder, with the inner sums
+/// `inner`, and returns its path and the release's outer SHA256SUMS.txt.
+fn build_zip(dir: &Path, ver: &str, files: &[(String, Vec<u8>)], inner: &str) -> (PathBuf, String) {
+    let top = format!("VISE-Runner-Bundle-{ver}-windows-x64/");
+    let mut entries: Vec<(String, Vec<u8>)> = files.iter().map(|(n, d)| (format!("{top}{n}"), d.clone())).collect();
+    entries.push((format!("{top}SHA256SUMS.txt"), inner.as_bytes().to_vec()));
+    let path = dir.join(asset_name(ver));
+    make_zip(&path, &entries);
+    let outer = format!("{}  {}\n", crate::mods::sha256_file(&path).unwrap(), asset_name(ver));
+    (path, outer)
+}
+
+/// A good release zip of `ver`.
+fn good_zip(dir: &Path, ver: &str) -> (PathBuf, String) {
+    let files = bundle_files(ver);
+    build_zip(dir, ver, &files, &sums_of(&files, false))
+}
+
+fn no_line(_: &str) {}
+
+fn ok_save(_: Option<&BundleRecord>) -> Result<(), String> {
+    Ok(())
+}
+
+fn inst(install: &Path, prep: &Prepared, tag: &str, old: Option<&BundleRecord>, confirm_proxy: bool) -> Result<Installed, String> {
+    install_bundle("en", install, prep, &Install { tag, old, confirm_proxy, save: &ok_save }, &no_line)
+}
+
+/// Every file under `dir`, relative with `/`, sorted.
+fn tree(dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![(dir.to_path_buf(), String::new())];
+    while let Some((d, prefix)) = stack.pop() {
+        for e in fs::read_dir(&d).unwrap().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let rel = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
+            if e.file_type().unwrap().is_dir() {
+                stack.push((e.path(), rel));
+            } else {
+                out.push(rel);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+const INSTALLED: [&str; 19] = [
+    "README.md",
+    "licenses/Luau.txt",
+    "licenses/VISE.txt",
+    "mods/README.txt",
+    "mods/stream/README.txt",
+    "plugins/hello.asi",
+    "plugins/vise-luau.asi",
+    "plugins/vise-menu.asi",
+    "plugins/vise-mnk.asi",
+    "plugins/vise-vfs.asi",
+    "profiles/1.0.2.1.json",
+    "profiles/natives.1.0.2.1.json",
+    "profiles/natives.example.json",
+    "scripts/examples/hello.luau",
+    "scripts/lib/util.luau",
+    "scripts/reminder.luau",
+    "scripts/vise_trainer.luau",
+    "vise.ini",
+    "vise_core.dll",
+];
+
+fn expected_bin() -> Vec<String> {
+    let mut v: Vec<String> = INSTALLED.iter().map(|s| s.to_string()).chain(["larp.exe".to_string(), PROXY.to_string()]).collect();
+    v.sort();
+    v
+}
+
+// ---------------------------------------------------------------- releases
+
+fn release_json(tag: &str, pre: bool, assets: &[(&str, Option<&str>)]) -> String {
+    let list: Vec<String> = assets
+        .iter()
+        .map(|(n, d)| {
+            let digest = d.map(|d| format!(r#","digest":"sha256:{d}""#)).unwrap_or_default();
+            format!(r#"{{"name":"{n}","size":10,"browser_download_url":"https://github.com/letilav0/VISE/releases/download/{tag}/{n}"{digest}}}"#)
+        })
+        .collect();
+    format!(r#"{{"tag_name":"{tag}","prerelease":{pre},"draft":false,"published_at":"2026-12-0{}T00:00:00Z","assets":[{}]}}"#, tag.len() % 9, list.join(","))
+}
+
+#[test]
+fn releases_need_the_bundle_zip_and_its_sums() {
+    let hex = "a".repeat(64);
+    let json = format!(
+        "[{},{},{},{}]",
+        release_json("v0.4.0", true, &[("VISE-Runner-Bundle-0.4.0-windows-x64.zip", Some(&hex)), ("SHA256SUMS.txt", None)]),
+        release_json("v0.3.2", false, &[("VISE-Runner-Bundle-0.3.2-windows-x64.zip", Some(&hex))]),
+        release_json("v0.3.1", false, &[("VISE-Runner-Bundle-0.3.1-windows-x64.zip", Some(&hex)), ("VISE-Runner-Bundle-0.3.1-windows-x64-debug.zip", None), ("SHA256SUMS.txt", None)]),
+        release_json("v0.3.0", false, &[("VISE-Runner-Bundle-0.3.0-windows-x64.zip", None), ("SHA256SUMS.txt", None)]),
+    );
+    let rels = parse_releases(&json);
+    let tags: Vec<&str> = rels.iter().map(|r| r.tag.as_str()).collect();
+    // the pre-release and the release without SHA256SUMS.txt are not offered; no digest is fine
+    assert_eq!(tags, ["v0.3.1", "v0.3.0"]);
+    assert_eq!(rels[0].asset.name, "VISE-Runner-Bundle-0.3.1-windows-x64.zip");
+    assert_eq!(rels[0].asset.sha256.as_deref(), Some(hex.as_str()));
+    assert_eq!(rels[0].sums.name, "SHA256SUMS.txt");
+    assert!(parse_releases("not json").is_empty());
+}
+
+#[test]
+fn wanted_paths_are_exactly_the_listed_ones() {
+    for rel in INSTALLED.iter().chain([&PROXY]) {
+        assert!(wanted(rel), "{rel}");
+    }
+    for rel in [
+        "Install-VISE.cmd",
+        "tools/vise-doctor.exe",
+        "sdk/include/vise.h",
+        "SHA256SUMS.txt",
+        "vise-bundle.json",
+        "plugins/sub/x.asi",
+        "plugins/x.dll",
+        "licenses/sub/x.txt",
+        "profiles/sub/x.json",
+        "larp.exe",
+        "shader-replace/x.bin",
+        "other.dll",
+    ] {
+        assert!(!wanted(rel), "{rel}");
+    }
+}
+
+// ---------------------------------------------------------------- install
+
+#[test]
+fn install_writes_the_listed_files_only_and_records_them() {
+    let root = tmp("listed");
+    let install = larp(&root);
+    let (zip, outer) = good_zip(&root, "0.3.1");
+    let prep = prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap();
+    assert_eq!(prep.manifest.version, "0.3.1");
+    let done = inst(&install, &prep, "v0.3.1", None, false).unwrap();
+    let bin = install.join("bin");
+    assert_eq!(tree(&bin), expected_bin());
+    let rec = done.record;
+    assert_eq!(rec.tag, "v0.3.1");
+    let mut paths: Vec<&str> = rec.files.iter().map(|f| f.path.as_str()).collect();
+    paths.sort();
+    let mut want: Vec<&str> = INSTALLED.iter().copied().chain([PROXY]).collect();
+    want.sort();
+    assert_eq!(paths, want);
+    for f in &rec.files {
+        assert_eq!(crate::mods::sha256_file(&bin.join(&f.path)).unwrap(), f.sha256, "{}", f.path);
+    }
+    assert!(!rec.proxy_backup);
+    let st = bundle_state(&install, Some(&rec));
+    assert!(st.installed && st.enabled && st.changed.is_empty() && !st.proxy_foreign);
+    assert_eq!(st.tag.as_deref(), Some("v0.3.1"));
+}
+
+#[test]
+fn inner_sums_with_a_star_are_accepted() {
+    let root = tmp("star");
+    let install = larp(&root);
+    let files = bundle_files("0.3.1");
+    let (zip, outer) = build_zip(&root, "0.3.1", &files, &sums_of(&files, true));
+    let prep = prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap();
+    inst(&install, &prep, "v0.3.1", None, false).unwrap();
+    assert_eq!(tree(&install.join("bin")), expected_bin());
+}
+
+#[test]
+fn a_traversal_path_refuses_the_zip() {
+    let root = tmp("traversal");
+    let install = larp(&root);
+    let mut files = bundle_files("0.3.1");
+    files.push(("scripts/../../evil.dll".into(), b"evil".to_vec()));
+    let (zip, outer) = build_zip(&root, "0.3.1", &files, &sums_of(&files, false));
+    let e = prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap_err();
+    assert_eq!(e, trf("en", "err.zip_unsafe", &[("name", "VISE-Runner-Bundle-0.3.1-windows-x64/scripts/../../evil.dll")]));
+    assert_eq!(tree(&install.join("bin")), ["larp.exe"]);
+    // a backslash or drive letter is refused too
+    for bad in ["scripts\\x.luau", "C:/x.luau", "/abs.luau"] {
+        let mut files = bundle_files("0.3.1");
+        files.push((bad.into(), b"x".to_vec()));
+        let (zip, outer) = build_zip(&root, "0.3.1", &files, &sums_of(&files, false));
+        assert!(prepare("en", &zip, &asset_name("0.3.1"), &outer).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_sha_mismatch_aborts_with_nothing_written() {
+    let root = tmp("mismatch");
+    let install = larp(&root);
+    // a file that does not match the inner list
+    let files = bundle_files("0.3.1");
+    let mut sums = sums_of(&files, false);
+    let core = files.iter().find(|(n, _)| n == "vise_core.dll").unwrap();
+    sums = sums.replace(&crate::mods::sha256_hex(&core.1), &"0".repeat(64));
+    let (zip, outer) = build_zip(&root, "0.3.1", &files, &sums);
+    let e = prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap_err();
+    assert_eq!(e, trf("en", "err.vise_sums", &[("file", "vise_core.dll")]));
+    // a wanted file the inner list does not name
+    let sums = sums_of(&files, false).lines().filter(|l| !l.ends_with("vise.ini")).map(|l| format!("{l}\n")).collect::<String>();
+    let (zip, outer) = build_zip(&root, "0.3.1", &files, &sums);
+    assert_eq!(prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap_err(), trf("en", "err.vise_sums", &[("file", "vise.ini")]));
+    // the zip not matching the release's SHA256SUMS.txt
+    let (zip, _) = good_zip(&root, "0.3.1");
+    let outer = format!("{}  {}\n", "1".repeat(64), asset_name("0.3.1"));
+    assert_eq!(prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap_err(), trf("en", "err.mod_sums", &[("name", &asset_name("0.3.1"))]));
+    assert_eq!(tree(&install.join("bin")), ["larp.exe"]);
+}
+
+#[test]
+fn an_unknown_schema_is_refused() {
+    let root = tmp("schema");
+    let mut files = bundle_files("0.3.1");
+    for f in files.iter_mut().filter(|(n, _)| n == "vise-bundle.json") {
+        f.1 = MANIFEST.replace("vise.bundle_manifest.v1", "vise.bundle_manifest.v2").into_bytes();
+    }
+    let (zip, outer) = build_zip(&root, "0.3.1", &files, &sums_of(&files, false));
+    assert_eq!(prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap_err(), trf("en", "err.vise_schema", &[("schema", "vise.bundle_manifest.v2")]));
+    // two top folders: not the bundle's layout
+    let path = root.join("two.zip");
+    make_zip(&path, &[("a/vise-bundle.json".into(), MANIFEST.as_bytes().to_vec()), ("b/x".into(), b"x".to_vec())]);
+    let outer = format!("{}  two.zip\n", crate::mods::sha256_file(&path).unwrap());
+    assert_eq!(prepare("en", &path, "two.zip", &outer).unwrap_err(), tr("en", "err.vise_layout"));
+}
+
+#[test]
+fn the_manifest_must_be_the_one_of_the_release() {
+    let root = tmp("version");
+    let mut files = bundle_files("0.3.1");
+    for f in files.iter_mut().filter(|(n, _)| n == "vise-bundle.json") {
+        f.1 = MANIFEST.replace("\"version\":\"0.3.1\"", "\"version\":\"0.2.0\"").into_bytes();
+    }
+    let (zip, outer) = build_zip(&root, "0.3.1", &files, &sums_of(&files, false));
+    assert_eq!(prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap_err(), tr("en", "err.vise_layout"));
+}
+
+#[test]
+fn a_foreign_file_in_bin_is_never_overwritten() {
+    let root = tmp("foreign");
+    let install = larp(&root);
+    fs::write(install.join("bin").join("vise_core.dll"), b"someone else's").unwrap();
+    let (zip, outer) = good_zip(&root, "0.3.1");
+    let prep = prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap();
+    let e = inst(&install, &prep, "v0.3.1", None, false).unwrap_err();
+    assert_eq!(e, trf("en", "err.mod_foreign_file", &[("file", "bin\\vise_core.dll")]));
+    assert_eq!(tree(&install.join("bin")), ["larp.exe", "vise_core.dll"]);
+    assert_eq!(fs::read(install.join("bin").join("vise_core.dll")).unwrap(), b"someone else's");
+}
+
+#[test]
+fn update_keeps_a_changed_vise_ini_and_replaces_an_unchanged_one() {
+    let root = tmp("update");
+    let install = larp(&root);
+    let bin = install.join("bin");
+    let (zip, outer) = good_zip(&root, "0.3.1");
+    let rec = inst(&install, &prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap(), "v0.3.1", None, false).unwrap().record;
+    let (zip2, outer2) = good_zip(&root, "0.3.2");
+    let prep2 = prepare("en", &zip2, &asset_name("0.3.2"), &outer2).unwrap();
+
+    // unchanged: every file is replaced by the new version
+    let plain = root.join("plain");
+    fs::create_dir_all(&plain).unwrap();
+    let copy = larp(&plain);
+    let rec_copy = inst(&copy, &prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap(), "v0.3.1", None, false).unwrap().record;
+    let done = inst(&copy, &prep2, "v0.3.2", Some(&rec_copy), false).unwrap();
+    assert_eq!(fs::read_to_string(copy.join("bin").join("vise.ini")).unwrap(), "vise.ini 0.3.2");
+    assert!(done.kept.is_empty());
+    assert_eq!(tree(&copy.join("bin")), expected_bin());
+
+    // changed: vise.ini and a script are user changes and stay; the rest is replaced
+    fs::write(bin.join("vise.ini"), b"my settings").unwrap();
+    fs::write(bin.join("scripts").join("reminder.luau"), b"my script").unwrap();
+    let done = inst(&install, &prep2, "v0.3.2", Some(&rec), false).unwrap();
+    assert_eq!(fs::read_to_string(bin.join("vise.ini")).unwrap(), "my settings");
+    assert_eq!(fs::read_to_string(bin.join("scripts").join("reminder.luau")).unwrap(), "my script");
+    assert_eq!(fs::read_to_string(bin.join("vise_core.dll")).unwrap(), "vise_core.dll 0.3.2");
+    assert_eq!(done.kept, ["scripts/reminder.luau", "vise.ini"]);
+    assert_eq!(done.record.tag, "v0.3.2");
+    // the kept files keep their old record, so they still count as changed
+    let st = bundle_state(&install, Some(&done.record));
+    assert_eq!(st.changed, ["scripts/reminder.luau", "vise.ini"]);
+    assert_eq!(tree(&bin), expected_bin());
+}
+
+#[test]
+fn a_file_dropped_by_the_new_version_goes_unless_changed() {
+    let root = tmp("dropped");
+    let install = larp(&root);
+    let (zip, outer) = good_zip(&root, "0.3.1");
+    let rec = inst(&install, &prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap(), "v0.3.1", None, false).unwrap().record;
+    let mut files: Vec<(String, Vec<u8>)> = bundle_files("0.3.2").into_iter().filter(|(n, _)| n != "plugins/hello.asi" && n != "scripts/lib/util.luau").collect();
+    // a plugin the manifest names must be there
+    let (zip_missing, outer_missing) = build_zip(&root, "0.3.2", &files, &sums_of(&files, false));
+    assert_eq!(prepare("en", &zip_missing, &asset_name("0.3.2"), &outer_missing).unwrap_err(), tr("en", "err.vise_layout"));
+    for f in files.iter_mut().filter(|(n, _)| n == "vise-bundle.json") {
+        f.1 = String::from_utf8(f.1.clone()).unwrap().replace("\"plugins/hello.asi\",", "").into_bytes();
+    }
+    fs::write(install.join("bin").join("scripts").join("lib").join("util.luau"), b"mine").unwrap();
+    let (zip2, outer2) = build_zip(&root, "0.3.2", &files, &sums_of(&files, false));
+    let done = inst(&install, &prepare("en", &zip2, &asset_name("0.3.2"), &outer2).unwrap(), "v0.3.2", Some(&rec), false).unwrap();
+    assert!(!install.join("bin").join("plugins").join("hello.asi").exists());
+    assert_eq!(fs::read_to_string(install.join("bin").join("scripts").join("lib").join("util.luau")).unwrap(), "mine");
+    assert!(done.kept.contains(&"scripts/lib/util.luau".to_string()));
+}
+
+#[test]
+fn a_failed_record_save_writes_nothing() {
+    let root = tmp("savefail");
+    let install = larp(&root);
+    let (zip, outer) = good_zip(&root, "0.3.1");
+    let prep = prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap();
+    let fail = |_: Option<&BundleRecord>| Err("disk full".to_string());
+    let e = install_bundle("en", &install, &prep, &Install { tag: "v0.3.1", old: None, confirm_proxy: false, save: &fail }, &no_line).unwrap_err();
+    assert_eq!(e, "disk full");
+    assert_eq!(tree(&install.join("bin")), ["larp.exe"]);
+}
+
+#[test]
+fn a_foreign_proxy_is_backed_up_after_a_confirm_and_restored_on_removal() {
+    let root = tmp("proxy");
+    let install = larp(&root);
+    let bin = install.join("bin");
+    fs::write(bin.join(PROXY), b"reshade or so").unwrap();
+    assert!(bundle_state(&install, None).proxy_foreign);
+    let (zip, outer) = good_zip(&root, "0.3.1");
+    let prep = prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap();
+    assert_eq!(inst(&install, &prep, "v0.3.1", None, false).unwrap_err(), tr("en", "err.vise_proxy_foreign"));
+    assert_eq!(tree(&bin), ["larp.exe", PROXY]);
+    let rec = inst(&install, &prep, "v0.3.1", None, true).unwrap().record;
+    assert!(rec.proxy_backup);
+    assert_eq!(fs::read(bin.join(PROXY_BAK)).unwrap(), b"reshade or so");
+    assert_eq!(fs::read_to_string(bin.join(PROXY)).unwrap(), "xinput1_4.dll 0.3.1");
+    let lines = RefCell::new(Vec::new());
+    let done = remove_bundle("en", &install, &rec, &|l| lines.borrow_mut().push(l.to_string())).unwrap();
+    assert!(done.restored_proxy && done.kept.is_empty());
+    assert_eq!(tree(&bin), ["larp.exe", PROXY]);
+    assert_eq!(fs::read(bin.join(PROXY)).unwrap(), b"reshade or so");
+}
+
+#[test]
+fn removal_deletes_recorded_files_and_keeps_user_changes() {
+    let root = tmp("remove");
+    let install = larp(&root);
+    let bin = install.join("bin");
+    let (zip, outer) = good_zip(&root, "0.3.1");
+    let rec = inst(&install, &prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap(), "v0.3.1", None, false).unwrap().record;
+    fs::write(bin.join("scripts").join("vise_trainer.luau"), b"mine").unwrap();
+    fs::write(bin.join("plugins").join("vise-mnk.ini"), b"user settings, never recorded").unwrap();
+    let done = remove_bundle("en", &install, &rec, &no_line).unwrap();
+    assert_eq!(done.kept, ["scripts/vise_trainer.luau"]);
+    assert_eq!(done.removed.len(), INSTALLED.len());
+    assert_eq!(tree(&bin), ["larp.exe", "plugins/vise-mnk.ini", "scripts/vise_trainer.luau"]);
+    // emptied folders are gone, bin\ stays
+    assert!(!bin.join("profiles").exists() && !bin.join("licenses").exists() && !bin.join("mods").exists());
+    assert!(bin.is_dir());
+}
+
+#[test]
+fn the_switch_renames_the_proxy() {
+    let root = tmp("switch");
+    let install = larp(&root);
+    let bin = install.join("bin");
+    let (zip, outer) = good_zip(&root, "0.3.1");
+    let prep = prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap();
+    let rec = inst(&install, &prep, "v0.3.1", None, false).unwrap().record;
+    set_enabled("en", &install, &rec, false).unwrap();
+    assert!(!bin.join(PROXY).exists() && bin.join(PROXY_OFF).is_file());
+    let st = bundle_state(&install, Some(&rec));
+    assert!(st.installed && !st.enabled);
+    // switched off: an update is refused (it would switch it on again)
+    assert_eq!(inst(&install, &prep, "v0.3.1", Some(&rec), false).unwrap_err(), tr("en", "err.vise_off"));
+    set_enabled("en", &install, &rec, false).unwrap(); // already off: nothing to do
+    set_enabled("en", &install, &rec, true).unwrap();
+    assert!(bin.join(PROXY).is_file() && !bin.join(PROXY_OFF).exists());
+    assert!(bundle_state(&install, Some(&rec)).enabled);
+    // off again, then removed: the .off file goes too
+    set_enabled("en", &install, &rec, false).unwrap();
+    remove_bundle("en", &install, &rec, &no_line).unwrap();
+    assert_eq!(tree(&bin), ["larp.exe"]);
+    // a foreign proxy is never renamed
+    fs::write(bin.join(PROXY), b"foreign").unwrap();
+    assert!(set_enabled("en", &install, &rec, false).is_err());
+    assert_eq!(fs::read(bin.join(PROXY)).unwrap(), b"foreign");
+}
+
+// ---------------------------------------------------------------- keep-list
+
+#[test]
+fn the_release_update_keep_list_has_the_recorded_bundle_files() {
+    let root = tmp("keep");
+    let install = larp(&root);
+    let (zip, outer) = good_zip(&root, "0.3.1");
+    let rec = inst(&install, &prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap(), "v0.3.1", None, false).unwrap().record;
+    let mut st = crate::paths::LauncherState::default();
+    assert!(kept_paths_in(&st, &install).is_empty());
+    set_record(&mut st, &install, Some(rec));
+    let kept = kept_paths_in(&st, &install);
+    for p in ["bin/xinput1_4.dll", "bin/xinput1_4.dll.off", "bin/xinput1_4.dll.vise-bak", "bin/vise_core.dll", "bin/vise.ini", "bin/plugins/vise-luau.asi", "bin/scripts/reminder.luau"] {
+        assert!(kept.contains(p), "{p}");
+    }
+    assert!(!kept.contains("bin/larp.exe"));
+
+    // a larp release zip that would write a recorded file leaves it alone
+    fs::write(install.join("bin").join("vise.ini"), b"my settings").unwrap();
+    let rel_zip = root.join("larp-update.zip");
+    make_zip(&rel_zip, &[("Larp/bin/larp.exe".into(), b"new exe".to_vec()), ("Larp/bin/vise.ini".into(), b"larp's".to_vec()), ("Larp/bin/other.txt".into(), b"o".to_vec())]);
+    hooks::KEPT.with(|k| *k.borrow_mut() = Some(kept));
+    let r = crate::install::install_zip("en", &install, &rel_zip, false, &no_line);
+    hooks::KEPT.with(|k| *k.borrow_mut() = None);
+    r.unwrap();
+    assert_eq!(fs::read(install.join("bin").join("larp.exe")).unwrap(), b"new exe");
+    assert_eq!(fs::read(install.join("bin").join("other.txt")).unwrap(), b"o");
+    assert_eq!(fs::read(install.join("bin").join("vise.ini")).unwrap(), b"my settings");
+}
+
+#[test]
+fn bundle_records_survive_launcher_json() {
+    let root = tmp("json");
+    let install = larp(&root);
+    let rec = BundleRecord {
+        tag: "v0.3.1".into(),
+        files: vec![BundleFile { path: "vise.ini".into(), sha256: "ab".repeat(32) }],
+        preserved: vec!["vise.ini".into()],
+        proxy_backup: true,
+    };
+    let mut st = crate::paths::LauncherState::default();
+    set_record(&mut st, &install, Some(rec.clone()));
+    let json = serde_json::to_string(&st).unwrap();
+    let back: crate::paths::LauncherState = serde_json::from_str(&json).unwrap();
+    assert_eq!(record_of(&back, &install), Some(rec));
+    set_record(&mut st, &install, None);
+    assert!(st.bundles.is_empty());
+}
+
+#[test]
+fn texts_used_here_exist() {
+    for key in ["err.vise_layout", "err.vise_proxy_foreign", "err.vise_off", "err.vise_no_release"] {
+        for lang in crate::i18n::LANGS {
+            assert_ne!(tr(lang, key), key, "{lang}: {key}");
+        }
+    }
+}

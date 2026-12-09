@@ -1,4 +1,6 @@
 use crate::i18n;
+use crate::bundle::BundleRecord;
+use crate::custom_mods::CustomMod;
 use crate::mods::ModRecord;
 use crate::source::Source;
 use serde::{Deserialize, Serialize};
@@ -241,6 +243,18 @@ where
         .collect())
 }
 
+/// The entries per larp folder that parse (`lenient_sources`), for own mods and bundles: a
+/// broken entry costs only that larp folder's list.
+fn lenient_per_dir<'de, D, T>(d: D) -> Result<BTreeMap<String, T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let raw = serde_json::Value::deserialize(d)?;
+    let serde_json::Value::Object(map) = raw else { return Ok(BTreeMap::new()) };
+    Ok(map.into_iter().filter_map(|(k, v)| serde_json::from_value::<T>(v).ok().map(|t| (k, t))).collect())
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(default)]
 pub struct LauncherState {
@@ -256,11 +270,26 @@ pub struct LauncherState {
     /// then per mod id: the release tag and the files written, with their sha256.
     #[serde(default, deserialize_with = "lenient_mods", skip_serializing_if = "BTreeMap::is_empty")]
     pub mods: BTreeMap<String, BTreeMap<String, ModRecord>>,
+    /// Own mods from GitHub (Mods page), per larp folder (`source::install_key`): the repo, the
+    /// asset name pattern, the installed tag and the files written, with their sha256.
+    #[serde(default, deserialize_with = "lenient_per_dir", skip_serializing_if = "BTreeMap::is_empty")]
+    pub custom_mods: BTreeMap<String, Vec<CustomMod>>,
+    /// Bundle mods (VISE) per larp folder, then per id: the files written under `bin\`.
+    #[serde(default, deserialize_with = "lenient_per_dir", skip_serializing_if = "BTreeMap::is_empty")]
+    pub bundles: BTreeMap<String, BTreeMap<String, BundleRecord>>,
 }
 
 impl Default for LauncherState {
     fn default() -> Self {
-        LauncherState { larp_dir: None, series: "x".into(), lang: None, sources: BTreeMap::new(), mods: BTreeMap::new() }
+        LauncherState {
+            larp_dir: None,
+            series: "x".into(),
+            lang: None,
+            sources: BTreeMap::new(),
+            mods: BTreeMap::new(),
+            custom_mods: BTreeMap::new(),
+            bundles: BTreeMap::new(),
+        }
     }
 }
 
@@ -488,6 +517,7 @@ mod tests {
             lang: None,
             sources: BTreeMap::new(),
             mods: BTreeMap::new(),
+            ..Default::default()
         }.normalized();
         assert_eq!(s.series, "x");
         let s = LauncherState {
@@ -496,6 +526,7 @@ mod tests {
             lang: None,
             sources: BTreeMap::new(),
             mods: BTreeMap::new(),
+            ..Default::default()
         }.normalized();
         assert_eq!(s.series, "x");
         let s = LauncherState {
@@ -504,6 +535,7 @@ mod tests {
             lang: None,
             sources: BTreeMap::new(),
             mods: BTreeMap::new(),
+            ..Default::default()
         }.normalized();
         assert_eq!(s.series, "s");
     }
@@ -516,6 +548,7 @@ mod tests {
             lang: Some("pt-BR".into()),
             sources: BTreeMap::new(),
             mods: BTreeMap::new(),
+            ..Default::default()
         };
         let json = serde_json::to_string(&st).unwrap();
         let back: LauncherState = serde_json::from_str(&json).unwrap();

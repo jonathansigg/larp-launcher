@@ -34,7 +34,7 @@ pub const MAX_RELEASES: usize = 30;
 
 /// The largest DLL taken out of a zip (MFG Unlocker's is about 15 MB): a bigger entry is
 /// refused, so a broken or hostile zip cannot fill the memory.
-const MAX_DLL_BYTES: u64 = 128 * 1024 * 1024;
+pub(crate) const MAX_DLL_BYTES: u64 = 128 * 1024 * 1024;
 
 /// How a mod is installed from one of its releases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,36 +164,36 @@ pub struct ModRelease {
 }
 
 #[derive(Deserialize)]
-struct RawAsset {
-    name: String,
+pub(crate) struct RawAsset {
+    pub(crate) name: String,
     #[serde(default)]
-    size: u64,
+    pub(crate) size: u64,
     #[serde(default)]
-    browser_download_url: String,
+    pub(crate) browser_download_url: String,
     #[serde(default)]
-    digest: Option<String>,
+    pub(crate) digest: Option<String>,
 }
 
 #[derive(Deserialize)]
-struct RawRelease {
-    tag_name: String,
+pub(crate) struct RawRelease {
+    pub(crate) tag_name: String,
     #[serde(default)]
-    prerelease: bool,
+    pub(crate) prerelease: bool,
     #[serde(default)]
-    draft: bool,
+    pub(crate) draft: bool,
     #[serde(default)]
-    published_at: Option<String>,
+    pub(crate) published_at: Option<String>,
     #[serde(default)]
-    assets: Vec<RawAsset>,
+    pub(crate) assets: Vec<RawAsset>,
 }
 
 /// A plain file name, safe as a download name and as a recorded name: one part by the rules of
 /// `install::safe_rel` (no folder, no device name, no 8.3 alias, no odd characters).
-fn plain_name(name: &str) -> bool {
+pub(crate) fn plain_name(name: &str) -> bool {
     !name.contains('/') && crate::install::safe_rel(name)
 }
 
-fn to_asset(a: &RawAsset) -> Asset {
+pub(crate) fn to_asset(a: &RawAsset) -> Asset {
     Asset {
         name: a.name.clone(),
         url: a.browser_download_url.clone(),
@@ -364,7 +364,7 @@ fn entry_dir(install: &Path, entry: &ModEntry) -> PathBuf {
 }
 
 /// A file that `symlink_metadata` says is a plain file (not a link, not a folder).
-fn is_plain_file(p: &Path) -> bool {
+pub(crate) fn is_plain_file(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_file())
 }
 
@@ -469,7 +469,7 @@ fn ensure_dir(lang: &str, install: &Path, entry: &ModEntry) -> Result<PathBuf, S
     }
 }
 
-fn write_err(lang: &str, p: &Path, e: &dyn std::fmt::Display) -> String {
+pub(crate) fn write_err(lang: &str, p: &Path, e: &dyn std::fmt::Display) -> String {
     trf(lang, "err.write_file", &[("file", &p.display().to_string()), ("e", &e.to_string())])
 }
 
@@ -509,7 +509,7 @@ pub fn target_check(lang: &str, install: &Path, entry: &ModEntry, rec: Option<&M
 /// A free backup name next to `target`: `<name>.bak`, else `<name>.bak2`, `<name>.bak3`, ...
 /// (an existing file is never overwritten). larp loads only `.dll` and `.asi` files from
 /// `mods\` and only `winmm.dll` from `mfg\`, so a backup stays inert.
-fn free_backup(target: &Path) -> Option<PathBuf> {
+pub(crate) fn free_backup(target: &Path) -> Option<PathBuf> {
     let name = target.file_name()?.to_string_lossy().into_owned();
     (1..=99)
         .map(|i| target.with_file_name(if i == 1 { format!("{name}.bak") } else { format!("{name}.bak{i}") }))
