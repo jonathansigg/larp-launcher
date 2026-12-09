@@ -173,6 +173,9 @@
       b.setAttribute("aria-pressed", String(b.getAttribute("data-lang") === lang));
     });
     renderVersion();
+    document.querySelectorAll("[data-shot] .win-body img[data-shot-img]").forEach(function (img) {
+      img.src = shotSrc(img.getAttribute("data-shot-img"));
+    });
     try { localStorage.setItem(LANG_KEY, lang); } catch (e) { /* storage blocked */ }
   }
 
@@ -221,6 +224,9 @@
   }
 
   /* ---------- screenshots: use assets/shots/<name>.png when the file exists ---------- */
+  /* one file per language: assets/shots/<name>-en.png / <name>-de.png */
+  function shotSrc(name) { return "assets/shots/" + name + "-" + lang + ".png"; }
+
   function loadShots() {
     document.querySelectorAll("[data-shot]").forEach(function (fig) {
       var name = fig.getAttribute("data-shot");
@@ -237,6 +243,7 @@
         img.loading = "lazy";
         img.decoding = "async";
         img.setAttribute("data-i18n-attr", "alt:shot." + name + ".img");
+        img.setAttribute("data-shot-img", name);
         img.alt = plain(t("shot." + name + ".img"));
         body.insertBefore(img, body.firstChild);
         win.removeAttribute("role");
@@ -244,7 +251,7 @@
         win.removeAttribute("data-i18n-attr");
         fig.classList.add("has-img");
       };
-      probe.src = "assets/shots/" + name + ".png";
+      probe.src = shotSrc(name);
     });
   }
 
