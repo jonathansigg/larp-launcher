@@ -13,13 +13,9 @@ T = {
         "title": "Roadmap",
         "sub": "What's done, what's being worked on, and what comes later",
         "cols": [
-            ("done", "Done", "0.3.3", [
-                "Copy the shader cache into a new installation",
-                "Recommended settings use values adapted to your logs",
-                "VISE plugin load order",
-                "Unchanged VISE demo trainer switched off once",
-                "Consistent capitalisation of English choice words",
-                "Long values in the “Game” tag no longer cut off",
+            ("done", "Done", "0.3.4", [
+                "Export diagnostics for test reports",
+                "Frame-time recording with PresentMon",
             ]),
             ("now", "Now", "0.3.x", [
                 "Settings profiles (“Performance” / “Quality”)",
@@ -43,13 +39,9 @@ T = {
         "title": "Roadmap",
         "sub": "Was fertig ist, woran gearbeitet wird und was später kommt",
         "cols": [
-            ("done", "Fertig", "0.3.3", [
-                "Shader-Cache in neue Installation mitkopieren",
-                "Empfehlungen nutzen an deine Logs angepasste Werte",
-                "Ladereihenfolge der VISE-Plugins",
-                "Unveränderter VISE-Demo-Trainer einmalig aus",
-                "Einheitliche Groß-/Kleinschreibung englischer Auswahlwörter",
-                "Lange Werte im „Spiel“-Tag nicht mehr abgeschnitten",
+            ("done", "Fertig", "0.3.4", [
+                "Diagnose für Testberichte exportieren",
+                "Frame-Time-Aufnahme mit PresentMon",
             ]),
             ("now", "Jetzt", "0.3.x", [
                 "Einstellungsprofile („Leistung“ / „Qualität“)",

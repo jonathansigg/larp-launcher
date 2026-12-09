@@ -177,14 +177,10 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
   var ROADMAP = [
     { status: "done",
       pill: { en: "Done", de: "Fertig" },
-      title: { en: "Released in 0.3.3", de: "Erschienen in 0.3.3" },
+      title: { en: "Released in 0.3.4", de: "Erschienen in 0.3.4" },
       items: [
-        { en: "<strong>Copy the shader &amp; pipeline cache</strong> into a new installation (no long first compile; only when GPU driver and larp version fit)", de: "<strong>Shader- &amp; Pipeline-Cache</strong> in eine neue Installation mitkopieren (kein langes erstes Kompilieren; nur wenn Treiber und larp-Version passen)" },
-        { en: "<strong>Recommended settings</strong> use the values adapted to your logs and AI answers, marked with their source", de: "<strong>Empfohlene Einstellungen</strong> nutzen die an deine Logs und KI-Antworten angepassten Werte, mit Quelle markiert" },
-        { en: "VISE plugin load order", de: "Ladereihenfolge der VISE-Plugins" },
-        { en: "Unchanged VISE demo trainer switched off once on existing installs", de: "Unveränderter VISE-Demo-Trainer bei bestehenden Installationen einmalig ausgeschaltet" },
-        { en: "Consistent capitalisation of English choice words", de: "Einheitliche Groß-/Kleinschreibung englischer Auswahlwörter" },
-        { en: "Long values in the \"Game\" tag are no longer cut off", de: "Lange Werte im „Spiel“-Tag werden nicht mehr abgeschnitten" }
+        { en: "<strong>Export diagnostics</strong>: one zip with FPS (average, lowest, highest), memory, PC, settings, screenshots and the log for community test reports, each value ready to copy", de: "<strong>Diagnose exportieren</strong>: ein Zip mit FPS (Durchschnitt, niedrigster, höchster Wert), Speicher, PC, Einstellungen, Screenshots und Log für Community-Testberichte, jeder Wert zum Kopieren" },
+        { en: "Optional frame-time recording with <strong>PresentMon</strong> (every frame, 1% low)", de: "Optionale Frame-Time-Aufnahme mit <strong>PresentMon</strong> (jedes Frame, 1%-Low)" }
       ] },
     { status: "now",
       pill: { en: "Now", de: "Jetzt" },

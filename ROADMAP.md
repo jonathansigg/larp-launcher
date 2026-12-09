@@ -1,17 +1,13 @@
 # Roadmap
 
-![larp Launcher roadmap: Done in 0.3.3, Now, Next and Later](docs/images/roadmap.svg)
+![larp Launcher roadmap: Done in 0.3.4, Now, Next and Later](docs/images/roadmap.svg)
 
 What is planned for larp Launcher. Plans can change; nothing here is a promise or a date. larp Launcher is an unofficial community tool, not affiliated with or endorsed by LarpCity or the game's publisher.
 
-## Done in 0.3.3
+## Done in 0.3.4
 
-- [x] **Copy the shader & pipeline cache** into a new installation (no long first compile; only when GPU driver and larp version fit)
-- [x] **Recommended settings** use the values adapted to your logs and AI answers, marked with their source
-- [x] VISE plugin load order
-- [x] Unchanged VISE demo trainer switched off once on existing installs
-- [x] Consistent capitalisation of English choice words
-- [x] Long values in the "Game" tag are no longer cut off
+- [x] **Export diagnostics**: one zip with FPS (average, lowest, highest), memory, PC, settings, screenshots and the log for community test reports, each value ready to copy
+- [x] Optional frame-time recording with **PresentMon** (every frame, 1% low)
 
 Earlier releases and all details: [changelog](CHANGELOG.md).
 
