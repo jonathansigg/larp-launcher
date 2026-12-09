@@ -8,6 +8,7 @@ mod crash;
 mod custom_mods;
 mod durable;
 mod firststart;
+mod gamepads;
 mod gamedir;
 mod hardware;
 mod i18n;
@@ -2858,6 +2859,7 @@ fn main() {
             apply_recommendations,
             load_controls,
             save_controls,
+            gamepads::list_gamepads,
             crash_report,
             open_chat,
             ai_help_prompt,

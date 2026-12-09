@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+- Start page: below **Eingabe** a status line shows the connected controllers, for example "Xbox-Controller verbunden · Akku voll", "DualSense verbunden (Bluetooth)" or "Kein Controller verbunden". Xbox pads come from XInput (with battery), DualSense, DualSense Edge, DualShock 4 and the Switch Pro Controller from the HID device list (USB or Bluetooth), any other gamepad shows as "Gamepad". With input mode **Automatisch** it says which button prompts the game will most likely show (Xbox or PlayStation). It updates every 2 seconds while the Start page is shown and the window has the focus; screen readers hear when a controller comes or goes.
+
 ## 0.3.1
 
 - Mods page: **Ladereihenfolge** lists the `.dll`/`.asi` files larp loads from `mods\`, in its order (by file name), and moves the launcher's own mod files up or down by giving them an order prefix (`10-`, `20-`, …). Files added by hand and files that need their name (proxy DLLs such as `dxgi.dll`, plugin hosts) are never renamed and show a lock; VISE plugins are ordered by VISE. Renames are all or nothing, never over an existing file, and only while larp and no job run; the order is kept per larp folder and an update or a new mod takes its place in it.

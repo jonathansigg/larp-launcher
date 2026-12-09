@@ -399,6 +399,7 @@ function renderHero() {
     };
     setI18n(detail, mode === "custom" ? "input.custom" : "input.detail", args);
   } else setRaw(detail, "");
+  renderPads();
   // the key mapping (controls.js) is for Automatisch, Maus & Tastatur and a custom mode, not
   // for the controller modes
   $("controls-card").dataset.allowed = String(mode === "auto" || mode === "mnk" || mode === "custom");
@@ -1346,6 +1347,7 @@ async function init() {
   const pickMode = (b) => saveNow(INPUT_MODES[b.dataset.mode]);
   inputSeg.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => pickMode(b)));
   segmentedKeys(inputSeg);
+  initPads();
   $("intro").addEventListener("change", (e) => saveNow({ intro: e.target.checked ? "on" : "off" }));
   $("console-info").addEventListener("click", () => togglePopover());
   document.addEventListener("mousedown", (e) => {
