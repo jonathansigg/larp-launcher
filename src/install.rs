@@ -160,7 +160,7 @@ pub fn is_protected(rel: &Path, from_full: bool, exists: bool, own_exe_name: &st
             return true;
         }
     }
-    if first == "launcher-v1-backup" || first == STAGING {
+    if first == "launcher-v1-backup" || first == STAGING || first == crate::backup::BACKUPS_DIR || first == crate::backup::STAGING_DIR {
         return true;
     }
     if first == "bin" && parts.len() >= 2 && (["previous", "previous.new", "previous.old"].contains(&parts[1])

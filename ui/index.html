@@ -542,6 +542,32 @@
         </div>
       </section>
 
+      <!-- backup and restore of the settings and saves, and the automatic backup (backup.js) -->
+      <section id="backup" class="card backup installed-only" aria-labelledby="backup-heading">
+        <div class="card-head"><h2 id="backup-heading" data-i18n="backup.heading"></h2></div>
+        <p class="muted small backup-text" data-i18n="backup.text"></p>
+        <div class="backup-parts" role="group" aria-labelledby="backup-heading">
+          <label class="check"><input id="backup-settings" type="checkbox" checked><span class="box" aria-hidden="true"></span><span data-i18n="backup.part_settings"></span></label>
+          <label class="check"><input id="backup-saves" type="checkbox" checked><span class="box" aria-hidden="true"></span><span data-i18n="backup.part_saves"></span></label>
+        </div>
+        <div class="backup-go">
+          <button id="backup-export" class="btn" type="button" aria-describedby="backup-why" data-i18n="backup.export"></button>
+          <button id="backup-import" class="btn" type="button" aria-describedby="backup-why" data-i18n="backup.import"></button>
+          <button id="backup-open" class="link" type="button" data-i18n="backup.open_backups"></button>
+          <span id="backup-why" class="hint"></span>
+        </div>
+        <div class="backup-auto">
+          <label class="check"><input id="backup-auto-on" type="checkbox" aria-describedby="backup-auto-hint"><span class="box" aria-hidden="true"></span><span data-i18n="backup.auto"></span></label>
+          <div id="backup-auto-hint" class="muted small backup-auto-hint" data-i18n="backup.auto_hint"></div>
+          <div class="dir-row backup-auto-row">
+            <span id="backup-auto-label" class="dir-label" data-i18n="backup.auto_dir"></span>
+            <span id="backup-auto-dir" class="dir"></span>
+            <button id="backup-auto-pick" class="link" type="button" data-i18n="backup.auto_pick"></button>
+            <button id="backup-auto-open" class="link hidden" type="button" data-i18n="backup.open_folder"></button>
+          </div>
+        </div>
+      </section>
+
       <section id="uninst" class="card uninst">
         <div class="card-head"><h2 data-i18n="uninst.heading"></h2></div>
         <p class="muted small uninst-text" data-i18n="uninst.text"></p>
@@ -679,6 +705,47 @@
     </div>
   </div>
 
+  <!-- the import of a backup: what it holds and what it would replace (backup.js) -->
+  <div id="backup-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="backup-m-title" aria-describedby="backup-m-meta">
+    <div class="modal-card backup-card">
+      <div class="modal-head">
+        <h2 id="backup-m-title" data-i18n="backup.import_title"></h2>
+        <span class="spacer"></span>
+        <button id="backup-m-x" class="icon-btn" type="button" data-i18n-title="backup.cancel" data-i18n-aria-label="backup.cancel">✕</button>
+      </div>
+      <code id="backup-m-file" class="uninst-path"></code>
+      <div id="backup-m-meta" class="muted small"></div>
+      <div id="backup-m-form" class="backup-form">
+        <div class="backup-parts backup-m-parts" role="group" aria-labelledby="backup-m-title">
+          <label class="check"><input id="backup-m-settings" type="checkbox"><span class="box" aria-hidden="true"></span><span id="backup-m-settings-label"></span></label>
+          <label class="check"><input id="backup-m-saves" type="checkbox"><span class="box" aria-hidden="true"></span><span id="backup-m-saves-label"></span></label>
+        </div>
+        <div id="backup-m-source-row" class="backup-source hidden">
+          <label class="check"><input id="backup-m-source-take" type="checkbox" aria-describedby="backup-m-source"><span class="box" aria-hidden="true"></span><span data-i18n="backup.m_source_take"></span></label>
+          <div id="backup-m-source" class="hint backup-source-warn"></div>
+        </div>
+        <div id="backup-m-list-head" class="field-label" data-i18n="backup.m_list"></div>
+        <ul id="backup-m-list" class="rec-list backup-list"></ul>
+        <div class="muted small" data-i18n="backup.m_note"></div>
+        <div id="backup-m-status" class="muted small hidden" role="status"></div>
+        <span id="backup-m-why" class="hint"></span>
+      </div>
+      <div id="backup-m-done" class="backup-done hidden" role="status">
+        <div id="backup-m-done-text"></div>
+        <span class="muted small" data-i18n="backup.pre_saved"></span>
+        <div class="uninst-saves-row">
+          <code id="backup-m-pre" class="uninst-path"></code>
+          <button id="backup-m-open" class="btn small-btn" type="button" data-i18n="backup.open_folder"></button>
+        </div>
+        <div id="backup-m-warn" class="hint hidden"></div>
+      </div>
+      <div class="modal-actions">
+        <button id="backup-m-cancel" class="btn ghost" type="button" data-i18n="backup.cancel"></button>
+        <button id="backup-m-ok" class="btn primary" type="button" data-i18n="backup.import_ok"></button>
+      </div>
+    </div>
+  </div>
+
   <!-- an own mod without any checksum: installed only after an explicit tick (mods.js) -->
   <div id="mods-trust" class="modal hidden" role="alertdialog" aria-modal="true" aria-labelledby="mods-trust-title" aria-describedby="mods-trust-text">
     <div class="modal-card confirm-card">
@@ -742,6 +809,7 @@
   <script src="mods.js"></script>
   <script src="loadorder.js"></script>
   <script src="uninstall.js"></script>
+  <script src="backup.js"></script>
   <script src="selfupdate.js"></script>
   <script src="nav.js"></script>
   <script src="larp-settings-i18n.js"></script>

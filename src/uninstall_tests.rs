@@ -733,3 +733,35 @@ fn remove_tree_removes_read_only_files_and_missing_is_fine() {
     let _ = remove_tree(&root);
 }
 
+/// The launcher's pre-import backups (`<larp>ackups`) are kept with the saves, under the same
+/// name, never deleted silently; a larp folder with only backups counts as holding saves.
+#[test]
+fn keeping_saves_keeps_the_backups_folder() {
+    let root = root_dir("backups");
+    let env = fake(&root);
+    make_larp(&env.larp_dir);
+    put(&env.larp_dir.join("data").join("7952987A").join("saves").join("a.sav"), b"a");
+    put(&env.larp_dir.join("backups").join("pre-import-2026-12-09_101010.zip"), b"zip");
+    let inv = inventory("de", &env);
+    assert!(inv.items.iter().any(|i| i.kind == Kind::Larp && i.saves));
+    let (r, _) = uninstall(&env, &all_paths(&inv), true);
+    let out = r.unwrap();
+    let kept = out.saves_dir.unwrap().join("CNF-Larp-v1.2.3");
+    assert_eq!(fs::read(kept.join("data").join("7952987A").join("saves").join("a.sav")).unwrap(), b"a");
+    assert_eq!(fs::read(kept.join("backups").join("pre-import-2026-12-09_101010.zip")).unwrap(), b"zip");
+    assert!(!env.larp_dir.exists());
+    let _ = remove_tree(&root);
+
+    // only backups, no saves: still offered and kept
+    let root = root_dir("backups-only");
+    let env = fake(&root);
+    make_larp(&env.larp_dir);
+    put(&env.larp_dir.join("backups").join("pre-import-x.zip"), b"zip");
+    let inv = inventory("de", &env);
+    assert!(inv.items.iter().any(|i| i.kind == Kind::Larp && i.saves));
+    let (r, _) = uninstall(&env, &all_paths(&inv), true);
+    let kept = r.unwrap().saves_dir.unwrap().join("CNF-Larp-v1.2.3");
+    assert!(kept.join("backups").join("pre-import-x.zip").is_file());
+    assert!(!kept.join("data").exists());
+    let _ = remove_tree(&root);
+}

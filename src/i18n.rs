@@ -1633,6 +1633,138 @@ static TEXTS: &[Row] = &[
         "puede ser de una instalación portátil o de otro programa; los ajustes del launcher están en %APPDATA%\\larp-launcher",
         "peut appartenir à une installation portable ou à un autre programme ; les réglages du launcher sont dans %APPDATA%\\larp-launcher",
         "pode pertencer a uma instalação portátil ou a outro programa; as configurações do launcher ficam em %APPDATA%\\larp-launcher",
+    ]),    ("err.backup_no_parts", [
+        "Nichts ausgewählt – wähle Einstellungen, Spielstände oder beides",
+        "Nothing selected – choose settings, saves or both",
+        "No hay nada seleccionado: elige ajustes, partidas o ambos",
+        "Rien n’est sélectionné – choisissez les réglages, les sauvegardes ou les deux",
+        "Nada selecionado – escolha configurações, saves ou ambos",
+    ]),
+    ("err.backup_empty", [
+        "Nichts zu sichern: Es gibt noch keine Einstellungen und keine Spielstände",
+        "Nothing to back up: there are no settings and no saves yet",
+        "Nada que guardar: todavía no hay ajustes ni partidas",
+        "Rien à sauvegarder : il n’y a encore ni réglages ni sauvegardes",
+        "Nada para fazer backup: ainda não há configurações nem saves",
+    ]),
+    ("err.backup_too_big", [
+        "Zu groß für eine Sicherung: {name}",
+        "Too large for a backup: {name}",
+        "Demasiado grande para una copia de seguridad: {name}",
+        "Trop volumineux pour une sauvegarde : {name}",
+        "Grande demais para um backup: {name}",
+    ]),
+    ("err.backup_invalid", [
+        "Keine gültige Sicherungsdatei (Zip): {e}",
+        "Not a valid backup file (zip): {e}",
+        "No es un archivo de copia de seguridad válido (zip): {e}",
+        "Ce n’est pas un fichier de sauvegarde valide (zip) : {e}",
+        "Não é um arquivo de backup válido (zip): {e}",
+    ]),
+    ("err.backup_unsafe", [
+        "Unsicherer Eintrag in der Sicherung, nichts wurde geändert: {name}",
+        "Unsafe entry in the backup, nothing was changed: {name}",
+        "Entrada no segura en la copia de seguridad, no se cambió nada: {name}",
+        "Entrée dangereuse dans la sauvegarde, rien n’a été modifié : {name}",
+        "Entrada insegura no backup, nada foi alterado: {name}",
+    ]),
+    ("err.backup_no_manifest", [
+        "Keine Sicherung des larp Launchers: manifest.json fehlt",
+        "Not a larp Launcher backup: manifest.json is missing",
+        "No es una copia de seguridad de larp Launcher: falta manifest.json",
+        "Ce n’est pas une sauvegarde du larp Launcher : manifest.json manque",
+        "Não é um backup do larp Launcher: falta o manifest.json",
+    ]),
+    ("err.backup_bad_manifest", [
+        "manifest.json der Sicherung ist beschädigt: {e}",
+        "The backup’s manifest.json is damaged: {e}",
+        "El manifest.json de la copia de seguridad está dañado: {e}",
+        "Le manifest.json de la sauvegarde est endommagé : {e}",
+        "O manifest.json do backup está danificado: {e}",
+    ]),
+    ("err.backup_format", [
+        "Diese Sicherung stammt von einem neueren Launcher (Format {v}) – aktualisiere zuerst den Launcher",
+        "This backup comes from a newer launcher (format {v}) – update the launcher first",
+        "Esta copia de seguridad es de un launcher más nuevo (formato {v}): actualiza primero el launcher",
+        "Cette sauvegarde vient d’un launcher plus récent (format {v}) – mettez d’abord le launcher à jour",
+        "Este backup é de um launcher mais novo (formato {v}) – atualize o launcher primeiro",
+    ]),
+    ("err.backup_entry", [
+        "Unerwartete Datei in der Sicherung, nichts wurde geändert: {name}",
+        "Unexpected file in the backup, nothing was changed: {name}",
+        "Archivo inesperado en la copia de seguridad, no se cambió nada: {name}",
+        "Fichier inattendu dans la sauvegarde, rien n’a été modifié : {name}",
+        "Arquivo inesperado no backup, nada foi alterado: {name}",
+    ]),
+    ("err.backup_missing", [
+        "Die Sicherung ist unvollständig, es fehlt: {name}",
+        "The backup is incomplete, missing: {name}",
+        "La copia de seguridad está incompleta, falta: {name}",
+        "La sauvegarde est incomplète, il manque : {name}",
+        "O backup está incompleto, falta: {name}",
+    ]),
+    ("err.backup_hash", [
+        "Die Sicherung ist beschädigt (Prüfsumme stimmt nicht): {name}",
+        "The backup is damaged (checksum does not match): {name}",
+        "La copia de seguridad está dañada (la suma de comprobación no coincide): {name}",
+        "La sauvegarde est endommagée (somme de contrôle incorrecte) : {name}",
+        "O backup está danificado (a soma de verificação não confere): {name}",
+    ]),
+    ("err.backup_link", [
+        "Ein Ordner im larp-Ordner ist eine Verknüpfung, dorthin wird nichts geschrieben: {p}",
+        "A folder in the larp folder is a link, nothing is written there: {p}",
+        "Una carpeta dentro de la carpeta de larp es un enlace, no se escribe nada allí: {p}",
+        "Un dossier du dossier larp est un lien, rien n’y est écrit : {p}",
+        "Uma pasta dentro da pasta do larp é um link, nada é gravado lá: {p}",
+    ]),
+    ("err.backup_restored", [
+        "Import fehlgeschlagen, der vorherige Stand ist wiederhergestellt: {e}. Sicherung davor: {p}",
+        "Import failed, the previous state was restored: {e}. Backup from before: {p}",
+        "La importación falló, se restauró el estado anterior: {e}. Copia de antes: {p}",
+        "L’importation a échoué, l’état précédent a été restauré : {e}. Sauvegarde d’avant : {p}",
+        "A importação falhou, o estado anterior foi restaurado: {e}. Backup de antes: {p}",
+    ]),
+    ("err.backup_rollback", [
+        "Import fehlgeschlagen, und der vorherige Stand ließ sich nicht ganz zurückholen: {e}. Importiere {p}, um ihn wiederherzustellen",
+        "Import failed and the previous state could not be fully brought back: {e}. Import {p} to restore it",
+        "La importación falló y no se pudo recuperar del todo el estado anterior: {e}. Importa {p} para restaurarlo",
+        "L’importation a échoué et l’état précédent n’a pas pu être entièrement rétabli : {e}. Importez {p} pour le restaurer",
+        "A importação falhou e o estado anterior não pôde ser totalmente recuperado: {e}. Importe {p} para restaurá-lo",
+    ]),
+    ("err.backup_auto_missing", [
+        "Automatische Sicherung übersprungen: Der Ordner {p} ist nicht erreichbar",
+        "Automatic backup skipped: the folder {p} is not available",
+        "Copia automática omitida: la carpeta {p} no está disponible",
+        "Sauvegarde automatique ignorée : le dossier {p} n’est pas accessible",
+        "Backup automático ignorado: a pasta {p} não está disponível",
+    ]),
+    ("err.backup_exists", [
+        "Die Datei gibt es schon, sie bleibt unverändert: {p}",
+        "The file already exists and stays unchanged: {p}",
+        "El archivo ya existe y no se modifica: {p}",
+        "Le fichier existe déjà et reste inchangé : {p}",
+        "O arquivo já existe e não foi alterado: {p}",
+    ]),
+    ("err.backup_auto_busy", [
+        "Automatische Sicherung übersprungen: Der Launcher arbeitet gerade im larp-Ordner",
+        "Automatic backup skipped: the launcher is busy in the larp folder",
+        "Copia automática omitida: el launcher está trabajando en la carpeta de larp",
+        "Sauvegarde automatique ignorée : le launcher travaille dans le dossier larp",
+        "Backup automático ignorado: o launcher está trabalhando na pasta do larp",
+    ]),
+    ("err.backup_no_dir", [
+        "Wähle zuerst einen Ordner für die automatische Sicherung",
+        "Choose a folder for the automatic backup first",
+        "Elige primero una carpeta para la copia automática",
+        "Choisissez d’abord un dossier pour la sauvegarde automatique",
+        "Escolha primeiro uma pasta para o backup automático",
+    ]),
+    ("msg.backup_source_skipped", [
+        "Die Installationsquelle aus der Sicherung wurde nicht übernommen: {e}",
+        "The install source from the backup was not taken over: {e}",
+        "No se aplicó el origen de instalación de la copia: {e}",
+        "La source d’installation de la sauvegarde n’a pas été reprise : {e}",
+        "A fonte de instalação do backup não foi aplicada: {e}",
     ]),
 ];
 
@@ -2012,6 +2144,41 @@ mod tests {
         let html = ui_file("index.html");
         let at = |s: &str| html.find(&format!("<script src=\"{s}\"></script>")).unwrap_or_else(|| panic!("{s} not loaded"));
         assert!(at("source.js") < at("mods.js") && at("mods.js") < at("app.js"));
+    }
+
+    /// The backup card and its import dialog (ui/backup.js, index.html): every `backup.` key
+    /// they use exists in all five languages, also the ones built from a save's status.
+    #[test]
+    fn ui_backup_keys_exist() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+        let ui = ui_keys();
+        let mut used = BTreeSet::new();
+        for file in ["backup.js", "index.html"] {
+            let src = std::fs::read_to_string(root.join(file)).unwrap();
+            for (pos, _) in src.match_indices('"') {
+                let rest = &src[pos + 1..];
+                let Some(end) = rest.find('"') else { continue };
+                let lit = &rest[..end];
+                let keyish = lit.starts_with("backup.") && lit != "backup.js" && lit.bytes().all(|b| b.is_ascii_lowercase() || b == b'.' || b == b'_');
+                if keyish {
+                    used.insert(lit.to_string());
+                }
+            }
+        }
+        // `backup.unit_${status}`: backup.rs UnitStatus
+        for s in ["added", "replaced", "same"] {
+            used.insert(format!("backup.unit_{s}"));
+        }
+        assert!(used.len() > 30, "only {} keys found", used.len());
+        for key in &used {
+            for lang in LANGS {
+                assert!(ui[lang].contains(key), "{lang}: unknown key {key}");
+            }
+        }
+        // backup.js is loaded before app.js, which calls its init
+        let html = ui_file("index.html");
+        let at = |s: &str| html.find(&format!("<script src=\"{s}\"></script>")).unwrap_or_else(|| panic!("{s} not loaded"));
+        assert!(at("backup.js") < at("app.js"));
     }
 
     /// The sidebar menu (ui/nav.js): one page container per menu id, every menu button opens a

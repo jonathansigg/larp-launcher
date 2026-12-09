@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod aihelp;
+mod backup;
 mod controls;
 mod build;
 mod bundle;
@@ -2232,7 +2233,11 @@ async fn play(app: AppHandle, no_mods: Option<bool>) -> Result<(), String> {
         let run = RUN.fetch_add(1, Ordering::SeqCst) + 1;
         let install = dir.clone();
         let ended = dir.clone();
-        let on_end = move || store_title_values(&ended);
+        let ended_app = app.clone();
+        let on_end = move || {
+            store_title_values(&ended);
+            auto_backup_after_run(&ended_app, &ended);
+        };
         launch::start(&lang, &dir, no_mods.unwrap_or(false), on_end, move |f: launch::Failure| {
             let ctx = crash::capture(&install, &hardware_cached().hw, f.code, f.started_unix);
             *LAST_CRASH.lock().unwrap_or_else(|e| e.into_inner()) = Some((run, ctx));
@@ -2748,6 +2753,217 @@ async fn open_saves_folder() -> Result<(), String> {
     .await?
 }
 
+// ---------------------------------------------------------------- backup and restore
+
+/// What the "Sichern & Wiederherstellen" card shows.
+#[derive(Serialize)]
+struct BackupInfo {
+    /// The export dialog's default: `<Documents>\larp-backup-YYYY-MM-DD.zip`.
+    export_default: String,
+    /// `<larp>\backups`, where the pre-import backups go.
+    backups_dir: String,
+    auto: backup::AutoBackup,
+}
+
+#[tauri::command]
+async fn backup_info() -> Result<BackupInfo, String> {
+    blocking(|| {
+        let st = paths::load_state();
+        let dir = larp_dir(&st);
+        let (day, _, _) = backup::now_stamps();
+        let name = format!("larp-backup-{day}.zip");
+        let docs = uninstall::Env::real(dir.clone()).documents;
+        BackupInfo {
+            export_default: docs.map(|d| d.join(&name)).unwrap_or_else(|| PathBuf::from(&name)).display().to_string(),
+            backups_dir: dir.join(backup::BACKUPS_DIR).display().to_string(),
+            auto: st.auto_backup.clone(),
+        }
+    })
+    .await
+}
+
+/// Refused while larp runs (strict) or a job runs, and in a folder that is no larp folder.
+fn backup_precheck(lang: &str, dir: &Path) -> Result<(), String> {
+    need_larp(lang, dir)?;
+    need_no_job(lang)?;
+    if procs::larp_running_strict() {
+        return Err(tr(lang, "err.running").into());
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct ExportDone {
+    path: String,
+    files: usize,
+    /// Files left out: their name is no portable path.
+    skipped: Vec<String>,
+}
+
+/// Writes a backup of the chosen parts (`backup::export`) to `path`, from the save dialog.
+#[tauri::command]
+async fn backup_export(path: String, settings: bool, saves: bool) -> Result<ExportDone, String> {
+    blocking(move || {
+        let st = paths::load_state();
+        let (dir, lang) = (larp_dir(&st), st.lang().to_string());
+        backup_precheck(&lang, &dir)?;
+        let prefs = backup::prefs_of(&st, &dir);
+        let (_, _, created) = backup::now_stamps();
+        let out = backup::export(&lang, &dir, backup::Parts { settings, saves }, Some(&prefs), &created, Path::new(&path))?;
+        Ok(ExportDone { path, files: out.manifest.files.len(), skipped: out.skipped })
+    })
+    .await?
+}
+
+/// Checks the backup `path` and says what an import would do (`backup::preview`). Reads only.
+#[tauri::command]
+async fn backup_preview(path: String) -> Result<backup::Preview, String> {
+    blocking(move || {
+        let st = paths::load_state();
+        let (dir, lang) = (larp_dir(&st), st.lang().to_string());
+        backup::preview(&lang, Path::new(&path), &dir, Some(&backup::prefs_of(&st, &dir)))
+    })
+    .await?
+}
+
+#[derive(Serialize)]
+struct ImportDone {
+    /// The backup of the files as they were before.
+    pre_backup: String,
+    files: usize,
+    /// The launcher's preferences were taken over (the UI reloads its language and source).
+    prefs: bool,
+    warnings: Vec<String>,
+}
+
+/// Imports the chosen parts of the backup `path` (`backup::import`) with the job slot held:
+/// refused while larp runs or a job runs, in this window or another one. The backup's launcher
+/// preferences go into launcher.json afterwards.
+#[tauri::command]
+async fn backup_import(path: String, settings: bool, saves: bool, source: Option<bool>) -> Result<ImportDone, String> {
+    blocking(move || {
+        let (dir, lang) = current();
+        need_larp(&lang, &dir)?;
+        // the uninstall's slot: larp not running, no job, the folder's lock file
+        let guard = uninstall_slot(&lang, &dir)?;
+        let prefs = backup::prefs_of(&paths::load_state(), &dir);
+        let (_, stamp, created) = backup::now_stamps();
+        let parts = backup::Parts { settings, saves };
+        let backups = dir.join(backup::BACKUPS_DIR);
+        // the install source only when ticked in the dialog
+        let take_source = source.unwrap_or(false);
+        let result = run_caught(&lang, || {
+            let zip = Path::new(&path);
+            if take_source {
+                backup::import_with(&lang, zip, &dir, parts, true, Some(&prefs), &backups, &stamp, &created)
+            } else {
+                backup::import(&lang, zip, &dir, parts, Some(&prefs), &backups, &stamp, &created)
+            }
+        });
+        drop(guard);
+        let out = result?;
+        let mut warnings = Vec::new();
+        if let Some(p) = &out.prefs {
+            let _l = lock(&STATE_LOCK);
+            let mut st = paths::load_state();
+            warnings.extend(backup::apply_prefs(&lang, &mut st, &dir, p));
+            if let Err(e) = paths::save_state(&st) {
+                warnings.push(trf(&lang, "err.save_choice", &[("e", &e.to_string())]));
+            }
+        }
+        Ok(ImportDone { pre_backup: out.pre_backup.display().to_string(), files: out.files, prefs: out.prefs.is_some(), warnings })
+    })
+    .await?
+}
+
+/// Opens `<larp>\backups` (`which` = "pre") or the automatic backup's folder ("auto").
+#[tauri::command]
+async fn open_backup_folder(which: String) -> Result<(), String> {
+    blocking(move || {
+        let st = paths::load_state();
+        let lang = st.lang().to_string();
+        let dir = if which == "auto" {
+            st.auto_backup.dir.clone().map(PathBuf::from).ok_or_else(|| tr(&lang, "err.backup_no_dir").to_string())?
+        } else {
+            larp_dir(&st).join(backup::BACKUPS_DIR)
+        };
+        if !dir.is_dir() {
+            return Err(trf(&lang, "err.dir_not_found", &[("p", &dir.display().to_string())]));
+        }
+        crash::open_url(&dir.to_string_lossy()).map_err(|e| trf(&lang, "err.open_folder", &[("e", &e)]))
+    })
+    .await?
+}
+
+/// Stores the automatic backup's settings in launcher.json. On needs a folder and a part.
+#[tauri::command]
+async fn set_auto_backup(enabled: bool, dir: Option<String>, settings: bool, saves: bool) -> Result<backup::AutoBackup, String> {
+    blocking(move || {
+        let _l = lock(&STATE_LOCK);
+        let mut st = paths::load_state();
+        let lang = st.lang().to_string();
+        let dir = dir.map(|d| d.trim().to_string()).filter(|d| !d.is_empty());
+        let parts = backup::Parts { settings, saves };
+        if enabled && dir.is_none() {
+            return Err(tr(&lang, "err.backup_no_dir").to_string());
+        }
+        if enabled && !parts.any() {
+            return Err(tr(&lang, "err.backup_no_parts").to_string());
+        }
+        st.auto_backup = backup::AutoBackup { enabled, dir, parts };
+        paths::save_state(&st).map_err(|e| trf(&lang, "err.save_choice", &[("e", &e.to_string())]))?;
+        Ok(st.auto_backup.clone())
+    })
+    .await?
+}
+
+#[derive(Clone, Serialize)]
+struct AutoBackupDone {
+    ok: bool,
+    msg: String,
+    path: Option<String>,
+    /// Older automatic backups deleted (the newest `backup::AUTO_KEEP` stay).
+    deleted: usize,
+}
+
+/// Waits (at most `limit`) until no job runs in this window and no other window holds the
+/// folder's lock file.
+fn wait_for_no_job(dir: &Path, limit: std::time::Duration) {
+    let until = std::time::Instant::now() + limit;
+    while (UPDATING.load(Ordering::SeqCst) || joblock::held_elsewhere(dir)) && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+}
+
+/// After a run of larp: the automatic backup into the chosen folder, when it is on
+/// (`backup::auto_backup`). A failure (the folder missing, say) is logged and told as
+/// `auto-backup-done`; it never stops anything else.
+fn auto_backup_after_run(app: &AppHandle, dir: &Path) {
+    let st = paths::load_state();
+    let auto = st.auto_backup.clone();
+    let Some(target) = auto.dir.as_deref().filter(|_| auto.enabled) else { return };
+    let lang = st.lang().to_string();
+    let prefs = backup::prefs_of(&st, dir);
+    let (_, stamp, created) = backup::now_stamps();
+    // the job slot, so it never reads while a job (or another window) works in the folder
+    let try_take = || match take_slot(&lang, dir) {
+        Ok(Some(g)) => backup::Slot::Held(g),
+        _ => backup::Slot::Busy,
+    };
+    let wait = || wait_for_no_job(dir, std::time::Duration::from_secs(30 * 60));
+    let result = backup::with_slot(&lang, try_take, wait, || {
+        run_caught(&lang, || backup::auto_backup(&lang, dir, Path::new(target), auto.parts, Some(&prefs), &stamp, &created))
+    });
+    let done = match result {
+        Ok(out) => AutoBackupDone { ok: true, msg: String::new(), path: Some(out.path.display().to_string()), deleted: out.deleted.len() },
+        Err(e) => {
+            eprintln!("automatic backup: {e}");
+            AutoBackupDone { ok: false, msg: e, path: None, deleted: 0 }
+        }
+    };
+    let _ = app.emit("auto-backup-done", done);
+}
+
 /// Closes the launcher after an uninstall (its cleanup script then removes what it still used).
 #[tauri::command]
 fn quit_launcher(app: AppHandle) {
@@ -2867,6 +3083,12 @@ fn main() {
             uninstall_size,
             start_uninstall,
             open_saves_folder,
+            backup_info,
+            backup_export,
+            backup_preview,
+            backup_import,
+            open_backup_folder,
+            set_auto_backup,
             quit_launcher
         ])
         .run(tauri::generate_context!())

@@ -336,6 +336,7 @@ function renderRunState() {
   modsRunState();
   renderRecButton();
   renderUninstButton();
+  renderBackupButtons();
   updateSaveState();
   renderNav();
 }
@@ -1338,6 +1339,7 @@ async function init() {
   initSource();
   initMods();
   initUninstall();
+  initBackup();
 
   const consoleSeg = $("console-seg");
   const pickConsole = (b) => saveNow({ console: b.dataset.console });

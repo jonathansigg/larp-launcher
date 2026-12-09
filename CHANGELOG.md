@@ -3,6 +3,7 @@
 ## 0.3.2
 
 - Start page: below **Eingabe** a status line shows the connected controllers, for example "Xbox-Controller verbunden · Akku voll", "DualSense verbunden (Bluetooth)" or "Kein Controller verbunden". Xbox pads come from XInput (with battery), DualSense, DualSense Edge, DualShock 4 and the Switch Pro Controller from the HID device list (USB or Bluetooth), any other gamepad shows as "Gamepad". With input mode **Automatisch** it says which button prompts the game will most likely show (Xbox or PlayStation). It updates every 2 seconds while the Start page is shown and the window has the focus; screen readers hear when a controller comes or goes.
+- System page: **Sichern & Wiederherstellen** exports your larp settings (settings.ini, menu_style.ini, controls.ini, launcher-options.ini, options.ini, the launcher's language and source) and saves (`data\<title>\saves` and `storage`) as a checked zip, and imports one with a preview (date, version, parts, which saves are added or replaced); before an import the current files go to `<larp>ackups\pre-import-<time>.zip`, and a failed import puts everything back. The download source from a backup is only taken when you tick it, and the folder markers in launcher-options.ini stay with their larp folder. The uninstaller's "keep saves" also keeps `<larp>ackups`. Optionally, a backup is written automatically after every game session into a folder of your choice (e.g. OneDrive or Google Drive; the newest 10 are kept).
 
 ## 0.3.1
 

@@ -285,6 +285,24 @@ pub struct LauncherState {
     /// `loadorder`. Missing: larp's own order by file name, nothing renamed.
     #[serde(default, deserialize_with = "lenient_per_dir", skip_serializing_if = "BTreeMap::is_empty")]
     pub load_order: BTreeMap<String, Vec<crate::loadorder::OrderEntry>>,
+    /// The automatic backup after every run (`backup`, System page); a broken entry is the
+    /// default (off).
+    #[serde(default, deserialize_with = "lenient_value", skip_serializing_if = "is_default_auto")]
+    pub auto_backup: crate::backup::AutoBackup,
+}
+
+fn is_default_auto(a: &crate::backup::AutoBackup) -> bool {
+    *a == crate::backup::AutoBackup::default()
+}
+
+/// The value when it parses, else its default: a broken entry costs only itself.
+fn lenient_value<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned + Default,
+{
+    let raw = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(raw).unwrap_or_default())
 }
 
 impl Default for LauncherState {
@@ -299,6 +317,7 @@ impl Default for LauncherState {
             bundles: BTreeMap::new(),
             title_values: BTreeMap::new(),
             load_order: BTreeMap::new(),
+            auto_backup: crate::backup::AutoBackup::default(),
         }
     }
 }
@@ -548,6 +567,22 @@ mod tests {
             ..Default::default()
         }.normalized();
         assert_eq!(s.series, "s");
+    }
+
+    /// The automatic backup setting: left out while off, kept when set, and a broken entry
+    /// costs only itself (off), not the rest of launcher.json.
+    #[test]
+    fn state_auto_backup() {
+        let st = LauncherState { lang: Some("de".into()), ..Default::default() };
+        assert!(!serde_json::to_string(&st).unwrap().contains("auto_backup"));
+        let mut on = st.clone();
+        on.auto_backup = crate::backup::AutoBackup { enabled: true, dir: Some(r"D:\OneDrive\larp".into()), ..Default::default() };
+        let back = LauncherState::parse(&serde_json::to_string(&on).unwrap());
+        assert_eq!(back.auto_backup, on.auto_backup);
+        assert!(back.auto_backup.parts.settings && back.auto_backup.parts.saves, "both by default");
+        let broken = LauncherState::parse(r#"{"lang":"fr","auto_backup":{"enabled":"yes"}}"#);
+        assert_eq!(broken.lang.as_deref(), Some("fr"));
+        assert_eq!(broken.auto_backup, crate::backup::AutoBackup::default());
     }
 
     #[test]
