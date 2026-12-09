@@ -7,3 +7,6 @@ gen/
 .env
 .vscode/
 .idea/
+
+__pycache__/
+*.pyc
