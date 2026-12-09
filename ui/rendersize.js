@@ -29,6 +29,23 @@ function parseResolution(value) {
   return m ? [Number(m[1]), Number(m[2])] : null;
 }
 
+// The marketing names of ratios that are not exactly what they are called: ultrawide 21:9 is
+// 64:27, 43:18, 12:5 or 7:3 on the real panels, 16:10 is 8:5.
+const ASPECT_NAMES = { "64:27": "21:9", "43:18": "21:9", "12:5": "21:9", "7:3": "21:9", "8:5": "16:10" };
+
+// "16:9" for 1920x1080: the ratio reduced by the greatest common divisor, under its common name;
+// near 16:9 (1366x768) it is 16:9; else the reduced ratio when both parts are at most 50, else
+// "2.35:1" (two decimals). "" for a size that is not positive.
+function aspectLabel(w, h) {
+  if (!(w > 0 && h > 0)) return "";
+  const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+  const g = gcd(w, h);
+  const key = `${w / g}:${h / g}`;
+  if (Object.prototype.hasOwnProperty.call(ASPECT_NAMES, key)) return ASPECT_NAMES[key];
+  if (Math.abs(w / h - 16 / 9) < 0.01) return "16:9";
+  return w / g <= 50 && h / g <= 50 ? key : `${(w / h).toFixed(2)}:1`;
+}
+
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { UPSCALER_SCALE, OWN_UPSCALER_SCALE, renderSize, parseResolution };
+  module.exports = { UPSCALER_SCALE, OWN_UPSCALER_SCALE, renderSize, parseResolution, aspectLabel };
 }

@@ -544,12 +544,13 @@ function valueOption(value, id) {
 function labelChoices(id, ctl) {
   if (!ctl) return;
   const sized = id === pictureId("upscaler_mode");
+  const resolutionId = id === pictureId("resolution");
   const tc = titleChoiceOf(id);
   for (const o of ctl.querySelectorAll("option[data-choice]")) {
     const text = o.value === "default" ? defaultText(id) : choiceText(o.value);
     // the upscaler mode's choices add the render size they give: "Leistung (2560x720)"
     const size = sized ? modeSizeText(o.value) : "";
-    setRaw(o, size ? `${text} (${size})` : text);
+    setRaw(o, size ? `${text} (${size})` : text + (resolutionId ? sizeRatioText(o.value) : ""));
     o.title = o.value === tc ? t("field.title_value_help") : "";
   }
   const game = isGameDefault(id);
@@ -662,9 +663,19 @@ function renderSizeHint() {
     const size = renderSize(out[0], out[1], OWN_UPSCALER_SCALE).join("x");
     setI18n(h, "render.hint_off", { size });
   } else {
-    setI18n(h, "render.hint", { size: modeSizeText(app.cur.get(modeId)), out: out.join("x") });
+    setI18n(h, "render.hint", { size: modeSizeText(app.cur.get(modeId)), out: out.join("x") + ` (${aspectLabel(out[0], out[1])})` });
   }
   h.classList.toggle("hidden", !h.textContent);
+}
+
+// " (21:9)" after a resolution choice, plus " · dein Monitor" when it is the primary monitor's
+// size; "" for a word that is no size.
+function sizeRatioText(value) {
+  const sz = parseResolution(value);
+  if (!sz) return "";
+  const mon = app.hw && app.hw.monitor;
+  const here = mon && mon.width === sz[0] && mon.height === sz[1] ? ` · ${t("render.monitor")}` : "";
+  return ` (${aspectLabel(sz[0], sz[1])})${here}`;
 }
 
 // An <option> with a translated text.

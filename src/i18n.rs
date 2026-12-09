@@ -2485,7 +2485,7 @@ mod tests {
     #[test]
     fn render_size_keys_exist() {
         let ui = ui_keys();
-        for key in ["render.hint", "render.hint_off"] {
+        for key in ["render.hint", "render.hint_off", "render.monitor"] {
             for lang in LANGS {
                 assert!(ui[lang].iter().any(|k| k == key), "{lang}: {key}");
             }
@@ -2525,6 +2525,26 @@ console.log(out.join(" "));
         assert_eq!(
             String::from_utf8_lossy(&res.stdout).trim(),
             "3408x960 2976x832 2560x720 1712x480 5120x1440 2560x1440 3408x960 null 5120,1440 null"
+        );
+    }
+
+    /// `aspectLabel` of ui/rendersize.js names the ratio of a resolution. Runs under node.
+    #[test]
+    fn aspect_label_names_ratios() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+        let script = r#"
+const { aspectLabel } = require(process.argv[1]);
+const sizes = [[1920,1080],[1280,720],[3840,2160],[2560,1080],[3440,1440],[3840,1600],[5120,1440],[3840,1080],[1920,1200],[1280,1024],[1024,768],[1366,768],[1360,768],[1500,1000],[2560,1081],[1000,425],[2350,999],[0,5]];
+console.log(sizes.map(([w,h]) => aspectLabel(w,h)).join(" "));
+"#;
+        let Ok(res) = std::process::Command::new("node").arg("-e").arg(script).arg(dir.join("rendersize.js")).output() else {
+            eprintln!("node not found: aspect_label test skipped");
+            return;
+        };
+        assert!(res.status.success(), "{}", String::from_utf8_lossy(&res.stderr));
+        assert_eq!(
+            String::from_utf8_lossy(&res.stdout).trim(),
+            "16:9 16:9 16:9 21:9 21:9 21:9 32:9 32:9 16:10 5:4 4:3 16:9 16:9 3:2 2.37:1 40:17 2.35:1"
         );
     }
 
