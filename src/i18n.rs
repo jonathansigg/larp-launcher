@@ -1424,6 +1424,27 @@ static TEXTS: &[Row] = &[
         "Impossible de basculer VISE : bin\\xinput1_4.dll n’est pas le fichier installé par le launcher.",
         "Não é possível alternar o VISE: bin\\xinput1_4.dll não é o arquivo que o launcher instalou.",
     ]),
+    ("err.vise_script_exists", [
+        "Skript nicht umgeschaltet: {file} gibt es schon. Benenne oder lösche eine der beiden Dateien zuerst – der Launcher überschreibt nichts.",
+        "Script not switched: {file} already exists. Rename or delete one of the two files first – the launcher overwrites nothing.",
+        "Script no cambiado: {file} ya existe. Renombra o elimina primero uno de los dos archivos; el launcher no sobrescribe nada.",
+        "Script non basculé : {file} existe déjà. Renommez ou supprimez d’abord l’un des deux fichiers – le launcher n’écrase rien.",
+        "Script não alternado: {file} já existe. Renomeie ou exclua um dos dois arquivos primeiro – o launcher não sobrescreve nada.",
+    ]),
+    ("err.vise_script_missing", [
+        "Skript nicht gefunden: {file}",
+        "Script not found: {file}",
+        "Script no encontrado: {file}",
+        "Script introuvable : {file}",
+        "Script não encontrado: {file}",
+    ]),
+    ("err.vise_script_name", [
+        "Kein Skript in bin\\scripts\\: {name}",
+        "Not a script in bin\\scripts\\: {name}",
+        "No es un script de bin\\scripts\\: {name}",
+        "Pas un script de bin\\scripts\\ : {name}",
+        "Não é um script de bin\\scripts\\: {name}",
+    ]),
     ("msg.vise_proxy_restored", [
         "Vorherige {file} wiederhergestellt",
         "Previous {file} restored",

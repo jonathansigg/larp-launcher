@@ -15,6 +15,10 @@
 //! kept on removal. A `xinput1_4.dll` that is not ours is moved to `xinput1_4.dll.pre-vise.bak` (launcher 0.3.0: `.vise-bak`)
 //! after a confirm and put back on removal. larp release updates leave every recorded file alone
 //! (`kept_paths`, used by `install::install_zip`).
+//!
+//! A top-level script `scripts\<name>.luau` may wait in `scripts\.disabled\` (VISE ignores that
+//! folder; vise_scripts.rs switches it): it keeps its recorded path, and update, state and removal
+//! find it there. A fresh install puts the demo trainer (`TRAINER`) there right away.
 
 use crate::i18n::{tr, trf};
 use crate::mods::{free_backup, parse_sums, sha256_file, sha256_hex, write_err};
@@ -48,6 +52,11 @@ pub const PROXY_OFF: &str = "xinput1_4.dll.off";
 pub const PROXY_BAK: &str = "xinput1_4.dll.pre-vise.bak";
 /// The backup name of launcher 0.3.0: still restored on removal.
 pub const PROXY_BAK_OLD: &str = "xinput1_4.dll.vise-bak";
+
+/// The folder in `scripts\` VISE ignores: a script there is switched off.
+pub const SCRIPTS_OFF: &str = ".disabled";
+/// VISE's demo trainer (cheats on F4..F11, F10 is larp's menu): off after a fresh install.
+pub const TRAINER: &str = "scripts/vise_trainer.luau";
 
 /// The largest file taken from the bundle, and the most all of them may hold together.
 const MAX_FILE: u64 = 128 * 1024 * 1024;
@@ -294,6 +303,7 @@ pub fn kept_paths_in(st: &crate::paths::LauncherState, install: &Path) -> HashSe
     let mut out = HashSet::new();
     for rec in st.bundles.get(&crate::source::install_key(install)).into_iter().flat_map(|m| m.values()) {
         out.extend(rec.files.iter().map(|f| format!("{BIN}/{}", f.path).to_ascii_lowercase()));
+        out.extend(rec.files.iter().filter_map(|f| script_off_rel(&f.path)).map(|off| format!("{BIN}/{off}").to_ascii_lowercase()));
         out.insert(format!("{BIN}/{PROXY}"));
         out.insert(format!("{BIN}/{PROXY_OFF}"));
         out.insert(format!("{BIN}/{PROXY_BAK}"));
@@ -361,18 +371,27 @@ fn is_file(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_file())
 }
 
+/// `scripts/.disabled/<name>.luau` for a top-level script `scripts/<name>.luau`, else None.
+pub fn script_off_rel(rel: &str) -> Option<String> {
+    let (dir, name) = rel.split_once('/')?;
+    let script = dir.eq_ignore_ascii_case("scripts") && !name.contains('/') && !name.starts_with('.') && name.to_ascii_lowercase().ends_with(".luau");
+    script.then(|| format!("{dir}/{SCRIPTS_OFF}/{name}"))
+}
+
 fn recorded<'a>(rec: Option<&'a BundleRecord>, rel: &str) -> Option<&'a BundleFile> {
     rec.and_then(|r| r.files.iter().find(|f| f.path.eq_ignore_ascii_case(rel)))
 }
 
 /// Where a recorded file is now: the proxy may be switched off (`.off`), also while a foreign
-/// `xinput1_4.dll` appeared next to it.
+/// `xinput1_4.dll` appeared next to it; a top-level script may wait in `scripts\.disabled\`.
 fn current_path(bin: &Path, rel: &str, rec: Option<&BundleRecord>) -> PathBuf {
     let p = join_rel(bin, rel);
     if rel.eq_ignore_ascii_case(PROXY) && ((!is_file(&p) && is_file(&bin.join(PROXY_OFF))) || proxy_off(bin, rec)) {
-        bin.join(PROXY_OFF)
-    } else {
-        p
+        return bin.join(PROXY_OFF);
+    }
+    match script_off_rel(rel).map(|off| join_rel(bin, &off)) {
+        Some(off) if !is_file(&p) && is_file(&off) => off,
+        _ => p,
     }
 }
 
@@ -492,7 +511,9 @@ fn proxy_aside(lang: &str, bin: &Path, confirmed: bool) -> Result<(), String> {
 /// saved, and they are renamed into place; a failure puts everything back and saves `old` again.
 /// Recorded files the new version no longer has are deleted while unchanged. While the switch is
 /// off the new proxy goes to `xinput1_4.dll.off` (it stays off) and a foreign `xinput1_4.dll`
-/// is left alone.
+/// is left alone. A top-level script the user switched off (only in `scripts\.disabled\`) is
+/// updated there; on a fresh install (`TRAINER` not recorded, in neither place) the demo trainer
+/// goes to `scripts\.disabled\`.
 pub fn install_bundle(lang: &str, install: &Path, prep: &Prepared, i: &Install, on_line: &dyn Fn(&str)) -> Result<Installed, String> {
     let bin = bin_of(install);
     match fs::symlink_metadata(&bin) {
@@ -501,14 +522,33 @@ pub fn install_bundle(lang: &str, install: &Path, prep: &Prepared, i: &Install, 
     }
     // switched off: the proxy is updated as `.off`
     let off = proxy_off(&bin, i.old);
-    let dst_of = |rel: &str| if off && rel.eq_ignore_ascii_case(PROXY) { bin.join(PROXY_OFF) } else { join_rel(&bin, rel) };
+    // top-level scripts that go to scripts\.disabled\ (lowercase): switched off by the user, or
+    // the demo trainer on a fresh install
+    let absent = |p: &Path| fs::symlink_metadata(p).is_err();
+    let scripts_off: HashSet<String> = prep
+        .files
+        .iter()
+        .filter(|(rel, _, _)| {
+            let Some(off_rel) = script_off_rel(rel) else { return false };
+            let (on_p, off_p) = (join_rel(&bin, rel), join_rel(&bin, &off_rel));
+            let user_off = absent(&on_p) && is_file(&off_p);
+            let fresh_trainer = rel.eq_ignore_ascii_case(TRAINER) && recorded(i.old, rel).is_none() && absent(&on_p) && absent(&off_p);
+            user_off || fresh_trainer
+        })
+        .map(|(rel, _, _)| rel.to_ascii_lowercase())
+        .collect();
+    let dst_rel = |rel: &str| match script_off_rel(rel) {
+        Some(off_rel) if scripts_off.contains(&rel.to_ascii_lowercase()) => off_rel,
+        _ => rel.to_string(),
+    };
+    let dst_of = |rel: &str| if off && rel.eq_ignore_ascii_case(PROXY) { bin.join(PROXY_OFF) } else { join_rel(&bin, &dst_rel(rel)) };
     let preserved = &prep.manifest.preserved_user_files;
     let mut plan: Vec<(&str, &[u8], &str, Step)> = Vec::new();
     let mut kept: Vec<String> = Vec::new();
     let mut kept_records: Vec<BundleFile> = Vec::new();
     let mut proxy_moved = false;
     for (rel, bytes, hash) in &prep.files {
-        check_parents(lang, &bin, rel)?;
+        check_parents(lang, &bin, &dst_rel(rel))?;
         let dst = dst_of(rel);
         let foreign = || trf(lang, "err.mod_foreign_file", &[("file", &shown(rel))]);
         let step = match fs::symlink_metadata(&dst) {
@@ -663,7 +703,7 @@ pub fn install_bundle(lang: &str, install: &Path, prep: &Prepared, i: &Install, 
     // files of the old version the new one no longer has
     if let Some(old) = i.old {
         for f in old.files.iter().filter(|f| safe_recorded(&f.path) && !prep.files.iter().any(|(r, _, _)| r.eq_ignore_ascii_case(&f.path))) {
-            let p = join_rel(&bin, &f.path);
+            let p = current_path(&bin, &f.path, i.old);
             if !is_file(&p) {
                 continue;
             }
@@ -708,8 +748,9 @@ pub struct Removed {
 }
 
 /// Removes VISE from `<install>\bin\`: exactly the recorded files whose sha256 still matches
-/// (the proxy also while switched off); changed ones stay and are reported. Emptied folders go.
-/// A foreign proxy moved aside by the install comes back.
+/// (the proxy also while switched off, a top-level script in `scripts\` and in
+/// `scripts\.disabled\`, each copy on its own); changed ones stay and are reported. Emptied
+/// folders go. A foreign proxy moved aside by the install comes back.
 pub fn remove_bundle(lang: &str, install: &Path, rec: &BundleRecord, on_line: &dyn Fn(&str)) -> Result<Removed, String> {
     let bin = bin_of(install);
     match fs::symlink_metadata(&bin) {
@@ -719,18 +760,24 @@ pub fn remove_bundle(lang: &str, install: &Path, rec: &BundleRecord, on_line: &d
     let mut out = Removed::default();
     for f in rec.files.iter().filter(|f| safe_recorded(&f.path)) {
         check_parents(lang, &bin, &f.path)?;
-        let p = current_path(&bin, &f.path, Some(rec));
-
-        if !is_file(&p) {
-            continue;
-        }
-        if sha256_file(&p).ok().as_deref() == Some(f.sha256.as_str()) {
-            fs::remove_file(&p).map_err(|e| write_err(lang, &p, &e))?;
-            on_line(&trf(lang, "msg.mod_removed", &[("file", &shown(&f.path))]));
-            out.removed.push(f.path.clone());
-            remove_empty_parents(&bin, &p);
-        } else {
-            out.kept.push(f.path.clone());
+        let places = match script_off_rel(&f.path) {
+            Some(off) => {
+                check_parents(lang, &bin, &off)?;
+                vec![join_rel(&bin, &f.path), join_rel(&bin, &off)]
+            }
+            None => vec![current_path(&bin, &f.path, Some(rec))],
+        };
+        for p in places.iter().filter(|p| is_file(p)) {
+            if sha256_file(p).ok().as_deref() == Some(f.sha256.as_str()) {
+                fs::remove_file(p).map_err(|e| write_err(lang, p, &e))?;
+                on_line(&trf(lang, "msg.mod_removed", &[("file", &shown(&f.path))]));
+                if !out.removed.contains(&f.path) {
+                    out.removed.push(f.path.clone());
+                }
+                remove_empty_parents(&bin, p);
+            } else if !out.kept.contains(&f.path) {
+                out.kept.push(f.path.clone());
+            }
         }
     }
     out.kept.sort();
