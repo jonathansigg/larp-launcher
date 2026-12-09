@@ -97,6 +97,7 @@
           <span id="log-status" role="status" data-i18n="job.running"></span>
           <span class="spacer"></span>
           <button id="job-cancel" class="btn ghost small-btn hidden" type="button" data-i18n="job.cancel"></button>
+          <button id="log-ai" class="btn small-btn hidden" type="button" data-i18n="aihelp.button"></button>
           <button id="log-close" class="link hidden" type="button" data-i18n="log.close"></button>
         </div>
         <div id="job-progress" class="progress-row hidden">
@@ -412,6 +413,7 @@
             <button id="mods-add-btn" class="btn" type="button" data-i18n="mods.custom.add"></button>
           </div>
           <div id="mods-add-status" class="mods-add-status muted small" role="status"></div>
+          <button id="mods-add-ai" class="btn small-btn hidden" type="button" data-i18n="aihelp.button"></button>
           <div id="mods-add-pick" class="mod-older hidden">
             <select id="mods-add-sel" class="mod-older-sel" data-i18n-aria-label="mods.custom.pick_label"></select>
             <button id="mods-add-install" class="btn primary" type="button" data-i18n="mods.custom.install" aria-describedby="mods-add-why"></button>
@@ -627,6 +629,7 @@
           <div data-i18n="uninst.kept"></div>
           <ul id="uninst-kept-list" class="uninst-fail-list"></ul>
         </div>
+        <button id="uninst-ai" class="btn small-btn hidden" type="button" data-i18n="aihelp.button"></button>
       </div>
       <div class="modal-actions">
         <button id="uninst-cancel" class="btn ghost" type="button" data-i18n="uninst.cancel"></button>
@@ -652,12 +655,45 @@
     </div>
   </div>
 
+  <!-- "ask AI for help" after a failed action: the prompt, nothing is sent (aihelp.js) -->
+  <div id="aihelp-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="aihelp-title" aria-describedby="aihelp-intro">
+    <div class="modal-card aihelp-card">
+      <div class="modal-head">
+        <svg class="ico accent" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5l1.9 4.6 4.6 1.9-4.6 1.9L10 14.5l-1.9-4.6L3.5 8l4.6-1.9zM16 13l.9 2.1L19 16l-2.1.9L16 19l-.9-2.1L13 16l2.1-.9z" fill="currentColor"/></svg>
+        <h2 id="aihelp-title" data-i18n="aihelp.title"></h2>
+        <span class="spacer"></span>
+        <button id="aihelp-x" class="icon-btn" type="button" data-i18n-title="aihelp.close" data-i18n-aria-label="aihelp.close">✕</button>
+      </div>
+      <div id="aihelp-intro" class="muted small" data-i18n="aihelp.intro"></div>
+      <div class="crash-help">
+        <label for="aihelp-prompt" class="field-label" data-i18n="aihelp.prompt_label"></label>
+        <div id="aihelp-status" class="muted small hidden" role="status"></div>
+        <textarea id="aihelp-prompt" class="prompt-box aihelp-prompt" spellcheck="false"></textarea>
+        <div class="crash-actions">
+          <button id="aihelp-copy" class="btn primary" type="button" data-i18n="crash.copy"></button>
+          <span class="spacer"></span>
+          <label for="aihelp-site" class="muted small" data-i18n="crash.site"></label>
+          <select id="aihelp-site" class="site-select">
+            <option value="claude">Claude</option>
+            <option value="chatgpt">ChatGPT</option>
+            <option value="gemini">Gemini</option>
+          </select>
+          <button id="aihelp-open" class="btn" type="button" data-i18n="crash.open"></button>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="aihelp-close" class="btn ghost" type="button" data-i18n="aihelp.close"></button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
   <script src="i18n.js"></script>
   <script src="flags.js"></script>
   <script src="langpicker.js"></script>
   <script src="recommend.js"></script>
   <script src="crash.js"></script>
+  <script src="aihelp.js"></script>
   <script src="syscheck.js"></script>
   <script src="controls.js"></script>
   <script src="source.js"></script>

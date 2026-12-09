@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod aihelp;
 mod controls;
 mod build;
 mod bundle;
@@ -2104,6 +2105,65 @@ async fn open_chat(site: String) -> Result<(), String> {
     blocking(move || crash::open_chat(&lang(), &site)).await?
 }
 
+/// The installed mods of the larp folder `dir` as the help prompt names them: the catalog's
+/// and the own mods (with their release), then other files in `mods\`.
+fn installed_mod_names(st: &paths::LauncherState, dir: &Path) -> Vec<String> {
+    let with_tag = |name: &str, tag: Option<String>| match tag {
+        Some(t) => format!("{name} {t}"),
+        None => name.to_string(),
+    };
+    let mut names = Vec::new();
+    let mut managed = Vec::new();
+    for m in mods::CATALOG {
+        let rec = paths::mod_record(st, dir, m.id);
+        let state = mods::mod_state(dir, m, rec.as_ref());
+        managed.extend(mods::managed_names(m, &state, rec.as_ref()));
+        if state.installed {
+            names.push(with_tag(m.name, state.tag));
+        }
+    }
+    for c in custom_mods::customs_of(st, dir) {
+        let state = custom_mods::custom_state(dir, &c);
+        managed.extend(c.files.iter().map(|f| f.name.clone()));
+        if state.installed {
+            names.push(with_tag(&format!("own mod {}", c.repo), state.tag));
+        }
+    }
+    names.extend(mods::other_mod_files(dir, &managed).into_iter().map(|f| format!("{f} (not installed by the launcher)")));
+    names
+}
+
+/// The "ask AI for help" prompt for a failed action (`aihelp::build_prompt`): `action` in
+/// English, the `error` the user saw, the action's job `log`. Nothing is sent anywhere.
+#[tauri::command]
+async fn ai_help_prompt(action: String, error: String, log: Vec<String>) -> Result<String, String> {
+    blocking(move || {
+        let st = paths::load_state();
+        let dir = larp_dir(&st);
+        let installed = paths::is_larp_dir(&dir);
+        let hw = &hardware_cached().hw;
+        let env = |n: &str| std::env::var(n).unwrap_or_default();
+        let inputs = aihelp::HelpInputs {
+            lang: st.lang().to_string(),
+            action,
+            error,
+            log,
+            launcher_version: env!("CARGO_PKG_VERSION").to_string(),
+            build: if installed { procs::build_label(&dir) } else { "not installed".into() },
+            larp_dir: dir.display().to_string(),
+            windows: format!("{} ({})", hw.windows, if hw.x64 { "64-bit" } else { "not 64-bit" }),
+            gpu: hw.gpu_name.clone(),
+            vise_installed: installed.then(|| bundle::bundle_state(&dir, bundle::record_of(&st, &dir).as_ref()).installed),
+            mods: installed.then(|| installed_mod_names(&st, &dir)),
+            user: env("USERNAME"),
+            pc: env("COMPUTERNAME"),
+            profile: env("USERPROFILE"),
+        };
+        aihelp::build_prompt(&inputs)
+    })
+    .await
+}
+
 /// Moves a v1 options.ini's keys into their stores and, once, its frame_rate into settings.ini (never while larp runs or when that cannot
 /// be checked) and notes the moved keys for the UI. A failed migration does not stop
 /// loading: its message is kept for the UI, and it is retried next time.
@@ -2584,6 +2644,7 @@ fn main() {
             save_controls,
             crash_report,
             open_chat,
+            ai_help_prompt,
             uninstall_inventory,
             uninstall_size,
             start_uninstall,

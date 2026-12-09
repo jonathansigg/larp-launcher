@@ -483,7 +483,7 @@ window.larpCheckModUpdates = async () => {
       else modsAnnounce("mods.update.done_none");
     } catch (e) {
       modsAnnounce("mods.update.failed", { e: errText(e) });
-      toast(t("mods.update.failed", { e: errText(e) }), true);
+      toast(t("mods.update.failed", { e: errText(e) }), true, aiCmdAction("check_mod_updates"));
     }
     return rows;
   })();
@@ -689,6 +689,7 @@ async function startExtraJob(cmd, args, log) {
   const job = { kind: "mod", cancellable: false, cancelling: false, fresh: false };
   SRC.job = job;
   openLog(log);
+  aiHelpJobDetail(cmd, args);
   renderRunState();
   try {
     const ok = await invoke(cmd, args);
@@ -780,7 +781,7 @@ async function switchVise(box) {
     modsAnnounce(on ? "mods.vise.switched_on" : "mods.vise.switched_off");
   } catch (e) {
     box.checked = !on;
-    toast(errText(e), true);
+    toast(errText(e), true, aiCmdAction("set_vise_enabled", { on }));
   }
   loadModsExtra();
 }
@@ -791,7 +792,7 @@ async function installCustom(b, c) {
   if (!MODS.upd[c.id]) await window.larpCheckModUpdates();
   const u = MODS.upd[c.id];
   if (!u || !u.latest) {
-    toast(u && u.error ? t("mods.check_failed", { e: u.error }) : t("mods.reason_no_release"), true);
+    toast(u && u.error ? t("mods.check_failed", { e: u.error }) : t("mods.reason_no_release"), true, aiCmdAction("start_custom_mod_install", { repo: c.repo }));
     return;
   }
   const tag = u.latest;
@@ -861,6 +862,7 @@ function renderAddField() {
   else if (MODS.lookupError) setRaw(status, MODS.lookupError);
   else if (MODS.lookup) setI18n(status, "mods.custom.found", { repo: MODS.lookup.repo, tag: MODS.lookup.tag });
   else setRaw(status, "");
+  $("mods-add-ai").classList.toggle("hidden", !MODS.lookupError || MODS.lookupBusy);
   setBlocked($("mods-add-btn"), null, MODS.lookupBusy ? ["mods.custom.looking"] : !app.installed ? ["nav.needs_install"] : null);
   const pick = $("mods-add-pick");
   pick.classList.toggle("hidden", !MODS.lookup);

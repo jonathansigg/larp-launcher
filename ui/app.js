@@ -208,13 +208,17 @@ const startVal = (key) => (startSetting(key) || {}).value;
 /* ---------- toast ---------- */
 
 let toastTimer = 0;
-function toast(text, isErr = false) {
+// `help`: an error of a user's action, in English: the toast carries "Ask AI for help" (aihelp.js).
+function toast(text, isErr = false, help = "") {
   const el = $("toast");
   el.textContent = text;
   el.classList.toggle("err", isErr);
+  const ai = isErr && !!help;
+  if (ai) aiHelpToastButton(el, text, help);
+  el.classList.toggle("has-ai", ai);
   el.classList.add("show");
   clearTimeout(toastTimer);
-  const ms = isErr ? (text.length > 120 ? 12000 : 6000) : 2600;
+  const ms = ai ? 15000 : isErr ? (text.length > 120 ? 12000 : 6000) : 2600;
   toastTimer = setTimeout(() => el.classList.remove("show"), ms);
 }
 

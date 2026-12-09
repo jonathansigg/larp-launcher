@@ -259,6 +259,7 @@ async function startUninstall() {
   $("uninst-progress").classList.remove("hidden");
   $("uninst-saves").classList.add("hidden");
   $("uninst-fail").classList.add("hidden");
+  $("uninst-ai").classList.add("hidden");
   $("uninst-log").replaceChildren();
   $("uninst-status").className = "uninst-status";
   setI18n($("uninst-status"), "uninst.running");
@@ -299,6 +300,7 @@ function uninstallDone(p) {
     status.className = "uninst-status err";
     setI18n(status, p.partial ? "uninst.stopped" : "uninst.aborted");
     if (p.msg) uninLog(p.msg);
+    $("uninst-ai").classList.remove("hidden");
     renderUninstActions();
     $("uninst-cancel").focus();
     return;
@@ -313,6 +315,7 @@ function uninstallDone(p) {
   const kept = p.kept || [];
   const fail = $("uninst-fail");
   fail.classList.toggle("hidden", failures.length === 0);
+  $("uninst-ai").classList.toggle("hidden", failures.length === 0);
   $("uninst-fail-list").replaceChildren(...uninPathRows(failures, "uninst-note err"));
   $("uninst-kept").classList.toggle("hidden", kept.length === 0);
   $("uninst-kept-list").replaceChildren(...uninPathRows(kept, "uninst-note"));
