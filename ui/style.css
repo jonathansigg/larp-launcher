@@ -1477,3 +1477,19 @@ body.fresh .installed-only { display: none !important; }
 .gdrive-item-acts { display: flex; gap: 8px; flex-shrink: 0; }
 #gdrive-status.err { color: var(--err); }
 #gdrive-status:empty { display: none; }
+/* debug mode (debugmode.js) */
+.dbg-card h3.dbg-sub { margin: 14px 0 4px; font-size: 13px; color: var(--text-2); }
+.dbg-options, .dbg-shots { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.dbg-opt, .dbg-shot { align-items: flex-start; width: auto; }
+.dbg-opt .box, .dbg-shot .box { margin-top: 2px; }
+.dbg-opt-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 4px; }
+.dbg-opt-help { flex-basis: 100%; }
+.dbg-env { font-size: 11.5px; color: var(--muted); }
+.dbg-slow { background: var(--warn); color: #1a1205; }
+.dbg-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+.dbg-issue-card { width: min(820px, 100%); max-height: calc(100vh - 40px); overflow: auto; }
+.dbg-issue-fields { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; }
+.dbg-issue-input { width: 100%; }
+.dbg-issue-area { min-height: 0; }
+#dbg-issue-len.warn-text { color: var(--warn); }
+#dbg-issue-status.err { color: var(--err); }

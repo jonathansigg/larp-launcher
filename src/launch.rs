@@ -128,7 +128,8 @@ where
     let launcher = crate::stores::load_launcher_options(install);
     let start_err = |e: std::io::Error| trf(lang, "err.play_start", &[("e", &e.to_string())]);
 
-    let env = build_env(install, &launcher, no_mods);
+    let mut env = build_env(install, &launcher, no_mods);
+    env.extend(crate::debugmode::begin(install));
     let logs = install.join("logs");
     for dir in [install.join("cache"), install.join("data"), logs.clone()] {
         std::fs::create_dir_all(&dir).map_err(start_err)?;
