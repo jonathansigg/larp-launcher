@@ -621,6 +621,17 @@
     list_installations: INSTALLS,
     installation_size: (a) => (a.id === "a1" ? 2_340_000_000 : 3_120_000_000),
     get_load_order: () => ({ items: [], locked: false }),
+    get_vise_load_order: () => ({
+      rows: [
+        { file: "PhotoPlus.asi", shown: "PhotoPlus.asi", title: "pixelsmith/vise-photo-plus", kind: "movable", by_host: false, can_up: false, can_down: false },
+        { file: "hello.asi", shown: "hello.asi", title: "VISE", kind: "fixed", by_host: false, can_up: false, can_down: false },
+        { file: "vise-luau.asi", shown: "vise-luau.asi", title: "VISE", kind: "fixed", by_host: false, can_up: false, can_down: false },
+        { file: "vise-menu.asi", shown: "vise-menu.asi", title: "VISE", kind: "fixed", by_host: false, can_up: false, can_down: false },
+      ],
+      host: null,
+      ordered: false,
+      exists: true,
+    }),
     list_mods: () => ({
       mods: [
         {
@@ -885,7 +896,7 @@
     "gdrive_cache_download", "gdrive_cancel_sign_in", "gdrive_delete", "gdrive_download",
     "gdrive_set_cache_limit", "gdrive_sign_in", "gdrive_sign_out", "install_launcher_update",
     "install_prereq_with_winget", "issue_draft", "logs_mask", "logs_open_folder", "logs_save",
-    "move_load_order", "open_backup_folder", "open_branch_page", "open_build_folder", "open_chat",
+    "move_load_order", "move_vise_load_order", "open_backup_folder", "open_branch_page", "open_build_folder", "open_chat",
     "open_custom_mod_link", "open_install_folder", "open_installation_folder", "open_issue",
     "open_launcher_release", "open_mod_link", "open_prereq_link", "open_rebar_link", "open_saves_folder",
     "open_vise_link", "pagefile_apply", "pagefile_restart", "play", "plugin:dialog|open", "plugin:dialog|save",

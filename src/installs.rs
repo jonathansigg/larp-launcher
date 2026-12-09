@@ -288,6 +288,7 @@ pub fn forget_folder(st: &mut LauncherState, dir: &Path) {
     st.bundles.remove(&key);
     st.title_values.remove(&key);
     st.load_order.remove(&key);
+    st.vise_load_order.remove(&key);
 }
 
 /// The larp folder `%LOCALAPPDATA%` points `name` at: `larp-<slug>` beside the default folder,

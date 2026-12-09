@@ -285,6 +285,10 @@ pub struct LauncherState {
     /// `loadorder`. Missing: larp's own order by file name, nothing renamed.
     #[serde(default, deserialize_with = "lenient_per_dir", skip_serializing_if = "BTreeMap::is_empty")]
     pub load_order: BTreeMap<String, Vec<crate::loadorder::OrderEntry>>,
+    /// The VISE plugin load order the user chose per larp folder (`source::install_key`), see
+    /// `loadorder::Folder::VisePlugins`. Missing: VISE's own order by file name.
+    #[serde(default, deserialize_with = "lenient_per_dir", skip_serializing_if = "BTreeMap::is_empty")]
+    pub vise_load_order: BTreeMap<String, Vec<crate::loadorder::OrderEntry>>,
     /// The automatic backup after every run (`backup`, System page); a broken entry is the
     /// default (off).
     #[serde(default, deserialize_with = "lenient_value", skip_serializing_if = "is_default_auto")]
@@ -343,6 +347,7 @@ impl Default for LauncherState {
             bundles: BTreeMap::new(),
             title_values: BTreeMap::new(),
             load_order: BTreeMap::new(),
+            vise_load_order: BTreeMap::new(),
             auto_backup: crate::backup::AutoBackup::default(),
             google_drive: crate::gdrive::DriveState::default(),
             last_backup: None,
