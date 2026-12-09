@@ -2,12 +2,13 @@
 
 // The title's own value of a settings.ini field of the game's (larp reports them in play.log on
 // each run; load_settings passes the last run's as title_values). A field left at "default"
-// shows that value: as its choice marked GAME_MARK when it is one of the field's choice words,
-// else in the default choice's text ("Standard (16)").
+// shows that value: as its choice when it is one of the field's choice words, else in the
+// default choice's text ("Spiel: 4 (nicht in der Liste)"); either way a "Spiel" pill beside the
+// control marks it as the game's value.
 // Pure helpers, also run by a Rust test under node (src/i18n.rs title_value_logic).
 
-// The mark of the choice that is the game's own value (in the option text and the badge).
-const GAME_MARK = "◆";
+// larp's quality scale in its order (low = 0 … ultra = 3): a number above it is "above ultra".
+const QUALITY_SCALE = ["low", "medium", "high", "ultra"];
 
 // The choice word (as the field lists it) that stands for the field's "default", or null: the
 // title value when it is one of the field's choices other than "default", and the field has a
@@ -20,10 +21,25 @@ function titleChoice(choices, titleValue) {
   return hit === undefined ? null : hit;
 }
 
-// The title value for the default choice's text, or null: known, but not one of the choices.
+// The title value for the default choice's text (or a free-text field's pill), or null: known,
+// but not one of the choices.
 function titleInDefault(choices, titleValue) {
-  if (titleValue == null || String(titleValue).trim() === "") return null;
-  return titleChoice(choices, titleValue) === null ? String(titleValue).trim() : null;
+  if (titleValue == null) return null;
+  const v = String(titleValue).trim();
+  if (v === "" || v.toLowerCase() === "default") return null;
+  return titleChoice(choices, titleValue) === null ? v : null;
+}
+
+// The highest choice (as the field lists it) a title value lies above, or null: only for a field
+// whose choices are exactly larp's quality scale and a whole number past its last step
+// ("4" -> "ultra").
+function aboveChoice(choices, titleValue) {
+  if (titleValue == null || !Array.isArray(choices)) return null;
+  const words = choices.filter((c) => c !== "default");
+  const scale = words.length === QUALITY_SCALE.length && words.every((w, i) => String(w).toLowerCase() === QUALITY_SCALE[i]);
+  const v = String(titleValue).trim();
+  if (!scale || !/^\d+$/.test(v) || Number(v) < words.length) return null;
+  return words[words.length - 1];
 }
 
 // The choices a select offers: with a title choice, it stands for "default", which goes.
@@ -42,12 +58,12 @@ function pendingValue(selected, tc) {
   return tc !== null && selected === tc ? "default" : selected;
 }
 
-// Whether the select shows the game's own value (the badge beside it): the field is at default
-// and its title value is one of the choices.
-function showsGameValue(pending, tc) {
-  return tc !== null && pending === "default";
+// Whether the control shows the game's own value (the "Spiel" pill beside it): the field is at
+// default and larp reported a value for it (a choice or not).
+function showsGameValue(pending, choices, titleValue) {
+  return pending === "default" && (titleChoice(choices, titleValue) !== null || titleInDefault(choices, titleValue) !== null);
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { GAME_MARK, titleChoice, titleInDefault, offeredChoices, selectValue, pendingValue, showsGameValue };
+  module.exports = { QUALITY_SCALE, titleChoice, titleInDefault, aboveChoice, offeredChoices, selectValue, pendingValue, showsGameValue };
 }

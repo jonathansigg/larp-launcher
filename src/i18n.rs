@@ -2249,31 +2249,54 @@ console.log(out.join(" "));
         );
     }
 
-    /// The texts of the title's own values (◆) exist in every language, carry the mark where they
-    /// explain it, and the "Standard (Wert des Spiels)" note says when the values appear.
+    /// The texts of the title's own values (the "Spiel" pill) exist in every language: the note
+    /// follows the pill ("Spiel = Wert des Spiels, …"), the "Standard (Wert des Spiels)" note
+    /// names the pill's word, the out-of-list texts take the value, and the old ◆ mark is gone.
     #[test]
     fn title_value_keys_exist() {
         let ui = ui_keys();
-        for key in ["field.title_value_help", "field.game_value_note"] {
+        let keys = [
+            "field.title_value_help",
+            "field.game_value_note",
+            "field.game_mark",
+            "field.game_mark_is",
+            "val.game_unlisted",
+            "val.game_above",
+        ];
+        for key in keys {
             for lang in LANGS {
                 assert!(ui[lang].iter().any(|k| k == key), "{lang}: {key}");
             }
         }
         let text = ui_file("i18n.js");
         let lines = |key: &str| -> Vec<&str> { text.lines().filter(|l| l.trim_start().starts_with(&format!("\"{key}\":"))).collect() };
-        for key in ["field.game_value_note", "field.game_default_note"] {
+        let value = |line: &str| -> String {
+            let v = line.split_once(": \"").expect("a string value").1.trim_end();
+            v.trim_end_matches(',').trim_end_matches('"').to_string()
+        };
+        for key in keys.iter().chain(&["field.game_default_note"]) {
             assert_eq!(lines(key).len(), LANGS.len(), "{key}");
-            assert!(lines(key).iter().all(|l| l.contains('◆')), "{key}");
         }
-        assert!(ui_file("titlevalue.js").contains("const GAME_MARK = \"◆\";"));
+        assert!(lines("field.game_value_note").iter().all(|l| value(l).starts_with("= ")));
+        for (mark, note) in lines("field.game_mark").iter().zip(lines("field.game_default_note")) {
+            assert!(value(note).contains(&value(mark)), "{note}");
+        }
+        for key in ["field.game_mark_is", "val.game_unlisted", "val.game_above"] {
+            assert!(lines(key).iter().all(|l| l.contains("{value}")), "{key}");
+        }
+        assert!(lines("val.game_above").iter().all(|l| l.contains("{max}")));
+        for file in ["i18n.js", "app.js", "titlevalue.js", "index.html", "style.css"] {
+            assert!(!ui_file(file).contains('◆'), "{file}");
+        }
+        assert!(!ui_file("app.js").contains("GAME_MARK"));
         let html = ui_file("index.html");
         let tv = html.find("<script src=\"titlevalue.js\"></script>").expect("titlevalue.js loaded");
         assert!(tv < html.find("<script src=\"app.js\"></script>").unwrap());
     }
 
     /// ui/titlevalue.js: which choice a game field at default shows (the title's own value, marked
-    /// as the game's), what the selection writes, and when the value goes into the default
-    /// choice's text instead. Runs the file under node; skipped where node is not installed.
+    /// by the "Spiel" pill), what the selection writes, when the value goes into the default
+    /// choice's text instead and when that text can say "above ultra". Runs the file under node; skipped where node is not installed.
     #[test]
     fn title_value_logic() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
@@ -2286,15 +2309,20 @@ out.push(tc, T.titleChoice(q, "HIGH"), T.titleChoice(q, "16"), T.titleChoice(q, 
 // no "default" choice: nothing stands for it
 out.push(T.titleChoice(["low", "high"], "high"));
 out.push(T.offeredChoices(q, tc).join("/"), T.offeredChoices(q, null).join("/"));
-// at default the game's value is selected and badged; picking it again keeps default
-out.push(T.selectValue("default", tc), T.showsGameValue("default", tc), T.pendingValue("high", tc));
+// at default the game's value is selected and gets the pill; picking it again keeps default
+out.push(T.selectValue("default", tc), T.showsGameValue("default", q, "high"), T.pendingValue("high", tc));
 // another choice is written as it is, and is not the game's value
-out.push(T.pendingValue("ultra", tc), T.showsGameValue("ultra", tc), T.selectValue("ultra", tc));
+out.push(T.pendingValue("ultra", tc), T.showsGameValue("ultra", q, "high"), T.selectValue("ultra", tc));
 // without a title value everything is as before
-out.push(T.selectValue("default", null), T.pendingValue("default", null), T.showsGameValue("default", null));
+out.push(T.selectValue("default", null), T.pendingValue("default", null), T.showsGameValue("default", q, null));
+// the pill also marks a value that is no choice, and a free-text field's value; not "default"
+out.push(T.showsGameValue("default", q, "4"), T.showsGameValue("default", [], "16"), T.showsGameValue("default", q, "Default"));
 // a value that is no choice goes into the default text; a choice does not
 out.push(T.titleInDefault(["default", "0", "1", "2"], "1"), T.titleInDefault(q, "16"), T.titleInDefault([], " 0.5 "), T.titleInDefault(q, null));
 out.push(T.titleChoice(["default", "off", "quality", "ultra performance"], "ultra performance"));
+// a whole number past larp's quality scale is "above ultra"; anything else is just not listed
+out.push(T.aboveChoice(q, "4"), T.aboveChoice(q, "3"), T.aboveChoice(["default", "LOW", "Medium", "high", "Ultra"], "7"));
+out.push(T.aboveChoice(["default", "off", "on"], "4"), T.aboveChoice(q, "4.5"), T.aboveChoice(q, null), T.aboveChoice(["low", "high"], "9"));
 console.log(out.map(String).join("|"));
 "#;
         let Ok(res) = std::process::Command::new("node")
@@ -2309,7 +2337,10 @@ console.log(out.map(String).join("|"));
         assert!(res.status.success(), "{}", String::from_utf8_lossy(&res.stderr));
         assert_eq!(
             String::from_utf8_lossy(&res.stdout).trim(),
-            "high|high|null|null|null|null|low/medium/high/ultra|default/low/medium/high/ultra|high|true|default|ultra|false|ultra|default|default|false|null|16|0.5|null|ultra performance"
+            concat!(
+                "high|high|null|null|null|null|low/medium/high/ultra|default/low/medium/high/ultra|high|true|default|ultra|false|ultra|",
+                "default|default|false|true|true|false|null|16|0.5|null|ultra performance|ultra|null|Ultra|null|null|null|null"
+            )
         );
     }
 

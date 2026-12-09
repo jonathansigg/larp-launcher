@@ -106,7 +106,7 @@ function titleValueOf(id) {
 const titleChoiceOf = (id) => (app.settings.has(id) ? titleChoice(app.settings.get(id).choices, titleValueOf(id)) : null);
 
 // The text of a field's "default" choice: "Standard (an)", "Standard (Wert des Spiels)",
-// "Standard (150)" or plain "Standard" (unknown keys).
+// "Standard (150)", "Spiel: 4 (nicht in der Liste)" or plain "Standard" (unknown keys).
 function defaultText(id) {
   const s = app.settings.get(id);
   if (!s) return t("val.default");
@@ -117,9 +117,16 @@ function defaultText(id) {
   }
   const m = defaultMeaning(s.key);
   if (m.game) {
-    // the title's own value from larp's last run, when it is no choice of the field: "Standard (16)"
+    // the title's own value from larp's last run, when it is no choice of the field:
+    // "Spiel: 4 (über Ultra)", "Spiel: 4 (nicht in der Liste)", "Spiel: 7" (in a number range)
     const tv = titleInDefault(s.choices, titleValueOf(id));
-    return tv === null ? t("val.default_game") : t("val.default_is", { value: defaultValueText(tv) });
+    if (tv === null) return t("val.default_game");
+    const value = defaultValueText(tv);
+    const above = aboveChoice(s.choices, tv);
+    if (above !== null) return t("val.game_above", { value, max: choiceText(above) });
+    const n = Number(tv);
+    if (s.range && /^-?\d+$/.test(tv) && n >= s.range[0] && n <= s.range[1]) return t("field.game_mark_is", { value });
+    return t("val.game_unlisted", { value });
   }
   if (m.known) return t("val.default_is", { value: defaultValueText(m.known) });
   return t("val.default");
@@ -537,9 +544,7 @@ function labelChoices(id, ctl) {
   const sized = id === pictureId("upscaler_mode");
   const tc = titleChoiceOf(id);
   for (const o of ctl.querySelectorAll("option[data-choice]")) {
-    let text = o.value === "default" ? defaultText(id) : choiceText(o.value);
-    // the game's own value (it stands for "default"): "◆ Hoch"
-    if (o.value === tc) text = `${GAME_MARK} ${text}`;
+    const text = o.value === "default" ? defaultText(id) : choiceText(o.value);
     // the upscaler mode's choices add the render size they give: "Leistung (2560x720)"
     const size = sized ? modeSizeText(o.value) : "";
     setRaw(o, size ? `${text} (${size})` : text);
@@ -551,28 +556,52 @@ function labelChoices(id, ctl) {
   renderGameBadge(id, ctl);
 }
 
-// The badge beside a game field's control while it shows the game's own value (the field is at
+// A gamepad icon (Lucide "gamepad-2", ISC) for the "Spiel" pill.
+const GAMEPAD_SVG =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<path d="M6 11h4M8 9v4M15 12h.01M18 10h.01"/>' +
+  '<path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59l-.9 9.03A2.5 2.5 0 0 0 4.3 20.4c1.03 0 1.92-.6 2.33-1.55L7.5 17h9l.87 1.85a2.53 2.53 0 0 0 2.33 1.55 2.5 2.5 0 0 0 2.5-2.78l-.9-9.03A4 4 0 0 0 17.32 5z"/></svg>';
+
+// The orange "Spiel" pill that marks the game's own value (beside a control, and in the note).
+function gamePill() {
+  const p = document.createElement("span");
+  p.className = "game-pill";
+  p.setAttribute("role", "img");
+  p.dataset.i18nTitle = "field.title_value_help";
+  p.dataset.i18nAriaLabel = "field.title_value_help";
+  p.title = t("field.title_value_help");
+  p.setAttribute("aria-label", t("field.title_value_help"));
+  p.innerHTML = GAMEPAD_SVG;
+  const l = document.createElement("span");
+  l.className = "game-pill-text";
+  setI18n(l, "field.game_mark");
+  p.append(l);
+  return p;
+}
+
+// The pill beside a game field's control while it shows the game's own value (the field is at
 // default and larp reported the value), and the select's tooltip.
 function renderGameBadge(id, ctl) {
   if (!ctl) return;
+  const s = app.settings.get(id);
   const pending = app.cur.has(id) ? app.cur.get(id) : null;
-  const tc = titleChoiceOf(id);
   const tv = titleValueOf(id);
   const text = ctl.querySelector('input[type="text"]');
-  // a free-text field shows the value in the badge: "◆ 16"
-  const show = text ? tv !== null && pending === "default" : showsGameValue(pending, tc);
-  let b = ctl.querySelector(".game-badge");
+  const show = showsGameValue(pending, text || !s ? [] : s.choices, tv);
+  let b = ctl.querySelector(".game-pill");
   if (show && !b) {
-    b = document.createElement("span");
-    b.className = "game-badge";
-    b.setAttribute("role", "img");
+    b = gamePill();
     ctl.append(b);
   }
   if (b) {
     b.classList.toggle("hidden", !show);
-    b.textContent = text && tv !== null ? `${GAME_MARK} ${tv}` : GAME_MARK;
-    b.title = t("field.title_value_help");
-    b.setAttribute("aria-label", t("field.title_value_help"));
+    // a free-text field shows the value in the pill: "Spiel: 16"
+    const l = b.querySelector(".game-pill-text");
+    if (text && tv !== null) setI18n(l, "field.game_mark_is", { value: String(tv).trim() });
+    else setI18n(l, "field.game_mark");
+    // the label says the value too: "Spiel: 16 – Wert des Spiels (…)"
+    delete b.dataset.i18nAriaLabel;
+    b.setAttribute("aria-label", `${l.textContent} – ${t("field.title_value_help")}`);
   }
   const sel = ctl.querySelector("select");
   if (sel) sel.title = show ? t("field.title_value_help") : isGameDefault(id) ? t("field.game_default_help") : "";
@@ -769,12 +798,22 @@ function renderReset(id) {
 function gameNote() {
   const n = document.createElement("div");
   n.className = "game-note";
-  setI18n(n, gameNoteKey());
+  fillGameNote(n);
   return n;
 }
 
-// The game note's text: what ◆ means once larp reported the title's own values, else what
-// "Standard (Wert des Spiels)" means.
+// (Re)fills a game note: once larp reported the title's own values, the "Spiel" pill and what it
+// means ("Spiel = Wert des Spiels, …"), else what "Standard (Wert des Spiels)" means.
+function fillGameNote(n) {
+  const key = gameNoteKey();
+  const text = document.createElement("span");
+  setI18n(text, key);
+  if (key === "field.game_value_note") n.replaceChildren(gamePill(), " ", text);
+  else n.replaceChildren(text);
+}
+
+// The game note's text: what the "Spiel" pill means once larp reported the title's own values,
+// else what "Standard (Wert des Spiels)" means.
 const gameNoteKey = () => (Object.keys(app.titleValues || {}).length ? "field.game_value_note" : "field.game_default_note");
 
 // "All to default" links name their card for screen readers.
@@ -951,7 +990,7 @@ function renderSettings() {
       display.append(makeField(s, gameId(s), GAME_LABELS[key], false));
     }
   }
-  setI18n($("display-game-note"), gameNoteKey());
+  fillGameNote($("display-game-note"));
   $("display-game-note").classList.toggle("hidden", !DISPLAY_FIELDS.some(([k, key]) => k === "g" && gameSetting(key) && isGameDefault(gameId(gameSetting(key)))));
 
   const quick = $("quick");
