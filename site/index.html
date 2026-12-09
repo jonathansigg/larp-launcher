@@ -62,7 +62,7 @@
           </h1>
           <p class="lead" data-i18n="hero.lead">larp Launcher installs, updates and builds larp – the community project that runs a console game on PC – then starts it, edits its settings and controls, and manages your mods. A single portable exe, nothing to install.</p>
           <div class="cta-row">
-            <a class="btn btn-primary btn-lg" data-download href="https://github.com/jonathansigg/larp-launcher/releases/latest">
+            <a class="btn btn-primary btn-lg" data-download href="https://github.com/jonathansigg/larp-launcher/releases/latest/download/larp-launcher.exe">
               <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 16.5h12"/></svg>
               <span data-i18n="cta.download">Download for Windows</span>
             </a>
@@ -131,12 +131,12 @@
           <li class="feature reveal">
             <span class="f-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="7" cy="5.5" r="2.3"/><circle cx="7" cy="18.5" r="2.3"/><circle cx="17" cy="8.5" r="2.3"/><path d="M7 7.8v8.4M17 10.8c0 4-10 3-10 5.4"/></svg></span>
             <h3 data-i18n="f.build.t">Build any branch</h3>
-            <p data-i18n="f.build.d">Build a larp branch on your PC with git and Rust, optionally with extra branches (forks) merged in. Branches that don't merge cleanly are left out with a note.</p>
+            <p data-i18n="f.build.d">Build a larp branch on your PC with git and Rust. Pick extra branches (forks) from a searchable list with checkboxes, several at once, or paste GitHub links in any form. The managed build folder opens in one click, and a note tells you when the source changed and a rebuild is due.</p>
           </li>
           <li class="feature reveal">
             <span class="f-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h8M16 6h4M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="14" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg></span>
             <h3 data-i18n="f.settings.t">Settings that make sense</h3>
-            <p data-i18n="f.settings.d">All graphics and display options in your language, each with its default and a reset. Shows the game's own values and the upscaler's internal render size, and suggests settings for your GPU.</p>
+            <p data-i18n="f.settings.d">All graphics and display options in your language, each with its default and a reset. The game's own values come preselected, marked with an orange "Game" tag, the upscaler shows its internal render size, and it suggests settings for your GPU.</p>
           </li>
           <li class="feature reveal">
             <span class="f-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10" rx="2"/><path d="M6 10.5h1M9.5 10.5h1M13 10.5h1M16.5 10.5h1M7.5 14h9"/></svg></span>
@@ -146,17 +146,17 @@
           <li class="feature reveal">
             <span class="f-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.8 20.5 7v10L12 21.2 3.5 17V7z"/><path d="M3.5 7 12 11.2 20.5 7M12 11.2v10"/></svg></span>
             <h3 data-i18n="f.mods.t">Mods in one click</h3>
-            <p data-i18n="f.mods.d">Install, update, step back or delete mods from a curated catalogue, or add your own from any GitHub repository. Downloads are sha256-checked; nothing is installed automatically.</p>
+            <p data-i18n="f.mods.d">Install, update, step back or delete mods from a curated catalogue, or add your own from GitHub – including VISE plugins such as character editors, each with an on/off switch. Downloads are sha256-checked; nothing is installed automatically.</p>
           </li>
           <li class="feature reveal">
             <span class="f-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 7 3.5 12 8 17M16 7l4.5 5-4.5 5M13.5 5l-3 14"/></svg></span>
             <h3 data-i18n="f.vise.t">VISE &amp; load order</h3>
-            <p data-i18n="f.vise.d">Installs the VISE script extender as a bundle with its own on/off switch, adds VISE plugins, and lets you set the mod load order – safely, never renaming files that need their name.</p>
+            <p data-i18n="f.vise.d">Installs the VISE script extender as a bundle with its own on/off switch, manages its scripts with a switch each and warns about hotkey conflicts (the demo trainer is off by default), and sets the load order for the <code>mods</code> folder – never renaming files that need their name.</p>
           </li>
           <li class="feature reveal">
             <span class="f-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5 21 19.5H3z"/><path d="M12 10v4.5M12 17.2v.1"/></svg></span>
             <h3 data-i18n="f.crash.t">Crash help &amp; Ask AI</h3>
-            <p data-i18n="f.crash.d">After a crash, see the exit code and known fixes. "Ask AI for help" builds a ready-to-paste prompt with your user and PC names removed. Nothing is ever sent automatically.</p>
+            <p data-i18n="f.crash.d">After a crash, see the exit code and known fixes. After any failed action, "Ask AI for help" builds a ready-to-paste prompt with your user and PC names removed. Nothing is ever sent automatically.</p>
           </li>
           <li class="feature reveal">
             <span class="f-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"/></svg></span>
@@ -328,7 +328,7 @@
         <h2 id="cta-title" data-i18n="cta.title">Ready when you are.</h2>
         <p class="section-sub" data-i18n="cta.sub">Download the latest release – one exe, no installer.</p>
         <div class="cta-row cta-center">
-          <a class="btn btn-primary btn-lg" data-download href="https://github.com/jonathansigg/larp-launcher/releases/latest">
+          <a class="btn btn-primary btn-lg" data-download href="https://github.com/jonathansigg/larp-launcher/releases/latest/download/larp-launcher.exe">
             <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 16.5h12"/></svg>
             <span data-i18n="cta.download">Download for Windows</span>
           </a>
