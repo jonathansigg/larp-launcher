@@ -1156,6 +1156,14 @@ input.bad { border-color: var(--err); }
 .src-prereqs li.ok .mark { background: rgba(61, 220, 151, 0.14); color: var(--ok); }
 .src-prereqs li.missing .mark { background: rgba(255, 84, 112, 0.14); color: var(--err); }
 .src-prereq-name { min-width: 130px; color: var(--text-2); }
+.src-prereqs li.missing { flex-wrap: wrap; }
+/* a missing tool: the winget command to copy, the install button or how to get winget, a note */
+.src-prereq-fix { flex: 1 0 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 2px 0 6px 30px; }
+.src-prereq-cmd { display: flex; align-items: center; gap: 8px; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 4px 4px 4px 10px; background: var(--card-2); }
+.src-prereq-cmd code { font-family: var(--mono); font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; user-select: text; cursor: text; }
+.src-prereq-cmd .btn { flex: none; }
+.src-prereq-cmd .btn.copied { color: var(--ok); }
+.src-prereq-note { margin-top: 6px; }
 
 .src-alert {
   display: flex;

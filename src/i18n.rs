@@ -434,6 +434,20 @@ static TEXTS: &[Row] = &[
         "Lien inconnu : {name}",
         "Link desconhecido: {name}",
     ]),
+    ("err.winget_missing", [
+        "winget fehlt – über den Microsoft Store „App Installer“ installieren",
+        "winget is missing – install “App Installer” from the Microsoft Store",
+        "Falta winget: instala «Instalador de aplicación» desde Microsoft Store",
+        "winget manquant – installe « Programme d’installation d’application » depuis le Microsoft Store",
+        "winget ausente – instale o “Instalador de Aplicativo” pela Microsoft Store",
+    ]),
+    ("err.winget_start", [
+        "PowerShell-Fenster konnte nicht geöffnet werden: {e}",
+        "Could not open the PowerShell window: {e}",
+        "No se pudo abrir la ventana de PowerShell: {e}",
+        "Impossible d’ouvrir la fenêtre PowerShell : {e}",
+        "Não foi possível abrir a janela do PowerShell: {e}",
+    ]),
     ("err.open_chat", [
         "Browser konnte nicht geöffnet werden: {e}",
         "Could not open the browser: {e}",

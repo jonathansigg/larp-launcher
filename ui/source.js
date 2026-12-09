@@ -11,12 +11,23 @@
 // larp folder (app.damaged) is repaired by a release install; Branch waits for that.
 
 const DEFAULT_REPO = "https://github.com/larpcity/larp";
-// prerequisite (SourceInfo.prereqs field), its label, its fixed download page (open_prereq_link)
+// prerequisite (SourceInfo.prereqs field), its label, its id for the fixed download page
+// (open_prereq_link) and winget install (install_prereq_with_winget: the id, never the command),
+// the winget command shown for copying (build.rs winget_command, tested to match), the
+// SourceInfo.prereqs field with its version, and a note under the command (or null)
 const PREREQS = [
-  ["git", "src.prereq_git", "git"],
-  ["cargo", "src.prereq_cargo", "rust"],
-  ["msvc", "src.prereq_msvc", "msvc"],
+  ["git", "src.prereq_git", "git", 'winget install --id Git.Git -e --source winget', "git_version", null],
+  ["cargo", "src.prereq_cargo", "rust", 'winget install --id Rustlang.Rustup -e --source winget', "cargo_version", "src.prereq_note_rust"],
+  [
+    "msvc",
+    "src.prereq_msvc",
+    "msvc",
+    'winget install --id Microsoft.VisualStudio.2022.BuildTools -e --source winget --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"',
+    "msvc_name",
+    "src.prereq_note_msvc",
+  ],
 ];
+const PREREQ_FOCUS_GAP = 3000; // ms between two checks when the launcher gets the focus back
 const LINE_NAMES = { nvidia: "NVIDIA", amd: "AMD" };
 const REPO_DELAY = 700; // ms after the last keystroke before the repo URL is saved
 const MAX_LOG_LINES = 4000;
@@ -41,6 +52,7 @@ const SRC = {
   checking: false,
   recheck: false,
   checkTimer: 0,
+  prereqFocusAt: 0, // when the prerequisites were last checked on a window focus
   confirm: null, // { resolve, lastFocus } while the dialog is open
   busy: false, // restore or discard in flight
   freshModeSwitched: false, // a Branch source was switched to Release for a repair
@@ -706,38 +718,121 @@ function renderBuildSide() {
   const ul = $("src-prereqs");
   const focused = ul.contains(document.activeElement) ? document.activeElement.dataset.prereq : null;
   ul.replaceChildren();
-  for (const [field, label, link] of PREREQS) {
-    const ok = !!info.prereqs[field];
-    const li = document.createElement("li");
-    li.className = ok ? "ok" : "missing";
-    const mark = document.createElement("span");
-    mark.className = "mark";
-    mark.setAttribute("aria-hidden", "true");
-    mark.textContent = ok ? "✓" : "✗";
-    const name = document.createElement("span");
-    name.className = "src-prereq-name";
-    setI18n(name, label);
-    const state = document.createElement("span");
-    state.className = "muted small";
-    setI18n(state, ok ? "src.prereq_ok" : "src.prereq_missing");
-    li.append(mark, name, state);
-    if (!ok) {
-      const get = document.createElement("button");
-      get.type = "button";
-      get.className = "link";
-      setI18n(get, "src.prereq_get");
-      get.setAttribute("aria-label", t("src.prereq_get_label", { name: t(label) }));
-      get.dataset.prereq = link;
-      get.addEventListener("click", () => invoke("open_prereq_link", { name: link }).catch((e) => toast(errText(e), true)));
-      li.append(get);
-    }
-    ul.append(li);
-  }
+  for (const row of PREREQS) ul.append(prereqRow(row, info.prereqs));
+  $("src-prereq-note").classList.toggle("hidden", !missingPrereqs().length);
   if (focused) {
     // the same row's button again; it is gone once the tool is found: the recheck link
     const again = ul.querySelector(`[data-prereq="${focused}"]`);
     (again || $("src-prereq-recheck")).focus({ preventScroll: true });
   }
+}
+
+// A row of the prerequisites list: found (with its version) or missing, then with the download
+// page, the winget command to copy, and the winget install button (or how to get winget).
+function prereqRow([field, label, link, command, versionField, note], prereqs) {
+  const ok = !!prereqs[field];
+  const li = document.createElement("li");
+  li.className = ok ? "ok" : "missing";
+  const mark = document.createElement("span");
+  mark.className = "mark";
+  mark.setAttribute("aria-hidden", "true");
+  mark.textContent = ok ? "✓" : "✗";
+  const name = document.createElement("span");
+  name.className = "src-prereq-name";
+  setI18n(name, label);
+  const state = document.createElement("span");
+  state.className = "muted small";
+  const version = prereqs[versionField];
+  if (ok && version) setI18n(state, "src.prereq_ok_version", { version });
+  else setI18n(state, ok ? "src.prereq_ok" : "src.prereq_missing");
+  li.append(mark, name, state);
+  if (ok) return li;
+
+  const get = prereqButton("link", "src.prereq_get", `${link}:get`, () =>
+    invoke("open_prereq_link", { name: link }).catch((e) => toast(errText(e), true)),
+  );
+  get.setAttribute("aria-label", t("src.prereq_get_label", { name: t(label) }));
+  li.append(get);
+
+  const fix = document.createElement("div");
+  fix.className = "src-prereq-fix";
+  const box = document.createElement("div");
+  box.className = "src-prereq-cmd";
+  const code = document.createElement("code");
+  code.textContent = command;
+  code.setAttribute("aria-label", t("src.prereq_cmd_label", { name: t(label) }));
+  const copy = prereqButton("btn ghost small-btn", "src.prereq_copy", `${link}:copy`, () => copyPrereqCommand(copy, code));
+  copy.setAttribute("aria-label", t("src.prereq_copy_label", { name: t(label) }));
+  box.append(code, copy);
+  fix.append(box);
+  if (prereqs.winget) {
+    const run = prereqButton("btn small-btn", "src.prereq_winget", `${link}:winget`, () =>
+      invoke("install_prereq_with_winget", { name: link })
+        .then(() => toast(t("src.prereq_winget_started", { name: t(label) })))
+        .catch((e) => toast(errText(e), true)),
+    );
+    run.setAttribute("aria-label", t("src.prereq_winget_label", { name: t(label) }));
+    fix.append(run);
+  } else {
+    const none = document.createElement("div");
+    none.className = "muted small";
+    const why = document.createElement("span");
+    setI18n(why, "src.prereq_no_winget");
+    const store = prereqButton("link", "src.prereq_store", `${link}:store`, () =>
+      invoke("open_prereq_link", { name: "winget" }).catch((e) => toast(errText(e), true)),
+    );
+    none.append(why, " ", store);
+    fix.append(none);
+  }
+  if (note) {
+    const n = document.createElement("div");
+    n.className = "muted small";
+    setI18n(n, note);
+    fix.append(n);
+  }
+  li.append(fix);
+  return li;
+}
+
+function prereqButton(className, key, id, onClick) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = className;
+  setI18n(b, key);
+  b.dataset.prereq = id;
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+// Copies a winget command; the button says "copied" for a moment. Without clipboard access the
+// command is selected for Ctrl+C.
+async function copyPrereqCommand(btn, code) {
+  try {
+    await navigator.clipboard.writeText(code.textContent);
+    setI18n(btn, "src.prereq_copied");
+    btn.classList.add("copied");
+    setTimeout(() => {
+      setI18n(btn, "src.prereq_copy");
+      btn.classList.remove("copied");
+    }, 1500);
+  } catch {
+    const range = document.createRange();
+    range.selectNodeContents(code);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    toast(t("src.prereq_copy_manual"));
+  }
+}
+
+// The launcher got the focus back (after an install in the PowerShell window?): check the
+// prerequisites again while one is missing in Branch mode, at most every PREREQ_FOCUS_GAP ms.
+function recheckPrereqsOnFocus() {
+  const s = srcInfo();
+  if (!s || s.mode !== "branch" || !missingPrereqs().length) return;
+  if (Date.now() - SRC.prereqFocusAt < PREREQ_FOCUS_GAP) return;
+  SRC.prereqFocusAt = Date.now();
+  loadSource(true);
 }
 
 function missingPrereqs() {
@@ -1387,6 +1482,7 @@ function initSource() {
     if (e.key === "Escape") showDirEdit(false);
   });
   $("src-prereq-recheck").addEventListener("click", () => loadSource(true));
+  window.addEventListener("focus", recheckPrereqsOnFocus);
   $("src-build").addEventListener("click", (e) => {
     if (!isBlocked(e.currentTarget)) startJob("build");
   });

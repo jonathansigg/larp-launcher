@@ -1236,14 +1236,31 @@ async fn open_install_folder() -> Result<(), String> {
     .await?
 }
 
-/// Opens the fixed download page of a missing prerequisite (`build::prereq_url`: git, rust or
-/// msvc) in the default browser.
+/// Opens the fixed download page of a missing prerequisite (`build::prereq_url`: git, rust,
+/// msvc, or winget's App Installer) in the default browser.
 #[tauri::command]
 async fn open_prereq_link(name: String) -> Result<(), String> {
     blocking(move || {
         let lang = lang();
         let url = build::prereq_url(&name).ok_or_else(|| trf(&lang, "err.unknown_link", &[("name", &name)]))?;
         crash::open_url(url).map_err(|e| trf(&lang, "err.open_chat", &[("e", &e)]))
+    })
+    .await?
+}
+
+/// Installs a missing prerequisite with winget (`build::winget_command`: git, rust or msvc, no
+/// other command) in a new visible PowerShell window, so the user sees the progress and the UAC
+/// prompts. Refused when winget is missing. The Source card checks again when the launcher gets
+/// the focus back.
+#[tauri::command]
+async fn install_prereq_with_winget(name: String) -> Result<(), String> {
+    blocking(move || {
+        let lang = lang();
+        let mut cmd = build::winget_console(&name).ok_or_else(|| trf(&lang, "err.unknown_link", &[("name", &name)]))?;
+        if !build::check_prereqs(true).winget {
+            return Err(tr(&lang, "err.winget_missing").to_string());
+        }
+        cmd.spawn().map(drop).map_err(|e| trf(&lang, "err.winget_start", &[("e", &e.to_string())]))
     })
     .await?
 }
@@ -3435,6 +3452,7 @@ fn main() {
             discard_previous,
             open_install_folder,
             open_prereq_link,
+            install_prereq_with_winget,
             check_source_updates,
             list_mods,
             mod_releases,
@@ -3701,7 +3719,7 @@ mod tests {
         let root = tmp("first-ready");
         let dir = root.join("Larp");
         let src = Source { mode: source::Mode::Branch, branch: "fix".into(), ..Source::default_for(hardware::Vendor::Nvidia) };
-        let all = build::Prereqs { git: true, cargo: true, msvc: true };
+        let all = build::Prereqs::all();
         let tip = format!("{}\trefs/heads/fix\n", "a".repeat(40));
         let heads: &'static str = Box::leak(tip.into_boxed_str());
         let git = |heads: &'static str, fail: bool| FakeRemote { heads, fail, calls: Default::default() };
@@ -3712,9 +3730,9 @@ mod tests {
         };
         // a missing tool: refused with the prerequisite's own text, before git and the download
         for (p, key) in [
-            (build::Prereqs { git: false, ..all }, "err.git_missing"),
-            (build::Prereqs { cargo: false, ..all }, "err.cargo_missing"),
-            (build::Prereqs { msvc: false, ..all }, "err.msvc_missing"),
+            (build::Prereqs { git: false, ..build::Prereqs::all() }, "err.git_missing"),
+            (build::Prereqs { cargo: false, ..build::Prereqs::all() }, "err.cargo_missing"),
+            (build::Prereqs { msvc: false, ..build::Prereqs::all() }, "err.msvc_missing"),
         ] {
             let g = git(heads, false);
             assert_eq!(first_branch_ready("de", p, &g, &src, base), Err(tr("de", key).to_string()));
@@ -3722,13 +3740,13 @@ mod tests {
         }
         // the branch is gone, or the remote cannot be asked
         let g = git("", false);
-        assert_eq!(first_branch_ready("en", all, &g, &src, base), Err(trf("en", "err.branch_missing", &[("branch", "fix")])));
-        assert!(first_branch_ready("en", all, &git(heads, true), &src, base).is_err());
+        assert_eq!(first_branch_ready("en", all.clone(), &g, &src, base), Err(trf("en", "err.branch_missing", &[("branch", "fix")])));
+        assert!(first_branch_ready("en", all.clone(), &git(heads, true), &src, base).is_err());
         assert_eq!(downloads.get(), 0, "nothing was downloaded");
         assert!(!dir.exists(), "no folder was created");
         // everything there: the base release is resolved (and then downloaded)
         let g = git(heads, false);
-        assert_eq!(first_branch_ready("en", all, &g, &src, base), Ok("v1.2.4"));
+        assert_eq!(first_branch_ready("en", all.clone(), &g, &src, base), Ok("v1.2.4"));
         assert_eq!(downloads.get(), 1);
         assert!(g.calls.borrow()[0].starts_with("ls-remote --heads"), "{:?}", g.calls.borrow());
         let _ = std::fs::remove_dir_all(&root);
