@@ -2,11 +2,11 @@
 
 # larp Launcher
 
-A Windows app that installs, updates and starts [larp](https://github.com/larpcity/larp), a community project that runs a console game on PC, and manages its settings and mods. You need your own legal copy of the game; the launcher does not provide it. This is an independent community tool. It is unofficial and not affiliated with or endorsed by LarpCity or the game's publisher.
+A Windows app that installs, updates and starts [larp](https://github.com/larpcity/larp), a community project that runs a console game on PC, and manages its settings and mods. You need your own legal copy of the game; the launcher never ships or downloads game files. This is an independent community tool. It is unofficial and not affiliated with or endorsed by LarpCity or the game's publisher.
 
 ⭐ If the launcher helps you, a star on GitHub helps others find it. And if you like, you can [buy me a coffee ☕](https://buymeacoffee.com/jonathansigg) – the launcher is and stays free.
 
-The app is in German by default and also speaks English, Spanish, French and Brazilian Portuguese. Button names below are quoted as they appear in German.
+The app is in German by default and also speaks English, Spanish, French and Brazilian Portuguese. Button names below are quoted as they appear in English.
 
 ![A short tour: Start page, Google Drive backup, Source, graphics settings, Logs with the AI analysis, System](docs/images/demo.gif)
 
@@ -54,7 +54,10 @@ Requirements: Windows 10 or 11 (x64) with the WebView2 runtime (already on curre
   - If a virus scanner removed `bin\larp.exe`, the launcher offers a repair that keeps your settings, mods and game folder.
 - **Graphics & display** and **Controls:** the game's settings, in your language, split into graphics/display and controls (key mapping, mouse sensitivity, profiles). Each field shows its default and can be reset. You can edit settings before the first game start; only options that cannot be known before a first run (for example the pipeline-cache folder) stay locked until then. A recommended-settings dialog suggests values for your GPU; you tick what you want and nothing is applied until you confirm. The launcher uses the same files as larp's in-game F10 menu and never writes them while the game runs.
 - **Mods:** see below.
+- **Backup:** saves and settings as a zip, into a folder after every session, or into your own Google Drive (see below). A backup always holds `data\<title>\saves` **and** `data\<title>\storage` together, because larp needs both.
 - **System:** a check of Windows, GPU, VRAM, monitor and whether the larp package is complete. The uninstaller lives here too.
+- **Logs:** larp's `logs\play.log` live, and after each session a performance analysis (FPS, frame-time spikes, pipeline waits, video memory) with suggestions. **Export diagnostics** writes one zip with the session's figures, PC, settings, screenshots and log for test reports; optional PresentMon frame-time recording adds every frame.
+- **Debug mode:** starts larp with its diagnostic switches and builds a debug package for bug reports, with your user and PC names removed.
 - **Updates:** one button, "Check for updates", checks larp, all installed mods and the launcher itself. The launcher can replace its own exe after you confirm; the download is checked against the `.sha256` published with the release.
 - **Crash help:** after a crash it shows the exit code and any known cause and fix. It can also build a prompt for an AI chat with your user and PC name removed. You copy it yourself; nothing is sent automatically.
 - **Languages:** German, English, Spanish, French, Brazilian Portuguese.
