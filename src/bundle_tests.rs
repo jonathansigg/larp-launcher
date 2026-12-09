@@ -449,9 +449,7 @@ fn the_switch_renames_the_proxy() {
     set_enabled("en", &install, &rec, false).unwrap();
     assert!(!bin.join(PROXY).exists() && bin.join(PROXY_OFF).is_file());
     let st = bundle_state(&install, Some(&rec));
-    assert!(st.installed && !st.enabled);
-    // switched off: an update is refused (it would switch it on again)
-    assert_eq!(inst(&install, &prep, "v0.3.1", Some(&rec), false).unwrap_err(), tr("en", "err.vise_off"));
+    assert!(st.installed && !st.enabled && st.disabled);
     set_enabled("en", &install, &rec, false).unwrap(); // already off: nothing to do
     set_enabled("en", &install, &rec, true).unwrap();
     assert!(bin.join(PROXY).is_file() && !bin.join(PROXY_OFF).exists());
@@ -517,7 +515,7 @@ fn bundle_records_survive_launcher_json() {
 
 #[test]
 fn texts_used_here_exist() {
-    for key in ["err.vise_layout", "err.vise_proxy_foreign", "err.vise_off", "err.vise_no_release"] {
+    for key in ["err.vise_layout", "err.vise_proxy_foreign", "err.vise_switch_foreign", "err.vise_no_release"] {
         for lang in crate::i18n::LANGS {
             assert_ne!(tr(lang, key), key, "{lang}: {key}");
         }
@@ -593,7 +591,7 @@ fn a_release_update_keeps_every_recorded_bundle_file_under_the_same_key() {
     let other = PathBuf::from(format!("{}\\", install.display().to_string().to_uppercase().replace('\\', "/")));
     assert_eq!(crate::source::install_key(&other), crate::source::install_key(&install));
     let kept = kept_paths_in(&st.borrow(), &other);
-    assert_eq!(kept.len(), rec.files.len() + 2, "every file, plus .off and .vise-bak");
+    assert_eq!(kept.len(), rec.files.len() + 3, "every file, plus .off, .pre-vise.bak and .vise-bak");
     // a release zip that ships every recorded name (and larp.exe) leaves all of them alone
     let before: Vec<(String, Vec<u8>)> = rec.files.iter().map(|f| (f.path.clone(), fs::read(bin.join(&f.path)).unwrap())).collect();
     let mut entries: Vec<(String, Vec<u8>)> = rec.files.iter().map(|f| (format!("Larp/bin/{}", f.path), b"larp's".to_vec())).collect();
@@ -608,4 +606,75 @@ fn a_release_update_keeps_every_recorded_bundle_file_under_the_same_key() {
     for (path, bytes) in before {
         assert_eq!(fs::read(bin.join(&path)).unwrap(), bytes, "{path}");
     }
+}
+
+// ---------------------------------------------------------------- VISE launcher integration guide
+
+#[test]
+fn an_update_while_switched_off_updates_the_off_proxy_and_keeps_it_off() {
+    let root = tmp("offupdate");
+    let install = larp(&root);
+    let bin = install.join("bin");
+    let (zip, outer) = good_zip(&root, "0.3.1");
+    let rec = inst(&install, &prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap(), "v0.3.1", None, false).unwrap().record;
+    set_enabled("en", &install, &rec, false).unwrap();
+    // another tool drops its own xinput1_4.dll while VISE is off
+    fs::write(bin.join(PROXY), b"other tool").unwrap();
+    let st = bundle_state(&install, Some(&rec));
+    assert!(st.disabled && st.proxy_foreign);
+    let (zip2, outer2) = good_zip(&root, "0.3.2");
+    let rec2 = inst(&install, &prepare("en", &zip2, &asset_name("0.3.2"), &outer2).unwrap(), "v0.3.2", Some(&rec), false).unwrap().record;
+    assert!(!rec2.proxy_backup);
+    // the new proxy went to .off, the foreign one is untouched, no backup was made
+    assert_eq!(fs::read_to_string(bin.join(PROXY_OFF)).unwrap(), "xinput1_4.dll 0.3.2");
+    assert_eq!(fs::read(bin.join(PROXY)).unwrap(), b"other tool");
+    assert!(!bin.join(PROXY_BAK).exists() && !bin.join(format!("{PROXY_OFF}.bak")).exists());
+    assert_eq!(fs::read_to_string(bin.join("vise_core.dll")).unwrap(), "vise_core.dll 0.3.2");
+    let st = bundle_state(&install, Some(&rec2));
+    assert!(st.installed && st.disabled && !st.enabled && st.changed.is_empty());
+    // switching on would clobber the foreign proxy: refused, nothing renamed
+    assert_eq!(set_enabled("en", &install, &rec2, true).unwrap_err(), tr("en", "err.vise_switch_foreign"));
+    assert_eq!(fs::read(bin.join(PROXY)).unwrap(), b"other tool");
+    assert!(bin.join(PROXY_OFF).is_file());
+    // once it is gone, on works and gives the updated proxy
+    fs::remove_file(bin.join(PROXY)).unwrap();
+    set_enabled("en", &install, &rec2, true).unwrap();
+    assert_eq!(fs::read_to_string(bin.join(PROXY)).unwrap(), "xinput1_4.dll 0.3.2");
+    assert!(bundle_state(&install, Some(&rec2)).enabled);
+}
+
+#[test]
+fn a_foreign_proxy_is_backed_up_under_the_pre_vise_name_and_the_old_name_is_still_restored() {
+    assert_eq!(PROXY_BAK, "xinput1_4.dll.pre-vise.bak");
+    let root = tmp("oldbak");
+    let install = larp(&root);
+    let bin = install.join("bin");
+    fs::write(bin.join(PROXY), b"reshade").unwrap();
+    let (zip, outer) = good_zip(&root, "0.3.1");
+    let rec = inst(&install, &prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap(), "v0.3.1", None, true).unwrap().record;
+    assert_eq!(fs::read(bin.join(PROXY_BAK)).unwrap(), b"reshade");
+    // as launcher 0.3.0 named it
+    fs::rename(bin.join(PROXY_BAK), bin.join(PROXY_BAK_OLD)).unwrap();
+    let done = remove_bundle("en", &install, &rec, &no_line).unwrap();
+    assert!(done.restored_proxy);
+    assert_eq!(tree(&bin), ["larp.exe", PROXY]);
+    assert_eq!(fs::read(bin.join(PROXY)).unwrap(), b"reshade");
+}
+
+#[test]
+fn third_party_plugins_survive_a_vise_update_and_removal() {
+    let root = tmp("thirdparty");
+    let install = larp(&root);
+    let bin = install.join("bin");
+    let (zip, outer) = good_zip(&root, "0.3.1");
+    let rec = inst(&install, &prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap(), "v0.3.1", None, false).unwrap().record;
+    fs::create_dir_all(bin.join("plugins").join(".disabled")).unwrap();
+    fs::create_dir_all(bin.join("plugins").join("modmee_core")).unwrap();
+    fs::write(bin.join("plugins").join("modmee.asi"), b"m").unwrap();
+    fs::write(bin.join("plugins").join("modmee_core").join("modmee_core.dll"), b"c").unwrap();
+    fs::write(bin.join("plugins").join(".disabled").join("other.asi"), b"o").unwrap();
+    let (zip2, outer2) = good_zip(&root, "0.3.2");
+    let rec2 = inst(&install, &prepare("en", &zip2, &asset_name("0.3.2"), &outer2).unwrap(), "v0.3.2", Some(&rec), false).unwrap().record;
+    remove_bundle("en", &install, &rec2, &no_line).unwrap();
+    assert_eq!(tree(&bin), ["larp.exe", "plugins/.disabled/other.asi", "plugins/modmee.asi", "plugins/modmee_core/modmee_core.dll"]);
 }

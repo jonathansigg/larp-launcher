@@ -4,6 +4,8 @@
 
 - The upscaler mode setting shows the internal render size each mode gives at the chosen resolution, in its choices and in a line below ("Internal resolution: 2560x720 at 5120x1440"). It follows the resolution, upscaler and mode as you change them. With the upscaler off it says the mode has no effect and the game renders at 2/3 of the output.
 - Uninstaller: shortcut check also matches short 8.3 path names.
+- Own mods: a GitHub zip with a `plugins/` folder (a VISE plugin such as Modmee) installs that folder into `bin\plugins\` once VISE is there, never over VISE's files, keeps files you changed, and has its own on/off switch (`plugins\.disabled\`). An added repo shows in the list right away, also if its install fails.
+- VISE: an update while switched off stays off (and leaves a foreign `xinput1_4.dll` alone), a foreign `xinput1_4.dll` is now kept as `xinput1_4.dll.pre-vise.bak` (the old `.vise-bak` is still restored), deleting VISE says how many VISE plugins stay (unloaded), and the card no longer links the mod catalogue.
 
 ## 0.3.0
 

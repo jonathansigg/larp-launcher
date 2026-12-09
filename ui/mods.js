@@ -574,7 +574,7 @@ function viseItem(v) {
   li.append(el("div", "mod-desc", "mods.vise.desc"));
   li.append(el("div", "mod-meta muted small", "mods.vise.meta", { license: v.license }));
   if (v.changed && v.changed.length) li.append(el("div", "mod-note warn small", "mods.vise.changed", { files: v.changed.join(", ") }));
-  if (v.proxy_foreign) li.append(el("div", "mod-note warn small", "mods.vise.proxy_note"));
+  if (v.proxy_foreign && !v.disabled) li.append(el("div", "mod-note warn small", "mods.vise.proxy_note"));
   const check = extraCheckEl(v.id);
   if (!check.textContent && MODS.vise.error) {
     setI18n(check, "mods.check_failed", { e: MODS.vise.error });
@@ -593,12 +593,9 @@ function viseItem(v) {
   const gh = btn("btn ghost", "mods.github", "vise-github");
   gh.title = v.url;
   gh.addEventListener("click", () => invoke("open_vise_link", { which: "github" }).catch((e) => toast(errText(e), true)));
-  const cat = btn("btn ghost", "mods.vise.catalogue", "vise-catalogue");
-  cat.title = v.catalogue_url;
-  cat.addEventListener("click", () => invoke("open_vise_link", { which: "catalogue" }).catch((e) => toast(errText(e), true)));
   const del = btn("btn ghost danger", "mods.delete", "vise-delete", "delete");
-  del.addEventListener("click", () => deleteVise(del));
-  actions.append(inst, gh, cat, del);
+  del.addEventListener("click", () => deleteVise(del, v));
+  actions.append(inst, gh, del);
   if (v.installed) {
     // the switch: renames bin\xinput1_4.dll <-> .off ("Ohne Mods starten" does not reach it)
     const sw = el("label", "check mod-switch");
@@ -627,10 +624,18 @@ function customItem(c) {
   const head = el("div", "mod-head");
   const name = el("span", "mod-name");
   setRaw(name, c.repo);
-  head.append(name, el("span", "badge own", "mods.custom.badge"), el("span", "spacer"), extraStatusEl(c, status));
+  // a VISE plugin (bin\plugins\, custom_mods.rs): its own badge, note and switch
+  const plugin = c.kind === "vise_plugin";
+  head.append(name, el("span", "badge own", "mods.custom.badge"));
+  if (plugin) head.append(el("span", "badge own", "mods.custom.vise_badge"));
+  head.append(el("span", "spacer"), extraStatusEl(c, status));
   li.append(head);
+  if (plugin) li.append(el("div", "mod-desc", "mods.custom.vise_note"));
   if (c.files.length) li.append(el("div", "mod-meta muted small", "mods.custom.files", { files: c.files.join(", ") }));
-  if (c.changed && c.changed.length) li.append(el("div", "mod-note warn small", "mods.changed", { files: c.changed.join(", ") }));
+  if (c.changed && c.changed.length) {
+    const changed = plugin ? c.changed.map((f) => `bin\\plugins\\${f.replace(/\//g, "\\")}`).join(", ") : c.changed.join(", ");
+    li.append(el("div", "mod-note warn small", plugin ? "mods.custom.vise_changed" : "mods.changed", { files: changed }));
+  }
   li.append(extraCheckEl(c.id));
 
   const actions = el("div", "mod-actions");
@@ -646,7 +651,24 @@ function customItem(c) {
   del.addEventListener("click", () => deleteCustom(del, c, false));
   const rm = btn("btn ghost danger", "mods.custom.remove", `${c.id}-remove`, "remove");
   rm.addEventListener("click", () => deleteCustom(rm, c, true));
-  actions.append(inst, gh, del, rm, why);
+  actions.append(inst, gh, del, rm);
+  if (plugin && c.installed) {
+    // the switch: moves its .asi to bin\plugins\.disabled\ and back (VISE ignores that folder)
+    const sw = el("label", "check mod-switch");
+    sw.dataset.i18nTitle = "mods.custom.vise_switch_help";
+    sw.title = t("mods.custom.vise_switch_help");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = !!c.enabled;
+    box.dataset.fid = `${c.id}-switch`;
+    box.dataset.act = "switch";
+    const mark = el("span", "box");
+    mark.setAttribute("aria-hidden", "true");
+    box.addEventListener("change", () => switchCustomPlugin(box, c));
+    sw.append(box, mark, el("span", "", "mods.custom.vise_switch"));
+    actions.append(sw);
+  }
+  actions.append(why);
   li.append(actions);
   return li;
 }
@@ -656,7 +678,6 @@ function extraInstallBlock(m) {
   const run = runBlock();
   if (run) return run;
   if (m.id === "vise") {
-    if (m.installed && !m.enabled && !m.proxy_foreign) return ["mods.vise.reason_off"];
     if (MODS.vise.loading) return ["mods.reason_loading"];
     if (!MODS.vise.rel) return MODS.vise.error ? ["mods.reason_check_failed"] : ["mods.reason_no_release"];
   }
@@ -752,8 +773,10 @@ async function installVise(b, v) {
   if (isBlocked(b) || dialogOpen()) return;
   const tag = extraLatest("vise") || "";
   let confirmProxy = false;
-  if (v.proxy_foreign) {
-    if (!(await confirmDialog("mods.vise.proxy_title", "mods.vise.proxy_text", "mods.vise.proxy_ok", {}))) return;
+  // switched off, an update goes to xinput1_4.dll.off and leaves a foreign proxy alone
+  if (v.proxy_foreign && !v.disabled) {
+    if (!(await confirmDialog("mods.vise.proxy_title"
+, "mods.vise.proxy_text", "mods.vise.proxy_ok", {}))) return;
     confirmProxy = true;
   } else if (v.installed) {
     if (!(await confirmDialog("mods.update.confirm_title", "mods.update.confirm_text", "mods.update.confirm_ok", { name: v.name, tag }))) return;
@@ -762,9 +785,11 @@ async function installVise(b, v) {
   startExtraJob("start_vise_install", { confirmProxy }, ["job.mod_install", { name: v.name, tag }]);
 }
 
-async function deleteVise(b) {
+async function deleteVise(b, v) {
   if (isBlocked(b) || dialogOpen()) return;
-  if (!(await confirmDialog("mods.delete_title", "mods.vise.delete_text", "mods.delete_ok", {}))) return;
+  // own VISE plugins stay (they are the user's), but do not load without VISE: said here
+  const text = v.plugins ? "mods.vise.delete_text_plugins" : "mods.vise.delete_text";
+  if (!(await confirmDialog("mods.delete_title", text, "mods.delete_ok", { n: v.plugins || 0 }))) return;
   if (runBlock()) return;
   startExtraJob("start_vise_delete", {}, ["job.mod_delete", { name: "VISE" }]);
 }
@@ -785,6 +810,22 @@ async function switchVise(box) {
   loadModsExtra();
 }
 
+async function switchCustomPlugin(box, c) {
+  const on = box.checked;
+  if (runBlock()) {
+    box.checked = !on;
+    return;
+  }
+  try {
+    await invoke("set_custom_plugin_enabled", { repo: c.repo, on });
+    modsAnnounce(on ? "mods.custom.vise_switched_on" : "mods.custom.vise_switched_off", { repo: c.repo });
+  } catch (e) {
+    box.checked = !on;
+    toast(errText(e), true);
+  }
+  loadModsExtra();
+}
+
 async function installCustom(b, c) {
   if (isBlocked(b) || dialogOpen()) return;
   // whether its asset can be checked comes from the update check (run it when it has not)
@@ -795,7 +836,8 @@ async function installCustom(b, c) {
     return;
   }
   const tag = u.latest;
-  const repair = !!(c.changed && c.changed.length);
+  // a VISE plugin's changed files always stay (no repair)
+  const repair = c.kind !== "vise_plugin" && !!(c.changed && c.changed.length);
   if (repair) {
     const files = c.changed.map((f) => `mods\\${f}`).join(", ");
     if (!(await confirmDialog("mods.repair_title", "mods.repair_text", "mods.repair_ok", { name: c.repo, tag, files }))) return;
@@ -837,6 +879,9 @@ async function lookupCustom() {
     MODS.lookup = await invoke("custom_mod_lookup", { input });
     // one fitting file: chosen already
     if (MODS.lookup.assets.length === 1) MODS.lookupPick = MODS.lookup.assets[0].name;
+    // the lookup stored the repo as a not installed entry: its row shows now
+    loadModsExtra();
+
   } catch (e) {
     MODS.lookupError = errText(e);
   } finally {

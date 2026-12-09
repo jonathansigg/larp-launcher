@@ -12,7 +12,7 @@
 //! Every written path is recorded with its sha256 (launcher.json `bundles`). A recorded file
 //! that changed since is the user's: `preserved_user_files` and anything under `scripts\` or
 //! `mods\` stay on update and on removal; another changed file is kept as `.bak` on update and
-//! kept on removal. A `xinput1_4.dll` that is not ours is moved to `xinput1_4.dll.vise-bak`
+//! kept on removal. A `xinput1_4.dll` that is not ours is moved to `xinput1_4.dll.pre-vise.bak` (launcher 0.3.0: `.vise-bak`)
 //! after a confirm and put back on removal. larp release updates leave every recorded file alone
 //! (`kept_paths`, used by `install::install_zip`).
 
@@ -30,15 +30,13 @@ pub const VISE_NAME: &str = "VISE";
 /// `owner/name` on github.com.
 pub const VISE_REPO: &str = "letilav0/VISE";
 pub const VISE_LICENSE: &str = "MIT";
-/// The community's mod catalogue (a fixed link of the card).
-pub const CATALOGUE_URL: &str = "https://portwatch-vi.xyz/mods/";
 
 const ASSET_PREFIX: &str = "VISE-Runner-Bundle-";
 const ASSET_SUFFIX: &str = "-windows-x64.zip";
 const SUMS: &str = "SHA256SUMS.txt";
 const MANIFEST_FILE: &str = "vise-bundle.json";
 const SCHEMA: &str = "vise.bundle_manifest.v1";
-const CORE: &str = "vise_core.dll";
+pub const CORE: &str = "vise_core.dll";
 
 /// The folder of the larp folder VISE goes into (next to larp.exe).
 pub const BIN: &str = "bin";
@@ -46,8 +44,10 @@ pub const BIN: &str = "bin";
 pub const PROXY: &str = "xinput1_4.dll";
 /// The proxy while the card's switch is off.
 pub const PROXY_OFF: &str = "xinput1_4.dll.off";
-/// Where a foreign proxy waits while VISE is installed.
-pub const PROXY_BAK: &str = "xinput1_4.dll.vise-bak";
+/// Where a foreign proxy waits while VISE is installed (the name VISE's own installer uses).
+pub const PROXY_BAK: &str = "xinput1_4.dll.pre-vise.bak";
+/// The backup name of launcher 0.3.0: still restored on removal.
+pub const PROXY_BAK_OLD: &str = "xinput1_4.dll.vise-bak";
 
 /// The largest file taken from the bundle, and the most all of them may hold together.
 const MAX_FILE: u64 = 128 * 1024 * 1024;
@@ -260,7 +260,7 @@ pub struct BundleRecord {
     /// The bundle's `preserved_user_files` (relative to `bin\`).
     #[serde(default)]
     pub preserved: Vec<String>,
-    /// A foreign `xinput1_4.dll` was moved to `xinput1_4.dll.vise-bak`; removal puts it back.
+    /// A foreign `xinput1_4.dll` was moved to `xinput1_4.dll.pre-vise.bak` (launcher 0.3.0: `.vise-bak`); removal puts it back.
     #[serde(default)]
     pub proxy_backup: bool,
 }
@@ -289,7 +289,7 @@ pub fn set_record(st: &mut crate::paths::LauncherState, install: &Path, rec: Opt
 }
 
 /// The paths (relative to the larp folder, lowercase, `/`) a larp release update must not
-/// write in `install`: every recorded bundle file, and the proxy's `.off` and `.vise-bak`.
+/// write in `install`: every recorded bundle file, and the proxy's `.off`, `.pre-vise.bak` and `.vise-bak`; also the files of own VISE plugins.
 pub fn kept_paths_in(st: &crate::paths::LauncherState, install: &Path) -> HashSet<String> {
     let mut out = HashSet::new();
     for rec in st.bundles.get(&crate::source::install_key(install)).into_iter().flat_map(|m| m.values()) {
@@ -297,6 +297,11 @@ pub fn kept_paths_in(st: &crate::paths::LauncherState, install: &Path) -> HashSe
         out.insert(format!("{BIN}/{PROXY}"));
         out.insert(format!("{BIN}/{PROXY_OFF}"));
         out.insert(format!("{BIN}/{PROXY_BAK}"));
+        out.insert(format!("{BIN}/{PROXY_BAK_OLD}"));
+    }
+    // the files of own VISE plugins (custom_mods.rs) under bin\plugins\
+    for c in st.custom_mods.get(&crate::source::install_key(install)).into_iter().flatten() {
+        out.extend(crate::custom_mods::kept_paths(c));
     }
     out
 }
@@ -339,6 +344,9 @@ pub struct BundleState {
     pub changed: Vec<String>,
     /// A `xinput1_4.dll` that is not ours is there: an install moves it aside after a confirm.
     pub proxy_foreign: bool,
+    /// Installed and switched off (`xinput1_4.dll.off`): an update keeps it off and leaves a
+    /// foreign `xinput1_4.dll` alone.
+    pub disabled: bool,
 }
 
 fn bin_of(install: &Path) -> PathBuf {
@@ -357,10 +365,11 @@ fn recorded<'a>(rec: Option<&'a BundleRecord>, rel: &str) -> Option<&'a BundleFi
     rec.and_then(|r| r.files.iter().find(|f| f.path.eq_ignore_ascii_case(rel)))
 }
 
-/// Where a recorded file is now: the proxy may be switched off (`.off`).
-fn current_path(bin: &Path, rel: &str) -> PathBuf {
+/// Where a recorded file is now: the proxy may be switched off (`.off`), also while a foreign
+/// `xinput1_4.dll` appeared next to it.
+fn current_path(bin: &Path, rel: &str, rec: Option<&BundleRecord>) -> PathBuf {
     let p = join_rel(bin, rel);
-    if rel.eq_ignore_ascii_case(PROXY) && !is_file(&p) && is_file(&bin.join(PROXY_OFF)) {
+    if rel.eq_ignore_ascii_case(PROXY) && ((!is_file(&p) && is_file(&bin.join(PROXY_OFF))) || proxy_off(bin, rec)) {
         bin.join(PROXY_OFF)
     } else {
         p
@@ -376,6 +385,12 @@ fn proxy_is_ours(rec: Option<&BundleRecord>, p: &Path) -> bool {
     is_file(p) && recorded(rec, PROXY).is_some_and(|f| sha256_file(p).ok().as_deref() == Some(f.sha256.as_str()))
 }
 
+/// VISE is recorded and switched off: `xinput1_4.dll.off` is there and `xinput1_4.dll` is not
+/// ours (missing, or a foreign one that appeared meanwhile).
+fn proxy_off(bin: &Path, rec: Option<&BundleRecord>) -> bool {
+    rec.is_some() && is_file(&bin.join(PROXY_OFF)) && !proxy_is_ours(rec, &bin.join(PROXY))
+}
+
 /// The state of VISE in `install` from its record.
 pub fn bundle_state(install: &Path, rec: Option<&BundleRecord>) -> BundleState {
     let bin = bin_of(install);
@@ -389,13 +404,14 @@ pub fn bundle_state(install: &Path, rec: Option<&BundleRecord>) -> BundleState {
         .iter()
         .filter(|f| safe_recorded(&f.path))
         .filter(|f| {
-            let p = current_path(&bin, &f.path);
+            let p = current_path(&bin, &f.path, rec);
             is_file(&p) && sha256_file(&p).ok().as_deref() != Some(f.sha256.as_str())
         })
         .map(|f| f.path.clone())
         .collect();
     changed.sort();
-    BundleState { installed, tag: Some(r.tag.clone()), enabled: installed && is_file(&on) && !proxy_foreign, changed, proxy_foreign }
+    let disabled = installed && proxy_off(&bin, rec);
+    BundleState { installed, tag: Some(r.tag.clone()), enabled: installed && is_file(&on) && !proxy_foreign, changed, proxy_foreign, disabled }
 }
 
 // ---------------------------------------------------------------- install
@@ -420,7 +436,7 @@ pub struct Installed {
 /// What happens to the file at one path.
 enum Step {
     /// Written; the existing file (if any) is set aside first: to a temporary name dropped after
-    /// the install (`Drop`), to a kept `.bak` (`Bak`) or, for a foreign proxy, to `.vise-bak`.
+    /// the install (`Drop`), to a kept `.bak` (`Bak`) or, for a foreign proxy, to `.pre-vise.bak`.
     Write(Aside),
     /// A user change (or a preserved file the user has): stays as it is.
     Keep,
@@ -454,7 +470,7 @@ fn check_parents(lang: &str, bin: &Path, rel: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Ok when a foreign proxy may be moved to `.vise-bak`: the user confirmed it (else Err
+/// Ok when a foreign proxy may be moved to `.pre-vise.bak`: the user confirmed it (else Err
 /// `err.vise_proxy_foreign`) and that name is free (else Err `err.mod_foreign_file`).
 fn proxy_aside(lang: &str, bin: &Path, confirmed: bool) -> Result<(), String> {
     if !confirmed {
@@ -470,21 +486,22 @@ fn proxy_aside(lang: &str, bin: &Path, confirmed: bool) -> Result<(), String> {
 ///
 /// Every path is planned before anything is written: a file that is not recorded as ours is
 /// never overwritten (Err `err.mod_foreign_file`), except a preserved user file (kept as it is)
-/// and the proxy (moved to `.vise-bak`, only with `confirm_proxy`, else Err
+/// and the proxy (moved to `.pre-vise.bak`, only with `confirm_proxy`, else Err
 /// `err.vise_proxy_foreign`). A recorded file the user changed is kept when it is a user file,
 /// else set aside as `.bak`. Then the files are written as `<path>.vise-new`, the record is
 /// saved, and they are renamed into place; a failure puts everything back and saves `old` again.
-/// Recorded files the new version no longer has are deleted while unchanged. Refused while the
-/// switch is off (`err.vise_off`): the update would switch it on again.
+/// Recorded files the new version no longer has are deleted while unchanged. While the switch is
+/// off the new proxy goes to `xinput1_4.dll.off` (it stays off) and a foreign `xinput1_4.dll`
+/// is left alone.
 pub fn install_bundle(lang: &str, install: &Path, prep: &Prepared, i: &Install, on_line: &dyn Fn(&str)) -> Result<Installed, String> {
     let bin = bin_of(install);
     match fs::symlink_metadata(&bin) {
         Ok(m) if m.file_type().is_dir() => {}
         _ => return Err(trf(lang, "err.mod_dir", &[("p", &bin.display().to_string())])),
     }
-    if i.old.is_some() && !is_file(&bin.join(PROXY)) && is_file(&bin.join(PROXY_OFF)) {
-        return Err(tr(lang, "err.vise_off").to_string());
-    }
+    // switched off: the proxy is updated as `.off`
+    let off = proxy_off(&bin, i.old);
+    let dst_of = |rel: &str| if off && rel.eq_ignore_ascii_case(PROXY) { bin.join(PROXY_OFF) } else { join_rel(&bin, rel) };
     let preserved = &prep.manifest.preserved_user_files;
     let mut plan: Vec<(&str, &[u8], &str, Step)> = Vec::new();
     let mut kept: Vec<String> = Vec::new();
@@ -492,7 +509,7 @@ pub fn install_bundle(lang: &str, install: &Path, prep: &Prepared, i: &Install, 
     let mut proxy_moved = false;
     for (rel, bytes, hash) in &prep.files {
         check_parents(lang, &bin, rel)?;
-        let dst = join_rel(&bin, rel);
+        let dst = dst_of(rel);
         let foreign = || trf(lang, "err.mod_foreign_file", &[("file", &shown(rel))]);
         let step = match fs::symlink_metadata(&dst) {
             Err(_) => Step::Write(Aside::None),
@@ -502,7 +519,7 @@ pub fn install_bundle(lang: &str, install: &Path, prep: &Prepared, i: &Install, 
                     let unchanged = sha256_file(&dst).ok().as_deref() == Some(f.sha256.as_str());
                     if unchanged {
                         Step::Write(Aside::Drop)
-                    } else if rel.eq_ignore_ascii_case(PROXY) {
+                    } else if rel.eq_ignore_ascii_case(PROXY) && !off {
                         // another program replaced our proxy: foreign, as an unrecorded one
                         proxy_aside(lang, &bin, i.confirm_proxy)?;
                         proxy_moved = true;
@@ -535,7 +552,7 @@ pub fn install_bundle(lang: &str, install: &Path, prep: &Prepared, i: &Install, 
     }
     // stage
     let staged = |rel: &str| {
-        let p = join_rel(&bin, rel);
+        let p = dst_of(rel);
         let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
         p.with_file_name(format!("{name}.vise-new"))
     };
@@ -554,7 +571,7 @@ pub fn install_bundle(lang: &str, install: &Path, prep: &Prepared, i: &Install, 
         if !matches!(step, Step::Write(_)) {
             continue;
         }
-        let dst = join_rel(&bin, rel);
+        let dst = dst_of(rel);
         // the folders it needs, remembered so a failure removes them again
         let mut missing = Vec::new();
         let mut d = dst.parent().map(Path::to_path_buf);
@@ -607,7 +624,7 @@ pub fn install_bundle(lang: &str, install: &Path, prep: &Prepared, i: &Install, 
     };
     for (rel, _, _, step) in &plan {
         let Step::Write(how) = step else { continue };
-        let dst = join_rel(&bin, rel);
+        let dst = dst_of(rel);
         let aside = match how {
             Aside::None => None,
             Aside::Drop => Some(dst.with_file_name(format!("{}.vise-old", dst.file_name().unwrap_or_default().to_string_lossy()))),
@@ -686,7 +703,7 @@ pub struct Removed {
     pub removed: Vec<String>,
     /// Recorded files that were changed since: kept (sorted).
     pub kept: Vec<String>,
-    /// The foreign proxy came back from `.vise-bak`.
+    /// The foreign proxy came back from its backup.
     pub restored_proxy: bool,
 }
 
@@ -702,7 +719,8 @@ pub fn remove_bundle(lang: &str, install: &Path, rec: &BundleRecord, on_line: &d
     let mut out = Removed::default();
     for f in rec.files.iter().filter(|f| safe_recorded(&f.path)) {
         check_parents(lang, &bin, &f.path)?;
-        let p = current_path(&bin, &f.path);
+        let p = current_path(&bin, &f.path, Some(rec));
+
         if !is_file(&p) {
             continue;
         }
@@ -719,14 +737,15 @@ pub fn remove_bundle(lang: &str, install: &Path, rec: &BundleRecord, on_line: &d
     for k in &out.kept {
         on_line(&trf(lang, "msg.mod_kept", &[("file", &shown(k))]));
     }
-    let bak = bin.join(PROXY_BAK);
+    // the backup under today's name, else under the name of launcher 0.3.0
+    let bak = [PROXY_BAK, PROXY_BAK_OLD].iter().map(|n| bin.join(n)).find(|p| is_file(p)).unwrap_or_else(|| bin.join(PROXY_BAK));
     if rec.proxy_backup && is_file(&bak) && fs::symlink_metadata(bin.join(PROXY)).is_err() {
         fs::rename(&bak, bin.join(PROXY)).map_err(|e| write_err(lang, &bak, &e))?;
         on_line(&trf(lang, "msg.vise_proxy_restored", &[("file", &shown(PROXY))]));
         out.restored_proxy = true;
     }
     // what is left of the proxy once the record is gone: named, so it is not forgotten
-    for (name, ours) in [(PROXY_OFF, true), (PROXY_BAK, rec.proxy_backup)] {
+    for (name, ours) in [(PROXY_OFF, true), (PROXY_BAK, rec.proxy_backup), (PROXY_BAK_OLD, rec.proxy_backup)] {
         if ours && is_file(&bin.join(name)) && !out.kept.iter().any(|k| k == name) {
             on_line(&trf(lang, "msg.mod_kept", &[("file", &shown(name))]));
             out.kept.push(name.to_string());
@@ -737,7 +756,8 @@ pub fn remove_bundle(lang: &str, install: &Path, rec: &BundleRecord, on_line: &d
 
 /// The card's switch: on renames `xinput1_4.dll.off` to `xinput1_4.dll`, off the other way.
 /// Only our own proxy is renamed (Err `err.vise_switch` otherwise); already in the asked state
-/// is Ok.
+/// is Ok. Switching on while a foreign `xinput1_4.dll` appeared meanwhile is refused
+/// (`err.vise_switch_foreign`): it is never overwritten.
 pub fn set_enabled(lang: &str, install: &Path, rec: &BundleRecord, on: bool) -> Result<(), String> {
     let bin = bin_of(install);
     let (dll, off) = (bin.join(PROXY), bin.join(PROXY_OFF));
@@ -746,6 +766,9 @@ pub fn set_enabled(lang: &str, install: &Path, rec: &BundleRecord, on: bool) -> 
     let (from, to) = if on { (&off, &dll) } else { (&dll, &off) };
     if ours(to) && fs::symlink_metadata(from).is_err() {
         return Ok(());
+    }
+    if on && ours(from) && is_file(to) && !ours(to) {
+        return Err(tr(lang, "err.vise_switch_foreign").to_string());
     }
     if !ours(from) || fs::symlink_metadata(to).is_ok() {
         return refuse();
