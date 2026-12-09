@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1153" viewBox="0 0 1600 1153" role="img" aria-labelledby="rm-title rm-desc">
 <title id="rm-title">larp Launcher Roadmap</title>
-<desc id="rm-desc">Fertig (0.3.2): Google-Drive-Sicherung, Export/Import, Auto-Sicherung, Sicherung des Shader-Caches, Mehrere Installationen nebeneinander, Offizielles Repo gesperrt, Erweiterungen gruppiert, Git/Rust/MSVC per winget mit einem Klick, Controller-Status, Startoptionen als Schalter, Empfohlene Werte markiert, Seitenverhältnisse, Resizable-BAR-Prüfung, Auslagerungsdatei-Tipp, Logs-Seite mit Leistungsanalyse, Debug-Modus und vorausgefüllter Bug-Report, Lokale KI: Analyse und „Mit KI beheben“; Jetzt (0.3.x): Ladereihenfolge der VISE-Plugins, WorldSmith behält seinen Dateinamen, wenn nötig, Unveränderter VISE-Demo-Trainer einmalig aus, Einheitliche Groß-/Kleinschreibung englischer Auswahlwörter, Lange Werte im „Spiel“-Tag nicht mehr abgeschnitten, Shader-Cache in neue Installation mitkopieren, Empfehlungs-Dialog nutzt angepasste Werte; Als Nächstes (geplant): Mehr kuratierte Mods, z. B. ein empfohlener VISE-Charakter-Editor, Einstellungsprofile („Leistung“ / „Qualität“) speichern und wechseln; Später (Ideen): Linux / Steam Deck (larp läuft unter Proton), Signierte exe, keine SmartScreen-Warnung, Changelog-Seite und ein kurzes Demo-Video auf der Website, Optionale direkte Anmeldung bei OneDrive (kostenlos, ohne eigenen Server)</desc>
+<desc id="rm-desc">Fertig (0.3.2): Google-Drive-Sicherung, Export/Import, Auto-Sicherung, Sicherung des Shader-Caches, Mehrere Installationen nebeneinander, Offizielles Repo gesperrt, Erweiterungen gruppiert, Git/Rust/MSVC per winget mit einem Klick, Controller-Status, Startoptionen als Schalter, Empfohlene Werte markiert, Seitenverhältnisse, Resizable-BAR-Prüfung, Auslagerungsdatei-Tipp, Logs-Seite mit Leistungsanalyse, Debug-Modus und vorausgefüllter Bug-Report, Lokale KI: Analyse und „Mit KI beheben“; Jetzt (0.3.x): Shader-Cache in neue Installation mitkopieren, Empfehlungs-Dialog nutzt angepasste Werte; Als Nächstes (geplant): Mehr kuratierte Mods, z. B. ein empfohlener VISE-Charakter-Editor, Einstellungsprofile („Leistung“ / „Qualität“) speichern und wechseln; Später (Ideen): Linux / Steam Deck (larp läuft unter Proton), Signierte exe, keine SmartScreen-Warnung, Changelog-Seite und ein kurzes Demo-Video auf der Website, Optionale direkte Anmeldung bei OneDrive (kostenlos, ohne eigenen Server)</desc>
 <defs>
 <linearGradient id="g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff2d95"/><stop offset="1" stop-color="#ff8a3d"/></linearGradient>
 <linearGradient id="gd" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff2d95"/><stop offset="1" stop-color="#ff8a3d"/></linearGradient>
@@ -95,40 +95,13 @@
 <text x="733.4" y="298" text-anchor="middle" font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="14" font-weight="700" fill="#ff7ab8">0.3.x</text>
 <circle cx="469.0" cy="340" r="5" fill="url(#gd)"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="490.0" y="346">Ladereihenfolge der</tspan>
-<tspan x="490.0" y="371">VISE-Plugins</tspan>
+<tspan x="490.0" y="346">Shader-Cache in neue</tspan>
+<tspan x="490.0" y="371">Installation mitkopieren</tspan>
 </text>
 <circle cx="469.0" cy="404" r="5" fill="url(#gd)"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="490.0" y="410">WorldSmith behält seinen</tspan>
-<tspan x="490.0" y="435">Dateinamen, wenn nötig</tspan>
-</text>
-<circle cx="469.0" cy="468" r="5" fill="url(#gd)"/>
-<text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="490.0" y="474">Unveränderter</tspan>
-<tspan x="490.0" y="499">VISE-Demo-Trainer einmalig</tspan>
-<tspan x="490.0" y="524">aus</tspan>
-</text>
-<circle cx="469.0" cy="557" r="5" fill="url(#gd)"/>
-<text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="490.0" y="563">Einheitliche</tspan>
-<tspan x="490.0" y="588">Groß-/Kleinschreibung englischer</tspan>
-<tspan x="490.0" y="613">Auswahlwörter</tspan>
-</text>
-<circle cx="469.0" cy="646" r="5" fill="url(#gd)"/>
-<text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="490.0" y="652">Lange Werte im „Spiel“-Tag</tspan>
-<tspan x="490.0" y="677">nicht mehr abgeschnitten</tspan>
-</text>
-<circle cx="469.0" cy="710" r="5" fill="url(#gd)"/>
-<text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="490.0" y="716">Shader-Cache in neue</tspan>
-<tspan x="490.0" y="741">Installation mitkopieren</tspan>
-</text>
-<circle cx="469.0" cy="774" r="5" fill="url(#gd)"/>
-<text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="490.0" y="780">Empfehlungs-Dialog nutzt</tspan>
-<tspan x="490.0" y="805">angepasste Werte</tspan>
+<tspan x="490.0" y="410">Empfehlungs-Dialog nutzt</tspan>
+<tspan x="490.0" y="435">angepasste Werte</tspan>
 </text>
 <circle cx="852.0" cy="196" r="15" fill="#0f1115" stroke="#ff8a3d" stroke-width="3"/>
 <rect x="851.0" y="213" width="2" height="23" fill="#323949"/>

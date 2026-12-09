@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1153" viewBox="0 0 1600 1153" role="img" aria-labelledby="rm-title rm-desc">
 <title id="rm-title">larp Launcher Roadmap</title>
-<desc id="rm-desc">Done (0.3.2): Google Drive backup, export/import, auto backup, Shader cache backup, Several installations side by side, Official repo locked, extensions grouped, Git/Rust/MSVC via winget in one click, Controller status, start options as switches, Recommended values marked, aspect ratios, Resizable BAR check, page file tip, Logs page with performance analysis, Debug mode and prefilled bug report, Local AI: analysis and “Fix with AI”; Now (0.3.x): VISE plugin load order, WorldSmith keeps its file name if it needs it, Unchanged VISE demo trainer switched off once, Consistent capitalisation of English choice words, Long values in the “Game” tag no longer cut off, Copy the shader cache into a new installation, Recommended settings dialog uses adapted values; Next (planned): More curated mods, e.g. a recommended VISE character editor, Settings profiles (“Performance” / “Quality”) to save and switch; Later (ideas): Linux / Steam Deck support (larp runs under Proton), Signed exe, no SmartScreen warning, Changelog page and a short demo video on the website, Optional direct OneDrive sign-in (free, no own server)</desc>
+<desc id="rm-desc">Done (0.3.2): Google Drive backup, export/import, auto backup, Shader cache backup, Several installations side by side, Official repo locked, extensions grouped, Git/Rust/MSVC via winget in one click, Controller status, start options as switches, Recommended values marked, aspect ratios, Resizable BAR check, page file tip, Logs page with performance analysis, Debug mode and prefilled bug report, Local AI: analysis and “Fix with AI”; Now (0.3.x): Copy the shader cache into a new installation, Recommended settings dialog uses adapted values; Next (planned): More curated mods, e.g. a recommended VISE character editor, Settings profiles (“Performance” / “Quality”) to save and switch; Later (ideas): Linux / Steam Deck support (larp runs under Proton), Signed exe, no SmartScreen warning, Changelog page and a short demo video on the website, Optional direct OneDrive sign-in (free, no own server)</desc>
 <defs>
 <linearGradient id="g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff2d95"/><stop offset="1" stop-color="#ff8a3d"/></linearGradient>
 <linearGradient id="gd" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff2d95"/><stop offset="1" stop-color="#ff8a3d"/></linearGradient>
@@ -95,37 +95,13 @@
 <text x="733.4" y="298" text-anchor="middle" font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="14" font-weight="700" fill="#ff7ab8">0.3.x</text>
 <circle cx="469.0" cy="340" r="5" fill="url(#gd)"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="490.0" y="346">VISE plugin load order</tspan>
+<tspan x="490.0" y="346">Copy the shader cache into a</tspan>
+<tspan x="490.0" y="371">new installation</tspan>
 </text>
-<circle cx="469.0" cy="379" r="5" fill="url(#gd)"/>
+<circle cx="469.0" cy="404" r="5" fill="url(#gd)"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="490.0" y="385">WorldSmith keeps its file name</tspan>
-<tspan x="490.0" y="410">if it needs it</tspan>
-</text>
-<circle cx="469.0" cy="443" r="5" fill="url(#gd)"/>
-<text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="490.0" y="449">Unchanged VISE demo trainer</tspan>
-<tspan x="490.0" y="474">switched off once</tspan>
-</text>
-<circle cx="469.0" cy="507" r="5" fill="url(#gd)"/>
-<text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="490.0" y="513">Consistent capitalisation of</tspan>
-<tspan x="490.0" y="538">English choice words</tspan>
-</text>
-<circle cx="469.0" cy="571" r="5" fill="url(#gd)"/>
-<text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="490.0" y="577">Long values in the “Game” tag no</tspan>
-<tspan x="490.0" y="602">longer cut off</tspan>
-</text>
-<circle cx="469.0" cy="635" r="5" fill="url(#gd)"/>
-<text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="490.0" y="641">Copy the shader cache into a</tspan>
-<tspan x="490.0" y="666">new installation</tspan>
-</text>
-<circle cx="469.0" cy="699" r="5" fill="url(#gd)"/>
-<text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="490.0" y="705">Recommended settings dialog</tspan>
-<tspan x="490.0" y="730">uses adapted values</tspan>
+<tspan x="490.0" y="410">Recommended settings dialog</tspan>
+<tspan x="490.0" y="435">uses adapted values</tspan>
 </text>
 <circle cx="852.0" cy="196" r="15" fill="#0f1115" stroke="#ff8a3d" stroke-width="3"/>
 <rect x="851.0" y="213" width="2" height="23" fill="#323949"/>
