@@ -99,8 +99,8 @@ function crashRunState(running, ended) {
   }
 }
 
-async function copyPrompt() {
-  const box = $("crash-prompt");
+// Copies the prompt in `box` (also the AI help dialog's, aihelp.js).
+async function copyPrompt(box = $("crash-prompt")) {
   try {
     await navigator.clipboard.writeText(box.value);
     toast(t("crash.copied"));
@@ -124,8 +124,10 @@ function initCrash() {
   $("crash-open").addEventListener("click", () =>
     invoke("open_chat", { site: site.value }).catch((e) => toast(errText(e), true)),
   );
-  $("crash-copy").addEventListener("click", copyPrompt);
+  $("crash-copy").addEventListener("click", () => copyPrompt());
   $("crash-close").addEventListener("click", hideCrashPanel);
+  // its sibling for failed launcher actions shares the chat choice
+  initAiHelp();
   // the pill is on Start; the panel opens there
   $("crash-link").addEventListener("click", () => {
     showPage("start");

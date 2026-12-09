@@ -611,6 +611,7 @@ function openLog(status) {
   setI18n($("log-status"), status[0], status[1]);
   $("job-progress").classList.add("hidden");
   $("log-close").classList.add("hidden");
+  aiHelpJobStart(status);
   renderJob();
   wrap.scrollIntoView({ block: "nearest", behavior: "smooth" });
   // the clicked button is blocked now: the focus goes to the panel, and to its Cancel once the
@@ -706,9 +707,10 @@ function jobEnded(ok, msg, warnings) {
   const stopped = fresh ? "job.first_cancelled" : "job.cancelled";
   const status = ok ? "job.done" : cancelled ? stopped : failed;
   setI18n($("log-status"), status);
+  aiHelpJobEnded(!ok && !cancelled, msg || t(failed));
   if (ok) toast(msg || t("job.done"));
   else if (cancelled) toast(msg && fresh ? msg : t(stopped));
-  else toast(msg ? `${t(failed)}: ${msg}` : t(failed), true);
+  else toast(msg ? `${t(failed)}: ${msg}` : t(failed), true, AIH.action);
   if (ok && fresh) {
     afterFreshInstall();
     renderRunState();
@@ -766,7 +768,7 @@ async function backupAction(btn, cmd, dialog, doneKey) {
     await invoke(cmd);
     toast(t(doneKey));
   } catch (e) {
-    toast(errText(e), true);
+    toast(errText(e), true, aiCmdAction(cmd));
   }
   SRC.releasesFor = "";
   try {

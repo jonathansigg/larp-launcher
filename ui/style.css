@@ -956,6 +956,13 @@ input.bad { border-color: var(--err); }
   font-size: 12.5px;
 }
 .savebar.show ~ .toast { bottom: 84px; }
+/* "ask AI for help" (aihelp.js): in an error toast, and its dialog */
+.toast.has-ai { pointer-events: auto; overflow: auto; }
+.toast-ai { margin-left: 10px; vertical-align: middle; }
+.aihelp-card { width: min(720px, 100%); }
+.aihelp-prompt { height: 300px; }
+#aihelp-status.err { color: var(--err); }
+#mods-add-ai, #uninst-ai { align-self: flex-start; }
 
 /* ---------- source card ---------- */
 .source { display: flex; flex-direction: column; gap: 14px; }

@@ -142,7 +142,7 @@ pub fn match_cause(code: i64, crashes_log: &str, play_log: &str, vendor: Vendor)
 }
 
 /// The byte length of the start of `hay` that equals `needle` ignoring case, if it does.
-fn starts_with_ci(hay: &str, needle: &str) -> Option<usize> {
+pub(crate) fn starts_with_ci(hay: &str, needle: &str) -> Option<usize> {
     let mut h = hay.char_indices();
     for n in needle.chars() {
         let (_, c) = h.next()?;
@@ -319,7 +319,7 @@ pub fn build_prompt(lang: &str, ctx: &CrashContext) -> String {
 }
 
 /// `line` cut to `LINE_MAX_CHARS` characters, the cut marked with " …".
-fn cap_line(line: &str) -> String {
+pub(crate) fn cap_line(line: &str) -> String {
     match line.char_indices().nth(LINE_MAX_CHARS) {
         Some((i, _)) => format!("{} …", &line[..i]),
         None => line.to_string(),
