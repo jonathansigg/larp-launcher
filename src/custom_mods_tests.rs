@@ -324,6 +324,9 @@ fn the_update_check_marks_newer_tags_ignores_prereleases_and_reports_errors_per_
     assert_eq!((rows[2].latest.as_deref(), rows[2].update), (Some("v1.0.0"), false));
     assert_eq!((rows[3].latest.as_deref(), rows[3].update, rows[3].error.as_deref()), (None, false, Some("HTTP 404")));
     assert_eq!(rows[0].id, "custom:someone/cool-mod");
+    // the custom asset of the newest release, and that nothing can check it
+    assert_eq!((rows[0].asset.as_deref(), rows[0].unchecked), (Some("cool-mod-1.2.zip"), true));
+    assert_eq!((rows[2].asset.as_deref(), rows[2].unchecked), (None, false));
 }
 
 #[test]

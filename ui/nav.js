@@ -67,6 +67,7 @@ function renderNav() {
     else b.removeAttribute("aria-describedby");
     let dot = "";
     if (id === "source") dot = !app.installed ? (app.damaged ? "damaged.current" : "fresh.current") : updateAvailable() ? "nav.badge_update" : "";
+    else if (id === "mods") dot = modsUpdateAvailable() ? "nav.badge_update" : "";
     else if (id === "start") dot = crashPending() && (nav.page !== "start" || !$("crash-link").classList.contains("hidden")) ? "crash.last" : "";
     b.querySelector(".nav-dot").classList.toggle("hidden", !dot);
     b.querySelector(".nav-dot").classList.toggle("err", id === "start");

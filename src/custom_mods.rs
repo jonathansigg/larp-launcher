@@ -551,6 +551,10 @@ pub struct UpdateRow {
     pub update: bool,
     /// The repo's release list could not be read (translated).
     pub error: Option<String>,
+    /// An own mod: the asset of `latest`, and whether neither a digest nor a checksum list can
+    /// check it (an update then needs the user's trust tick).
+    pub asset: Option<String>,
+    pub unchecked: bool,
 }
 
 /// Checks every item: `fetch(owner, repo)` gives the releases JSON and is asked once per repo
@@ -568,19 +572,24 @@ pub fn check_updates(items: &[UpdateItem], fetch: &mut dyn FnMut(&str, &str) -> 
                     fetch(owner, repo)
                 })
                 .clone();
+            let (mut asset, mut unchecked) = (None, false);
             let (latest, error) = match json {
                 Err(e) => (None, Some(e)),
                 Ok(json) => {
                     let latest = match &it.rule {
                         Rule::Curated(entry) => mods::parse_releases(entry, &json).into_iter().next().map(|r| r.tag),
-                        Rule::Custom(pattern) => latest_matching(&parse_releases(&json), pattern).map(|(r, _)| r.tag.clone()),
+                        Rule::Custom(pattern) => latest_matching(&parse_releases(&json), pattern).map(|(r, a)| {
+                            asset = Some(a.name.clone());
+                            unchecked = a.sha256.is_none() && r.sums.is_none();
+                            r.tag.clone()
+                        }),
                         Rule::Bundle => crate::bundle::parse_releases(&json).into_iter().next().map(|r| r.tag),
                     };
                     (latest, None)
                 }
             };
             let update = matches!((&it.installed, &latest), (Some(i), Some(l)) if !same_tag(i, l));
-            UpdateRow { id: it.id.clone(), installed: it.installed.clone(), latest, update, error }
+            UpdateRow { id: it.id.clone(), installed: it.installed.clone(), latest, update, error, asset, unchecked }
         })
         .collect()
 }

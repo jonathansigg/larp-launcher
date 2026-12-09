@@ -1108,6 +1108,18 @@ body.fresh .installed-only { display: none !important; }
 }
 .mod-older-sel { width: auto; min-width: 240px; max-width: 100%; font-size: 12.5px; }
 .mods-others { margin-top: 10px; overflow-wrap: anywhere; }
+/* VISE and own mods (mods.js), the add field */
+.mods-extra:not(:empty) { margin-top: 10px; }
+.badge.own { background: rgba(120, 160, 255, 0.14); color: #b9c8ff; border-color: rgba(120, 160, 255, 0.4); }
+.mod-switch { margin-left: 4px; }
+.mods-add { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
+.mods-add-title { margin: 0; font-size: 14px; font-weight: 650; color: var(--text); }
+.mods-add p { margin: 0; }
+.mods-add-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.mods-add-row input { flex: 1 1 280px; min-width: 0; font-family: var(--mono); }
+.mods-add-status:empty { display: none; }
+.mods-add-status.err { color: #ffb3c0; }
+#mods-trust .check { margin: 4px 0 12px; }
 .mods-warning {
   margin-top: 12px;
   font-size: 12.5px;
