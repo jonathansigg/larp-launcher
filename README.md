@@ -40,7 +40,7 @@ Screenshots and the GIF are made from the real UI with demo data: `python tools/
 
 The first game start compiles shaders and can take 10-60 minutes. That is normal.
 
-Windows SmartScreen may warn about an unknown publisher because the exe is not code-signed. Click "More info", then "Run anyway" if you trust the download. You can compare the file with the `.sha256` file first.
+Windows SmartScreen may warn about an unknown publisher because the exe is not code-signed. Click "More info", then "Run anyway" if you trust the download. You can compare the file with the `.sha256` file first (`Get-FileHash .\larp-launcher.exe -Algorithm SHA256`). Both come from the same GitHub release, so a match shows the download is complete and unaltered, not who published it; the self-update uses the same check. A code signature would confirm the publisher; see the [code signing policy](#code-signing-policy).
 
 Requirements: Windows 10 or 11 (x64) with the WebView2 runtime (already on current Windows 11 and most updated Windows 10), and the game installed on this PC. Building a branch from source additionally needs git, Rust (cargo) and the MSVC Build Tools; the Source page links to each.
 
