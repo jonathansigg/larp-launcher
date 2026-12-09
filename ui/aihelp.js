@@ -13,6 +13,7 @@ const AIH = {
   failed: null, // { action, error } of the last job that failed, while its panel shows it
   lastFocus: null,
   gen: 0, // the dialog's request, so a late answer does not fill a newer one
+  job: false, // the dialog is a failed job's help (its log is in the console)
 };
 
 // The log lines the prompt takes (the backend keeps the newest 40).
@@ -96,6 +97,7 @@ function aiHelpJobStart(status) {
   AIH.action = aiJobAction(status);
   AIH.failed = null;
   $("log-ai").classList.add("hidden");
+  aiaSync();
 }
 
 // startExtraJob (mods.js): the command says more than the panel's title.
@@ -109,10 +111,12 @@ function aiHelpJobDetail(cmd, args) {
 function aiHelpJobEnded(failed, error) {
   AIH.failed = failed ? { action: AIH.action || aiJobAction(null), error } : null;
   $("log-ai").classList.toggle("hidden", !failed);
+  aiaSync(); // "Mit <Claude Code> analysieren" beside it (aiagents.js)
 }
 
 function lines(el) {
-  return [...el.children].map((c) => c.textContent).slice(-AIH_LOG_LINES);
+  // an AI answer in the console (aiagents.js) is no log line
+  return [...el.children].filter((c) => !c.classList.contains("ai-block")).map((c) => c.textContent).slice(-AIH_LOG_LINES);
 }
 
 /* ---------- toasts (app.js) ---------- */
@@ -138,6 +142,10 @@ async function openAiHelp({ action, error, log = [] }) {
   const modal = $("aihelp-modal");
   if (modal.classList.contains("hidden")) AIH.lastFocus = document.activeElement;
   const gen = ++AIH.gen;
+  // a failed job's help: a local AI assistant's answer goes into its console (aiagents.js)
+  AIH.job = log.length > 0 && !!AIH.failed && action === AIH.failed.action;
+  $("aihelp-ai-out").replaceChildren();
+  $("aihelp-ai-out").classList.add("hidden");
   const box = $("aihelp-prompt");
   box.value = "";
   setI18n($("aihelp-status"), "aihelp.loading");

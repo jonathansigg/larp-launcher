@@ -339,23 +339,7 @@ button:disabled { cursor: not-allowed; }
 .log-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 13px; }
 .log-head.ok { color: var(--ok); }
 .log-head.err { color: var(--err); }
-.log > span { display: block; min-height: 1.45em; }
-.log .raw { color: #7d8496; }
-.log {
-  margin: 0;
-  background: #07080b;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 10px 12px;
-  height: 240px;
-  overflow: auto;
-  font-family: var(--mono);
-  font-size: 12px;
-  line-height: 1.45;
-  color: #c9cdd8;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
+/* the job console itself (.log): logcolors.css */
 
 .banner-texts { display: flex; flex-direction: column; min-width: 0; flex: 0 1 auto; }
 .banner-extra { font-size: 12.5px; color: var(--text-2); }

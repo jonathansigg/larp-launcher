@@ -1146,8 +1146,8 @@ function appendLog(line, raw = false) {
   }
   // one block per line (style.css), so a re-translated line keeps its own row
   const el = document.createElement("span");
-  if (raw) el.className = "raw";
-  el.textContent = line;
+  // coloured by kind (console.js): errors, warnings, cargo's and git's lines, paths, numbers
+  el.className = `${raw ? "raw " : ""}k-${conFill(el, line, raw)}`;
   log.append(el);
   SRC.logLines++;
   if (SRC.logLines > MAX_LOG_LINES && log.firstChild) {

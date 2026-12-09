@@ -145,6 +145,8 @@ function logsBuild() {
       </div>
       <div id="lg-summary" class="lg-summary hidden"></div>
       <div id="lg-findings" class="lg-findings" aria-live="polite"></div>
+      <div id="lg-perf-ai" class="ai-run-row hidden"></div>
+      <div id="lg-perf-ai-out" class="ai-out hidden"></div>
     </div>`;
   applyI18n(card);
   LOGS.built = true;
@@ -448,7 +450,9 @@ function logsRow(pos) {
   d.dataset.pos = pos;
   const q = LOGS.query.toLowerCase();
   if (!q || !line) {
-    d.textContent = line || " ";
+    // coloured like the job console (console.js)
+    if (line) d.classList.add(`k-${conFill(d, line, LOGS.sel === LOGS_JOB_ID)}`);
+    else d.textContent = " ";
     return d;
   }
   const low = line.toLowerCase();
@@ -737,6 +741,7 @@ function perfTile(labelKey, value, sub) {
 
 function perfRender() {
   perfCountUi();
+  aiaSync(); // "Mit KI vertiefen" (aiagents.js) once there is something to deepen
   const r = LOGS.perf;
   const meta = $("lg-perf-meta");
   const sumEl = $("lg-summary");

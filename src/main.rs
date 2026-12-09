@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod aiagents;
 mod aihelp;
 mod backup;
 mod cachebackup;
@@ -4199,6 +4200,12 @@ fn main() {
             pagefile::pagefile_check,
             pagefile::pagefile_apply,
             pagefile::pagefile_restart,
+            aiagents::ai_agents_list,
+            aiagents::ai_agents_set,
+            aiagents::ai_perf_prompt,
+            aiagents::ai_run,
+            aiagents::ai_cancel,
+            aiagents::ai_open_docs,
             quit_launcher
         ])
         .run(tauri::generate_context!())

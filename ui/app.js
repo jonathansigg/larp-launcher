@@ -1377,6 +1377,7 @@ async function init() {
   initUninstall();
   initBackup();
   initDebugMode();
+  initAiAgents();
 
   const consoleSeg = $("console-seg");
   const pickConsole = (b) => saveNow({ console: b.dataset.console });
