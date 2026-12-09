@@ -2852,15 +2852,29 @@ async fn open_rebar_link() -> Result<(), String> {
     .await?
 }
 
-/// The recommendations for this PC that would change a value, with the current values.
-/// Before larp's first start the settings.ini values are offered for the keys of larp's key table.
+/// The adapted recommendations of `dir` that still hold (stale ones are removed and saved),
+/// the settings reference they are checked against and the PC state now; None outside a larp
+/// folder.
+fn adapted_layer(lang: &str, dir: &Path) -> Option<(adapted::AdaptedMap, Vec<aifix::SettingRef>, adapted::Basis)> {
+    let (full, hw) = aifix::schema(lang, dir)?;
+    let refs = aifix::refs(&full, &hw, &Default::default());
+    let map = adapted::current(dir, &refs);
+    Some((map, refs, adapted::basis_now(dir)))
+}
+
+/// The recommendations for this PC that would change a value, with the current values; an
+/// adapted recommendation (logs, AI answers) over the hardware one of its row, which stays the
+/// row's standard. Before larp's first start the settings.ini values are offered for the keys of
+/// larp's key table.
 #[tauri::command]
 async fn preview_recommendations() -> Result<Vec<recommend::Preview>, String> {
     blocking(|| {
         let (dir, lang) = current();
         let all = settings::load_all(&lang, &dir)?;
         let recs = recommend::recommend(&hardware_cached().hw, !all.game.is_empty());
-        Ok(recommend::preview(&all, recs))
+        let layer = adapted_layer(&lang, &dir);
+        let layer = layer.as_ref().map(|(adapted, refs, now)| recommend::Layer { adapted, refs, now });
+        Ok(recommend::preview_adapted(&all, recs, layer))
     })
     .await?
 }
@@ -2883,10 +2897,11 @@ async fn recommended_values() -> Result<Vec<recommend::RecMark>, String> {
     .await?
 }
 
-/// Writes the recommendations the user ticked (by key), taken from a fresh preview so that
-/// nothing outside it is written; never while larp runs (strict check).
+/// Writes the rows the user ticked (key and the value the dialog shows: the adapted one or the
+/// standard), taken from a fresh preview so that nothing outside it and no other value is
+/// written; never while larp runs (strict check).
 #[tauri::command]
-async fn apply_recommendations(keys: Vec<String>) -> Result<(), String> {
+async fn apply_recommendations(picks: Vec<recommend::Pick>) -> Result<(), String> {
     blocking(move || {
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
@@ -2894,7 +2909,9 @@ async fn apply_recommendations(keys: Vec<String>) -> Result<(), String> {
         if procs::larp_running_strict() {
             return Err(tr(&lang, "err.running").into());
         }
-        recommend::apply_selected(&lang, &dir, &hardware_cached().hw, &keys)
+        let layer = adapted_layer(&lang, &dir);
+        let layer = layer.as_ref().map(|(adapted, refs, now)| recommend::Layer { adapted, refs, now });
+        recommend::apply_selected(&lang, &dir, &hardware_cached().hw, layer, &picks)
     })
     .await?
 }

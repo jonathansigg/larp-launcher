@@ -2,7 +2,10 @@
 
 // "Empfohlene Einstellungen": a preview of what the backend recommends for this PC (label,
 // current → new), each row with a checkbox (ticked at first); [Übernehmen] applies the ticked
-// rows only (by key: the backend takes them from a fresh preview). Locked while larp runs.
+// rows only (key and the value shown: the backend takes them from a fresh preview and refuses
+// any other value). Locked while larp runs. A row with an adapted recommendation (src/adapted.rs)
+// proposes the adapted value (the sparkle with the purple dot) with a source line, and can be
+// switched back to the standard (hardware) recommendation.
 // The marks of the recommended choices (the orange sparkle) take the adapted recommendations
 // over the hardware ones (src/adapted.rs: learned from play.log or an AI answer): the sparkle
 // with a dot, and a hint under the field with the reason, the hardware value and "Zurücksetzen".
@@ -10,6 +13,7 @@
 const rec = {
   previews: [],
   selected: new Set(), // keys of the ticked rows
+  standard: new Set(), // keys of adapted rows switched back to the standard recommendation
   busy: false,
   lastFocus: null,
   values: new Map(), // field id → the value recommended for this PC (recommended_values)
@@ -61,6 +65,13 @@ function recMark(o, note, adapted) {
     if (adapted) o.dataset.recAdapted = adapted;
     else delete o.dataset.recAdapted;
   }
+}
+
+// "9 Dec" in the UI language (the dialog's source lines).
+function recDayShort(date) {
+  const d = new Date(`${date}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return date;
+  return d.toLocaleDateString(currentLang, { day: "numeric", month: "short" });
 }
 
 // "09.12." in the UI language.
@@ -162,20 +173,44 @@ function renderRecButton() {
   if (recOpen()) $("rec-apply").disabled = locked || rec.busy || rec.selected.size === 0;
 }
 
+// The value a dialog row shows and applies: the standard recommendation when the user switched
+// an adapted row back, else the proposed one (adapted over hardware).
+function recRowValue(p) {
+  return p.standard != null && rec.standard.has(p.rec.key) ? p.standard : p.rec.value;
+}
+
+// A row's label: the UI text of its key, else the settings field's label, else the backend's.
+function recRowLabel(p) {
+  if (p.label_key) return t(p.label_key);
+  const id = p.rec.store === "settings" ? `g|${p.rec.section}|${p.rec.key}` : `s|${p.rec.store}|${p.rec.key}`;
+  if (app.settings && app.settings.has(id)) return fieldText(id).label || p.label || p.rec.key;
+  return p.label || p.rec.key;
+}
+
+// "From your last session's performance analysis, 9 Dec" / "Suggested by Claude Code, 9 Dec".
+function recSourceLine(a) {
+  return a.source === "ai"
+    ? t("rec.src_ai", { agent: a.agent || "AI", date: recDayShort(a.date) })
+    : t("rec.src_log", { date: recDayShort(a.date) });
+}
+
 function recRow(p) {
   const li = document.createElement("li");
   li.classList.toggle("off", !rec.selected.has(p.rec.key));
+  const key = p.rec.key;
+  const useAdapted = p.adapted && !(p.standard != null && rec.standard.has(key));
+  li.classList.toggle("adapted", !!useAdapted);
   // the checkbox's name is the setting, its description the change (read with it)
   const check = document.createElement("label");
   check.className = "check rec-check";
   const box = document.createElement("input");
   box.type = "checkbox";
-  box.checked = rec.selected.has(p.rec.key);
-  box.dataset.key = p.rec.key;
-  box.setAttribute("aria-describedby", `rec-c-${p.rec.key}`);
+  box.checked = rec.selected.has(key);
+  box.dataset.key = key;
+  box.setAttribute("aria-describedby", p.adapted ? `rec-c-${key} rec-s-${key}` : `rec-c-${key}`);
   box.addEventListener("change", () => {
-    if (box.checked) rec.selected.add(p.rec.key);
-    else rec.selected.delete(p.rec.key);
+    if (box.checked) rec.selected.add(key);
+    else rec.selected.delete(key);
     li.classList.toggle("off", !box.checked);
     renderRecButton();
   });
@@ -184,24 +219,64 @@ function recRow(p) {
   mark.setAttribute("aria-hidden", "true");
   const label = document.createElement("span");
   label.className = "rec-label";
-  label.textContent = t(p.label_key);
-  label.title = p.rec.key;
+  label.textContent = recRowLabel(p);
+  label.title = key;
   check.append(box, mark, label);
   const change = document.createElement("span");
   change.className = "rec-change";
-  change.id = `rec-c-${p.rec.key}`;
+  change.id = `rec-c-${key}`;
   const from = document.createElement("span");
   from.className = "rec-from";
-  from.textContent = valueText(p.rec.key, p.current);
+  from.textContent = valueText(key, p.current);
   const arrow = document.createElement("span");
   arrow.className = "rec-arrow";
   arrow.textContent = "→";
   const to = document.createElement("span");
   to.className = "rec-to";
-  to.append(recStar(), valueText(p.rec.key, p.rec.value));
+  if (useAdapted) {
+    // the sparkle with the purple dot, as on the settings fields
+    const m = document.createElement("span");
+    m.className = "rec-adapted-mark";
+    m.title = recAdaptedWhy(p.adapted);
+    m.append(recStar());
+    to.append(m, valueText(key, recRowValue(p)));
+  } else to.append(recStar(), valueText(key, recRowValue(p)));
   change.append(from, arrow, to);
   li.append(check, change);
+  if (p.adapted) li.append(recSourceRow(p, useAdapted));
   return li;
+}
+
+// The line under an adapted row: where the value comes from (or, switched back, that the
+// standard recommendation is used) and the switch between the two.
+function recSourceRow(p, useAdapted) {
+  const key = p.rec.key;
+  const row = document.createElement("div");
+  row.className = "rec-src";
+  row.id = `rec-s-${key}`;
+  const text = document.createElement("span");
+  text.className = "rec-src-text";
+  const reason = recAdaptedReason(p.adapted);
+  text.textContent = useAdapted ? `${recSourceLine(p.adapted)}${reason ? ` – ${reason}` : ""}` : t("rec.src_standard");
+  text.title = text.textContent;
+  row.append(text);
+  if (p.standard != null) {
+    const sw = document.createElement("button");
+    sw.type = "button";
+    sw.className = "link small rec-src-switch";
+    sw.textContent = useAdapted
+      ? t("rec.use_standard", { value: valueText(key, p.standard) })
+      : t("rec.use_adapted", { value: valueText(key, p.rec.value) });
+    sw.addEventListener("click", () => {
+      if (rec.standard.has(key)) rec.standard.delete(key);
+      else rec.standard.add(key);
+      renderRecDialog();
+      const again = document.querySelector(`#rec-s-${CSS.escape(key)} .rec-src-switch`);
+      if (again) again.focus();
+    });
+    row.append(sw);
+  }
+  return row;
 }
 
 function renderRecDialog() {
@@ -232,6 +307,7 @@ async function openRecommend() {
   rec.lastFocus = document.activeElement;
   rec.previews = [];
   rec.selected = new Set();
+  rec.standard = new Set();
   rec.busy = true;
   $("rec-modal").classList.remove("hidden");
   renderRecDialog();
@@ -257,12 +333,13 @@ function closeRecommend() {
 }
 
 async function applyRecommend() {
-  const keys = rec.previews.map((p) => p.rec.key).filter((k) => rec.selected.has(k));
-  if (rec.busy || app.running || !keys.length) return;
+  // exactly what the dialog shows for the ticked rows
+  const picks = rec.previews.filter((p) => rec.selected.has(p.rec.key)).map((p) => ({ key: p.rec.key, value: recRowValue(p) }));
+  if (rec.busy || app.running || !picks.length) return;
   rec.busy = true;
   renderRecButton();
   try {
-    await invoke("apply_recommendations", { keys });
+    await invoke("apply_recommendations", { picks });
     closeRecommend();
     toast(t("rec.applied"));
     await loadSettings();

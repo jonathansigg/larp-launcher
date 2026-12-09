@@ -25,8 +25,10 @@
 //! and keep_graphics_pipelines, which are added) or whose values do not take the
 //! recommendation, so applying never fails on an older larp. It also leaves out a recommendation
 //! that would weaken a stronger choice of the user (reflex boost, frame_generation 3x and up,
-//! hdr on; see `satisfied` and `weakens_switch`). The user ticks the rows to apply, and
-//! `apply_selected` takes them from a fresh preview.
+//! hdr on; see `satisfied` and `weakens_switch`). The adapted recommendations (`adapted`: from
+//! play.log or an AI answer) that still hold replace the hardware value of their row, which the
+//! user can switch back to, and add rows of their own (`preview_adapted`). The user ticks the
+//! rows to apply, and `apply_selected` takes them, with the values shown, from a fresh preview.
 
 use crate::hardware::{Hardware, Vendor, VramTier};
 use crate::i18n::trf;
@@ -47,12 +49,42 @@ pub struct Rec {
 }
 
 /// A recommendation that would change something, with the value it replaces and the UI key
-/// of its label.
+/// of its label. A row of the dialog: an adapted recommendation (`adapted`) proposes its value
+/// over the hardware one, which stays the row's `standard` to switch back to.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Preview {
     pub rec: Rec,
     pub current: String,
-    pub label_key: &'static str,
+    /// The UI key of the label (None for a key only an adapted recommendation sets: `label`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label_key: Option<&'static str>,
+    /// The setting's own label (settings.ini title or the English start option name), for a
+    /// row without `label_key`.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub label: String,
+    /// For an adapted row: the hardware recommendation it replaces, when that one would change
+    /// the value too (the dialog's "standard recommendation"; None: there is none to offer).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub standard: Option<String>,
+    /// The adapted recommendation `rec` carries (from play.log or an AI answer).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adapted: Option<crate::adapted::Adapted>,
+}
+
+/// A ticked row of the dialog: its key and the value it shows (the adapted or the standard one).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Pick {
+    pub key: String,
+    pub value: String,
+}
+
+/// The adapted layer of the dialog: the stored adapted recommendations, the settings reference
+/// to check them against (`aifix::refs`) and the PC state now (`adapted::basis_now`).
+#[derive(Clone, Copy)]
+pub struct Layer<'a> {
+    pub adapted: &'a crate::adapted::AdaptedMap,
+    pub refs: &'a [crate::aifix::SettingRef],
+    pub now: &'a crate::adapted::Basis,
 }
 
 /// The settings.ini section of the picture settings.
@@ -268,7 +300,7 @@ pub fn preview(all: &AllSettings, recs: Vec<Rec>) -> Vec<Preview> {
         .filter_map(|rec| {
             let (rec, current, label_key) = located(all, rec)?;
             let keep = current == rec.value || satisfied(&rec, &current, generator_kept) || weakens_switch(&rec, &current);
-            (!keep).then_some(Preview { rec, current, label_key })
+            (!keep).then_some(Preview { rec, current, label_key: Some(label_key), label: String::new(), standard: None, adapted: None })
         })
         .collect()
 }
@@ -338,35 +370,105 @@ pub fn merge_adapted(recs: Vec<Rec>, adapted: &crate::adapted::AdaptedMap) -> Ve
     out
 }
 
-/// The recommendations of `previews` the user ticked, by key. Err (in `lang`) for a key that
-/// is not one of them (the settings changed since the dialog opened, or not a recommendation
-/// at all), so nothing outside the fresh preview is ever applied.
-pub fn select(lang: &str, previews: Vec<Preview>, keys: &[String]) -> Result<Vec<Rec>, String> {
-    if let Some(k) = keys.iter().find(|k| !previews.iter().any(|p| &p.rec.key == *k)) {
-        return Err(trf(lang, "err.rec_stale", &[("key", k)]));
-    }
-    Ok(previews.into_iter().filter(|p| keys.contains(&p.rec.key)).map(|p| p.rec).collect())
+/// The adapted recommendations of `layer` that hold now, each with the setting it changes: the
+/// basis it was learned on still matches, and the reference still takes its value (key known,
+/// changeable, value allowed and unchanged by the check). Stale or invalid ones are left out.
+fn valid_adapted<'a>(layer: Layer<'a>) -> Vec<(&'a str, &'a crate::adapted::Adapted, &'a crate::aifix::SettingRef)> {
+    layer
+        .adapted
+        .iter()
+        .filter(|(_, a)| a.basis.matches(layer.now))
+        .filter_map(|(k, a)| {
+            let (r, v) = crate::aifix::check_value(crate::i18n::FALLBACK, layer.refs, Some(a.store), Some(&a.section), k, &a.value).ok()?;
+            (v == a.value).then_some((k.as_str(), a, r))
+        })
+        .collect()
 }
 
-/// Applies the ticked recommendations (`keys`) for `hw`: a fresh preview of `install`'s files
-/// is taken and only its recommendations among `keys` are written (`select`, `apply`). The
+/// The dialog's rows: the hardware preview (`preview`) with the adapted recommendations of
+/// `layer` over it. An adapted value replaces the hardware one of its row (which stays the
+/// row's `standard`), drops the row when the setting has that value already, and adds a row
+/// for a setting whose hardware recommendation is kept or that has none. Only adapted values
+/// that still hold count (`valid_adapted`).
+pub fn preview_adapted(all: &AllSettings, recs: Vec<Rec>, layer: Option<Layer>) -> Vec<Preview> {
+    let rows = preview(all, recs);
+    let Some(layer) = layer else { return rows };
+    let valid = valid_adapted(layer);
+    let same = |rec: &Rec, k: &str, r: &crate::aifix::SettingRef| rec.key == k && rec.store == r.store && (r.store != Store::Settings || rec.section == r.section);
+    let mut out = Vec::new();
+    for p in rows {
+        match valid.iter().find(|(k, _, r)| same(&p.rec, k, r)) {
+            Some((_, a, _)) if a.value == p.current => {}
+            Some((_, a, _)) => out.push(Preview {
+                standard: Some(p.rec.value.clone()),
+                rec: Rec { value: a.value.clone(), ..p.rec },
+                adapted: Some((*a).clone()),
+                ..p
+            }),
+            None => out.push(p),
+        }
+    }
+    for (k, a, r) in valid {
+        if a.value == r.value || out.iter().any(|p| same(&p.rec, k, r)) {
+            continue;
+        }
+        out.push(Preview {
+            rec: Rec { store: r.store, section: r.section.clone(), key: k.to_string(), value: a.value.clone() },
+            current: r.value.clone(),
+            label_key: label_key(k),
+            label: r.label.clone(),
+            standard: None,
+            adapted: Some(a.clone()),
+        });
+    }
+    out
+}
+
+/// The recommendations of `previews` the user ticked (`picks`: key and the value the dialog
+/// shows). Each must be a row of the fresh preview and its value the row's proposal or its
+/// `standard`; else Err (in `lang`; the settings or the adapted recommendations changed since
+/// the dialog opened, or not a recommendation at all), so nothing outside the fresh preview is
+/// ever applied and never another value than the one shown.
+pub fn select(lang: &str, previews: &[Preview], picks: &[Pick]) -> Result<Vec<Rec>, String> {
+    let mut out: Vec<Rec> = Vec::new();
+    for pick in picks {
+        let stale = || trf(lang, "err.rec_stale", &[("key", &pick.key)]);
+        let p = previews.iter().find(|p| p.rec.key == pick.key).ok_or_else(stale)?;
+        if out.iter().any(|r| r.key == pick.key) {
+            return Err(stale());
+        }
+        if pick.value == p.rec.value || p.standard.as_deref() == Some(pick.value.as_str()) {
+            out.push(Rec { value: pick.value.clone(), ..p.rec.clone() });
+        } else {
+            return Err(stale());
+        }
+    }
+    Ok(out)
+}
+
+/// Applies the ticked rows (`picks`) for `hw` and the adapted `layer`: a fresh preview of
+/// `install`'s files is taken and only its rows among `picks`, with the value shown, are
+/// written (`select`, then `settings::save_with`, which validates every value again). The
 /// caller checks that larp does not run.
-pub fn apply_selected(lang: &str, install: &Path, hw: &Hardware, keys: &[String]) -> Result<(), String> {
+pub fn apply_selected(lang: &str, install: &Path, hw: &Hardware, layer: Option<Layer>, picks: &[Pick]) -> Result<(), String> {
     let all = settings::load_all(lang, install)?;
-    let previews = preview(&all, recommend(hw, !all.game.is_empty()));
-    let recs = select(lang, previews, keys)?;
+    let previews = preview_adapted(&all, recommend(hw, !all.game.is_empty()), layer);
+    let recs = select(lang, &previews, picks)?;
     if recs.is_empty() {
         return Ok(());
     }
-    apply(lang, install, &recs)
+    // the keys of adapted rows (checked by `valid_adapted`) may lie outside the hardware rules
+    let adapted: Vec<&str> = previews.iter().filter(|p| p.adapted.is_some()).map(|p| p.rec.key.as_str()).collect();
+    apply(lang, install, &recs, &adapted)
 }
 
 /// Writes the confirmed recommendations through `settings::save_with`: every value is
-/// validated first, and nothing is written when one is invalid or not a recommendation's key.
-/// Settings keys are looked up as in `preview`; an APPENDABLE key the file lacks is added to
-/// its section. The caller checks that larp does not run.
-pub fn apply(lang: &str, install: &Path, recs: &[Rec]) -> Result<(), String> {
-    if let Some(r) = recs.iter().find(|r| label_key(&r.key).is_none()) {
+/// validated first, and nothing is written when one is invalid or not a recommendation's key
+/// (a hardware rule's, or one of `adapted`: the keys of checked adapted rows). Settings keys are
+/// looked up as in `preview`; an APPENDABLE key the file lacks is added to its section. The
+/// caller checks that larp does not run.
+pub fn apply(lang: &str, install: &Path, recs: &[Rec], adapted: &[&str]) -> Result<(), String> {
+    if let Some(r) = recs.iter().find(|r| label_key(&r.key).is_none() && !adapted.contains(&r.key.as_str())) {
         return Err(trf(lang, "err.unknown_option", &[("key", &r.key)]));
     }
     let game = if recs.iter().any(|r| r.store == Store::Settings) {
@@ -635,7 +737,7 @@ mod tests {
         let p = preview(&all, recommend(&rtx5080(), all.game_available));
         let got: Vec<(&str, &str, &str, &str)> = p
             .iter()
-            .map(|x| (x.rec.key.as_str(), x.current.as_str(), x.rec.value.as_str(), x.label_key))
+            .map(|x| (x.rec.key.as_str(), x.current.as_str(), x.rec.value.as_str(), x.label_key.unwrap_or("")))
             .collect();
         // the user's file: frame_rate 60, frame_generation 2x, frame_generator dlss,
         // texture_detail default and keep_graphics_pipelines on (top section) already; no
@@ -760,9 +862,12 @@ style = classic
             ]
         );
         assert!(p.iter().filter(|x| x.rec.store == Store::Settings).all(|x| x.current == "default"));
-        let settings_keys: Vec<String> =
-            p.iter().filter(|x| x.rec.store == Store::Settings).map(|x| x.rec.key.clone()).collect();
-        apply_selected("en", &d, &rtx5080(), &settings_keys).unwrap();
+        let settings_picks: Vec<Pick> = p
+            .iter()
+            .filter(|x| x.rec.store == Store::Settings)
+            .map(|x| Pick { key: x.rec.key.clone(), value: x.rec.value.clone() })
+            .collect();
+        apply_selected("en", &d, &rtx5080(), None, &settings_picks).unwrap();
         let text = fs::read_to_string(stores::store_path(&d, Store::Settings)).unwrap();
         assert_eq!(
             text,
@@ -815,7 +920,7 @@ hud_placement = centered
         fs::write(store_path(&d, Store::Settings), REAL_SETTINGS).unwrap();
         let all = settings::load_all("en", &d).unwrap();
         let recs: Vec<Rec> = preview(&all, recommend(&rtx5080(), true)).into_iter().map(|x| x.rec).collect();
-        apply("en", &d, &recs).unwrap();
+        apply("en", &d, &recs, &[]).unwrap();
         let after = settings::load_all("en", &d).unwrap();
         assert!(preview(&after, recommend(&rtx5080(), true)).is_empty());
         let text = fs::read_to_string(store_path(&d, Store::Settings)).unwrap();
@@ -827,11 +932,11 @@ hud_placement = centered
         // an invalid value is refused before anything is written
         let before = fs::read_to_string(store_path(&d, Store::Settings)).unwrap();
         let bad = [pic("frame_rate", "30"), pic("upscaler", "turbo")];
-        assert!(apply("en", &d, &bad).is_err());
+        assert!(apply("en", &d, &bad, &[]).is_err());
         assert_eq!(fs::read_to_string(store_path(&d, Store::Settings)).unwrap(), before);
         // only keys a recommendation can hold
         let other = [r(Store::Menu, "", "controls", "pad")];
-        assert!(apply("en", &d, &other).is_err());
+        assert!(apply("en", &d, &other, &[]).is_err());
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -842,7 +947,7 @@ hud_placement = centered
         let d = temp_install("apply-append");
         let path = store_path(&d, Store::Settings);
         fs::write(&path, REAL_SETTINGS).unwrap();
-        apply("en", &d, &[pic("hud_placement", "centered"), r(Store::Settings, "layer", "keep_graphics_pipelines", "off")])
+        apply("en", &d, &[pic("hud_placement", "centered"), r(Store::Settings, "layer", "keep_graphics_pipelines", "off")], &[])
             .unwrap();
         let text = fs::read_to_string(&path).unwrap();
         let parsed = ini::parse(&text);
@@ -854,15 +959,15 @@ hud_placement = centered
 
         let without = REAL_SETTINGS.replace("keep_graphics_pipelines = on\n", "");
         fs::write(&path, &without).unwrap();
-        apply("en", &d, &[r(Store::Settings, "layer", "keep_graphics_pipelines", "on")]).unwrap();
+        apply("en", &d, &[r(Store::Settings, "layer", "keep_graphics_pipelines", "on")], &[]).unwrap();
         let parsed = ini::parse(&fs::read_to_string(&path).unwrap());
         let k = parsed.iter().find(|s| s.key == "keep_graphics_pipelines").unwrap();
         assert_eq!((k.section.as_str(), k.value.as_str()), ("layer", "on"));
 
         // an appended key takes only its listed values; other missing keys are refused
         let before = fs::read_to_string(&path).unwrap();
-        assert!(apply("en", &d, &[pic("hud_placement", "left")]).is_err());
-        assert!(apply("en", &d, &[pic("frame_rate", "60"), r(Store::Settings, "picture", "keep_graphics_pipelines", "on")]).is_err());
+        assert!(apply("en", &d, &[pic("hud_placement", "left")], &[]).is_err());
+        assert!(apply("en", &d, &[pic("frame_rate", "60"), r(Store::Settings, "picture", "keep_graphics_pipelines", "on")], &[]).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), before);
         let _ = fs::remove_dir_all(&d);
     }
@@ -956,25 +1061,211 @@ hud_placement = centered
     fn apply_selected_writes_the_ticked_rows_only() {
         let d = install_with("subset", REAL_SETTINGS, "hdr = on\n");
         let path = store_path(&d, Store::Settings);
-        let keys = |k: &[&str]| k.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        apply_selected("en", &d, &rtx5080(), &keys(&["upscaler"])).unwrap();
+        // the value each key's row shows now ("?" for a key without a row)
+        let keys = |k: &[&str]| {
+            let rows = preview_keys(&d, &rtx5080());
+            k.iter().map(|x| Pick { key: x.to_string(), value: row(&rows, x).map_or("?", |r| r.1).to_string() }).collect::<Vec<_>>()
+        };
+        apply_selected("en", &d, &rtx5080(), None, &keys(&["upscaler"])).unwrap();
         let after = fs::read_to_string(&path).unwrap();
         assert_eq!(after, REAL_SETTINGS.replace("upscaler = default", "upscaler = dlss"));
         assert_eq!(fs::read_to_string(store_path(&d, Store::Menu)).unwrap(), "console = series-x\nstyle = classic\n");
         // reflex (boost kept, no row), controls (no recommendation), upscaler (done): refused,
         // nothing written
         for bad in [&["upscaler_mode", "reflex"][..], &["controls"], &["upscaler"]] {
-            let e = apply_selected("en", &d, &rtx5080(), &keys(bad)).unwrap_err();
+            let e = apply_selected("en", &d, &rtx5080(), None, &keys(bad)).unwrap_err();
             assert!(e.contains("no longer applies"), "{e}");
             assert_eq!(fs::read_to_string(&path).unwrap(), after);
         }
         // nothing ticked: nothing written
-        apply_selected("en", &d, &rtx5080(), &[]).unwrap();
+        apply_selected("en", &d, &rtx5080(), None, &[]).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), after);
         // the rest
-        apply_selected("en", &d, &rtx5080(), &keys(&["display_mode", "upscaler_mode", "hud_placement"])).unwrap();
+        apply_selected("en", &d, &rtx5080(), None, &keys(&["display_mode", "upscaler_mode", "hud_placement"])).unwrap();
         let rows = preview_keys(&d, &rtx5080());
         assert_eq!(rows.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), ["resolution"]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    // ------------------------------------------------ the dialog with the adapted recommendations
+
+    use crate::adapted::{Adapted, AdaptedMap, Basis, Source};
+
+    fn now() -> Basis {
+        Basis { driver: "566.14".into(), larp: "abc123".into() }
+    }
+
+    fn adapted(store: Store, section: &str, value: &str, source: Source, basis: Basis) -> Adapted {
+        Adapted {
+            store,
+            section: section.into(),
+            value: value.into(),
+            source,
+            agent: if source == Source::Ai { "Claude Code".into() } else { String::new() },
+            finding: if source == Source::Log { "low_fps_gpu".into() } else { String::new() },
+            reason: String::new(),
+            date: "2026-12-09".into(),
+            basis,
+        }
+    }
+
+    /// (key, current, value, standard, adapted?) of each row.
+    fn rows_of(p: &[Preview]) -> Vec<(String, String, String, Option<String>, bool)> {
+        p.iter().map(|x| (x.rec.key.clone(), x.current.clone(), x.rec.value.clone(), x.standard.clone(), x.adapted.is_some())).collect()
+    }
+
+    fn row_of<'a>(p: &'a [Preview], key: &str) -> Option<&'a Preview> {
+        p.iter().find(|x| x.rec.key == key)
+    }
+
+    /// Static + adapted → one list: the adapted value replaces the hardware one (kept as the
+    /// standard), an adapted value the setting has already drops its row, an adapted value for a
+    /// key without a hardware row adds one; stale, invalid and locked ones are ignored.
+    #[test]
+    fn preview_adapted_merges_static_and_adapted() {
+        let all = crate::aifix::tests::all();
+        let recs = vec![pic("upscaler_mode", "balanced"), pic("frame_rate", "60"), r(Store::Menu, "", "console", "series-x")];
+        let refs = crate::aifix::refs(&all, &recommended(&all, recs.clone()), &AdaptedMap::new());
+        let mut m = AdaptedMap::new();
+        m.insert("upscaler_mode".into(), adapted(Store::Settings, "picture", "performance", Source::Log, now()));
+        m.insert("frame_rate".into(), adapted(Store::Settings, "picture", "default", Source::Ai, now()));
+        m.insert("stream_budget".into(), adapted(Store::Menu, "", "2500", Source::Ai, Basis { driver: String::new(), larp: "abc123".into() }));
+        // stale: another driver
+        m.insert("console".into(), adapted(Store::Menu, "", "series-s", Source::Log, Basis { driver: "560.00".into(), larp: "abc123".into() }));
+        // invalid: a value the setting does not take; locked: a key waiting for larp's first start
+        m.insert("keep_graphics_pipelines".into(), adapted(Store::Settings, "layer", "maybe", Source::Ai, now()));
+        m.insert("first_only".into(), adapted(Store::Settings, "picture", "b", Source::Ai, now()));
+        // its value is the current one: no row
+        m.insert("pipeline_wait".into(), adapted(Store::Launcher, "", "off", Source::Ai, now()));
+
+        // without the layer: the hardware preview
+        let plain = preview_adapted(&all, recs.clone(), None);
+        assert_eq!(plain, preview(&all, recs.clone()));
+        assert_eq!(plain.iter().map(|p| p.rec.key.as_str()).collect::<Vec<_>>(), ["upscaler_mode", "frame_rate"]);
+
+        let layer = Layer { adapted: &m, refs: &refs, now: &now() };
+        let p = preview_adapted(&all, recs, Some(layer));
+        assert_eq!(
+            rows_of(&p),
+            [
+                ("upscaler_mode".into(), "quality".into(), "performance".into(), Some("balanced".into()), true),
+                ("stream_budget".into(), "default".into(), "2500".into(), None, true),
+            ]
+        );
+        let sb = row_of(&p, "stream_budget").unwrap();
+        assert_eq!((sb.label_key, sb.label.as_str()), (Some("opt.stream_budget"), "Streaming budget (MB)"));
+        assert_eq!(sb.adapted.as_ref().unwrap().source, Source::Ai);
+        let json = serde_json::to_value(&p[0]).unwrap();
+        assert_eq!(json["standard"], "balanced");
+        assert_eq!(json["adapted"]["source"], "log");
+        assert_eq!(json["adapted"]["date"], "2026-12-09");
+        assert_eq!(json["label_key"], "quick.upscaler_mode");
+
+        // the hardware row of a key whose adapted value went stale stays as it was
+        let mut stale = m.clone();
+        stale.get_mut("upscaler_mode").unwrap().basis.larp = "def456".into();
+        let p = preview_adapted(&all, vec![pic("upscaler_mode", "balanced")], Some(Layer { adapted: &stale, refs: &refs, now: &now() }));
+        let u = row_of(&p, "upscaler_mode").unwrap();
+        assert_eq!((u.rec.value.as_str(), u.standard.as_deref(), u.adapted.is_some()), ("balanced", None, false));
+    }
+
+    /// A key no hardware rule sets gets a row with the settings.ini title as its label; a
+    /// hardware recommendation the file already has leaves the adapted row without a standard.
+    #[test]
+    fn preview_adapted_adds_keys_without_a_hardware_rule() {
+        let all = crate::aifix::tests::all();
+        let refs = crate::aifix::refs(&all, &[], &AdaptedMap::new());
+        let mut m = AdaptedMap::new();
+        m.insert("keep_graphics_pipelines".into(), adapted(Store::Settings, "layer", "on", Source::Log, now()));
+        m.insert("upscaler_mode".into(), adapted(Store::Settings, "picture", "balanced", Source::Ai, now()));
+        // the hardware value is the current one: no hardware row
+        let p = preview_adapted(&all, vec![pic("upscaler_mode", "quality")], Some(Layer { adapted: &m, refs: &refs, now: &now() }));
+        assert_eq!(
+            rows_of(&p),
+            [
+                ("keep_graphics_pipelines".into(), "off".into(), "on".into(), None, true),
+                ("upscaler_mode".into(), "quality".into(), "balanced".into(), None, true),
+            ]
+        );
+        assert_eq!(row_of(&p, "keep_graphics_pipelines").unwrap().rec.section, "layer");
+    }
+
+    /// The ticked rows: the value shown (adapted or standard) and nothing else.
+    #[test]
+    fn select_takes_the_shown_value_only() {
+        let all = crate::aifix::tests::all();
+        let recs = vec![pic("upscaler_mode", "balanced"), pic("frame_rate", "60")];
+        let refs = crate::aifix::refs(&all, &recommended(&all, recs.clone()), &AdaptedMap::new());
+        let mut m = AdaptedMap::new();
+        m.insert("upscaler_mode".into(), adapted(Store::Settings, "picture", "performance", Source::Log, now()));
+        let p = preview_adapted(&all, recs, Some(Layer { adapted: &m, refs: &refs, now: &now() }));
+        let pick = |k: &str, v: &str| Pick { key: k.into(), value: v.into() };
+        assert_eq!(select("en", &p, &[pick("upscaler_mode", "performance")]).unwrap(), [pic("upscaler_mode", "performance")]);
+        assert_eq!(
+            select("en", &p, &[pick("upscaler_mode", "balanced"), pick("frame_rate", "60")]).unwrap(),
+            [pic("upscaler_mode", "balanced"), pic("frame_rate", "60")]
+        );
+        assert!(select("en", &p, &[]).unwrap().is_empty());
+        // a value the setting takes but the dialog does not show, a key without a row, a key twice
+        for bad in [
+            vec![pick("upscaler_mode", "default")],
+            vec![pick("frame_rate", "120")],
+            vec![pick("console", "series-s")],
+            vec![pick("upscaler_mode", "performance"), pick("upscaler_mode", "balanced")],
+        ] {
+            let e = select("en", &p, &bad).unwrap_err();
+            assert!(e.contains("no longer applies"), "{e}");
+        }
+    }
+
+    /// Applying with the adapted layer on a real file: the adapted value or the standard as
+    /// picked, a key no hardware rule sets, validated again by the save; a stale adapted value
+    /// is neither shown nor written.
+    #[test]
+    fn apply_selected_with_adapted_values() {
+        let d = install_with("adapted", REAL_SETTINGS, "hdr = on\n");
+        let path = store_path(&d, Store::Settings);
+        // the reference as the launcher builds it (`aifix::schema`), from the files now
+        let refs_now = || {
+            let mut full = settings::load_all("en", &d).unwrap();
+            let missing = missing_appendable(&full.game);
+            full.game.extend(missing);
+            crate::aifix::refs(&full, &recommended(&full, recommend(&rtx5080(), true)), &AdaptedMap::new())
+        };
+        let refs = refs_now();
+        let mut m = AdaptedMap::new();
+        m.insert("upscaler_mode".into(), adapted(Store::Settings, "picture", "performance", Source::Log, now()));
+        m.insert("local_shadow_quality".into(), adapted(Store::Settings, "untested", "medium", Source::Ai, now()));
+        m.insert("texture_detail".into(), adapted(Store::Settings, "picture", "1 level down", Source::Log, Basis { driver: "1.0".into(), larp: String::new() }));
+        let layer = Layer { adapted: &m, refs: &refs, now: &now() };
+        let all = settings::load_all("en", &d).unwrap();
+        let p = preview_adapted(&all, recommend(&rtx5080(), true), Some(layer));
+        let shadow = row_of(&p, "local_shadow_quality").unwrap();
+        assert_eq!((shadow.label_key, shadow.current.as_str(), shadow.rec.section.as_str()), (None, "default", "untested"));
+        assert!(!shadow.label.is_empty());
+        assert_eq!(row_of(&p, "texture_detail"), None, "stale: not shown");
+        assert_eq!(row_of(&p, "upscaler_mode").unwrap().standard.as_deref(), Some("quality"));
+
+        let pick = |k: &str, v: &str| Pick { key: k.into(), value: v.into() };
+        // a stale adapted value refused, nothing written
+        let e = apply_selected("en", &d, &rtx5080(), Some(layer), &[pick("upscaler", "dlss"), pick("texture_detail", "1 level down")]).unwrap_err();
+        assert!(e.contains("no longer applies"), "{e}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), REAL_SETTINGS);
+        // the standard of one row, the adapted value of another
+        apply_selected("en", &d, &rtx5080(), Some(layer), &[pick("upscaler_mode", "quality"), pick("local_shadow_quality", "medium")]).unwrap();
+        let game = ini::parse(&fs::read_to_string(&path).unwrap());
+        let get = |sec: &str, key: &str| game.iter().find(|s| s.section == sec && s.key == key).map(|s| s.value.clone());
+        assert_eq!(get("picture", "upscaler_mode").as_deref(), Some("quality"));
+        assert_eq!(get("untested", "local_shadow_quality").as_deref(), Some("medium"));
+        assert_eq!(get("picture", "texture_detail").as_deref(), Some("default"));
+        assert_eq!(get("picture", "upscaler").as_deref(), Some("default"), "not ticked");
+        // done: the rows are gone (the adapted upscaler_mode still differs and stays proposed)
+        let all = settings::load_all("en", &d).unwrap();
+        let refs = refs_now();
+        let p = preview_adapted(&all, recommend(&rtx5080(), true), Some(Layer { adapted: &m, refs: &refs, now: &now() }));
+        assert_eq!(row_of(&p, "local_shadow_quality"), None);
+        let u = row_of(&p, "upscaler_mode").unwrap();
+        assert_eq!((u.current.as_str(), u.rec.value.as_str(), u.standard.as_deref()), ("quality", "performance", None));
         let _ = fs::remove_dir_all(&d);
     }
 }
