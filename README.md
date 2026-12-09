@@ -2,11 +2,9 @@
 
 # larp Launcher
 
-A small Windows desktop launcher for [larp](https://github.com/larpcity/larp), a community compatibility layer.
+A Windows app that installs, updates and starts [larp](https://github.com/larpcity/larp), a community project that runs a console game on PC, and manages its settings and mods. You need your own legal copy of the game; the launcher does not provide it. This is an independent community tool. It is unofficial and not affiliated with or endorsed by LarpCity or the game's publisher.
 
-> **Community tool.** This is an independent community project. It is not official, and it is not affiliated with or endorsed by LarpCity.
-
-## Screenshots
+The app is in German by default and also speaks English, Spanish, French and Brazilian Portuguese. Button names below are quoted as they appear in German.
 
 ![Start page: console, input mode and Play](docs/images/start.png)
 
@@ -14,84 +12,80 @@ A small Windows desktop launcher for [larp](https://github.com/larpcity/larp), a
 
 ![Controls page: key mapping for mouse and keyboard](docs/images/controls.png)
 
-## What it does
+## Download and install
 
-- **First install.** No larp yet? Start the launcher, pick a version and click **Install larp**. It downloads the full package into a new folder (`%LOCALAPPDATA%\Larp` unless you choose another empty one), finds your game folder for you and is ready to play. If a virus scanner removed `bin\larp.exe` from an existing larp folder, the launcher says so and offers **Repair larp** (the full package into that folder; settings, mods and the game folder stay).
+1. Download the latest `larp-launcher-vX.Y.Z.exe` from the [Releases page](https://github.com/jonathansigg/larp-launcher/releases). A `.sha256` file sits next to it.
+2. Run it. There is no installer; the exe is a single portable file.
+3. On first start, open **Quelle** (Source), pick a version and click "larp installieren". Then pick your game folder (the launcher looks for `game_scarlett_master.exe` in the usual places) and click "SPIELEN".
 
-- **Install source: Release or Branch.** In the Source card you pick where larp comes from.
-  - **Release** downloads a finished version from GitHub (larpcity/larp or a fork with releases). You see the size, the release notes and whether the shader cache is rebuilt, and install with one click. The download is checked against the size and the checksum GitHub gives.
-  - **Branch** builds a branch on this PC with git and Rust (cargo and the MSVC Build Tools), optionally with extra branches (extensions) merged in. A branch that does not merge cleanly is left out with a note. Branch mode builds and runs the code of the repos you choose, so only pick repos you trust.
-  - Every install or build first backs up what it replaces. **Restore previous version** puts it back. Your settings files and the `data\`, `cache\`, `mods\`, `mfg\` and `logs\` folders are never overwritten (a full release package only adds files that are missing there).
-  - The update banner tells you when a newer release or new commits on your branch are available. A long download, clone or build can be cancelled.
-- **Mods.** Two mods can be installed with one click, if you want them: [WorldSmith Trainer VI](https://github.com/worldsmithh/WorldSmithTrainerVI) (GPL-3.0) and [MFG Unlocker](https://github.com/dashdogy/MFG-Unlocker) (MIT, NVIDIA only, experimental under larp). The launcher downloads the release file from GitHub, checks it against GitHub's sha256 (and the release's `SHA256SUMS.txt` when there is one), and writes one DLL: `mods\worldsmith.dll`, or MFG Unlocker's DLL as `mfg\winmm.dll`, where larp loads it while its MFG Unlocker option is on (the first install turns on F10 → Start → MFG Unlocker in `menu_style.ini`; updates leave the option as you set it). On RTX 40/50 larp already has that unlocker built in and the external DLL replaces it, so the external DLL is mainly for RTX 20/30 and the card asks before installing it there. It never runs a mod's scripts or programs and never deletes a file it did not write: **Delete** removes only its own files, while they are unchanged. A file under the mod's name that it did not write, or one of its files that was changed since, is replaced only after you confirm (**Replace …** / **Reinstall**), and the old file is kept next to it as `.bak`. You can update, step back to an older version, or open each mod's GitHub page. Mods are their authors' responsibility: check each one yourself. **Start without mods** on the start card skips `mods\` for one start; it does not turn MFG Unlocker off (the F10 option does).
-- **Play.** Starts `larp.exe` from your install. Series X / S (with a VRAM-based explanation), input mode and intro skip are one click away.
-- **Settings in your language.** The game's settings use larp's own translations. Each field shows its default value and has a reset button, and each card has **All to default**. Nothing is written until you save.
-- **One-click recommended settings.** Looks at your GPU and VRAM and proposes settings (upscaler, frame generation, frame rate and more). You see each row, tick what you want, and nothing is applied until you confirm. It never weakens a choice you made yourself.
-- **System check.** Windows 10/11 64-bit, GPU, VRAM, monitor, and whether the larp package is complete.
-- **Crash help ("Fix with AI").** After a crash it shows the exit code and any known cause with its fix. It also builds a prompt for an AI chat, with your user name and PC name redacted. You copy it and open Claude, ChatGPT or Gemini yourself; nothing is ever sent automatically.
-- **Controls editor.** Key mapping, mouse sensitivity and the other controls options, with a capture dialog and profiles.
-- **Uninstall.** System → **Uninstall larp …** lists what larp and the launcher put on this PC (the larp folder, larp's data folder `%LOCALAPPDATA%\larp`, the launcher's build, settings and browser-data folders, its shortcut and the launcher itself), each with its size. What you tick is deleted permanently. Your saves are moved to `Documents\larp Spielstände\<date>` first unless you untick **Keep saves**. The game folder, and anything that is not recognised as larp's or the launcher's own, is never touched. In a larp folder outside `%LOCALAPPDATA%\larp` only larp's own files go; your other files, and the folder with them, stay and are listed at the end.
-- **5 languages.** German, English, Spanish, French and Brazilian Portuguese.
+The first game start compiles shaders and can take 10-60 minutes. That is normal.
 
-The launcher reads and writes the same settings files as larp's in-game **F10** menu (`settings.ini`, `menu_style.ini`, `controls.ini`). Whatever you change in one shows up in the other. It never writes them while the game is running.
+Windows SmartScreen may warn about an unknown publisher because the exe is not code-signed. Click "More info", then "Run anyway" if you trust the download. You can compare the file with the `.sha256` file first.
 
-## Download
+Requirements: Windows 10 or 11 (x64) with the WebView2 runtime (already on current Windows 11 and most updated Windows 10), and the game installed on this PC. Building a branch from source additionally needs git, Rust (cargo) and the MSVC Build Tools; the Source page links to each.
 
-Get the latest `larp-launcher-vX.Y.Z.exe` from the [Releases page](https://github.com/jonathansigg/larp-launcher/releases). A `.sha256` file sits next to each build. The exe is a single portable file.
+## Features
 
-## Requirements
+- **Start:** play, choose input mode, skip the intro, start once without mods ("Ohne Mods starten"). Game folder and first install are handled here.
+- **Quelle (Source):** choose where larp comes from, for each larp folder.
+  - **Release:** a finished version from GitHub, with size, release notes and a shader-cache note. Downloads are checked against size and checksum.
+  - **Branch:** build a branch on your PC with git and Rust, optionally with extra branches merged in (for example fork branches). A branch that does not merge cleanly is left out with a note. You can pick Branch from the very first install; the launcher fetches the base files from the newest release and builds on top. Branch mode builds and runs the code of the repositories you choose, so only pick ones you trust.
+  - Every install or build backs up what it replaces; "Vorherige Version wiederherstellen" puts it back. Your settings and the `data`, `cache`, `mods`, `mfg` and `logs` folders are never overwritten. Long jobs show a log and can be cancelled.
+  - If a virus scanner removed `bin\larp.exe`, the launcher offers a repair that keeps your settings, mods and game folder.
+- **Grafik & Anzeige** and **Steuerung:** the game's settings, in your language, split into graphics/display and controls (key mapping, mouse sensitivity, profiles). Each field shows its default and can be reset. You can edit settings before the first game start; only options that depend on a first run (for example the resolution list) stay locked until then. A recommended-settings dialog suggests values for your GPU; you tick what you want and nothing is applied until you confirm. The launcher uses the same files as larp's in-game F10 menu and never writes them while the game runs.
+- **Mods:** see below.
+- **System:** a check of Windows, GPU, VRAM, monitor and whether the larp package is complete. The uninstaller lives here too.
+- **Updates:** one button, "Nach Updates suchen", checks larp, all installed mods and the launcher itself. The launcher can replace its own exe after you confirm; the download is checked against the `.sha256` published with the release.
+- **Crash help:** after a crash it shows the exit code and any known cause and fix. It can also build a prompt for an AI chat with your user and PC name removed. You copy it yourself; nothing is sent automatically.
+- **Languages:** German, English, Spanish, French, Brazilian Portuguese.
 
-- Windows 10 or 11, x64, with the WebView2 runtime (preinstalled on current Windows 11 and most up-to-date Windows 10)
-- The game installed on this PC (the folder with `game_scarlett_master.exe`). larp itself is not needed: the launcher installs it.
-- For Branch mode only: git, Rust (cargo) and the MSVC Build Tools. The Source card links to each download.
+## Mods
 
-## First start
+The **Mods** page installs, updates, steps back and deletes mods in one click each.
 
-1. Download `larp-launcher-vX.Y.Z.exe` from the [Releases page](https://github.com/jonathansigg/larp-launcher/releases) and start it.
-2. The banner says that larp is not installed yet. In the **Source** card, check the larp folder (the default is `%LOCALAPPDATA%\Larp`; **Choose folder …** picks another one, which must be new or empty).
-3. Pick a version (the newest one is preselected) and click **Install larp**. The full package is downloaded, checked and unpacked.
-4. Pick the game folder: the launcher looks for `game_scarlett_master.exe` in the usual places and offers what it finds. Click **Apply**, or **Choose folder …** if it found nothing.
-5. Click **Play**. The first start compiles the shaders and can take 10–60 minutes; later starts are quick.
+- **Curated mods:** [WorldSmith Trainer VI](https://github.com/worldsmithh/WorldSmithTrainerVI), [MFG Unlocker](https://github.com/dashdogy/MFG-Unlocker) (NVIDIA only, experimental under larp) and the [VISE](https://github.com/letilav0/VISE) script extender, which is installed as a bundle (its several files, next to `larp.exe`) and has its own on/off switch.
+- **Own mods:** under "Eigenen Mod hinzufügen" enter a GitHub repository (`owner/repo` or its URL). The launcher lists the newest release's `.dll`, `.asi` or `.zip` files, and you pick one. Own mods appear in the list with an "Eigener Mod" badge and are included in update checks.
+- **Updates:** "Nach Updates suchen" on the Mods page checks each installed mod and offers "Aktualisieren" per mod. Nothing is installed automatically.
 
-Branch mode becomes available once a release is installed.
+Safety:
 
-## Build from source
+- Mods are their authors' responsibility. Check each one yourself; the launcher does not review them.
+- A checksum (sha256) proves the file you got is the one GitHub published for that release. It does not prove the mod is safe. The launcher verifies the checksum GitHub provides and the release's `SHA256SUMS.txt` when there is one.
+- If an own mod has no checksum at all, the launcher says so and you must tick "Ich vertraue diesem Mod" before it installs.
+- The launcher never runs a mod's scripts or programs, and it deletes only files it wrote itself and that are unchanged. A file it did not write is replaced only after you confirm, and the old one is kept as `.bak`.
+- "Ohne Mods starten" skips `mods\` for one start. It does not switch off MFG Unlocker (use its F10 option) or VISE (use its switch).
+
+## Uninstall
+
+On the **System** page, "larp deinstallieren …" lists what larp and the launcher put on this PC, each with its path and size; you can untick items. Deletion is permanent, not the Recycle Bin.
+
+- Your saves are moved to `Documents\larp Spielstände\<date>` first. Untick "Spielstände behalten" only if you want them gone. If moving them fails, nothing is deleted.
+- The game folder is never touched, nor anything the launcher does not recognise as its own.
+- In a larp folder outside `%LOCALAPPDATA%\larp` (for example one you unpacked into Downloads), only larp's own files go; your other files, and the folder with them, stay and are listed at the end. Windows folders such as Desktop, Documents, Downloads or OneDrive are never deleted.
+- What the running launcher still uses, including its own exe, is removed by a small script after it closes.
+
+## Building from source
 
 You need a stable Rust toolchain. There is no npm and no tauri-cli.
 
 ```
 cargo build --release
+cargo test
 ```
 
-The binary is `target/release/larp-launcher.exe`. Run the tests with `cargo test`.
+The binary is `target/release/larp-launcher.exe`. After a larp update, regenerate the game settings' texts with `python tools/import-larp-locales.py <larp-source-folder>`, which writes `ui/larp-settings-i18n.js`.
 
-The game settings' texts and defaults come from larp itself: after a larp update, regenerate `ui/larp-settings-i18n.js` with `python tools/import-larp-locales.py <larp-source-folder>`.
+## Troubleshooting
 
-## Roadmap
+- **Play is greyed out:** larp is not installed or the game folder is not set. Use **Quelle**, then pick the game folder on **Start**.
+- **larp.exe is missing:** a virus scanner probably quarantined it. Use the repair offered on **Start**, and add the larp folder to your scanner's exclusions.
+- **Install or build refused:** close larp, and make sure only one launcher window uses that larp folder.
+- **Branch build fails:** check the prerequisites listed on **Quelle**: git, Rust, MSVC Build Tools.
+- **Game crashes:** open the crash help on **Start** for the exit code and known fixes.
+- **Window stays blank:** install the [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
-Not built yet:
-
-- Multiple installs
-- Export and import of settings
-
-## AI disclosure
-
-This launcher was written with heavy help from an AI coding assistant (Anthropic's Claude, via Claude Code). A human chose what to build, reviewed the changes and tested them on a real larp install, and every change also went through automated tests and AI code review. Still, treat it like any community tool: bugs are possible. It backs up what it replaces and never writes settings while the game runs, but keep your own backups of anything you care about. Commits made with AI help carry a `Co-Authored-By` line.
-
-## Contributing
-
-Bug reports, translations and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Bug reports, translations and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). The launcher was written with heavy help from an AI coding assistant (Claude) and reviewed and tested by a human; it backs up what it replaces, but keep your own backups of anything you care about.
 
 ## License
 
-[GPL-3.0-or-later](LICENSE), the same as larp.
-
-## Deutsch
-
-Der larp Launcher ist ein inoffizielles Community-Werkzeug für [larp](https://github.com/larpcity/larp) und steht in keiner Verbindung zu LarpCity. Unter „Quelle“ wählst du, woher larp kommt: ein fertiges Release von GitHub oder ein Branch, den der Launcher mit git und Rust auf deinem PC baut (auf Wunsch mit zusätzlichen Branches). Im Branch-Modus wird der Code der gewählten Repos gebaut und ausgeführt, wähle also nur Repos, denen du vertraust. Vor jeder Installation sichert er, was er ersetzt; „Vorherige Version wiederherstellen“ holt es zurück. Deine Einstellungsdateien und die Ordner `data`, `cache`, `mods`, `mfg` und `logs` werden nie überschrieben. Ein Hinweis meldet neue Releases oder neue Commits; lange Downloads und Builds lassen sich abbrechen. Unter „Mods“ lassen sich auf Wunsch zwei Mods mit einem Klick installieren, aktualisieren oder löschen: WorldSmith Trainer VI und MFG Unlocker (nur NVIDIA, unter larp experimentell). Der Launcher lädt die Datei von GitHub, prüft sie per sha256 und schreibt nur eine DLL: `mods\worldsmith.dll` oder `mfg\winmm.dll` (MFG Unlocker; die erste Installation schaltet F10 → Start → MFG Unlocker ein, Updates lassen die Option, wie du sie gesetzt hast; auf RTX 40/50 hat larp diesen Unlocker schon eingebaut, die DLL ersetzt ihn dann, daher fragt der Launcher dort vorher). Er führt nie Skripte eines Mods aus und löscht nur eigene, unveränderte Dateien. Eine Datei, die er nicht geschrieben hat oder die seither geändert wurde, ersetzt er nur nach Rückfrage und behält die alte als `.bak`. Mods sind Sache ihrer Autoren, prüfe sie selbst. „Ohne Mods starten“ lässt `mods\` für einen Start weg, MFG Unlocker aber nicht (dafür gilt die F10-Option). Außerdem startet er das Spiel, zeigt die Spieleinstellungen in deiner Sprache mit ihrem Standardwert und einem Knopf zum Zurücksetzen, übernimmt empfohlene Einstellungen mit einem Klick, prüft dein System, hilft nach Abstürzen (Prompt für einen KI-Chat, der nie automatisch gesendet wird) und enthält einen Editor für die Steuerung. Unter System → „larp deinstallieren …“ entfernt er larp und sich selbst wieder; deine Spielstände verschiebt er vorher nach `Dokumente\larp Spielstände`, der Spielordner und eigene Dateien im larp-Ordner bleiben unangetastet. Er nutzt dieselben Einstellungsdateien wie das F10-Menü im Spiel und ist auf Deutsch, Englisch, Spanisch, Französisch und brasilianischem Portugiesisch verfügbar.
-
-Screenshots: siehe [oben](#screenshots).
-
-Download: [Releases](https://github.com/jonathansigg/larp-launcher/releases). Voraussetzung: Windows 10/11 (x64) mit WebView2 und das installierte Spiel; larp selbst installiert der Launcher beim ersten Start (Version wählen, „larp installieren“, Spielordner übernehmen, spielen – der erste Start kompiliert die Shader und kann 10–60 Minuten dauern). Für den Branch-Modus zusätzlich git, Rust und die MSVC Build Tools. Selbst bauen: `cargo build --release`. Lizenz: GPL-3.0-or-later.
-
-**KI-Hinweis:** Der Launcher wurde mit starker Unterstützung eines KI-Programmierassistenten (Claude von Anthropic) geschrieben. Ein Mensch hat entschieden, was gebaut wird, die Änderungen geprüft und an einer echten larp-Installation getestet; dazu kommen automatische Tests und KI-Code-Reviews. Fehler sind trotzdem möglich, also sichere wichtige Dateien selbst. Beiträge sind willkommen, siehe [CONTRIBUTING.md](CONTRIBUTING.md).
+[GPL-3.0-or-later](LICENSE).
