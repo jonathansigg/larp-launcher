@@ -545,6 +545,33 @@
         </div>
       </section>
 
+      <!-- Resizable BAR: on/off, whether it can be turned on and how (rebar.js, src/rebar.rs) -->
+      <section id="rebar" class="card rebar" aria-labelledby="rebar-heading">
+        <div class="card-head">
+          <h2 id="rebar-heading" data-i18n="rebar.heading"></h2>
+          <span id="rebar-pill" class="rebar-pill busy" data-i18n="rebar.status_loading"></span>
+          <span class="spacer"></span>
+          <button id="rebar-recheck" class="btn small-btn" type="button" data-i18n="rebar.recheck"></button>
+        </div>
+        <p class="muted small rebar-intro" data-i18n="rebar.intro"></p>
+        <ul id="rebar-facts" class="sys-rows rebar-facts"></ul>
+        <p id="rebar-verdict" class="rebar-verdict" role="status"></p>
+        <ul id="rebar-reasons" class="rebar-reasons"></ul>
+        <div id="rebar-cvv" class="rebar-cvv hidden">
+          <span data-i18n="rebar.cvv_on"></span>
+          <button id="rebar-cvv-jump" class="link" type="button" data-i18n="rebar.cvv_jump"></button>
+        </div>
+        <div id="rebar-how" class="rebar-how hidden">
+          <h3 data-i18n="rebar.steps_title"></h3>
+          <ol id="rebar-steps" class="rebar-steps"></ol>
+          <p class="muted small" data-i18n="rebar.menu_note"></p>
+          <p id="rebar-bios-update" class="small"></p>
+          <button id="rebar-link" class="link hidden" type="button"></button>
+          <p class="muted small" data-i18n="rebar.recheck_note"></p>
+        </div>
+        <p class="sys-note" data-i18n="rebar.privacy"></p>
+      </section>
+
       <!-- backup and restore of the settings and saves, and the automatic backup (backup.js) -->
       <section id="backup" class="card backup installed-only" aria-labelledby="backup-heading">
         <div class="card-head"><h2 id="backup-heading" data-i18n="backup.heading"></h2></div>
@@ -851,6 +878,7 @@
   <script src="crash.js"></script>
   <script src="aihelp.js"></script>
   <script src="syscheck.js"></script>
+  <script src="rebar.js"></script>
   <script src="controls.js"></script>
   <script src="gamepads.js"></script>
   <script src="source.js"></script>

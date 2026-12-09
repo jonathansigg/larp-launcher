@@ -31,9 +31,9 @@ T = {
                 "Back up and restore settings and saves (zip)",
                 "Automatic backup into a folder of your choice (e.g. OneDrive/Google Drive)",
                 "Google Drive sign-in: back up into your own Drive, no Drive app needed",
+                "Hint when Resizable BAR is off in the BIOS",
             ]),
             ("next", "Next", "planned", [
-                "Hint when Resizable BAR is off in the BIOS",
                 "More curated mods, e.g. a recommended VISE character editor",
                 "Settings profiles (“Performance” / “Quality”) to save and switch",
             ]),
@@ -70,9 +70,9 @@ T = {
                 "Einstellungen und Spielstände sichern und wiederherstellen (Zip)",
                 "Automatische Sicherung in einen Ordner deiner Wahl (z. B. OneDrive/Google Drive)",
                 "Anmeldung bei Google Drive: direkt ins eigene Drive sichern, ohne Drive-App",
+                "Hinweis, wenn Resizable BAR im BIOS aus ist",
             ]),
             ("next", "Als Nächstes", "geplant", [
-                "Hinweis, wenn Resizable BAR im BIOS aus ist",
                 "Mehr kuratierte Mods, z. B. ein empfohlener VISE-Charakter-Editor",
                 "Einstellungsprofile („Leistung“ / „Qualität“) speichern und wechseln",
             ]),
