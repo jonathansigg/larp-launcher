@@ -300,6 +300,10 @@ pub struct LauncherState {
     /// The id of the default installation (★), preselected on the Start page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_install: Option<String>,
+    /// The local AI assistants switched on and the default one (`aiagents`, System page); a
+    /// broken entry is the default (none).
+    #[serde(default, deserialize_with = "lenient_value", skip_serializing_if = "crate::aiagents::AiSettings::is_default")]
+    pub ai_agents: crate::aiagents::AiSettings,
 }
 
 fn is_default_drive(d: &crate::gdrive::DriveState) -> bool {
@@ -336,6 +340,7 @@ impl Default for LauncherState {
             google_drive: crate::gdrive::DriveState::default(),
             installations: Vec::new(),
             default_install: None,
+            ai_agents: crate::aiagents::AiSettings::default(),
         }
     }
 }

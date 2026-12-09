@@ -1,0 +1,249 @@
+/* The coloured console (console.js): the job log, the Logs page's viewer and the AI answers
+   (aiagents.js), and the KI-Assistenten card. Loaded after style.css. */
+
+:root {
+  --con-bg: #08090d;
+  --con-text: #cfd5e2;
+  --con-dim: #6f7789;
+  --con-err: #ff6b81;
+  --con-warn: #ffc56b;
+  --con-ok: #4ee6a4;
+  --con-info: #8fb8ff;
+  --con-cyan: #62d6e8;
+  --con-num: #ffab70;
+  --con-path: #d4b3ff;
+  --con-str: #a8e6a1;
+  --con-git: #c6a6ff;
+  --ai: #b77bff;
+}
+
+/* ---------- the job console ---------- */
+.log {
+  margin: 0;
+  position: relative;
+  height: 260px;
+  overflow: auto;
+  padding: 10px 14px 10px 8px;
+  background:
+    radial-gradient(130% 90% at 100% 0%, rgba(255, 45, 149, 0.075), transparent 55%),
+    radial-gradient(90% 80% at 0% 100%, rgba(255, 138, 61, 0.05), transparent 60%),
+    linear-gradient(180deg, #0b0c12, var(--con-bg));
+  border: 1px solid rgba(255, 45, 149, 0.24);
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 1px rgba(255, 138, 61, 0.05) inset,
+    0 1px 0 rgba(255, 255, 255, 0.04) inset,
+    0 0 26px rgba(255, 45, 149, 0.09),
+    0 10px 26px rgba(0, 0, 0, 0.35);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--con-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  scrollbar-color: rgba(255, 45, 149, 0.35) transparent;
+  scrollbar-width: thin;
+}
+.log:focus-visible { outline: 2px solid var(--accent-b); outline-offset: 2px; }
+.log > span {
+  display: block;
+  min-height: 1.5em;
+  padding-left: 20px;
+  border-left: 2px solid transparent;
+  text-indent: -15px;
+  animation: con-in 0.22s ease-out;
+}
+/* the launcher's own lines get a prompt mark, errors and warnings their own */
+.log > span:not(.raw)::before { content: "›"; display: inline-block; width: 15px; text-indent: 0; color: var(--accent-a); opacity: 0.85; font-weight: 700; }
+.log > span.k-err::before { content: "✖"; color: var(--err); opacity: 1; }
+.log > span.k-warn::before { content: "▲"; color: var(--warn); opacity: 1; font-size: 10px; }
+.log > span.k-ok::before { content: "✔"; color: var(--ok); opacity: 1; }
+.log > span.k-step::before { content: "◆"; color: var(--accent-b); opacity: 1; font-size: 10px; }
+.log > span.raw::before { content: ""; display: inline-block; width: 15px; }
+@keyframes con-in { from { opacity: 0; transform: translateX(-4px); } }
+
+/* line kinds (job log and Logs viewer) */
+.log .raw, .lg-row.k-plain { color: #a3abbd; }
+.k-err { color: var(--con-err); }
+.log > .k-err { border-left-color: var(--err); background: linear-gradient(90deg, rgba(255, 84, 112, 0.13), transparent 70%); }
+.k-warn { color: var(--con-warn); }
+/* git's and cargo's own errors and warnings: the label coloured, the message bright (as cargo) */
+.log .raw.k-err, .log .raw.k-warn { color: #e9ecf3; }
+.log > .k-warn { border-left-color: rgba(255, 181, 71, 0.65); background: linear-gradient(90deg, rgba(255, 181, 71, 0.08), transparent 60%); }
+.k-ok { color: var(--con-ok); }
+.log > .k-ok:not(.raw) { border-left-color: rgba(61, 220, 151, 0.6); }
+.k-step { color: #ffd2b3; font-weight: 700; }
+.log > .k-step { border-left-color: var(--accent-a); background: linear-gradient(90deg, rgba(255, 45, 149, 0.14), rgba(255, 138, 61, 0.05) 45%, transparent 80%); margin-top: 3px; }
+.k-progress { color: var(--con-cyan); }
+.k-info { color: var(--con-info); }
+.k-git { color: var(--con-git); }
+.k-path, .k-dim { color: var(--con-dim); }
+.k-cargo { color: #b8c0d0; }
+
+/* tokens inside a line */
+.c-label { font-weight: 700; }
+.k-cargo .c-label, .k-ok .c-label { color: var(--con-ok); }
+.k-info .c-label { color: var(--con-cyan); }
+.k-warn .c-label { color: #ffb547; }
+.k-err .c-label { color: #ff5470; }
+.k-path .c-label { color: var(--con-cyan); }
+.k-step .c-label { color: var(--accent-a); }
+.k-dim .c-label { color: #8f97a8; }
+.c-ts { color: #5d6577; }
+.c-url { color: #7cc4ff; text-decoration: underline; text-decoration-color: rgba(124, 196, 255, 0.35); text-underline-offset: 2px; }
+.c-path { color: var(--con-path); text-decoration: underline dotted; text-decoration-color: rgba(212, 179, 255, 0.35); text-underline-offset: 2px; }
+.c-num { color: var(--con-num); }
+.c-str { color: var(--con-str); }
+.k-err .c-num, .k-warn .c-num { color: inherit; font-weight: 600; }
+
+/* ANSI SGR colours (conAnsi) */
+.a-bold { font-weight: 700; }
+.a-dim { opacity: 0.6; }
+.a-it { font-style: italic; }
+.a-ul { text-decoration: underline; }
+.a-fg0, .a-fg8 { color: #6f7789; }
+.a-fg1 { color: #ff6b81; }
+.a-fg2 { color: #4ee6a4; }
+.a-fg3 { color: #ffc56b; }
+.a-fg4 { color: #7aa7ff; }
+.a-fg5 { color: #e08cff; }
+.a-fg6 { color: #62d6e8; }
+.a-fg7 { color: #d5dae5; }
+.a-fg9 { color: #ff8a9c; }
+.a-fg10 { color: #7ff0bf; }
+.a-fg11 { color: #ffd88f; }
+.a-fg12 { color: #9dbfff; }
+.a-fg13 { color: #f0aaff; }
+.a-fg14 { color: #8de6f2; }
+.a-fg15 { color: #ffffff; }
+
+/* the Logs page's viewer: its own background, the same colours */
+.lg-view { background: radial-gradient(120% 70% at 100% 0%, rgba(255, 45, 149, 0.05), transparent 55%), linear-gradient(180deg, #0c0d13, #090a0e); border-color: rgba(255, 45, 149, 0.18); }
+.lg-row.lv-error { color: var(--con-err); }
+
+/* ---------- AI answers ---------- */
+.ai-block {
+  position: relative;
+  margin: 12px 0 6px;
+  padding: 9px 14px 10px;
+  border-left: 3px solid var(--ai);
+  border-radius: 0 10px 10px 0;
+  background:
+    linear-gradient(90deg, rgba(183, 123, 255, 0.13), rgba(255, 45, 149, 0.05) 55%, rgba(255, 45, 149, 0.015)),
+    rgba(10, 8, 18, 0.6);
+  box-shadow: -6px 0 18px -10px rgba(183, 123, 255, 0.8);
+  white-space: normal;
+  text-indent: 0;
+  animation: con-in 0.25s ease-out;
+}
+.ai-block::before {
+  content: "";
+  position: absolute;
+  left: -3px;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: linear-gradient(180deg, var(--ai), var(--accent-a) 60%, var(--accent-b));
+}
+.ai-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-family: var(--mono); font-size: 12px; font-weight: 700; color: #dcc2ff; }
+.ai-badge {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: linear-gradient(135deg, var(--ai), var(--accent-a));
+  color: #fff;
+  font-size: 11px;
+  box-shadow: 0 0 12px rgba(183, 123, 255, 0.55);
+}
+.ai-block.running .ai-badge { animation: ai-glow 1.6s ease-in-out infinite; }
+@keyframes ai-glow { 50% { box-shadow: 0 0 20px rgba(255, 45, 149, 0.85); transform: rotate(12deg) scale(1.06); } }
+.ai-title { letter-spacing: 0.2px; }
+.ai-state { font-weight: 400; color: var(--muted); }
+.ai-block.ok .ai-state { color: var(--ok); }
+.ai-block.err .ai-state { color: var(--err); font-family: inherit; }
+.ai-head .link { font-family: "Segoe UI", sans-serif; font-weight: 600; font-size: 12px; }
+.ai-md { margin-top: 6px; font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif; font-size: 13px; line-height: 1.55; color: #e4e7ef; }
+.ai-md:empty { display: none; }
+.ai-md > :first-child { margin-top: 0; }
+.ai-md > :last-child { margin-bottom: 0; }
+.ai-md p { margin: 6px 0; }
+.ai-md h3, .ai-md h4 { margin: 12px 0 4px; font-size: 14px; color: #fff; }
+.ai-md h3 { background: linear-gradient(110deg, #f1d9ff, #ffb8d9 60%, #ffcba6); -webkit-background-clip: text; background-clip: text; color: transparent; width: fit-content; }
+.ai-md h4 { font-size: 13px; color: #f0dcff; }
+.ai-md strong { color: #fff; }
+.ai-md em { color: #f0dcff; }
+.ai-md code { font-family: var(--mono); font-size: 12px; background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.06); padding: 0 5px; border-radius: 4px; color: var(--con-num); }
+.ai-md pre { margin: 8px 0; padding: 8px 10px; background: rgba(0, 0, 0, 0.4); border: 1px solid var(--line); border-radius: 7px; overflow: auto; white-space: pre; }
+.ai-md pre code { background: none; border: none; padding: 0; color: var(--con-text); }
+.ai-md ol, .ai-md ul { margin: 6px 0; padding-left: 22px; }
+.ai-md li { margin: 3px 0; }
+.ai-md li::marker { color: var(--accent-b); font-weight: 700; }
+.ai-md blockquote { margin: 6px 0; padding-left: 10px; border-left: 2px solid var(--line-2); color: var(--text-2); }
+.ai-md hr { border: none; border-top: 1px solid var(--line-2); margin: 10px 0; }
+.ai-notes { margin-top: 4px; font-family: var(--mono); font-size: 11px; line-height: 1.4; }
+.ai-notes:empty { display: none; }
+.ai-note { color: var(--con-dim); white-space: pre-wrap; }
+
+/* outside the console: the answer under the crash help, the AI help dialog, the analysis */
+.ai-out { margin-top: 12px; }
+.ai-out .ai-block { margin: 0; max-height: 420px; overflow: auto; background: linear-gradient(90deg, rgba(183, 123, 255, 0.12), rgba(255, 45, 149, 0.04) 55%, transparent), #0c0d13; border: 1px solid rgba(183, 123, 255, 0.22); border-left: 3px solid var(--ai); }
+.ai-run-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.ai-run-row select { background: var(--card-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 3px 8px; font: inherit; font-size: 12.5px; }
+.aia-go { display: inline-flex; align-items: center; gap: 6px; }
+.aia-go .aia-star { font-size: 11px; }
+.btn.primary.aia-go { background: linear-gradient(110deg, var(--ai), var(--accent-a) 55%, var(--accent-b)); box-shadow: 0 4px 14px rgba(183, 123, 255, 0.28); }
+.aia-via { flex: 1 1 200px; }
+.log-head .btn#log-ai.ghost { color: var(--text-2); }
+
+/* ---------- the KI-Assistenten card ---------- */
+.aia-intro { margin: 0 0 10px; }
+.aia-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.aia-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  padding: 11px 14px;
+  background: var(--card-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.aia-row.on { border-color: rgba(255, 45, 149, 0.38); box-shadow: 0 0 0 1px rgba(255, 45, 149, 0.08) inset, 0 0 22px rgba(255, 45, 149, 0.08); background: linear-gradient(110deg, rgba(255, 45, 149, 0.07), rgba(255, 138, 61, 0.03) 60%), var(--card-2); }
+.aia-logo { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; font-weight: 800; font-size: 18px; color: #fff; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3), 0 1px 0 rgba(255, 255, 255, 0.2) inset; }
+.aia-claude .aia-logo { background: linear-gradient(135deg, #e08a63, #c15f3c); }
+.aia-gemini .aia-logo { background: linear-gradient(135deg, #4f8cff, #a26bff); }
+.aia-codex .aia-logo { background: linear-gradient(135deg, #19c39a, #0b7a5f); }
+.aia-row:not(.found) .aia-logo { filter: grayscale(0.85); opacity: 0.45; }
+.aia-main { min-width: 0; }
+.aia-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.aia-name { font-size: 14px; }
+.aia-pill { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid; }
+.aia-pill.ok { color: var(--ok); background: rgba(61, 220, 151, 0.1); border-color: rgba(61, 220, 151, 0.35); }
+.aia-pill.off { color: var(--muted); background: rgba(255, 255, 255, 0.03); border-color: var(--line-2); }
+.aia-path { display: block; margin-top: 3px; font-family: var(--mono); font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aia-install { margin-top: 6px; display: flex; flex-direction: column; gap: 5px; }
+.aia-cmd { display: flex; align-items: center; gap: 6px; }
+.aia-cmd code { flex: 1; min-width: 0; font-family: var(--mono); font-size: 12px; padding: 4px 9px; background: var(--con-bg); border: 1px solid var(--line); border-radius: 7px; color: var(--con-num); white-space: nowrap; overflow-x: auto; }
+.aia-cmd code::before { content: "PS> "; color: var(--con-dim); }
+.aia-ctl { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+.aia-use { min-height: 24px; gap: 10px; font-size: 13px; }
+.aia-use:has(input:disabled) { opacity: 0.45; cursor: not-allowed; }
+.aia-def { font-size: 12.5px; gap: 7px; }
+.aia-def .box { width: 16px; height: 16px; border-radius: 50%; }
+.aia-def .box::after { width: 6px; height: 6px; border: none; border-radius: 50%; background: #fff; transform: none; }
+.aia-docs { font-size: 12.5px; }
+.aia-loading { padding: 10px 2px; }
+.aia-privacy { line-height: 1.5; }
+@media (max-width: 720px) {
+  .aia-row { grid-template-columns: 40px minmax(0, 1fr); }
+  .aia-ctl { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: flex-end; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .log > span, .ai-block { animation: none; }
+  .ai-block.running .ai-badge { animation: none; }
+}

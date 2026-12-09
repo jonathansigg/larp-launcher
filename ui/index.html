@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>larp Launcher</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="logcolors.css">
 </head>
 <body>
   <a id="skip-link" class="skip-link" href="#main" data-i18n="nav.skip"></a>
@@ -186,6 +187,9 @@
             </select>
             <button id="crash-open" class="btn" type="button" data-i18n="crash.open"></button>
           </div>
+          <!-- "Mit KI vertiefen" with a local AI assistant (aiagents.js) -->
+          <div id="crash-ai" class="ai-run-row hidden"></div>
+          <div id="crash-ai-out" class="ai-out hidden"></div>
           <div class="crash-actions">
             <button id="dbg-crash-issue" class="btn" type="button" aria-describedby="dbg-crash-why" data-i18n="dbg.issue"></button>
             <span id="dbg-crash-why" class="muted small"></span>
@@ -805,6 +809,19 @@
         </div>
       </section>
 
+      <!-- local AI assistants: Claude Code, Gemini CLI, Codex CLI (aiagents.js, src/aiagents.rs) -->
+      <section id="aiagents" class="card aiagents" aria-labelledby="aia-heading">
+        <div class="card-head">
+          <svg class="ico accent" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5l1.9 4.6 4.6 1.9-4.6 1.9L10 14.5l-1.9-4.6L3.5 8l4.6-1.9zM16 13l.9 2.1L19 16l-2.1.9L16 19l-.9-2.1L13 16l2.1-.9z" fill="currentColor"/></svg>
+          <h2 id="aia-heading" data-i18n="aia.heading"></h2>
+          <span class="spacer"></span>
+          <button id="aia-refresh" class="btn small-btn" type="button" data-i18n="aia.refresh"></button>
+        </div>
+        <p class="muted small aia-intro" data-i18n="aia.intro"></p>
+        <ul id="aia-list" class="aia-list"></ul>
+        <p class="sys-note aia-privacy" data-i18n="aia.privacy"></p>
+      </section>
+
       <section id="uninst" class="card uninst">
         <div class="card-head"><h2 data-i18n="uninst.heading"></h2></div>
         <p class="muted small uninst-text" data-i18n="uninst.text"></p>
@@ -1096,6 +1113,9 @@
         <button id="aihelp-x" class="icon-btn" type="button" data-i18n-title="aihelp.close" data-i18n-aria-label="aihelp.close">✕</button>
       </div>
       <div id="aihelp-intro" class="muted small" data-i18n="aihelp.intro"></div>
+      <!-- a local AI assistant (aiagents.js): run it with the prompt below -->
+      <div id="aihelp-agent" class="ai-run-row hidden"></div>
+      <div id="aihelp-ai-out" class="ai-out hidden"></div>
       <div class="crash-help">
         <label for="aihelp-prompt" class="field-label" data-i18n="aihelp.prompt_label"></label>
         <div id="aihelp-status" class="muted small hidden" role="status"></div>
@@ -1145,6 +1165,8 @@
   <script src="recommend.js"></script>
   <script src="crash.js"></script>
   <script src="aihelp.js"></script>
+  <script src="console.js"></script>
+  <script src="aiagents.js"></script>
   <script src="syscheck.js"></script>
   <script src="rebar.js"></script>
   <script src="controls.js"></script>
