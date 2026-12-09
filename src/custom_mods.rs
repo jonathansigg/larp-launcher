@@ -27,6 +27,9 @@ const SUMS_NAMES: [&str; 2] = ["SHA256SUMS.txt", "SHA256SUMS"];
 /// At most this many names of a zip's contents in `err.mod_custom_zip_empty`.
 const LISTED_MAX: usize = 12;
 
+/// The most all files taken from one zip may hold together.
+const MAX_TOTAL: u64 = 512 * 1024 * 1024;
+
 /// An own mod in one larp folder (launcher.json `custom_mods`).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct CustomMod {
@@ -179,6 +182,30 @@ pub fn asset_pattern(name: &str) -> String {
     out
 }
 
+/// The pattern for the asset `name` of release `tag`: only a number that is the tag's version
+/// (`v1.2` → `1.2`) becomes `*`, so `mod-x64-1.2.dll` gives `mod-x64-*.dll` and its x86 sibling
+/// does not fit it. A name without the tag's version falls back to `asset_pattern`.
+pub fn asset_pattern_for(name: &str, tag: &str) -> String {
+    let version = tag.trim().trim_start_matches(|c: char| !c.is_ascii_digit());
+    let version: String = version.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+    let version = version.trim_end_matches('.');
+    if version.is_empty() || !name.contains(version) {
+        return asset_pattern(name);
+    }
+    // the last occurrence that stands alone (no digit or dot-digit around it)
+    let bytes = name.as_bytes();
+    let alone = |at: usize| {
+        let end = at + version.len();
+        let before_ok = at == 0 || !(bytes[at - 1].is_ascii_digit() || (bytes[at - 1] == b'.' && at >= 2 && bytes[at - 2].is_ascii_digit()));
+        let after_ok = end >= bytes.len() || !(bytes[end].is_ascii_digit() || (bytes[end] == b'.' && bytes.get(end + 1).is_some_and(u8::is_ascii_digit)));
+        before_ok && after_ok
+    };
+    match name.match_indices(version).map(|(i, _)| i).filter(|&i| alone(i)).last() {
+        Some(i) => format!("{}*{}", &name[..i], &name[i + version.len()..]),
+        None => asset_pattern(name),
+    }
+}
+
 /// Whether `name` fits `pattern` (case-insensitive): a `*` stands for a version number (digits,
 /// and dots between digits).
 pub fn pattern_matches(pattern: &str, name: &str) -> bool {
@@ -248,6 +275,9 @@ pub fn files_from_download(lang: &str, path: &Path, asset_name: &str, sums: Opti
         }
     }
     if !asset_name.to_ascii_lowercase().ends_with(".zip") {
+        if fs::metadata(path).map_err(|e| read_err(&e))?.len() > mods::MAX_DLL_BYTES {
+            return Err(trf(lang, "err.mod_too_big", &[("dll", asset_name)]));
+        }
         let bytes = fs::read(path).map_err(|e| read_err(&e))?;
         return Ok(vec![(asset_name.to_string(), bytes)]);
     }
@@ -272,7 +302,12 @@ pub fn files_from_download(lang: &str, path: &Path, asset_name: &str, sums: Opti
         return Err(trf(lang, "err.mod_custom_zip_empty", &[("files", &files)]));
     }
     let mut out: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut total: u64 = 0;
     for (index, name, size) in top {
+        total = total.saturating_add(*size);
+        if total > MAX_TOTAL {
+            return Err(trf(lang, "err.mod_too_big", &[("dll", name)]));
+        }
         if !plain_name(name) || out.iter().any(|(n, _)| n.eq_ignore_ascii_case(name)) {
             return Err(trf(lang, "err.zip_unsafe", &[("name", name)]));
         }
@@ -477,14 +512,15 @@ pub fn delete_custom(lang: &str, install: &Path, rec: &CustomMod, on_line: &dyn 
 pub fn custom_state(install: &Path, rec: &CustomMod) -> mods::ModState {
     let dir = install.join(MODS_DIR);
     let present: Vec<&ModFile> = rec.files.iter().filter(|f| plain_name(&f.name) && is_plain_file(&dir.join(&f.name))).collect();
-    if rec.files.is_empty() || present.len() != rec.files.len() {
-        return mods::ModState::default();
-    }
+    // changed files count also while another one is missing: a repair then replaces them
     let changed = present
         .iter()
         .filter(|f| sha256_file(&dir.join(&f.name)).ok().as_deref() != Some(f.sha256.as_str()))
         .map(|f| f.name.clone())
         .collect();
+    if rec.files.is_empty() || present.len() != rec.files.len() {
+        return mods::ModState { changed, ..Default::default() };
+    }
     mods::ModState { installed: true, tag: rec.tag.clone(), manual: false, changed }
 }
 
@@ -541,6 +577,42 @@ pub struct UpdateItem {
     pub rule: Rule,
 }
 
+/// The update-check items of the own mods `list` in `install`: every entry, installed or not
+/// (deleted, or a recorded file missing); `installed` is the tag only while every recorded file
+/// is there, so the row can offer Install (repair) from the newest fitting release.
+pub fn update_items(install: &Path, list: &[CustomMod]) -> Vec<UpdateItem> {
+    list.iter()
+        .map(|c| UpdateItem {
+            id: c.id(),
+            repo: c.repo.clone(),
+            installed: custom_state(install, c).installed.then(|| c.tag.clone()).flatten(),
+            rule: Rule::Custom(c.asset.clone()),
+        })
+        .collect()
+}
+
+/// Whether `latest` is an update over `installed`: both as version numbers (digits and dots
+/// after an optional prefix) when both read as one, compared part by part; else any other tag.
+pub fn is_newer(latest: &str, installed: &str) -> bool {
+    fn parts(t: &str) -> Option<Vec<u64>> {
+        let v = t.trim().trim_start_matches(|c: char| !c.is_ascii_digit());
+        let v = v.trim_end_matches(|c: char| !c.is_ascii_digit());
+        if v.is_empty() {
+            return None;
+        }
+        v.split('.').map(|p| p.parse().ok()).collect()
+    }
+    match (parts(latest), parts(installed)) {
+        (Some(mut a), Some(mut b)) => {
+            let n = a.len().max(b.len());
+            a.resize(n, 0);
+            b.resize(n, 0);
+            a > b
+        }
+        _ => !same_tag(latest, installed),
+    }
+}
+
 /// The result for one mod.
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct UpdateRow {
@@ -588,7 +660,8 @@ pub fn check_updates(items: &[UpdateItem], fetch: &mut dyn FnMut(&str, &str) -> 
                     (latest, None)
                 }
             };
-            let update = matches!((&it.installed, &latest), (Some(i), Some(l)) if !same_tag(i, l));
+            // an older release found as a fallback is no update
+            let update = matches!((&it.installed, &latest), (Some(i), Some(l)) if is_newer(l, i));
             UpdateRow { id: it.id.clone(), installed: it.installed.clone(), latest, update, error, asset, unchecked }
         })
         .collect()

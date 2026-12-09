@@ -523,3 +523,89 @@ fn texts_used_here_exist() {
         }
     }
 }
+
+// ---------------------------------------------------------------- review fixes
+
+#[test]
+fn a_foreign_proxy_over_ours_is_treated_as_foreign() {
+    let root = tmp("proxyover");
+    let install = larp(&root);
+    let bin = install.join("bin");
+    let (zip, outer) = good_zip(&root, "0.3.1");
+    let prep = prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap();
+    let rec = inst(&install, &prep, "v0.3.1", None, false).unwrap().record;
+    fs::write(bin.join(PROXY), b"another tool").unwrap();
+    let st = bundle_state(&install, Some(&rec));
+    assert!(st.proxy_foreign && !st.enabled);
+    assert_eq!(inst(&install, &prep, "v0.3.1", Some(&rec), false).unwrap_err(), tr("en", "err.vise_proxy_foreign"));
+    let rec2 = inst(&install, &prep, "v0.3.1", Some(&rec), true).unwrap().record;
+    assert!(rec2.proxy_backup);
+    assert_eq!(fs::read(bin.join(PROXY_BAK)).unwrap(), b"another tool");
+    let done = remove_bundle("en", &install, &rec2, &no_line).unwrap();
+    assert!(done.restored_proxy);
+    assert_eq!(tree(&bin), ["larp.exe", PROXY]);
+    assert_eq!(fs::read(bin.join(PROXY)).unwrap(), b"another tool");
+}
+
+#[test]
+fn an_unrecorded_preserved_file_is_kept_quietly() {
+    let root = tmp("preserved");
+    let install = larp(&root);
+    fs::write(install.join("bin").join("vise.ini"), b"from a manual install").unwrap();
+    let (zip, outer) = good_zip(&root, "0.3.1");
+    let done = inst(&install, &prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap(), "v0.3.1", None, false).unwrap();
+    assert!(done.kept.is_empty());
+    assert!(!done.record.files.iter().any(|f| f.path == "vise.ini"));
+    assert_eq!(fs::read(install.join("bin").join("vise.ini")).unwrap(), b"from a manual install");
+}
+
+#[test]
+fn removal_names_proxy_leftovers() {
+    let root = tmp("leftover");
+    let install = larp(&root);
+    let bin = install.join("bin");
+    fs::write(bin.join(PROXY), b"reshade").unwrap();
+    let (zip, outer) = good_zip(&root, "0.3.1");
+    let rec = inst(&install, &prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap(), "v0.3.1", None, true).unwrap().record;
+    // our proxy changed: it stays, and so does the backup, both named
+    fs::write(bin.join(PROXY), b"patched").unwrap();
+    let done = remove_bundle("en", &install, &rec, &no_line).unwrap();
+    assert!(!done.restored_proxy);
+    assert!(done.kept.contains(&PROXY.to_string()) && done.kept.contains(&PROXY_BAK.to_string()), "{:?}", done.kept);
+}
+
+#[test]
+fn a_release_update_keeps_every_recorded_bundle_file_under_the_same_key() {
+    let root = tmp("keepall");
+    let install = larp(&root);
+    let bin = install.join("bin");
+    let (zip, outer) = good_zip(&root, "0.3.1");
+    let prep = prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap();
+    // the record goes into launcher.json under the folder as current() names it ...
+    let st = RefCell::new(crate::paths::LauncherState::default());
+    let save = |r: Option<&BundleRecord>| {
+        set_record(&mut st.borrow_mut(), &install, r.cloned());
+        Ok(())
+    };
+    install_bundle("en", &install, &prep, &Install { tag: "v0.3.1", old: None, confirm_proxy: false, save: &save }, &no_line).unwrap();
+    let rec = record_of(&st.borrow(), &install).unwrap();
+    // ... and install_zip may get it spelled otherwise (case, a trailing separator, `/`)
+    let other = PathBuf::from(format!("{}\\", install.display().to_string().to_uppercase().replace('\\', "/")));
+    assert_eq!(crate::source::install_key(&other), crate::source::install_key(&install));
+    let kept = kept_paths_in(&st.borrow(), &other);
+    assert_eq!(kept.len(), rec.files.len() + 2, "every file, plus .off and .vise-bak");
+    // a release zip that ships every recorded name (and larp.exe) leaves all of them alone
+    let before: Vec<(String, Vec<u8>)> = rec.files.iter().map(|f| (f.path.clone(), fs::read(bin.join(&f.path)).unwrap())).collect();
+    let mut entries: Vec<(String, Vec<u8>)> = rec.files.iter().map(|f| (format!("Larp/bin/{}", f.path), b"larp's".to_vec())).collect();
+    entries.push(("Larp/bin/larp.exe".into(), b"new exe".to_vec()));
+    let rel_zip = root.join("larp-full.zip");
+    make_zip(&rel_zip, &entries);
+    hooks::KEPT.with(|k| *k.borrow_mut() = Some(kept));
+    let r = crate::install::install_zip("en", &other, &rel_zip, false, &no_line);
+    hooks::KEPT.with(|k| *k.borrow_mut() = None);
+    r.unwrap();
+    assert_eq!(fs::read(bin.join("larp.exe")).unwrap(), b"new exe");
+    for (path, bytes) in before {
+        assert_eq!(fs::read(bin.join(&path)).unwrap(), bytes, "{path}");
+    }
+}

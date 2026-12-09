@@ -1343,7 +1343,8 @@ fn mod_download(app: &AppHandle, lang: &str, dl: &Path, id: &str, asset: &releas
         return Err(trf(lang, "err.download", &[("e", &asset.name)]));
     }
     let dest = dl.join(format!("mod-{id}-{}", asset.name));
-    if dest.is_file() && install::verify_file(lang, &dest, asset.size, asset.sha256.as_deref()).is_ok() {
+    // a cached file is reused only when a sha256 can prove it is this asset (not size alone)
+    if dest.is_file() && asset.sha256.is_some() && install::verify_file(lang, &dest, asset.size, asset.sha256.as_deref()).is_ok() {
         emit_line(app, &trf(lang, "msg.install_cached", &[("name", &asset.name)]));
         return Ok(dest);
     }
@@ -1653,7 +1654,8 @@ fn run_custom_install(
     let dl = paths::cache_dir().ok_or_else(|| tr(lang, "err.state_path").to_string())?.join("dl");
     std::fs::create_dir_all(&dl)
         .map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
-    let id = format!("custom-{}", repo.replace('/', "-"));
+    // GitHub owners never hold "--", so owner/repo pairs cannot collide
+    let id = format!("custom-{}", repo.replace('/', "--"));
     let file = mod_download(app, lang, &dl, &id, asset)?;
     let sums = match &release.sums {
         Some(a) => {
@@ -1676,7 +1678,7 @@ fn run_custom_install(
         return Err(tr(lang, "err.running").into());
     }
     let old = custom_mods::custom_of(&paths::load_state(), dir, repo);
-    let pattern = old.as_ref().map(|o| o.asset.clone()).unwrap_or_else(|| custom_mods::asset_pattern(&asset.name));
+    let pattern = old.as_ref().map(|o| o.asset.clone()).unwrap_or_else(|| custom_mods::asset_pattern_for(&asset.name, &release.tag));
     let save = |r: Option<&custom_mods::CustomMod>| match r {
         Some(r) => save_custom(lang, dir, repo, Some(r.clone())),
         // put back what was there (an add that failed leaves no entry)
@@ -1790,11 +1792,9 @@ async fn check_mod_updates() -> Result<Vec<custom_mods::UpdateRow>, String> {
                 items.push(custom_mods::UpdateItem { id: m.id.into(), repo: m.repo.into(), installed: state.tag, rule: custom_mods::Rule::Curated(m) });
             }
         }
-        for c in custom_mods::customs_of(&st, &dir) {
-            if custom_mods::custom_state(&dir, &c).installed {
-                items.push(custom_mods::UpdateItem { id: c.id(), repo: c.repo.clone(), installed: c.tag.clone(), rule: custom_mods::Rule::Custom(c.asset.clone()) });
-            }
-        }
+        // every listed own mod: one deleted or missing a file gets its newest release too, so
+        // its row can install or repair it (installed None never counts as an update)
+        items.extend(custom_mods::update_items(&dir, &custom_mods::customs_of(&st, &dir)));
         let rec = bundle::record_of(&st, &dir);
         let vs = bundle::bundle_state(&dir, rec.as_ref());
         if vs.installed {
@@ -1875,7 +1875,7 @@ async fn start_vise_install(app: AppHandle, confirm_proxy: Option<bool>) -> Resu
         if st.proxy_foreign && !confirm_proxy {
             return Err(tr(&l, "err.vise_proxy_foreign").to_string());
         }
-        if st.installed && !st.enabled {
+        if st.installed && !st.enabled && !st.proxy_foreign {
             return Err(tr(&l, "err.vise_off").to_string());
         }
         vise_releases(&l, false)?.into_iter().next().ok_or_else(|| tr(&l, "err.vise_no_release").to_string())

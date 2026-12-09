@@ -454,6 +454,18 @@ fn check_parents(lang: &str, bin: &Path, rel: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Ok when a foreign proxy may be moved to `.vise-bak`: the user confirmed it (else Err
+/// `err.vise_proxy_foreign`) and that name is free (else Err `err.mod_foreign_file`).
+fn proxy_aside(lang: &str, bin: &Path, confirmed: bool) -> Result<(), String> {
+    if !confirmed {
+        return Err(tr(lang, "err.vise_proxy_foreign").to_string());
+    }
+    if fs::symlink_metadata(bin.join(PROXY_BAK)).is_ok() {
+        return Err(trf(lang, "err.mod_foreign_file", &[("file", &shown(PROXY_BAK))]));
+    }
+    Ok(())
+}
+
 /// Installs the prepared bundle `prep` into `<install>\bin\` and returns the record it stored.
 ///
 /// Every path is planned before anything is written: a file that is not recorded as ours is
@@ -490,6 +502,11 @@ pub fn install_bundle(lang: &str, install: &Path, prep: &Prepared, i: &Install, 
                     let unchanged = sha256_file(&dst).ok().as_deref() == Some(f.sha256.as_str());
                     if unchanged {
                         Step::Write(Aside::Drop)
+                    } else if rel.eq_ignore_ascii_case(PROXY) {
+                        // another program replaced our proxy: foreign, as an unrecorded one
+                        proxy_aside(lang, &bin, i.confirm_proxy)?;
+                        proxy_moved = true;
+                        Step::Write(Aside::ProxyBak)
                     } else if user_file(rel, preserved) {
                         kept_records.push(f.clone());
                         Step::Keep
@@ -498,17 +515,16 @@ pub fn install_bundle(lang: &str, install: &Path, prep: &Prepared, i: &Install, 
                     }
                 }
                 None if rel.eq_ignore_ascii_case(PROXY) => {
-                    if !i.confirm_proxy {
-                        return Err(tr(lang, "err.vise_proxy_foreign").to_string());
-                    }
-                    if fs::symlink_metadata(bin.join(PROXY_BAK)).is_ok() {
-                        return Err(trf(lang, "err.mod_foreign_file", &[("file", &shown(PROXY_BAK))]));
-                    }
+                    proxy_aside(lang, &bin, i.confirm_proxy)?;
                     proxy_moved = true;
                     Step::Write(Aside::ProxyBak)
                 }
                 // the user's own settings from an earlier install by hand: kept, not recorded
-                None if preserved.iter().any(|p| p.eq_ignore_ascii_case(rel)) => Step::Keep,
+                // (and not reported as changed: the launcher never installed it)
+                None if preserved.iter().any(|p| p.eq_ignore_ascii_case(rel)) => {
+                    plan.push((rel, bytes, hash, Step::Keep));
+                    continue;
+                }
                 None => return Err(foreign()),
             },
         };
@@ -708,6 +724,13 @@ pub fn remove_bundle(lang: &str, install: &Path, rec: &BundleRecord, on_line: &d
         fs::rename(&bak, bin.join(PROXY)).map_err(|e| write_err(lang, &bak, &e))?;
         on_line(&trf(lang, "msg.vise_proxy_restored", &[("file", &shown(PROXY))]));
         out.restored_proxy = true;
+    }
+    // what is left of the proxy once the record is gone: named, so it is not forgotten
+    for (name, ours) in [(PROXY_OFF, true), (PROXY_BAK, rec.proxy_backup)] {
+        if ours && is_file(&bin.join(name)) && !out.kept.iter().any(|k| k == name) {
+            on_line(&trf(lang, "msg.mod_kept", &[("file", &shown(name))]));
+            out.kept.push(name.to_string());
+        }
     }
     Ok(out)
 }

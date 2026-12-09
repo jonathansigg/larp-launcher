@@ -337,3 +337,89 @@ fn texts_used_here_exist() {
         }
     }
 }
+
+// ---------------------------------------------------------------- review fixes
+
+fn cool_json() -> String {
+    format!(
+        "[{},{}]",
+        release("v1.2", "2026-02-01", false, &[("cool-mod-1.2.zip", Some(&"d".repeat(64)))]),
+        release("v1.1", "2026-01-01", false, &[("cool-mod-1.1.zip", None)])
+    )
+}
+
+#[test]
+fn a_deleted_own_mod_is_checked_and_can_be_installed_again() {
+    let root = tmp("reinstall");
+    let install = larp(&root);
+    let rec = install_custom("en", &install, &bytes(&[("a.dll", "A")]), &ci(None, "v1.1", false, &ok_save), &no_line).unwrap();
+    delete_custom("en", &install, &rec, &no_line).unwrap();
+    // what Delete stores: the entry without files
+    let deleted = CustomMod { tag: None, files: Vec::new(), ..rec.clone() };
+    let items = update_items(&install, std::slice::from_ref(&deleted));
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].installed, None);
+    let rows = check_updates(&items, &mut |_, _| Ok(cool_json()));
+    assert_eq!((rows[0].latest.as_deref(), rows[0].update), (Some("v1.2"), false));
+    // the row's Install: the newest fitting release, from the stored entry
+    let list = parse_releases(&cool_json());
+    let (r, a) = latest_matching(&list, &deleted.asset).unwrap();
+    assert_eq!((r.tag.as_str(), a.name.as_str()), ("v1.2", "cool-mod-1.2.zip"));
+    let again = install_custom("en", &install, &bytes(&[("a.dll", "A2")]), &ci(Some(&deleted), &r.tag, false, &ok_save), &no_line).unwrap();
+    assert!(custom_state(&install, &again).installed);
+    assert_eq!(fs::read(install.join("mods").join("a.dll")).unwrap(), b"A2");
+}
+
+#[test]
+fn an_own_mod_missing_a_file_is_checked_and_repaired() {
+    let root = tmp("repairmissing");
+    let install = larp(&root);
+    let rec = install_custom("en", &install, &bytes(&[("a.dll", "A"), ("b.dll", "B")]), &ci(None, "v1.1", false, &ok_save), &no_line).unwrap();
+    fs::remove_file(install.join("mods").join("b.dll")).unwrap();
+    assert!(!custom_state(&install, &rec).installed);
+    let items = update_items(&install, std::slice::from_ref(&rec));
+    assert_eq!(items[0].installed, None);
+    let rows = check_updates(&items, &mut |_, _| Ok(cool_json()));
+    assert_eq!(rows[0].latest.as_deref(), Some("v1.2"));
+    // the remaining file is ours and unchanged: the repair rewrites both
+    let fixed = install_custom("en", &install, &bytes(&[("a.dll", "A"), ("b.dll", "B")]), &ci(Some(&rec), "v1.1", false, &ok_save), &no_line).unwrap();
+    assert!(custom_state(&install, &fixed).installed);
+    assert_eq!(files_in(&install.join("mods")), ["a.dll", "b.dll"]);
+    // a changed remaining file is reported, so the row can ask for the repair
+    fs::remove_file(install.join("mods").join("b.dll")).unwrap();
+    fs::write(install.join("mods").join("a.dll"), b"changed").unwrap();
+    assert_eq!(custom_state(&install, &fixed).changed, ["a.dll"]);
+    // and an installed one still gives its tag
+    let ok = install_custom("en", &install, &bytes(&[("a.dll", "A"), ("b.dll", "B")]), &ci(Some(&fixed), "v1.1", true, &ok_save), &no_line).unwrap();
+    assert_eq!(update_items(&install, &[ok])[0].installed.as_deref(), Some("v1.1"));
+}
+
+#[test]
+fn patterns_follow_only_the_tag_version() {
+    assert_eq!(asset_pattern_for("mod-x64-1.2.dll", "v1.2"), "mod-x64-*.dll");
+    assert_eq!(asset_pattern_for("CoolMod_v2.10.3-x64.dll", "2.10.3"), "CoolMod_v*-x64.dll");
+    assert_eq!(asset_pattern_for("cool-mod-1.1.zip", "release-1.1"), "cool-mod-*.zip");
+    // without the tag's version in the name: every number
+    assert_eq!(asset_pattern_for("cool-1.0.dll", "v2"), "cool-*.dll");
+    assert_eq!(asset_pattern_for("cool.dll", "v1"), "cool.dll");
+    // x64 and x86 builds of one release no longer fit one pattern
+    let hex = "a".repeat(64);
+    let json = format!("[{}]", release("v1.3", "2026-03-01", false, &[("mod-x64-1.3.dll", Some(&hex)), ("mod-x86-1.3.dll", Some(&hex))]));
+    let list = parse_releases(&json);
+    let (r, a) = latest_matching(&list, &asset_pattern_for("mod-x64-1.2.dll", "v1.2")).unwrap();
+    assert_eq!((r.tag.as_str(), a.name.as_str()), ("v1.3", "mod-x64-1.3.dll"));
+}
+
+#[test]
+fn an_older_fallback_release_is_no_update() {
+    assert!(is_newer("v1.2", "v1.1"));
+    assert!(is_newer("1.10", "v1.9"));
+    assert!(!is_newer("v1.1", "v1.2"));
+    assert!(!is_newer("v1.2", "1.2.0"));
+    assert!(is_newer("nightly-b", "nightly-a"));
+    // the newest release lost its fitting asset: v1.1 is found, the installed v1.2 is newer
+    let json = format!("[{}]", release("v1.1", "2026-01-01", false, &[("cool-mod-1.1.zip", None)]));
+    let items = vec![UpdateItem { id: "c".into(), repo: "someone/cool-mod".into(), installed: Some("v1.2".into()), rule: Rule::Custom("cool-mod-*.zip".into()) }];
+    let rows = check_updates(&items, &mut |_, _| Ok(json.clone()));
+    assert_eq!((rows[0].latest.as_deref(), rows[0].update), (Some("v1.1"), false));
+}

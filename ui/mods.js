@@ -433,9 +433,13 @@ function extraLatest(id) {
   return null;
 }
 
-// "none" | "current" | "update" | "unknown" for an own mod or VISE row `m`
+// "none" | "current" | "update" | "unknown" for an own mod or VISE row `m`. An update is what
+// the backend's check said (a newer version, never an older fallback), while the tag it checked
+// is still the installed one (so an update just installed clears it).
 function extraStatus(m) {
   if (!m.installed) return "none";
+  const u = MODS.upd[m.id];
+  if (u && u.latest && u.installed && m.tag) return u.update && sameTag(u.installed, m.tag) ? "update" : "current";
   const latest = extraLatest(m.id);
   if (!latest) return "unknown";
   return m.tag && !sameTag(latest, m.tag) ? "update" : "current";
@@ -568,7 +572,7 @@ function viseItem(v) {
   li.append(el("div", "mod-desc", "mods.vise.desc"));
   li.append(el("div", "mod-meta muted small", "mods.vise.meta", { license: v.license }));
   if (v.changed && v.changed.length) li.append(el("div", "mod-note warn small", "mods.vise.changed", { files: v.changed.join(", ") }));
-  if (!v.installed && v.proxy_foreign) li.append(el("div", "mod-note warn small", "mods.vise.proxy_note"));
+  if (v.proxy_foreign) li.append(el("div", "mod-note warn small", "mods.vise.proxy_note"));
   const check = extraCheckEl(v.id);
   if (!check.textContent && MODS.vise.error) {
     setI18n(check, "mods.check_failed", { e: MODS.vise.error });
@@ -650,7 +654,7 @@ function extraInstallBlock(m) {
   const run = runBlock();
   if (run) return run;
   if (m.id === "vise") {
-    if (m.installed && !m.enabled) return ["mods.vise.reason_off"];
+    if (m.installed && !m.enabled && !m.proxy_foreign) return ["mods.vise.reason_off"];
     if (MODS.vise.loading) return ["mods.reason_loading"];
     if (!MODS.vise.rel) return MODS.vise.error ? ["mods.reason_check_failed"] : ["mods.reason_no_release"];
   }
@@ -664,7 +668,9 @@ function modsExtraRunState() {
     if (!li) continue;
     const block = extraInstallBlock(m);
     setBlocked(li.querySelector('[data-act="install"]'), li.querySelector(".mod-why"), block);
-    const delBlock = runBlock() || (!m.installed ? ["mods.reason_not_installed"] : null);
+    // VISE: anything recorded may be deleted, also when its proxy or core is gone
+    const present = m.id === "vise" ? !!m.tag : m.installed;
+    const delBlock = runBlock() || (!present ? ["mods.reason_not_installed"] : null);
     setBlocked(li.querySelector('[data-act="delete"]'), null, delBlock);
     const rm = li.querySelector('[data-act="remove"]');
     if (rm) setBlocked(rm, null, runBlock());
@@ -744,7 +750,7 @@ async function installVise(b, v) {
   if (isBlocked(b) || dialogOpen()) return;
   const tag = extraLatest("vise") || "";
   let confirmProxy = false;
-  if (!v.installed && v.proxy_foreign) {
+  if (v.proxy_foreign) {
     if (!(await confirmDialog("mods.vise.proxy_title", "mods.vise.proxy_text", "mods.vise.proxy_ok", {}))) return;
     confirmProxy = true;
   } else if (v.installed) {
