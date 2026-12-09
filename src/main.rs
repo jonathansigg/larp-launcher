@@ -8,6 +8,7 @@ mod build;
 mod bundle;
 mod crash;
 mod custom_mods;
+mod debugmode;
 mod durable;
 mod firststart;
 mod gamepads;
@@ -17,6 +18,7 @@ mod hardware;
 mod i18n;
 mod install;
 mod installs;
+mod issue;
 mod ini;
 mod joblock;
 mod launch;
@@ -2280,6 +2282,7 @@ async fn play(app: AppHandle, no_mods: Option<bool>) -> Result<(), String> {
         let ended = dir.clone();
         let ended_app = app.clone();
         let on_end = move || {
+            debugmode::end(&ended);
             store_title_values(&ended);
             auto_backup_after_run(&ended_app, &ended);
         };
@@ -2422,6 +2425,281 @@ async fn ai_help_prompt(action: String, error: String, log: Vec<String>) -> Resu
         aihelp::build_prompt(&inputs)
     })
     .await
+}
+
+// ---------------------------------------------------------------- debug mode (debugmode.rs, issue.rs)
+
+/// User and computer names masked in `text` (`aihelp::redact`).
+fn mask_personal(text: &str) -> String {
+    let env = |n: &str| std::env::var(n).unwrap_or_default();
+    aihelp::redact(text, &env("USERNAME"), &env("COMPUTERNAME"), &env("USERPROFILE"))
+}
+
+#[derive(Serialize)]
+struct DebugOptionView {
+    id: &'static str,
+    env: &'static str,
+    on: bool,
+    default_on: bool,
+    slow: bool,
+    cache_neutral: bool,
+}
+
+#[derive(Serialize)]
+struct DebugSessionView {
+    started_unix: u64,
+    ended_unix: Option<u64>,
+    /// Not ended and larp runs.
+    running: bool,
+    env: Vec<(String, String)>,
+}
+
+/// What the debug card shows.
+#[derive(Serialize)]
+struct DebugState {
+    installed: bool,
+    enabled: bool,
+    options: Vec<DebugOptionView>,
+    session: Option<DebugSessionView>,
+    /// Screenshots changed during the last session (none without one).
+    screenshots: Vec<debugmode::Shot>,
+    /// The source repo is the official one, so an issue may be prepared.
+    issue_allowed: bool,
+    repo: String,
+    /// The save dialog's default: `<Documents>\larp-debug-<time>.zip`.
+    bundle_default: String,
+}
+
+/// The source repo of the larp folder `dir`.
+fn source_repo(st: &paths::LauncherState, dir: &Path) -> String {
+    paths::source_for(st, dir).unwrap_or_default().repo
+}
+
+#[tauri::command]
+async fn debug_state() -> Result<DebugState, String> {
+    blocking(|| {
+        let st = paths::load_state();
+        let dir = larp_dir(&st);
+        let f = debugmode::load(&dir);
+        let now = launch::unix_now();
+        let screenshots = f
+            .session
+            .as_ref()
+            .map(|s| debugmode::find_screenshots(&debugmode::screenshot_dirs(&dir), s.started_unix, debugmode::session_end(s, now)))
+            .unwrap_or_default();
+        let repo = source_repo(&st, &dir);
+        let (_, stamp, _) = backup::now_stamps();
+        let name = format!("larp-debug-{stamp}.zip");
+        DebugState {
+            installed: paths::is_larp_dir(&dir),
+            enabled: f.config.enabled,
+            options: debugmode::OPTIONS
+                .iter()
+                .map(|o| DebugOptionView { id: o.id, env: o.env, on: f.config.is_on(o), default_on: o.default_on, slow: o.slow, cache_neutral: o.cache_neutral })
+                .collect(),
+            session: f.session.as_ref().map(|s| DebugSessionView {
+                started_unix: s.started_unix,
+                ended_unix: s.ended_unix,
+                running: s.ended_unix.is_none() && procs::larp_running(),
+                env: s.env.clone(),
+            }),
+            screenshots,
+            issue_allowed: issue::is_official_repo(&repo),
+            repo,
+            bundle_default: uninstall::Env::real(dir.clone()).documents.map(|d| d.join(&name)).unwrap_or_else(|| PathBuf::from(&name)).display().to_string(),
+        }
+    })
+    .await
+}
+
+/// Stores the debug switch and the options (for the next PLAY).
+#[tauri::command]
+async fn set_debug_mode(enabled: bool, options: BTreeMap<String, bool>) -> Result<(), String> {
+    blocking(move || {
+        let (dir, lang) = current();
+        need_larp(&lang, &dir)?;
+        debugmode::set_config(&dir, enabled, options)
+    })
+    .await?
+}
+
+/// The facts report.md and the issue take, for `session` (None: the last ordinary run) with
+/// the play.log text `log`.
+fn debug_inputs(st: &paths::LauncherState, dir: &Path, session: Option<debugmode::Session>, log: &str) -> debugmode::ReportInputs {
+    let hw = &hardware_cached().hw;
+    let (cpu, driver) = debugmode::cpu_and_driver(&hw.gpu_name);
+    let monitor = hw
+        .monitor
+        .as_ref()
+        .map(|m| format!("{}x{} @ {} Hz, HDR {}", m.width, m.height, m.refresh_hz, if m.hdr_on { "on" } else { "off" }))
+        .unwrap_or_default();
+    let src = paths::source_for(st, dir).unwrap_or_default();
+    let release = std::fs::read(dir.join("BUILD.txt")).ok().and_then(|b| source::parse_build_txt(&String::from_utf8_lossy(&b))).map(|r| match r.commit {
+        Some(c) => format!("{} ({})", r.tag, &c[..c.len().min(10)]),
+        None => r.tag,
+    });
+    let mode = match src.mode {
+        source::Mode::Release => format!("release{}", src.release_tag.as_deref().map(|t| format!(" {t}")).unwrap_or_default()),
+        source::Mode::Branch => format!("branch {}", src.branch),
+    };
+    let start = stores::load_start(i18n::FALLBACK, dir).unwrap_or_default();
+    let value = |key: &str| start.iter().find(|s| s.setting.key == key).map(|s| s.setting.value.clone()).unwrap_or_default();
+    let rows = debugmode::parse_frame_rows(log);
+    debugmode::ReportInputs {
+        sys: debugmode::SysInfo {
+            gpu: hw.gpu_name.clone(),
+            driver,
+            vram_gib: hw.vram_gib,
+            cpu,
+            cores: hw.cores,
+            ram_gib: hw.ram_gib,
+            windows: format!("{} ({})", hw.windows, if hw.x64 { "64-bit" } else { "not 64-bit" }),
+            monitor,
+            rebar: debugmode::rebar_from_log(log).unwrap_or_default(),
+        },
+        versions: debugmode::Versions {
+            launcher: env!("CARGO_PKG_VERSION").to_string(),
+            larp: procs::build_label(dir),
+            build: procs::current_build(dir),
+            release,
+            repo: src.repo.clone(),
+            mode,
+            extras: src.extras.iter().map(|e| format!("{} {}", e.repo, e.branch)).collect(),
+        },
+        console: value("console"),
+        input: value("controls"),
+        mods: installed_mod_names(st, dir),
+        session,
+        stats: debugmode::frame_stats(&rows),
+        device_removed: debugmode::device_removed(log),
+        screenshots: Vec::new(),
+        files: Vec::new(),
+    }
+}
+
+/// The last debug session of `dir`, Err when there is none.
+fn last_session(lang: &str, dir: &Path) -> Result<debugmode::Session, String> {
+    debugmode::load(dir).session.ok_or_else(|| tr(lang, "err.dbg_no_session").to_string())
+}
+
+/// The text of a play.log ("" when missing).
+fn read_log(p: &Path) -> String {
+    String::from_utf8_lossy(&std::fs::read(p).unwrap_or_default()).into_owned()
+}
+
+/// report.md of the last debug session (masked), for the clipboard.
+#[tauri::command]
+async fn debug_report() -> Result<String, String> {
+    blocking(|| {
+        let st = paths::load_state();
+        let (dir, lang) = (larp_dir(&st), st.lang().to_string());
+        let session = last_session(&lang, &dir)?;
+        let log = read_log(&debugmode::session_play_log(&dir, &session));
+        Ok(mask_personal(&debugmode::render_report(&debug_inputs(&st, &dir, Some(session), &log))))
+    })
+    .await?
+}
+
+#[derive(Serialize)]
+struct BundleDone {
+    path: String,
+    files: usize,
+}
+
+/// Writes the debug package of the last session to `path`, with the screenshots of
+/// `screenshots` (paths `debug_state` listed; any other path is ignored).
+#[tauri::command]
+async fn debug_bundle(path: String, screenshots: Vec<String>) -> Result<BundleDone, String> {
+    blocking(move || {
+        let st = paths::load_state();
+        let (dir, lang) = (larp_dir(&st), st.lang().to_string());
+        need_larp(&lang, &dir)?;
+        let session = last_session(&lang, &dir)?;
+        if session.ended_unix.is_none() && procs::larp_running() {
+            return Err(tr(&lang, "err.running").to_string());
+        }
+        let end = debugmode::session_end(&session, launch::unix_now());
+        let shots: Vec<debugmode::Shot> = debugmode::find_screenshots(&debugmode::screenshot_dirs(&dir), session.started_unix, end)
+            .into_iter()
+            .filter(|s| screenshots.contains(&s.path))
+            .collect();
+        let log = read_log(&debugmode::session_play_log(&dir, &session));
+        let rows = debugmode::parse_frame_rows(&log);
+        let csv = (!rows.is_empty()).then(|| debugmode::frame_csv(&rows));
+        let entries = debugmode::bundle_entries(&dir, &session, end, csv, &shots, &mask_personal);
+        let mut inputs = debug_inputs(&st, &dir, Some(session), &log);
+        inputs.screenshots = entries.iter().filter_map(|e| e.name.strip_prefix("screenshots/")).map(str::to_string).collect();
+        inputs.files = std::iter::once("report.md".to_string()).chain(entries.iter().map(|e| e.name.clone())).collect();
+        let mut all = vec![debugmode::Entry { name: "report.md".into(), content: debugmode::Content::Made(debugmode::render_report(&inputs)) }];
+        all.extend(entries);
+        let mut target = PathBuf::from(&path);
+        if !target.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
+            target.set_extension("zip");
+        }
+        let files = debugmode::write_bundle(&target, &all, &mask_personal).map_err(|e| trf(&lang, "err.dbg_bundle", &[("e", &e)]))?;
+        Ok(BundleDone { path: target.display().to_string(), files })
+    })
+    .await?
+}
+
+/// Err `err.issue_not_official` unless the source repo of `dir` is the official one.
+fn need_official(lang: &str, st: &paths::LauncherState, dir: &Path) -> Result<(), String> {
+    let repo = source_repo(st, dir);
+    if issue::is_official_repo(&repo) {
+        Ok(())
+    } else {
+        Err(trf(lang, "err.issue_not_official", &[("repo", &repo)]))
+    }
+}
+
+/// The prefilled issue for the preview dialog (masked). From the debug card (`exit_code`
+/// None): the last debug session's play.log, else the current one. From the crash help: the
+/// crashed run's play.log, with the session's options only when that run was the session.
+#[tauri::command]
+async fn issue_draft(exit_code: Option<i32>) -> Result<issue::IssueFields, String> {
+    blocking(move || {
+        let st = paths::load_state();
+        let (dir, lang) = (larp_dir(&st), st.lang().to_string());
+        need_official(&lang, &st, &dir)?;
+        let session = debugmode::load(&dir).session;
+        let (session, log_path) = match (session, exit_code) {
+            (Some(s), None) => {
+                let p = debugmode::session_play_log(&dir, &s);
+                (Some(s), p)
+            }
+            // a crash right after a debug session's start: its end was noted moments ago
+            (Some(s), Some(_)) if s.ended_unix.is_some_and(|e| launch::unix_now().saturating_sub(e) < 600) => (Some(s), dir.join("logs").join("play.log")),
+            _ => (None, dir.join("logs").join("play.log")),
+        };
+        let log = read_log(&log_path);
+        let inputs = debug_inputs(&st, &dir, session, &log);
+        let lines: Vec<String> = issue::relevant_log_lines(&log, issue::LOG_LINES).iter().map(|l| mask_personal(l)).collect();
+        let f = issue::draft(&inputs, &lines, exit_code);
+        Ok(issue::IssueFields {
+            title: mask_personal(&f.title),
+            version: mask_personal(&f.version),
+            hardware: mask_personal(&f.hardware),
+            summary: mask_personal(&f.summary),
+            settings: mask_personal(&f.settings),
+            logs: f.logs,
+        })
+    })
+    .await?
+}
+
+/// Opens GitHub's new-issue page of the official repo with `fields` prefilled (the URL capped
+/// at `issue::URL_MAX`). Nothing is posted. Ok(true) when something had to be cut.
+#[tauri::command]
+async fn open_issue(fields: issue::IssueFields) -> Result<bool, String> {
+    blocking(move || {
+        let st = paths::load_state();
+        let (dir, lang) = (larp_dir(&st), st.lang().to_string());
+        need_official(&lang, &st, &dir)?;
+        let (url, cut) = issue::issue_url(&fields, issue::URL_MAX);
+        crash::open_url(&url).map_err(|e| trf(&lang, "err.open_chat", &[("e", &e)]))?;
+        Ok(cut)
+    })
+    .await?
 }
 
 /// Moves a v1 options.ini's keys into their stores and, once, its frame_rate into settings.ini (never while larp runs or when that cannot
@@ -3869,6 +4147,12 @@ fn main() {
             crash_report,
             open_chat,
             ai_help_prompt,
+            debug_state,
+            set_debug_mode,
+            debug_report,
+            debug_bundle,
+            issue_draft,
+            open_issue,
             uninstall_inventory,
             uninstall_size,
             start_uninstall,

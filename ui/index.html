@@ -180,6 +180,10 @@
             </select>
             <button id="crash-open" class="btn" type="button" data-i18n="crash.open"></button>
           </div>
+          <div class="crash-actions">
+            <button id="dbg-crash-issue" class="btn" type="button" aria-describedby="dbg-crash-why" data-i18n="dbg.issue"></button>
+            <span id="dbg-crash-why" class="muted small"></span>
+          </div>
         </div>
       </section>
 
@@ -245,9 +249,39 @@
               <input id="intro" type="checkbox" role="switch">
               <span class="knob" aria-hidden="true"></span>
             </label>
+            <label class="opt-switch installed-only" data-i18n-title="dbg.switch_help">
+              <span data-i18n="dbg.switch"></span>
+              <input id="dbg-switch" type="checkbox" role="switch">
+              <span class="knob" aria-hidden="true"></span>
+            </label>
           </div>
           <div id="run-status" class="run-status"></div>
           <div id="first-start" class="first-start hidden" data-i18n="sys.shader_note"></div>
+        </div>
+      </section>
+
+      <!-- debug mode (debugmode.js): larp's diagnostic switches for PLAY, the debug package, the GitHub issue -->
+      <section id="dbg-card" class="card dbg-card installed-only hidden" aria-labelledby="dbg-heading">
+        <div class="card-head">
+          <h2 id="dbg-heading" data-i18n="dbg.title"></h2>
+          <span id="dbg-status" class="muted small" aria-live="polite"></span>
+        </div>
+        <p class="muted small" data-i18n="dbg.intro"></p>
+        <div id="dbg-options" class="dbg-options" role="group" aria-labelledby="dbg-heading"></div>
+        <div id="dbg-cache-note" class="muted small hidden" data-i18n="dbg.cache_note"></div>
+        <div class="muted small" data-i18n="dbg.stats_note"></div>
+        <h3 class="dbg-sub" data-i18n="dbg.session"></h3>
+        <div id="dbg-session" class="muted small"></div>
+        <div id="dbg-shots-block" class="hidden">
+          <h3 class="dbg-sub" data-i18n="dbg.shots"></h3>
+          <div id="dbg-shots" class="dbg-shots"></div>
+          <div id="dbg-shots-none" class="muted small hidden" data-i18n="dbg.shots_none"></div>
+        </div>
+        <div class="dbg-actions">
+          <button id="dbg-bundle" class="btn primary" type="button" data-i18n="dbg.bundle"></button>
+          <button id="dbg-copy" class="btn" type="button" data-i18n="dbg.copy_report"></button>
+          <button id="dbg-issue" class="btn" type="button" aria-describedby="dbg-issue-why" data-i18n="dbg.issue"></button>
+          <span id="dbg-issue-why" class="muted small"></span>
         </div>
       </section>
     </div>
@@ -1067,6 +1101,25 @@
     </div>
   </div>
 
+  <!-- "Problem melden": the issue exactly as it will be prefilled, editable; nothing is sent (debugmode.js) -->
+  <div id="dbg-issue-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="dbg-issue-title" aria-describedby="dbg-issue-intro">
+    <div class="modal-card aihelp-card dbg-issue-card">
+      <div class="modal-head">
+        <h2 id="dbg-issue-title" data-i18n="dbg.issue_title"></h2>
+        <span class="spacer"></span>
+        <button id="dbg-issue-x" class="icon-btn" type="button" data-i18n-title="dbg.issue_cancel" data-i18n-aria-label="dbg.issue_cancel">✕</button>
+      </div>
+      <div id="dbg-issue-intro" class="muted small" data-i18n="dbg.issue_intro"></div>
+      <div id="dbg-issue-status" class="muted small hidden" role="status"></div>
+      <div id="dbg-issue-fields" class="dbg-issue-fields"></div>
+      <div id="dbg-issue-len" class="muted small" aria-live="polite"></div>
+      <div class="modal-actions">
+        <button id="dbg-issue-cancel" class="btn ghost" type="button" data-i18n="dbg.issue_cancel"></button>
+        <button id="dbg-issue-open" class="btn primary" type="button" data-i18n="dbg.issue_open"></button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
   <script src="i18n.js"></script>
   <script src="cselect.js"></script>
@@ -1092,6 +1145,7 @@
   <script src="setting-texts-extra.js"></script>
   <script src="rendersize.js"></script>
   <script src="titlevalue.js"></script>
+  <script src="debugmode.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -2089,6 +2089,27 @@ static TEXTS: &[Row] = &[
         "Impossible de reprendre les paramètres et sauvegardes de {p} : {e}",
         "Não foi possível copiar as configurações e jogos salvos de {p}: {e}",
     ]),
+    ("err.dbg_no_session", [
+        "Noch keine Debug-Sitzung – Debug-Modus einschalten und mit PLAY starten",
+        "No debug session yet – switch debug mode on and start with PLAY",
+        "Aún no hay sesión de depuración: activa el modo de depuración e inicia con PLAY",
+        "Pas encore de session de débogage – active le mode débogage et lance avec PLAY",
+        "Ainda não há sessão de depuração – ative o modo de depuração e inicie com PLAY",
+    ]),
+    ("err.dbg_bundle", [
+        "Debug-Paket konnte nicht geschrieben werden: {e}",
+        "Could not write the debug package: {e}",
+        "No se pudo escribir el paquete de depuración: {e}",
+        "Impossible d’écrire le paquet de débogage : {e}",
+        "Não foi possível gravar o pacote de depuração: {e}",
+    ]),
+    ("err.issue_not_official", [
+        "Nur für das offizielle Repository (github.com/larpcity/larp) – die Quelle dieses larp-Ordners ist {repo}",
+        "Only for the official repository (github.com/larpcity/larp) – this larp folder's source is {repo}",
+        "Solo para el repositorio oficial (github.com/larpcity/larp): el origen de esta carpeta de larp es {repo}",
+        "Uniquement pour le dépôt officiel (github.com/larpcity/larp) – la source de ce dossier larp est {repo}",
+        "Somente para o repositório oficial (github.com/larpcity/larp) – a origem desta pasta do larp é {repo}",
+    ]),
 ];
 
 /// The code itself if it is a supported language, else None.
