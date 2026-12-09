@@ -24,12 +24,12 @@ struct Fake {
 
 impl Fake {
     fn reply(self, status: u16, body: &str) -> Self {
-        self.replies.borrow_mut().push_back(Ok(Resp { status, body: body.as_bytes().to_vec(), location: None }));
+        self.replies.borrow_mut().push_back(Ok(Resp { status, body: body.as_bytes().to_vec(), location: None, range: None }));
         self
     }
 
     fn reply_loc(self, status: u16, location: &str) -> Self {
-        self.replies.borrow_mut().push_back(Ok(Resp { status, body: Vec::new(), location: Some(location.into()) }));
+        self.replies.borrow_mut().push_back(Ok(Resp { status, body: Vec::new(), location: Some(location.into()), range: None }));
         self
     }
 
@@ -564,9 +564,9 @@ fn list_download_and_prune() {
 
 #[test]
 fn http_errors_read_googles_message() {
-    let r = Resp { status: 403, body: br#"{"error":{"code":403,"message":"Insufficient Permission"}}"#.to_vec(), location: None };
+    let r = Resp { status: 403, body: br#"{"error":{"code":403,"message":"Insufficient Permission"}}"#.to_vec(), location: None, range: None };
     assert_eq!(http_error(&r), "HTTP 403: Insufficient Permission");
-    let r = Resp { status: 502, body: Vec::new(), location: None };
+    let r = Resp { status: 502, body: Vec::new(), location: None, range: None };
     assert_eq!(http_error(&r), "HTTP 502");
 }
 
@@ -777,4 +777,219 @@ fn delete_only_our_backups_in_our_folder() {
     assert!(delete("en", &http, "T", "F1", "a/1").is_err());
     assert!(delete("en", &http, "T", "F/1", "a1").is_err());
     assert!(http.seen().is_empty());
+}
+
+// ---------------------------------------------------------------- cache backups
+
+impl Fake {
+    fn reply_range(self, status: u16, range: Option<&str>) -> Self {
+        self.replies.borrow_mut().push_back(Ok(Resp { status, body: Vec::new(), location: None, range: range.map(String::from) }));
+        self
+    }
+}
+
+fn header<'a>(s: &'a Seen, k: &str) -> Option<&'a str> {
+    s.headers.iter().find(|(h, _)| *h == k).map(|(_, v)| v.as_str())
+}
+
+const SESSION: &str = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=C1";
+const KIB256: u64 = 256 * 1024;
+
+/// What `chunked_upload` returns: the result, the progress reports and the pauses.
+type ChunkedRun = (Result<DriveFile, String>, Vec<(u64, u64)>, Vec<u32>);
+
+/// An upload of `len` bytes in 256 KiB chunks with `retries`, no waiting, and what it reported.
+fn chunked_upload(http: &Fake, len: usize, retries: u32, cancel: bool) -> ChunkedRun {
+    let d = tmp(&format!("chunk-{len}-{retries}-{cancel}"));
+    let zip = d.join("larp-cache-x.zip");
+    let data: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
+    std::fs::write(&zip, &data).unwrap();
+    let seen = RefCell::new(Vec::new());
+    let pauses = RefCell::new(Vec::new());
+    let progress = |a: u64, b: u64| seen.borrow_mut().push((a, b));
+    let pause = |n: u32| pauses.borrow_mut().push(n);
+    let stop = AtomicBool::new(cancel);
+    let meta = cache_metadata("larp-cache-x.zip", "F1", &CacheProps::default());
+    let o = Chunked { chunk: KIB256, retries, progress: &progress, cancel: &stop, pause: &pause };
+    let r = upload_chunked("en", http, "T", &meta, &zip, &o);
+    let _ = std::fs::remove_dir_all(&d);
+    (r, seen.into_inner(), pauses.into_inner())
+}
+
+#[test]
+fn chunked_upload_sends_content_ranges_in_order() {
+    let size = 600_000u64;
+    let http = Fake::default()
+        .reply_loc(200, SESSION)
+        .reply_range(308, Some("bytes=0-262143"))
+        .reply_range(308, Some("bytes=0-524287"))
+        .reply(200, r#"{"id":"C9","name":"larp-cache-x.zip","size":"600000"}"#);
+    let (r, progress, pauses) = chunked_upload(&http, size as usize, 3, false);
+    assert_eq!(r.unwrap().id, "C9");
+    assert!(pauses.is_empty());
+    let seen = http.seen();
+    assert_eq!(seen.len(), 4);
+    assert!(seen[0].url.contains("uploadType=resumable"));
+    assert!(seen[0].headers.contains(&("X-Upload-Content-Length", size.to_string())));
+    let meta: serde_json::Value = serde_json::from_str(seen[0].json.as_deref().unwrap()).unwrap();
+    assert_eq!(meta["appProperties"]["kind"], "cache");
+    let ranges: Vec<&str> = seen[1..].iter().map(|s| header(s, "Content-Range").unwrap()).collect();
+    assert_eq!(ranges, ["bytes 0-262143/600000", "bytes 262144-524287/600000", "bytes 524288-599999/600000"]);
+    assert!(seen[1..].iter().all(|s| s.method == "PUT" && s.url == SESSION));
+    // the chunks are the file's bytes
+    let (_, last) = seen[3].bytes.clone().unwrap();
+    assert_eq!(last.len(), 600_000 - 524_288);
+    assert_eq!(last[0], (524_288 % 251) as u8);
+    assert_eq!(progress, [(0, size), (262_144, size), (524_288, size), (size, size)]);
+}
+
+#[test]
+fn chunked_upload_resumes_where_drive_stopped() {
+    let size = 600_000u64;
+    let http = Fake::default()
+        .reply_loc(200, SESSION)
+        .reply_range(308, Some("bytes=0-262143"))
+        // the connection drops during the second chunk; Drive got part of it
+        .fail("connection reset")
+        .reply_range(308, Some("bytes=0-393215"))
+        // a server error on the next one; Drive has nothing more
+        .reply(503, r#"{"error":{"message":"backend"}}"#)
+        .reply_range(308, Some("bytes=0-393215"))
+        .reply(201, r#"{"id":"C9","name":"larp-cache-x.zip"}"#);
+    let (r, _, pauses) = chunked_upload(&http, size as usize, 3, false);
+    assert_eq!(r.unwrap().id, "C9");
+    assert_eq!(pauses, [1, 1], "the count starts again once Drive got further");
+    let all = http.seen();
+    let ranges: Vec<&str> = all[1..].iter().map(|s| header(s, "Content-Range").unwrap()).collect();
+    assert_eq!(
+        ranges,
+        [
+            "bytes 0-262143/600000",
+            "bytes 262144-524287/600000",
+            "bytes */600000",
+            "bytes 393216-599999/600000",
+            "bytes */600000",
+            "bytes 393216-599999/600000",
+        ]
+    );
+    // the status query has no body
+    assert_eq!(http.seen()[3].bytes.as_ref().map(|(_, b)| b.len()), Some(0));
+}
+
+#[test]
+fn chunked_upload_gives_up_cancels_and_refuses() {
+    // every try fails: after the retries it stops with the last error
+    let http = Fake::default().reply_loc(200, SESSION).fail("down").fail("down").fail("down").fail("down").fail("down");
+    let (r, _, pauses) = chunked_upload(&http, 1000, 2, false);
+    assert!(r.unwrap_err().contains("down"));
+    assert_eq!(pauses, [1, 2]);
+    assert_eq!(http.seen().len(), 6, "start, then put, status, put, status, put");
+    // the status query says it is complete after all
+    let http = Fake::default().reply_loc(200, SESSION).fail("timeout").reply(200, r#"{"id":"C3","name":"n"}"#);
+    assert_eq!(chunked_upload(&http, 1000, 2, false).0.unwrap().id, "C3");
+    // a refusal (not transient) ends it at once
+    let http = Fake::default().reply_loc(200, SESSION).reply(403, r#"{"error":{"message":"storageQuotaExceeded"}}"#);
+    assert!(chunked_upload(&http, 1000, 5, false).0.unwrap_err().contains("storageQuotaExceeded"));
+    assert_eq!(http.seen().len(), 2);
+    // an expired session too
+    let http = Fake::default().reply_loc(200, SESSION).fail("x").reply(404, "{}");
+    assert!(chunked_upload(&http, 1000, 5, false).0.is_err());
+    // cancel: the session is ended at Drive
+    let http = Fake::default().reply_loc(200, SESSION).reply(204, "");
+    assert_eq!(chunked_upload(&http, 1000, 5, true).0.unwrap_err(), tr("en", "err.cache_cancelled"));
+    let seen = http.seen();
+    assert_eq!((seen[1].method, seen[1].url.as_str()), ("DELETE", SESSION));
+    // a session on a foreign host is refused
+    let http = Fake::default().reply_loc(200, "https://evil.example/upload");
+    assert!(chunked_upload(&http, 1000, 5, false).0.is_err());
+    assert_eq!(http.seen().len(), 1);
+}
+
+#[test]
+fn content_range_and_next_offset() {
+    assert_eq!(content_range(0, 10, 100), "bytes 0-9/100");
+    assert_eq!(content_range(90, 10, 100), "bytes 90-99/100");
+    assert_eq!(content_range(0, 0, 100), "bytes */100");
+    assert_eq!(next_offset(Some("bytes=0-33554431")), Some(33_554_432));
+    assert_eq!(next_offset(None), Some(0));
+    assert_eq!(next_offset(Some("garbage")), None);
+    assert_eq!(CACHE_CHUNK % KIB256, 0);
+}
+
+#[test]
+fn drive_size_gate() {
+    const GB: u64 = 1_000_000_000;
+    let limit = 2048 * 1024 * 1024;
+    // small enough, quota unknown: only the limit counts
+    let g = cache_gate(GB, limit, None);
+    assert!(g.ok && g.reason.is_none() && g.free.is_none());
+    // larger than the limit
+    let g = cache_gate(9 * GB, limit, None);
+    assert_eq!((g.ok, g.reason), (false, Some("too_big")));
+    // within the limit, but Drive is nearly full
+    let q = Quota { limit: Some(15 * GB), usage: 14 * GB };
+    let g = cache_gate(GB + 1, limit, Some(&q));
+    assert_eq!((g.ok, g.reason, g.free, g.total), (false, Some("no_space"), Some(GB), Some(15 * GB)));
+    assert!(cache_gate(GB, limit, Some(&q)).ok);
+    // unlimited storage
+    assert!(cache_gate(GB, limit, Some(&Quota { limit: None, usage: 99 * GB })).ok);
+    // the quota as about.get tells it (strings), or not at all
+    assert_eq!(
+        parse_quota(r#"{"storageQuota":{"limit":"16106127360","usage":"1000","usageInDrive":"10"}}"#),
+        Some(Quota { limit: Some(16_106_127_360), usage: 1000 })
+    );
+    assert_eq!(parse_quota(r#"{"storageQuota":{"usage":"5"}}"#), Some(Quota { limit: None, usage: 5 }));
+    assert_eq!(parse_quota("{}"), None);
+    let http = Fake::default().reply(200, r#"{"storageQuota":{"limit":"100","usage":"40"}}"#);
+    assert_eq!(quota(&http, "T"), Some(Quota { limit: Some(100), usage: 40 }));
+    assert_eq!(http.seen()[0].url, format!("{DRIVE_API}/about?fields=storageQuota"));
+    // a scope that does not allow it: skip the check
+    assert_eq!(quota(&Fake::default().reply(403, r#"{"error":{"message":"Insufficient Permission"}}"#), "T"), None);
+    assert_eq!(quota(&Fake::default().fail("offline"), "T"), None);
+    // the limit setting
+    assert_eq!(cache_limit_or_default(5120), 5120);
+    assert_eq!(cache_limit_or_default(7), DEFAULT_CACHE_LIMIT_MB);
+    assert_eq!(DriveState::default().cache_limit_mb, 2048);
+    let s: DriveState = serde_json::from_str(r#"{"email":"a@b.c"}"#).unwrap();
+    assert_eq!(s.cache_limit_mb, 2048);
+}
+
+#[test]
+fn cache_backups_are_listed_apart_and_never_pruned() {
+    let files: Vec<DriveFile> = serde_json::from_str(
+        r#"[
+        {"id":"s1","name":"larp-backup-2026-01-01_000000.zip","createdTime":"2026-01-01","appProperties":{"larpLauncher":"backup","kind":"auto"}},
+        {"id":"s2","name":"larp-backup-2026-01-02_000000.zip","createdTime":"2026-01-02","appProperties":{"larpLauncher":"backup","kind":"auto"}},
+        {"id":"c1","name":"larp-cache-GeForce-RTX-5080-576.80-v1.2.6-2026-01-03.zip","createdTime":"2026-01-03","size":"900","appProperties":{"larpLauncher":"backup","kind":"cache","gpu":"NVIDIA GeForce RTX 5080","driver":"576.80","larp":"v1.2.6"}},
+        {"id":"c2","name":"larp-cache-old-2026-01-01.zip","createdTime":"2026-01-01","appProperties":{"larpLauncher":"backup","kind":"cache"}},
+        {"id":"x1","name":"larp-cache-foreign.zip","appProperties":{}},
+        {"id":"x2","name":"larp-cache-trashed.zip","trashed":true,"appProperties":{"larpLauncher":"backup","kind":"cache"}}
+    ]"#,
+    )
+    .unwrap();
+    let c = cache_backups(&files);
+    assert_eq!(c.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), ["c1", "c2"], "newest first, only ours");
+    let it = cache_item_of(&c[0]);
+    assert_eq!((it.gpu.as_deref(), it.driver.as_deref(), it.larp.as_deref(), it.size), (Some("NVIDIA GeForce RTX 5080"), Some("576.80"), Some("v1.2.6"), 900));
+    // the settings list and "Behalten" never see them
+    assert!(our_backups(&files).iter().all(|f| f.id.starts_with('s')));
+    assert!(to_prune(&files, 1).iter().all(|f| f.id.starts_with('s')));
+    // metadata: kind=cache, properties cut to what Drive takes
+    let long = "x".repeat(300);
+    let m = cache_metadata("larp-cache-a.zip", "F1", &CacheProps { gpu: long, driver: "576.80".into(), larp: String::new() });
+    assert_eq!(m["appProperties"]["kind"], "cache");
+    assert_eq!(m["appProperties"]["larpLauncher"], "backup");
+    assert_eq!(m["appProperties"]["gpu"].as_str().unwrap().len(), 124 - "gpu".len());
+    assert!(m["appProperties"].get("larp").is_none());
+    // delete: only a cache backup of ours in our folder
+    let meta = r#"{"id":"c1","name":"larp-cache-a.zip","parents":["F1"],"appProperties":{"larpLauncher":"backup","kind":"cache"}}"#;
+    let http = Fake::default().reply(200, meta).reply(200, r#"{"id":"c1"}"#);
+    delete_cache("en", &http, "T", "F1", "c1").unwrap();
+    assert_eq!(http.seen()[1].method, "PATCH");
+    let settings = r#"{"id":"s1","name":"larp-backup-2026-01-01_000000.zip","parents":["F1"],"appProperties":{"larpLauncher":"backup"}}"#;
+    let http = Fake::default().reply(200, settings);
+    assert_eq!(delete_cache("en", &http, "T", "F1", "s1").unwrap_err(), tr("en", "err.gdrive_not_found"));
+    // and the settings delete refuses a cache backup
+    let http = Fake::default().reply(200, meta);
+    assert_eq!(delete("en", &http, "T", "F1", "c1").unwrap_err(), tr("en", "err.gdrive_not_found"));
 }

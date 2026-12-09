@@ -362,6 +362,7 @@ function renderDriveButtons() {
     if (b.dataset.act === "restore") setBlocked(b, null, why ? [why] : null);
     else setBlocked(b, null, BK.busy ? ["backup.busy"] : null);
   }
+  if (typeof renderCacheButtons === "function") renderCacheButtons(); // cachebackup.js
 }
 
 async function loadDrive() {
@@ -668,6 +669,7 @@ function initBackup() {
   });
   loadBackup();
   initDrive();
+  if (typeof initCacheBackup === "function") initCacheBackup(); // cachebackup.js
 }
 
 // A changed tick: the buttons, and the automatic backup takes the same parts.

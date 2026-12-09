@@ -2,6 +2,7 @@
 
 mod aihelp;
 mod backup;
+mod cachebackup;
 mod controls;
 mod build;
 mod bundle;
@@ -3045,7 +3046,7 @@ fn drive_token(lang: &str, http: &dyn gdrive::Http) -> Result<String, String> {
     let mut expired = false;
     let r = gdrive::access_token(lang, http, c, &gdrive::CredStore, &mut expired);
     if expired {
-        let _ = update_drive(lang, |g| *g = gdrive::DriveState { parts: g.parts, keep: g.keep, ..Default::default() });
+        let _ = update_drive(lang, |g| *g = gdrive::DriveState { parts: g.parts, keep: g.keep, cache_limit_mb: g.cache_limit_mb, ..Default::default() });
     }
     r
 }
@@ -3224,7 +3225,7 @@ async fn gdrive_sign_out() -> Result<DriveInfo, String> {
     blocking(|| {
         let lang = lang();
         forget_google_sign_in();
-        let st = update_drive(&lang, |g| *g = gdrive::DriveState { parts: g.parts, keep: g.keep, ..Default::default() })?;
+        let st = update_drive(&lang, |g| *g = gdrive::DriveState { parts: g.parts, keep: g.keep, cache_limit_mb: g.cache_limit_mb, ..Default::default() })?;
         Ok(drive_info_of(&st))
     })
     .await?
@@ -3321,6 +3322,339 @@ async fn gdrive_download(id: String) -> Result<String, String> {
         let dest = drive_tmp(&lang, "restore")?.join(&file.name);
         gdrive::download(&lang, &http, &token, &file.id, &dest)?;
         Ok(dest.display().to_string())
+    })
+    .await?
+}
+
+// ---------------------------------------------------------------- shader and pipeline cache backup
+
+/// "Abbrechen" of a running cache backup, restore or upload.
+static CACHE_CANCEL: AtomicBool = AtomicBool::new(false);
+/// This PC's GPU and driver, read once per launcher start.
+static CACHE_GPU: OnceLock<cachebackup::GpuId> = OnceLock::new();
+/// The Drive quota and when it was asked, so the card's ticks do not ask Drive each time.
+static DRIVE_QUOTA: Mutex<Option<(std::time::Instant, Option<gdrive::Quota>)>> = Mutex::new(None);
+
+fn cache_gpu() -> &'static cachebackup::GpuId {
+    CACHE_GPU.get_or_init(cachebackup::detect_gpu)
+}
+
+/// What the cache part of the backup card shows.
+#[derive(Serialize)]
+struct CacheInfo {
+    /// The save dialog's default: `<Documents>\larp-cache-<gpu>-<driver>-<larp>-<day>.zip`.
+    default_path: String,
+    gpu: cachebackup::GpuId,
+    larp: cachebackup::LarpId,
+    /// The subfolders ticked first.
+    defaults: [&'static str; 2],
+    /// The largest cache backup offered for Google Drive, in MiB.
+    drive_limit_mb: u64,
+}
+
+#[tauri::command]
+async fn cache_info() -> Result<CacheInfo, String> {
+    blocking(|| {
+        let st = paths::load_state();
+        let dir = larp_dir(&st);
+        let (day, _, _) = backup::now_stamps();
+        let gpu = cache_gpu().clone();
+        let larp = cachebackup::larp_id(&dir);
+        let name = cachebackup::default_name(&gpu, &larp, &day);
+        let docs = uninstall::Env::real(dir.clone()).documents;
+        CacheInfo {
+            default_path: docs.map(|d| d.join(&name)).unwrap_or_else(|| PathBuf::from(&name)).display().to_string(),
+            gpu,
+            larp,
+            defaults: cachebackup::DEFAULT_PARTS,
+            drive_limit_mb: gdrive::cache_limit_or_default(st.google_drive.cache_limit_mb),
+        }
+    })
+    .await
+}
+
+/// The size of each cache subfolder (reads only; takes a few seconds for 15 GB).
+#[tauri::command]
+async fn cache_sizes() -> Result<Vec<cachebackup::SubSize>, String> {
+    blocking(|| cachebackup::sizes(&current().0)).await
+}
+
+#[derive(Clone, Serialize)]
+struct CacheProgress {
+    /// `backup`, `restore` or `upload`.
+    phase: &'static str,
+    done: u64,
+    total: u64,
+    /// Bytes per second since the phase started.
+    rate: u64,
+}
+
+#[derive(Clone, Serialize, Default)]
+struct CacheDone {
+    ok: bool,
+    /// `backup` or `restore`.
+    op: &'static str,
+    msg: String,
+    path: Option<String>,
+    files: usize,
+    bytes: u64,
+    /// Files left out of a backup (no portable name).
+    skipped: usize,
+    /// The subfolders restored.
+    parts: Vec<String>,
+    /// The backup's name in Google Drive, when uploaded.
+    drive: Option<String>,
+    /// Why the upload failed or was left out; the local backup is fine then.
+    drive_error: Option<String>,
+}
+
+/// `cache-progress` events of `phase`, with the rate since now.
+fn cache_reporter(app: AppHandle, phase: &'static str) -> impl Fn(u64, u64) {
+    let start = std::time::Instant::now();
+    move |done, total| {
+        let secs = start.elapsed().as_secs_f64();
+        let rate = if secs > 0.2 { (done as f64 / secs) as u64 } else { 0 };
+        let _ = app.emit("cache-progress", CacheProgress { phase, done, total, rate });
+    }
+}
+
+/// The job slot for a cache backup or restore: a larp folder, larp not running (strict), no
+/// job in this window or another one.
+fn cache_slot(lang: &str, dir: &Path) -> Result<UpdatingGuard, String> {
+    need_larp(lang, dir)?;
+    if procs::larp_running_strict() {
+        return Err(tr(lang, "err.running").into());
+    }
+    take_slot(lang, dir)?.ok_or_else(|| tr(lang, "err.updating").to_string())
+}
+
+/// The Drive quota, asked at most every 5 minutes (None: Drive does not tell it).
+fn drive_quota(http: &dyn gdrive::Http, token: &str) -> Option<gdrive::Quota> {
+    let mut q = lock(&DRIVE_QUOTA);
+    if let Some((at, v)) = *q {
+        if at.elapsed() < std::time::Duration::from_secs(300) {
+            return v;
+        }
+    }
+    let v = gdrive::quota(http, token);
+    *q = Some((std::time::Instant::now(), v));
+    v
+}
+
+/// Whether a cache backup of `size` bytes may go to Drive now (`gdrive::cache_gate`).
+fn cache_gate_now(http: &dyn gdrive::Http, token: &str, size: u64) -> gdrive::CacheGate {
+    let limit = gdrive::cache_limit_or_default(paths::load_state().google_drive.cache_limit_mb) * 1024 * 1024;
+    gdrive::cache_gate(size, limit, drive_quota(http, token).as_ref())
+}
+
+/// The text of a gate that says no.
+fn cache_gate_text(lang: &str, g: &gdrive::CacheGate) -> String {
+    let size = install::fmt_size(g.size);
+    if g.reason == Some("no_space") {
+        let free = install::fmt_size(g.free.unwrap_or(0));
+        trf(lang, "err.cache_drive_full", &[("size", &size), ("free", &free)])
+    } else {
+        trf(lang, "err.cache_drive_too_big", &[("size", &size), ("limit", &install::fmt_size(g.limit))])
+    }
+}
+
+/// Uploads the cache backup `zip` into our Drive folder in chunks (`gdrive::upload_chunked`),
+/// after the size gate; returns its name in Drive.
+fn cache_upload(app: &AppHandle, lang: &str, zip: &Path, m: &cachebackup::CacheManifest) -> Result<String, String> {
+    let http = gdrive::Ureq;
+    let token = drive_token(lang, &http)?;
+    let size = std::fs::metadata(zip).map(|x| x.len()).unwrap_or(0);
+    let gate = cache_gate_now(&http, &token, size);
+    if !gate.ok {
+        return Err(cache_gate_text(lang, &gate));
+    }
+    let folder = drive_folder(lang, &http, &token)?;
+    let file_name = zip.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = if cachebackup::is_cache_name(&file_name) {
+        file_name
+    } else {
+        cachebackup::default_name(&m.gpu, &m.larp, m.created.get(..10).unwrap_or(""))
+    };
+    let props = gdrive::CacheProps {
+        gpu: m.gpu.name.clone(),
+        driver: m.gpu.driver.clone(),
+        larp: m.larp.version.clone().unwrap_or_default(),
+    };
+    let meta = gdrive::cache_metadata(&name, &folder, &props);
+    let report = cache_reporter(app.clone(), "upload");
+    let opts = gdrive::Chunked { chunk: gdrive::CACHE_CHUNK, retries: 5, progress: &report, cancel: &CACHE_CANCEL, pause: &gdrive::backoff };
+    let up = gdrive::upload_chunked(lang, &http, &token, &meta, zip, &opts)?;
+    // the quota changed
+    *lock(&DRIVE_QUOTA) = None;
+    Ok(up.name)
+}
+
+/// "Cache sichern …": writes the cache backup of `parts` to `path` (save dialog) as a job with
+/// `cache-progress` and `cache-done`; with `drive`, uploads it afterwards (the slot is let go
+/// before). Ok(true): started. Err: refused (larp runs, a job runs, ...).
+#[tauri::command]
+async fn cache_backup_start(app: AppHandle, path: String, parts: Vec<String>, drive: bool) -> Result<bool, String> {
+    let (dir, lang) = blocking(current).await?;
+    let (d, l) = (dir.clone(), lang.clone());
+    let guard = blocking(move || cache_slot(&l, &d)).await??;
+    CACHE_CANCEL.store(false, Ordering::SeqCst);
+    tauri::async_runtime::spawn_blocking(move || {
+        let (_, _, created) = backup::now_stamps();
+        let gpu = cache_gpu().clone();
+        let larp = cachebackup::larp_id(&dir);
+        let report = cache_reporter(app.clone(), "backup");
+        let progress = cachebackup::Progress { cancel: &CACHE_CANCEL, report: &report };
+        let dest = PathBuf::from(&path);
+        let result = run_caught(&lang, || cachebackup::backup(&lang, &dir, &parts, &gpu, &larp, &created, &dest, &progress));
+        drop(guard);
+        let done = match result {
+            Ok(out) => {
+                let mut done = CacheDone {
+                    ok: true,
+                    op: "backup",
+                    path: Some(path.clone()),
+                    files: out.manifest.files.len(),
+                    bytes: out.bytes,
+                    skipped: out.skipped.len(),
+                    ..Default::default()
+                };
+                if drive {
+                    match run_caught(&lang, || cache_upload(&app, &lang, &dest, &out.manifest)) {
+                        Ok(name) => done.drive = Some(name),
+                        Err(e) => done.drive_error = Some(e),
+                    }
+                }
+                done
+            }
+            Err(msg) => CacheDone { ok: false, op: "backup", msg, ..Default::default() },
+        };
+        let _ = app.emit("cache-done", done);
+    });
+    Ok(true)
+}
+
+/// Checks the cache backup `path` and compares it with this PC (`cachebackup::preview`).
+#[tauri::command]
+async fn cache_preview(path: String) -> Result<cachebackup::Preview, String> {
+    blocking(move || {
+        let (dir, lang) = current();
+        let larp = cachebackup::larp_id(&dir);
+        cachebackup::preview(&lang, Path::new(&path), &dir, cache_gpu(), &larp)
+    })
+    .await?
+}
+
+/// Whether `path` is a download of `gdrive_cache_download` (removed after its restore).
+fn is_cache_download(path: &Path) -> bool {
+    let tmp = std::env::temp_dir().join("larp-launcher-gdrive").join("cache-restore");
+    path.parent().is_some_and(|p| p == tmp)
+}
+
+/// "Wiederherstellen": restores the subfolders `parts` of the cache backup `path` as a job
+/// (`cache-progress`, `cache-done`). Ok(true): started.
+#[tauri::command]
+async fn cache_restore_start(app: AppHandle, path: String, parts: Vec<String>) -> Result<bool, String> {
+    let (dir, lang) = blocking(current).await?;
+    let (d, l) = (dir.clone(), lang.clone());
+    let guard = blocking(move || cache_slot(&l, &d)).await??;
+    CACHE_CANCEL.store(false, Ordering::SeqCst);
+    tauri::async_runtime::spawn_blocking(move || {
+        let (_, stamp, _) = backup::now_stamps();
+        let report = cache_reporter(app.clone(), "restore");
+        let progress = cachebackup::Progress { cancel: &CACHE_CANCEL, report: &report };
+        let zip = PathBuf::from(&path);
+        let result = run_caught(&lang, || cachebackup::restore(&lang, &zip, &dir, &parts, &stamp, &progress));
+        drop(guard);
+        let done = match result {
+            Ok(out) => {
+                if is_cache_download(&zip) {
+                    let _ = std::fs::remove_file(&zip);
+                }
+                CacheDone { ok: true, op: "restore", path: Some(path), files: out.files, bytes: out.bytes, parts: out.parts, ..Default::default() }
+            }
+            Err(msg) => CacheDone { ok: false, op: "restore", msg, ..Default::default() },
+        };
+        let _ = app.emit("cache-done", done);
+    });
+    Ok(true)
+}
+
+/// "Abbrechen" of the running cache backup, restore or upload.
+#[tauri::command]
+fn cache_cancel() {
+    CACHE_CANCEL.store(true, Ordering::SeqCst);
+}
+
+/// Whether a cache backup of about `size` bytes may go to Google Drive (size limit and the
+/// Drive's free quota, when Drive tells it).
+#[tauri::command]
+async fn cache_drive_gate(size: u64) -> Result<gdrive::CacheGate, String> {
+    blocking(move || {
+        let lang = lang();
+        let http = gdrive::Ureq;
+        let token = drive_token(&lang, &http)?;
+        Ok(cache_gate_now(&http, &token, size))
+    })
+    .await?
+}
+
+/// The largest cache backup offered for Drive (1, 2, 5, 10 or 20 GB, in MiB).
+#[tauri::command]
+async fn gdrive_set_cache_limit(mb: u64) -> Result<u64, String> {
+    blocking(move || {
+        let lang = lang();
+        let mb = gdrive::cache_limit_or_default(mb);
+        update_drive(&lang, move |g| g.cache_limit_mb = mb)?;
+        Ok(mb)
+    })
+    .await?
+}
+
+/// Our cache backups in Drive, newest first (apart from the settings and saves backups).
+#[tauri::command]
+async fn gdrive_cache_list() -> Result<Vec<gdrive::CacheItem>, String> {
+    blocking(|| {
+        let lang = lang();
+        let http = gdrive::Ureq;
+        let token = drive_token(&lang, &http)?;
+        let folder = drive_folder(&lang, &http, &token)?;
+        Ok(gdrive::list_cache(&lang, &http, &token, &folder)?.iter().map(gdrive::cache_item_of).collect())
+    })
+    .await?
+}
+
+/// Downloads our cache backup `id` to a temp file for `cache_preview` / `cache_restore_start`;
+/// returns its path. Checks the free space in the temp folder first.
+#[tauri::command]
+async fn gdrive_cache_download(id: String) -> Result<String, String> {
+    blocking(move || {
+        let lang = lang();
+        let http = gdrive::Ureq;
+        let token = drive_token(&lang, &http)?;
+        let folder = drive_folder(&lang, &http, &token)?;
+        let file = gdrive::list_cache(&lang, &http, &token, &folder)?
+            .into_iter()
+            .find(|f| f.id == id)
+            .ok_or_else(|| tr(&lang, "err.gdrive_not_found").to_string())?;
+        let dir = drive_tmp(&lang, "cache-restore")?;
+        cachebackup::check_space(&lang, &dir, file.size)?;
+        // `list_cache` keeps only cache names, so the name is a plain file name
+        let dest = dir.join(&file.name);
+        gdrive::download_cache(&lang, &http, &token, &file.id, &dest, file.size.saturating_add(1024 * 1024))?;
+        Ok(dest.display().to_string())
+    })
+    .await?
+}
+
+/// "Löschen" of a cache backup in Drive: to the Drive trash.
+#[tauri::command]
+async fn gdrive_cache_delete(id: String) -> Result<(), String> {
+    blocking(move || {
+        let lang = lang();
+        let http = gdrive::Ureq;
+        let token = drive_token(&lang, &http)?;
+        let folder = drive_folder(&lang, &http, &token)?;
+        gdrive::delete_cache(&lang, &http, &token, &folder, &id)
     })
     .await?
 }
@@ -3461,6 +3795,17 @@ fn main() {
             gdrive_download,
             gdrive_delete,
             gdrive_set_keep,
+            cache_info,
+            cache_sizes,
+            cache_backup_start,
+            cache_preview,
+            cache_restore_start,
+            cache_cancel,
+            cache_drive_gate,
+            gdrive_set_cache_limit,
+            gdrive_cache_list,
+            gdrive_cache_download,
+            gdrive_cache_delete,
             quit_launcher
         ])
         .run(tauri::generate_context!())
