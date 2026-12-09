@@ -121,6 +121,14 @@ The binary is `target/release/larp-launcher.exe`. After a larp update, regenerat
 
 Bug reports, translations and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). The launcher was written with heavy help from an AI coding assistant (Claude) and reviewed and tested by a human; it backs up what it replaces, but keep your own backups of anything you care about.
 
+## Code signing policy
+
+Windows releases are meant to be signed with free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). The application is pending; until it is approved, releases are unsigned and Windows SmartScreen may warn. Every release is built by the public [release workflow](.github/workflows/release.yml) from this repository and published with a `.sha256` checksum, which the launcher's self-update also checks.
+
+- Committers and reviewers: [jonathansigg](https://github.com/jonathansigg) (pull requests from others are reviewed before merging)
+- Approvers (each signing request): [jonathansigg](https://github.com/jonathansigg)
+- Privacy: see the [privacy policy](https://jonathansigg.github.io/larp-launcher/privacy.html). The launcher only contacts GitHub (updates, mods) and, if you sign in, your own Google Drive; nothing else is sent unless you ask for it.
+
 ## License
 
 [GPL-3.0-or-later](LICENSE).
