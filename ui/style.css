@@ -1131,10 +1131,31 @@ input.bad { border-color: var(--err); }
 
 .src-branch-pick > input[type="search"] { flex: 0 1 220px; }
 .src-branch-pick > select, .src-branch-pick > .cs-trigger { flex: 1; }
-.src-extras { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; }
-.src-extras li { display: flex; align-items: center; gap: 10px; padding: 5px 6px 5px 12px; min-width: 0; }
-.src-extras li + li { border-top: 1px solid var(--line); }
-.src-extras li.src-extras-none { padding: 8px 12px; }
+/* the main repo: read-only behind a lock, "Eigenes Repository" in orange while another is used */
+.src-repo-card { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 9px 10px 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(0, 0, 0, 0.16); min-width: 0; }
+.src-repo-card.custom { border-color: rgba(255, 181, 71, 0.45); background: rgba(255, 181, 71, 0.05); }
+.src-lock { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: var(--card-3); color: var(--muted); flex: none; }
+.src-lock svg { width: 15px; height: 15px; }
+.src-repo-card.custom .src-lock { color: var(--warn); background: rgba(255, 181, 71, 0.12); }
+.src-repo-name { font-family: var(--mono); font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#src-confirm.warn .confirm-text { padding: 10px 12px; border-left: 3px solid var(--warn); border-radius: 8px; background: rgba(255, 181, 71, 0.07); color: var(--text-2); }
+#src-confirm .check { margin: 2px 0; }
+/* extras, one card per repo; the picker opens inside the card (or below them for a new repo) */
+.src-xgroups { display: flex; flex-direction: column; gap: 10px; }
+.src-extras-none { padding: 8px 12px; border: 1px dashed var(--line-2); border-radius: 10px; }
+.src-xgroup { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(0, 0, 0, 0.12); min-width: 0; }
+.src-xgroup-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.src-xgroup-repo { font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.src-xgroup-drop { font-size: 12.5px; color: var(--muted); }
+.src-xgroup-drop:hover { color: var(--err); }
+.src-xgroup-branches { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; }
+.src-xgroup-branches li { display: flex; align-items: center; gap: 8px; padding: 3px 4px 3px 12px; min-width: 0; }
+.src-xgroup-branches li + li { border-top: 1px solid var(--line); }
+.src-xgroup-branches .src-extra-branch { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.src-xgroup-open { font-size: 12px; white-space: nowrap; }
+.src-xgroup-add { align-self: flex-start; padding: 5px 12px; font-size: 13px; }
+.src-xpick { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--card-2); }
+.src-xpick-title { font-size: 13px; font-weight: 650; color: var(--text); }
 .src-extra-branch { font-family: var(--mono); font-size: 12.5px; color: var(--text); }
 .src-extra-repo { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .src-extra-add > input { min-width: 0; }

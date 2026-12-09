@@ -287,12 +287,21 @@
         </div>
 
         <div class="src-block">
-          <label for="src-repo" class="label" data-i18n="src.repo"></label>
-          <div class="src-inline">
+          <div class="label" id="src-repo-label" data-i18n="src.repo"></div>
+          <div id="src-repo-card" class="src-repo-card" role="group" aria-labelledby="src-repo-label">
+            <span class="src-lock" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
+            <span id="src-repo-name" class="src-repo-name"></span>
+            <span id="src-repo-official" class="badge" data-i18n="src.repo_official"></span>
+            <span id="src-repo-custom" class="badge test hidden" data-i18n="src.repo_custom"></span>
+            <span class="spacer"></span>
+            <button id="src-repo-reset" class="link hidden" type="button" data-i18n="src.repo_reset"
+              data-i18n-title="src.repo_reset_title"></button>
+            <button id="src-repo-change" class="link" type="button" data-i18n="src.repo_change"></button>
+          </div>
+          <div id="src-repo-edit" class="src-inline hidden">
             <input id="src-repo" type="text" spellcheck="false" autocomplete="off" inputmode="url"
-              placeholder="https://github.com/larpcity/larp" aria-describedby="src-repo-msg">
-            <button id="src-repo-reset" class="btn ghost" type="button" data-i18n="src.repo_reset"
-              data-i18n-title="src.repo_reset_title" data-i18n-aria-label="src.repo_reset_title"></button>
+              placeholder="https://github.com/larpcity/larp" aria-labelledby="src-repo-label" aria-describedby="src-repo-msg">
+            <button id="src-repo-done" class="btn ghost" type="button" data-i18n="src.repo_done"></button>
           </div>
           <div id="src-repo-msg" class="src-msg" aria-live="polite"></div>
         </div>
@@ -338,8 +347,6 @@
           <div class="src-block">
             <label for="src-branch-sel" class="label" data-i18n="src.branch"></label>
             <div class="src-inline src-branch-pick">
-              <input id="src-branch-search" type="search" autocomplete="off" spellcheck="false"
-                data-i18n-placeholder="src.branch_search" data-i18n-aria-label="src.branch_search">
               <select id="src-branch-sel" data-cselect></select>
             </div>
             <div id="src-branch-status" class="src-status hidden" aria-live="polite">
@@ -351,14 +358,20 @@
           <div class="src-block">
             <div class="label" id="src-extras-label" data-i18n="src.extras"></div>
             <div class="muted small" data-i18n="src.extras_help"></div>
-            <ul id="src-extras" class="src-extras" aria-labelledby="src-extras-label"></ul>
-            <div class="src-extra-add">
-              <div class="src-inline">
-                <input id="src-extra-repo" type="text" list="src-extra-repos" spellcheck="false" autocomplete="off" data-i18n-aria-label="src.extra_repo" aria-describedby="src-extra-repo-help">
-                <datalist id="src-extra-repos"></datalist>
-                <button id="src-extra-load" class="btn" type="button" data-i18n="src.extra_load"></button>
+            <div id="src-extras" class="src-xgroups" role="list" aria-labelledby="src-extras-label"></div>
+            <div id="src-xpick-home"></div>
+            <div>
+              <button id="src-xrepo-add" class="btn ghost" type="button" data-i18n="src.xrepo_add"></button>
+            </div>
+            <div id="src-xpick" class="src-xpick hidden" role="group" aria-labelledby="src-xpick-title">
+              <div id="src-xpick-title" class="src-xpick-title"></div>
+              <div id="src-xpick-repo" class="src-extra-add">
+                <div class="src-inline">
+                  <input id="src-extra-repo" type="text" spellcheck="false" autocomplete="off" inputmode="url" data-i18n-aria-label="src.extra_repo" aria-describedby="src-extra-repo-help">
+                  <button id="src-extra-load" class="btn" type="button" data-i18n="src.extra_load"></button>
+                </div>
+                <div id="src-extra-repo-help" class="muted small" data-i18n="src.extra_repo_help"></div>
               </div>
-              <div id="src-extra-repo-help" class="muted small" data-i18n="src.extra_repo_help"></div>
               <div id="src-extra-status" class="src-status hidden" aria-live="polite">
                 <span id="src-extra-status-text" tabindex="-1"></span>
                 <button id="src-extra-retry" class="link hidden" type="button" data-i18n="src.retry"></button>
@@ -368,8 +381,10 @@
               <ul id="src-extra-picks" class="src-extra-picks" role="group" data-i18n-aria-label="src.extra_picks"></ul>
               <div id="src-extra-more" class="muted small hidden"></div>
               <div class="src-inline">
-                <button id="src-extra-add" class="btn" type="button" disabled data-i18n="src.extra_add"></button>
+                <button id="src-extra-add" class="btn primary" type="button" disabled data-i18n="src.extra_add"></button>
                 <button id="src-extra-typed" class="btn ghost hidden" type="button"></button>
+                <span class="spacer"></span>
+                <button id="src-xpick-cancel" class="btn ghost" type="button" data-i18n="src.dialog_cancel"></button>
               </div>
             </div>
           </div>
@@ -689,6 +704,11 @@
     <div class="modal-card confirm-card">
       <h2 id="src-confirm-title"></h2>
       <div id="src-confirm-text" class="confirm-text"></div>
+      <label id="src-confirm-ack-row" class="check hidden">
+        <input id="src-confirm-ack" type="checkbox">
+        <span class="box" aria-hidden="true"></span>
+        <span id="src-confirm-ack-text"></span>
+      </label>
       <button id="src-confirm-link" class="link hidden" type="button" data-i18n="selfupdate.notes"></button>
       <div class="modal-actions">
         <button id="src-confirm-cancel" class="btn ghost" type="button" data-i18n="src.dialog_cancel"></button>

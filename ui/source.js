@@ -35,6 +35,7 @@ const SRC = {
   branchesLoading: false,
   repoError: null,
   repoTimer: 0,
+  repoEditing: false, // the repo field is open (after the warning, or for a custom repo)
   queue: Promise.resolve(), // set_source calls, one after the other
   job: null, // { kind, cancellable, cancelling } while an install or build runs
   update: null, // last UpdateInfo
@@ -90,7 +91,6 @@ function loadModeData() {
   if (!s) return;
   if (s.mode === "release" && SRC.releasesFor !== releaseKey(s)) loadReleases(false);
   if (s.mode === "branch" && SRC.branchesFor !== s.repo) loadBranches();
-  if (s.mode === "branch" && !$("src-extra-repo").value.trim() && !XP.timer && XP.repo !== s.repo) resolveExtraRepo();
 }
 
 // The source fields a release list depends on.
@@ -193,11 +193,50 @@ function saveRepoNow() {
   SRC.repoTimer = 0;
   const s = srcInfo();
   const v = $("src-repo").value.trim();
-  if (!s || (v === s.repo && !SRC.repoError)) return;
+  if (!s || (v === s.repo && !SRC.repoError)) return Promise.resolve(true);
   // owner/repo or another GitHub form is stored normalized; the field then shows that form
-  saveSource({ repo: v }).then((ok) => {
+  return saveSource({ repo: v }).then((ok) => {
     if (ok && $("src-repo").value.trim() === v && srcInfo()) $("src-repo").value = srcInfo().repo;
+    return ok;
   });
+}
+
+// The repo the card shows is larpcity/larp (the backend's check; the URL as a fallback).
+function isOfficialRepo() {
+  const info = SRC.info;
+  if (!info) return true;
+  return typeof info.official_repo === "boolean" ? info.official_repo : sameRepo(info.source.repo, DEFAULT_REPO);
+}
+
+// "Ändern …": the launcher is built for larpcity/larp, so leaving it asks first, with a box to
+// tick; a custom repo already in use opens the field at once.
+async function askRepoChange() {
+  if (SRC.confirm || !SRC.info) return;
+  if (isOfficialRepo()) {
+    const ok = await confirmDialog("src.repo_warn_title", "src.repo_warn_text", "src.repo_warn_ok", undefined, "src.repo_warn_ack");
+    if (!ok) return;
+  }
+  SRC.repoEditing = true;
+  renderSource();
+  $("src-repo").focus();
+  $("src-repo").select();
+}
+
+// Closes the repo field: `save` stores the typed text first (a refused one keeps it open),
+// otherwise the stored repo is shown again.
+async function closeRepoEdit(save) {
+  if (!srcInfo()) return;
+  if (save) {
+    if (!(await saveRepoNow())) return; // refused: the field stays open with the reason
+  } else {
+    clearTimeout(SRC.repoTimer);
+    SRC.repoTimer = 0;
+    SRC.repoError = null;
+  }
+  SRC.repoEditing = false;
+  $("src-repo").value = srcInfo() ? srcInfo().repo : "";
+  renderSource();
+  $("src-repo-change").focus();
 }
 
 /* ---------- rendering ---------- */
@@ -244,6 +283,18 @@ function renderSource() {
   ie.classList.toggle("hidden", !info.restore_error);
   if (info.restore_error) setI18n(ie, "src.interrupted_error", { e: info.restore_error });
 
+  // repo card: read-only behind the lock; the field only after "Ändern …" (or while refused)
+  const official = isOfficialRepo();
+  const editing = SRC.repoEditing || !!SRC.repoError;
+  const name = $("src-repo-name");
+  setRaw(name, repoShort(s.repo));
+  name.title = s.repo;
+  $("src-repo-card").classList.toggle("custom", !official);
+  $("src-repo-official").classList.toggle("hidden", !official);
+  $("src-repo-custom").classList.toggle("hidden", official);
+  showKeepFocus($("src-repo-reset"), !official, $("src-repo-change"));
+  showKeepFocus($("src-repo-change"), !editing, $("src-repo"));
+  $("src-repo-edit").classList.toggle("hidden", !editing);
   // repo field: the typed text stays while it is being edited or was refused
   const repo = $("src-repo");
   if (document.activeElement !== repo && !SRC.repoError && !SRC.repoTimer) repo.value = s.repo;
@@ -253,7 +304,6 @@ function renderSource() {
   msg.classList.toggle("err", !!SRC.repoError);
   if (SRC.repoError) setRaw(msg, SRC.repoError);
   else setRaw(msg, "");
-  $("src-repo-reset").classList.toggle("hidden", s.repo === DEFAULT_REPO && repo.value.trim() === DEFAULT_REPO);
 
   // mode; Branch on a damaged folder waits for its repair (a release install)
   for (const b of $("src-mode").querySelectorAll("button")) {
@@ -423,56 +473,145 @@ function renderReleaseDetail() {
 function renderBranches() {
   const s = srcInfo();
   if (!s) return;
-  const q = $("src-branch-search").value.trim().toLowerCase();
   const all = SRC.branches || [];
-  const shown = all.filter((b) => !q || b.toLowerCase().includes(q));
-  showBranchStatus("src-branch", { loading: SRC.branchesLoading, error: SRC.branchesError, nomatch: q && !shown.length });
+  showBranchStatus("src-branch", { loading: SRC.branchesLoading, error: SRC.branchesError });
 
-  // the stored branch is always an option, so the select shows it while the search filters
+  // the main branch: the custom dropdown searches the list; the stored branch is always an option
   const sel = $("src-branch-sel");
-  const names = shown.includes(s.branch) ? shown : [s.branch, ...shown];
+  const names = all.includes(s.branch) ? all : [s.branch, ...all];
   sel.replaceChildren(...names.map((n) => rawOption(n, n)));
   sel.value = s.branch;
 
-  const ul = $("src-extras");
-  const focusedIdx = [...ul.querySelectorAll("button")].indexOf(document.activeElement);
-  ul.replaceChildren();
-  if (!s.extras.length) {
-    const li = document.createElement("li");
-    li.className = "muted small src-extras-none";
-    setI18n(li, "src.extras_none");
-    ul.append(li);
+  renderExtraGroups(s);
+  renderExtraPicker();
+}
+
+// The extras grouped by repo, in the order each repo first appears. Only the display groups:
+// the stored list (and the merge order) stays as it is, new branches are appended.
+function extraGroups(extras) {
+  const groups = [];
+  for (const x of extras) {
+    let g = groups.find((y) => sameRepo(y.repo, x.repo));
+    if (!g) groups.push((g = { repo: x.repo, branches: [] }));
+    g.branches.push(x.branch);
   }
-  s.extras.forEach((x, i) => {
+  return groups;
+}
+
+const isGithubRepo = (repo) => /^https:\/\/github\.com\/[^/]+\/[^/]+$/i.test(repo);
+
+// One card per extra repo with its branches and "+ Branch hinzufügen"; the picker sits in the
+// card of its repo, or under the cards while a new repo is added. The cards are rebuilt only
+// when the extras change; the focus stays on the same control (or the card's add button).
+function renderExtraGroups(s) {
+  const box = $("src-extras");
+  const pick = $("src-xpick");
+  const keep = pick.contains(document.activeElement) ? document.activeElement : null;
+  const sig = JSON.stringify([s.repo, s.extras, currentLang]);
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig;
+    const had = box.contains(document.activeElement) && !keep ? document.activeElement.dataset.key : null;
+    const groups = extraGroups(s.extras);
+    if (!groups.length) {
+      const none = document.createElement("div");
+      none.className = "muted small src-extras-none";
+      none.setAttribute("role", "listitem");
+      setI18n(none, "src.extras_none");
+      box.replaceChildren(none);
+    } else box.replaceChildren(...groups.map((g) => extraGroupCard(g, s)));
+    if (had) {
+      const repo = had.split(" ")[1];
+      const again = [...box.querySelectorAll("button")].find((b) => b.dataset.key === had)
+        || [...box.querySelectorAll("button")].find((b) => b.dataset.key === `add ${repo}`)
+        || $("src-xrepo-add");
+      again.focus({ preventScroll: true });
+    }
+  }
+  const card = XP.open && XP.target ? [...box.children].find((c) => c.dataset.repo && sameRepo(c.dataset.repo, XP.target)) : null;
+  if (XP.open && XP.target && !card) XP.open = false; // its repo was removed
+  for (const c of box.querySelectorAll(".src-xgroup")) c.querySelector(".src-xgroup-add").classList.toggle("hidden", c === card);
+  const home = card || $("src-xpick-home");
+  if (pick.parentElement !== home) home.append(pick);
+  pick.classList.toggle("hidden", !XP.open);
+  $("src-xpick-repo").classList.toggle("hidden", !!XP.target);
+  const title = $("src-xpick-title");
+  if (XP.target) setI18n(title, "src.xpick_title", { repo: repoShort(XP.target) });
+  else setI18n(title, "src.xrepo_add_title");
+  showKeepFocus($("src-xrepo-add"), !(XP.open && !XP.target), $("src-extra-repo"));
+  if (keep && XP.open && !pick.contains(document.activeElement) && document.body.contains(keep)) keep.focus({ preventScroll: true });
+}
+
+function extraGroupCard(g, s) {
+  const card = document.createElement("div");
+  card.className = "src-xgroup";
+  card.setAttribute("role", "listitem");
+  card.dataset.repo = g.repo;
+  const head = document.createElement("div");
+  head.className = "src-xgroup-head";
+  const name = document.createElement("span");
+  name.className = "src-xgroup-repo";
+  name.textContent = repoShort(g.repo);
+  name.title = g.repo;
+  head.append(name);
+  if (sameRepo(g.repo, s.repo)) {
+    const main = document.createElement("span");
+    main.className = "badge own";
+    setI18n(main, "src.xrepo_main");
+    head.append(main);
+  }
+  const gap = document.createElement("span");
+  gap.className = "spacer";
+  const drop = document.createElement("button");
+  drop.type = "button";
+  drop.className = "link src-xgroup-drop";
+  drop.dataset.key = `droprepo ${g.repo}`;
+  setI18n(drop, "src.xrepo_remove");
+  drop.setAttribute("aria-label", t("src.xrepo_remove_label", { repo: repoShort(g.repo) }));
+  drop.addEventListener("click", () => removeExtraRepo(g.repo));
+  head.append(gap, drop);
+
+  const ul = document.createElement("ul");
+  ul.className = "src-xgroup-branches";
+  for (const branch of g.branches) {
     const li = document.createElement("li");
-    const name = document.createElement("span");
-    name.className = "src-extra-branch";
-    name.textContent = x.branch;
-    const repo = document.createElement("span");
-    repo.className = "src-extra-repo muted small";
-    repo.textContent = repoShort(x.repo);
-    repo.title = x.repo;
+    const bn = document.createElement("span");
+    bn.className = "src-extra-branch";
+    bn.textContent = branch;
+    const gap2 = document.createElement("span");
+    gap2.className = "spacer";
+    li.append(bn, gap2);
+    if (isGithubRepo(g.repo)) {
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "link small src-xgroup-open";
+      open.dataset.key = `open ${g.repo} ${branch}`;
+      setI18n(open, "src.extra_open");
+      open.setAttribute("aria-label", t("src.extra_open_label", { branch }));
+      open.addEventListener("click", () =>
+        invoke("open_branch_page", { repo: g.repo, branch }).catch((e) => toast(errText(e), true)),
+      );
+      li.append(open);
+    }
     const rm = document.createElement("button");
     rm.type = "button";
     rm.className = "icon-btn";
     rm.textContent = "✕";
-    rm.title = t("src.extra_remove", { branch: x.branch });
-    rm.setAttribute("aria-label", t("src.extra_remove", { branch: x.branch }));
-    rm.dataset.extra = `${x.repo} ${x.branch}`;
-    rm.addEventListener("click", () => removeExtra({ repo: x.repo, branch: x.branch }));
-    li.append(name, repo, rm);
+    rm.title = t("src.extra_remove", { branch });
+    rm.setAttribute("aria-label", t("src.extra_remove", { branch }));
+    rm.dataset.key = `rm ${g.repo} ${branch}`;
+    rm.addEventListener("click", () => removeExtra({ repo: g.repo, branch }));
+    li.append(rm);
     ul.append(li);
-  });
-  if (focusedIdx >= 0) {
-    const btns = ul.querySelectorAll("button");
-    if (btns.length) btns[Math.min(focusedIdx, btns.length - 1)].focus();
-    else $("src-extra-search").focus();
   }
-  $("src-extra-repo").placeholder = s.repo;
-  // quick choices: the main repo and the repos already used by extras
-  const repos = [...new Set([s.repo, ...s.extras.map((x) => x.repo)])];
-  $("src-extra-repos").replaceChildren(...repos.map((r) => rawOption(r, repoShort(r))));
-  renderExtraPicker();
+  const add = document.createElement("button");
+  add.type = "button";
+  add.className = "btn ghost src-xgroup-add";
+  add.dataset.key = `add ${g.repo}`;
+  setI18n(add, "src.xrepo_add_branch");
+  add.setAttribute("aria-label", t("src.xrepo_add_branch_label", { repo: repoShort(g.repo) }));
+  add.addEventListener("click", () => openExtraPicker(g.repo));
+  card.append(head, ul, add);
+  return card;
 }
 
 // The state line of a branch list (`<prefix>-status`, its text and Retry): a refused repo
@@ -495,9 +634,10 @@ function showBranchStatus(prefix, { raw, loading, error, nomatch, empty }) {
 
 /* ---------- extras picker ---------- */
 
-// The repo field (empty: the main repo; owner/repo or a GitHub URL, a /tree/<branch> one checks
-// that branch) loads the repo's branches into a searchable list of checkboxes; Add appends the
-// checked ones. Listed extras show checked and disabled, the main branch is left out. A name not
+// Opened from a repo card ("+ Branch hinzufügen": that repo's branches) or by "+ Repository
+// hinzufügen" (a repo field first: owner/repo or a GitHub URL, a /tree/<branch> one checks that
+// branch; no list before a repo is entered). The branches load into a searchable list of
+// checkboxes; Add appends the checked ones and closes the picker. Listed extras show checked and disabled, the main branch is left out. A name not
 // in the list (list failed, rate limit) can still be added as typed.
 const MAX_PICKS = 200; // rows shown at once; the search narrows the rest
 const XP = {
@@ -509,6 +649,8 @@ const XP = {
   checked: new Set(),
   focus: "", // the list row that takes Tab (roving focus)
   timer: 0,
+  open: false, // the picker is shown
+  target: "", // the listed repo it adds to; "" while a new repo is typed
 };
 const sameRepo = (a, b) => a.toLowerCase() === b.toLowerCase();
 const isAddedExtra = (repo, branch) => !!srcInfo() && srcInfo().extras.some((x) => sameExtra(x, { repo, branch }));
@@ -541,21 +683,25 @@ async function resolveExtraRepo(fresh = false) {
   if (!s) return;
   const field = $("src-extra-repo");
   const typed = field.value.trim();
-  let repo = s.repo;
+  let repo;
   let branch = null;
-  if (typed) {
-    try {
-      ({ repo, branch } = await invoke("parse_repo", { input: typed }));
-    } catch (e) {
-      if (field.value.trim() !== typed) return;
-      Object.assign(XP, { repo: "", branches: null, error: null, loading: false, repoError: errText(e) });
-      XP.checked.clear();
-      renderExtraPicker();
-      return;
-    }
-    if (field.value.trim() !== typed) return; // typed on meanwhile
-    field.value = repo;
+  if (!typed) {
+    Object.assign(XP, { repo: "", branches: null, error: null, loading: false, repoError: null });
+    XP.checked.clear();
+    renderExtraPicker();
+    return;
   }
+  try {
+    ({ repo, branch } = await invoke("parse_repo", { input: typed }));
+  } catch (e) {
+    if (field.value.trim() !== typed) return;
+    Object.assign(XP, { repo: "", branches: null, error: null, loading: false, repoError: errText(e) });
+    XP.checked.clear();
+    renderExtraPicker();
+    return;
+  }
+  if (field.value.trim() !== typed) return; // typed on meanwhile
+  field.value = repo;
   XP.repoError = null;
   if (repo !== XP.repo || fresh || (!XP.branches && !XP.loading)) {
     if (repo !== XP.repo) XP.checked.clear();
@@ -587,7 +733,7 @@ function renderExtraPicker() {
 
   const ul = $("src-extra-picks");
   const hadFocus = ul.contains(document.activeElement);
-  const rows = XP.repoError ? [] : shown.slice(0, MAX_PICKS);
+  const rows = XP.repoError || !XP.repo ? [] : shown.slice(0, MAX_PICKS);
   const free = rows.filter((n) => !isAddedExtra(XP.repo, n));
   if (!free.includes(XP.focus)) XP.focus = free[0] || "";
   ul.replaceChildren(
@@ -627,7 +773,8 @@ function renderExtraPicker() {
     else $("src-extra-search").focus();
   }
   const more = $("src-extra-more");
-  const rest = XP.repoError ? 0 : shown.length - rows.length;
+  const rest = XP.repoError || !XP.repo ? 0 : shown.length - rows.length;
+  showKeepFocus($("src-extra-search"), !!XP.repo && !XP.repoError, XP.target ? $("src-xpick-cancel") : $("src-extra-repo"));
   more.classList.toggle("hidden", rest <= 0);
   if (rest > 0) setI18n(more, "src.extra_more", { n: rest });
   renderExtraActions();
@@ -670,8 +817,10 @@ async function addExtras(names) {
       .filter((x) => !cur.extras.some((y) => sameExtra(x, y)) && !(sameRepo(x.repo, cur.repo) && x.branch === cur.branch));
     return add.length ? { extras: [...cur.extras, ...add] } : null;
   });
-  if (ok) for (const n of names) XP.checked.delete(n);
-  renderExtraPicker();
+  if (ok) {
+    for (const n of names) XP.checked.delete(n);
+    closeExtraPicker(repo);
+  } else renderExtraPicker();
   return ok;
 }
 
@@ -680,14 +829,49 @@ function addCheckedExtras() {
 }
 
 async function addTypedExtra() {
-  const search = $("src-extra-search");
-  const q = search.value.trim();
-  if (!q) return;
-  if (await addExtras([q])) {
-    search.value = "";
-    renderExtraPicker();
-    search.focus();
-  }
+  const q = $("src-extra-search").value.trim();
+  if (q) await addExtras([q]);
+}
+
+// Opens the picker for the listed repo `target`, or ("") for a new repo.
+function openExtraPicker(target) {
+  clearTimeout(XP.timer);
+  XP.timer = 0;
+  XP.open = true;
+  XP.target = target;
+  XP.checked.clear();
+  XP.repoError = null;
+  $("src-extra-search").value = "";
+  $("src-extra-repo").value = "";
+  if (target) loadExtraBranches(target);
+  else Object.assign(XP, { repo: "", branches: null, error: null, loading: false });
+  renderBranches();
+  (target ? $("src-extra-search") : $("src-extra-repo")).focus();
+}
+
+// Closes the picker; the focus goes to the "+ Branch hinzufügen" of `repo` (the picker's own
+// by default), else to "+ Repository hinzufügen". `repo` null: the focus is left alone.
+function closeExtraPicker(repo = XP.target || XP.repo) {
+  if (!XP.open) return;
+  clearTimeout(XP.timer);
+  XP.timer = 0;
+  XP.open = false;
+  XP.checked.clear();
+  renderBranches();
+  if (repo === null) return;
+  const card = repo ? [...$("src-extras").querySelectorAll(".src-xgroup")].find((c) => sameRepo(c.dataset.repo, repo)) : null;
+  (card ? card.querySelector(".src-xgroup-add") : $("src-xrepo-add")).focus({ preventScroll: true });
+}
+
+// "Repository entfernen": all extras of `repo`, after a confirmation.
+async function removeExtraRepo(repo) {
+  const s = srcInfo();
+  if (!s || SRC.confirm) return;
+  const n = s.extras.filter((x) => sameRepo(x.repo, repo)).length;
+  if (!(await confirmDialog("src.xrepo_remove_title", "src.xrepo_remove_text", "src.xrepo_remove_ok", { repo: repoShort(repo), n }))) return;
+  if (XP.open && sameRepo(XP.target || XP.repo, repo)) closeExtraPicker(null);
+  if (await saveSource((cur) => ({ extras: cur.extras.filter((x) => !sameRepo(x.repo, repo)) })))
+    $("src-xrepo-add").focus({ preventScroll: true });
 }
 
 function renderBuildSide() {
@@ -968,12 +1152,18 @@ function jobEnded(ok, msg, warnings) {
 
 // A small yes/no dialog; resolves to true for OK. The focus goes back where it was. Also used
 // by the settings cards' "all to default" (app.js), with textParams for its count.
-function confirmDialog(titleKey, textKey, okKey, textParams) {
+// `ackKey`: a warning; OK waits for the box with that text to be ticked.
+function confirmDialog(titleKey, textKey, okKey, textParams, ackKey) {
   return new Promise((resolve) => {
     SRC.confirm = { resolve, lastFocus: document.activeElement };
     setI18n($("src-confirm-title"), titleKey);
     setI18n($("src-confirm-text"), textKey, textParams);
     setI18n($("src-confirm-ok"), okKey);
+    $("src-confirm-ack").checked = false;
+    $("src-confirm-ack-row").classList.toggle("hidden", !ackKey);
+    if (ackKey) setI18n($("src-confirm-ack-text"), ackKey);
+    $("src-confirm-ok").disabled = !!ackKey;
+    $("src-confirm").classList.toggle("warn", !!ackKey);
     $("src-confirm").classList.remove("hidden");
     $("src-confirm-cancel").focus();
   });
@@ -984,6 +1174,8 @@ function closeConfirmDialog(ok) {
   if (!c) return;
   SRC.confirm = null;
   $("src-confirm").classList.add("hidden");
+  $("src-confirm-ack-row").classList.add("hidden");
+  $("src-confirm-ok").disabled = false;
   if (c.lastFocus && document.body.contains(c.lastFocus)) c.lastFocus.focus();
   c.resolve(ok);
 }
@@ -1253,21 +1445,27 @@ function initSource() {
   repo.addEventListener("input", () => {
     clearTimeout(SRC.repoTimer);
     SRC.repoTimer = setTimeout(saveRepoNow, REPO_DELAY);
-    $("src-repo-reset").classList.toggle("hidden", repo.value.trim() === DEFAULT_REPO && srcInfo() && srcInfo().repo === DEFAULT_REPO);
   });
   repo.addEventListener("blur", () => {
     if (SRC.repoTimer) saveRepoNow();
   });
   repo.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") saveRepoNow();
+    if (e.key === "Enter") closeRepoEdit(true);
+    else if (e.key === "Escape") {
+      e.preventDefault();
+      closeRepoEdit(false);
+    }
   });
   $("src-repo-reset").addEventListener("click", () => {
     repo.value = DEFAULT_REPO;
     clearTimeout(SRC.repoTimer);
     SRC.repoTimer = 0;
     SRC.repoError = null;
-    saveSource({ repo: DEFAULT_REPO }).then(() => repo.focus());
+    SRC.repoEditing = false;
+    saveSource({ repo: DEFAULT_REPO }).then(() => $("src-repo-change").focus());
   });
+  $("src-repo-change").addEventListener("click", askRepoChange);
+  $("src-repo-done").addEventListener("click", () => closeRepoEdit(true));
 
   const modeSeg = $("src-mode");
   modeSeg.querySelectorAll("button").forEach((b) =>
@@ -1291,17 +1489,6 @@ function initSource() {
     if (!isBlocked(e.currentTarget) && r) startJob("install", r.tag);
   });
 
-  $("src-branch-search").addEventListener("input", renderBranches);
-  $("src-branch-search").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      // Enter picks the first match
-      const s = srcInfo();
-      const q = e.target.value.trim().toLowerCase();
-      if (!q) return; // an empty search picks nothing
-      const hit = (SRC.branches || []).find((b) => b.toLowerCase().includes(q));
-      if (s && hit && hit !== s.branch) saveSource({ branch: hit });
-    }
-  });
   $("src-branch-sel").addEventListener("change", (e) => saveSource({ branch: e.target.value }));
   $("src-branch-retry").addEventListener("click", loadBranches);
   const extraRepo = $("src-extra-repo");
@@ -1368,6 +1555,18 @@ function initSource() {
     }
   });
   $("src-extra-add").addEventListener("click", addCheckedExtras);
+  $("src-xrepo-add").addEventListener("click", () => openExtraPicker(""));
+  $("src-xpick-cancel").addEventListener("click", () => closeExtraPicker());
+  $("src-xpick").addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !e.defaultPrevented) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeExtraPicker();
+    }
+  });
+  $("src-confirm-ack").addEventListener("change", (e) => {
+    $("src-confirm-ok").disabled = !e.target.checked;
+  });
   $("src-extra-typed").addEventListener("click", addTypedExtra);
   $("src-dir-open").addEventListener("click", () => invoke("open_build_folder").catch((e) => toast(errText(e), true)));
   $("rebuild-now").addEventListener("click", (e) => {
@@ -1407,7 +1606,9 @@ function initSource() {
       e.stopPropagation();
       closeConfirmDialog(false);
     } else if (e.key === "Tab") {
-      const f = [$("src-confirm-link"), $("src-confirm-cancel"), $("src-confirm-ok")].filter((b) => !b.classList.contains("hidden"));
+      const f = [$("src-confirm-ack"), $("src-confirm-link"), $("src-confirm-cancel"), $("src-confirm-ok")].filter(
+        (b) => !b.disabled && !(b.closest(".hidden") || b.classList.contains("hidden")),
+      );
       const i = f.indexOf(document.activeElement);
       f[(i < 0 ? 0 : i + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus();
       e.preventDefault();
