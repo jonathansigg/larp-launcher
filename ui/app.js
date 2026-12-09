@@ -555,6 +555,7 @@ function labelChoices(id, ctl) {
   const game = isGameDefault(id);
   const o = ctl.querySelector('option[value="default"]');
   if (o) o.title = game ? t("field.game_default_help") : "";
+  markRecChoices(id, ctl);
   renderGameBadge(id, ctl);
 }
 
@@ -1089,6 +1090,7 @@ async function loadSettings() {
   }
   renderNotes();
   renderSettings();
+  loadRecommended();
 }
 
 async function save() {

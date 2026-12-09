@@ -201,6 +201,10 @@ body {
 .ico.accent { color: var(--accent-b); width: 18px; height: 18px; }
 .rec-btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; }
 .rec-btn .ico { color: var(--accent-b); }
+/* the sparkle on a recommended value (dialog, console badge) */
+.rec-star { width: 12px; height: 12px; flex: none; color: var(--accent-b); vertical-align: -1px; }
+.segmented button.active .rec-star { color: #fff; }
+.rec-star:has(+ .badge.hidden) { display: none; }
 
 /* language picker */
 .lang-picker { position: relative; }
@@ -869,7 +873,7 @@ input.bad { border-color: var(--err); }
 .rec-change { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; flex-wrap: wrap; justify-content: flex-end; }
 .rec-from { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(138, 144, 160, 0.5); }
 .rec-arrow { color: var(--accent-b); }
-.rec-to { font-weight: 650; padding: 2px 8px; border-radius: 6px; background: var(--grad-soft); }
+.rec-to { display: inline-flex; align-items: center; gap: 5px; font-weight: 650; padding: 2px 8px; border-radius: 6px; background: var(--grad-soft); }
 .rec-empty { display: flex; align-items: center; gap: 12px; padding: 18px 14px; border: 1px solid var(--line); border-radius: 12px; }
 .ok-ring { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: rgba(61, 220, 151, 0.14); color: var(--ok); font-weight: 800; flex: none; }
 .rec-notes { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--warn); }

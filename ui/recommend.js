@@ -9,7 +9,49 @@ const rec = {
   selected: new Set(), // keys of the ticked rows
   busy: false,
   lastFocus: null,
+  values: new Map(), // field id → the value recommended for this PC (recommended_values)
 };
+
+// The sparkle of the "Empfohlene Einstellungen" button (one SVG in index.html), aria-hidden.
+function recStar() {
+  const svg = $("rec-btn").querySelector("svg").cloneNode(true);
+  svg.setAttribute("class", "rec-star");
+  svg.setAttribute("aria-hidden", "true");
+  return svg;
+}
+
+// Marks the recommended choice of a field's <select> (an <option> holds no SVG): "✦ 60 –
+// empfohlen"; a recommended number outside the words on the number choice. Runs after
+// labelChoices wrote the plain texts.
+function markRecChoices(id, ctl) {
+  const r = rec.values.has(id) ? rec.values.get(id) : null;
+  const s = app.settings.get(id);
+  const tc = titleChoiceOf(id);
+  let found = false;
+  for (const o of ctl.querySelectorAll("option[data-choice]")) {
+    if (r === null || (o.value !== r && pendingValue(o.value, tc) !== r)) continue;
+    found = true;
+    setRaw(o, `✦ ${o.textContent} – ${t("rec.mark")}`);
+  }
+  const num = ctl.querySelector(`option[value="${NUM}"]`);
+  if (!num || !s || !s.range) return;
+  const [min, max] = s.range;
+  if (r !== null && !found && /^-?\d+$/.test(r)) setRaw(num, `✦ ${t("field.number", { min, max })} – ${t("rec.mark_value", { value: r })}`);
+  else setI18n(num, "field.number", { min, max });
+}
+
+// The recommended value of every field for this PC (also those already set), after the
+// settings (re)loaded; the choices are marked again.
+async function loadRecommended() {
+  let list = [];
+  try {
+    if (app.loaded) list = await invoke("recommended_values");
+  } catch (e) {
+    console.error(e);
+  }
+  rec.values = new Map(list.map((r) => [r.store === "settings" ? `g|${r.section}|${r.key}` : `s|${r.store}|${r.key}`, r.value]));
+  for (const [id, f] of app.fields) labelChoices(id, f.querySelector(".ctl"));
+}
 
 function recOpen() {
   return !$("rec-modal").classList.contains("hidden");
@@ -59,7 +101,7 @@ function recRow(p) {
   arrow.textContent = "→";
   const to = document.createElement("span");
   to.className = "rec-to";
-  to.textContent = valueText(p.rec.key, p.rec.value);
+  to.append(recStar(), valueText(p.rec.key, p.rec.value));
   change.append(from, arrow, to);
   li.append(check, change);
   return li;
@@ -136,6 +178,8 @@ async function applyRecommend() {
 }
 
 function initRecommend() {
+  // the console's "Empfohlen" badge gets the sparkle (hidden with the badge, style.css)
+  for (const b of document.querySelectorAll("#console-seg .badge")) b.before(recStar());
   $("rec-btn").addEventListener("click", openRecommend);
   $("rec-cancel").addEventListener("click", closeRecommend);
   $("rec-x").addEventListener("click", closeRecommend);
