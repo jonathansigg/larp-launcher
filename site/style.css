@@ -708,7 +708,7 @@ main:focus { outline: none; }
 [hidden] { display: none !important; }
 .star-glyph { color: var(--accent-b); font-size: 1.15em; line-height: 1; }
 .star-count { display: inline-flex; align-items: center; padding: 1px 9px; border-radius: 999px; font-size: .85em; font-weight: 600; color: var(--text-2, #c4c8d2); background: rgba(255, 138, 61, .12); border: 1px solid rgba(255, 138, 61, .35); }
-.purpose { margin: 14px 0 0; max-width: 40em; color: var(--text); font-size: 1.05rem; }
+.purpose { margin: 14px auto 0; max-width: 40em; color: var(--text); font-size: 1.05rem; }
 .purpose strong { color: var(--text); }
 .support-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 16px; }
 .support-item { display: flex; flex-direction: column; gap: 6px; padding: 22px; text-align: left; font: inherit; color: var(--text); text-decoration: none; cursor: pointer; border-radius: var(--radius); background: linear-gradient(180deg, var(--card), rgba(23, 26, 33, .6)); border: 1px solid var(--line); transition: border-color .2s, transform .2s, background .2s; }
