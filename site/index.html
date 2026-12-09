@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en" class="no-js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>larp Launcher – install, tune and mod larp on Windows</title>
+  <meta name="description" content="larp Launcher is a free, open-source, portable Windows app that installs, updates and starts larp, edits its settings and controls, and manages mods. Unofficial community tool.">
+  <meta name="theme-color" content="#0f1115">
+  <meta name="color-scheme" content="dark">
+  <meta property="og:title" content="larp Launcher">
+  <meta property="og:description" content="Install, update, tune and mod larp from one small Windows app. Free and open source.">
+  <meta property="og:image" content="assets/icon.png">
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <link rel="stylesheet" href="style.css">
+  <script>document.documentElement.classList.replace("no-js", "js");</script>
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main" data-i18n="skip">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top" aria-label="larp Launcher – home" data-i18n-attr="aria-label:brand.aria">
+        <img src="assets/icon.png" alt="" width="36" height="36">
+        <span class="brand-text"><span class="logo">larp</span> <span class="brand-sub">Launcher</span></span>
+      </a>
+      <nav class="main-nav" aria-label="Main" data-i18n-attr="aria-label:nav.label">
+        <a href="#features" data-i18n="nav.features">Features</a>
+        <a href="#how" data-i18n="nav.how">How it works</a>
+        <a href="#screenshots" data-i18n="nav.shots">Screenshots</a>
+        <a href="#faq" data-i18n="nav.faq">FAQ</a>
+      </nav>
+      <div class="header-actions">
+        <div class="lang-toggle" role="group" aria-label="Language" data-i18n-attr="aria-label:lang.label">
+          <button type="button" data-lang="en" aria-pressed="true" lang="en">EN</button>
+          <button type="button" data-lang="de" aria-pressed="false" lang="de">DE</button>
+        </div>
+        <a class="icon-btn" href="https://github.com/jonathansigg/larp-launcher" aria-label="Source code on GitHub" data-i18n-attr="aria-label:gh.aria">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <!-- ================= HERO ================= -->
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="hero-bg" aria-hidden="true">
+        <div class="sun"></div>
+        <div class="horizon"></div>
+        <div class="floor"></div>
+      </div>
+      <div class="wrap hero-inner">
+        <div class="hero-copy">
+          <p class="eyebrow">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            <span data-i18n="hero.eyebrow">Free &amp; open source · Windows 10/11</span>
+          </p>
+          <h1 id="hero-title">
+            <span data-i18n="hero.title1">Install, tune and mod larp.</span>
+            <span class="grad-text" data-i18n="hero.title2">One small app.</span>
+          </h1>
+          <p class="lead" data-i18n="hero.lead">larp Launcher installs, updates and builds larp – the community project that runs a console game on PC – then starts it, edits its settings and controls, and manages your mods. A single portable exe, nothing to install.</p>
+          <div class="cta-row">
+            <a class="btn btn-primary btn-lg" href="https://github.com/jonathansigg/larp-launcher/releases/latest">
+              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 16.5h12"/></svg>
+              <span data-i18n="cta.download">Download for Windows</span>
+            </a>
+            <a class="btn btn-ghost btn-lg" href="https://github.com/jonathansigg/larp-launcher">
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5Z"/></svg>
+              <span data-i18n="cta.github">View on GitHub</span>
+            </a>
+          </div>
+          <div class="hero-meta">
+            <a class="version-badge" id="version-badge" href="https://github.com/jonathansigg/larp-launcher/releases/latest">
+              <span class="pulse" aria-hidden="true"></span>
+              <span id="version-text" data-i18n="ver.fallback">Latest release on GitHub</span>
+            </a>
+            <ul class="meta-list">
+              <li data-i18n="meta.license">GPL-3.0</li>
+              <li data-i18n="meta.portable">Portable single exe</li>
+              <li data-i18n="meta.langs">5 languages</li>
+            </ul>
+          </div>
+        </div>
+
+        <figure class="shot shot-hero" data-shot="start">
+          <div class="win" role="img" aria-label="Screenshot placeholder: the launcher's Start page" data-i18n-attr="aria-label:shot.start.alt">
+            <div class="win-bar">
+              <span class="win-title">larp Launcher</span>
+              <span class="win-ctrl" aria-hidden="true"><i></i><i></i><i></i></span>
+            </div>
+            <div class="win-body">
+              <!-- Screenshot: add assets/shots/start-en.png – script.js swaps it in automatically.
+                   Without JS, replace this placeholder with:
+                   <img src="assets/shots/start-en.png" alt="Start page: input mode, options and Play" width="1440" height="900"> -->
+              <div class="mock" aria-hidden="true">
+                <div class="mock-side"><b class="logo">larp</b><i class="on"></i><i></i><i></i><i></i><i></i><i></i></div>
+                <div class="mock-main"><i class="h"></i><i class="card"></i><i class="card short"></i><i class="play"></i></div>
+              </div>
+              <span class="shot-tag" data-i18n="shot.soon">Screenshot coming soon</span>
+            </div>
+          </div>
+          <figcaption data-i18n="shot.start.cap">Start: play, input mode, start without mods, crash help</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <div class="disclaimer-strip">
+      <p class="wrap">
+        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.5"/><path d="M10 9v5M10 6.2v.1"/></svg>
+        <span data-i18n="disclaimer.short"><strong>Unofficial community tool.</strong> Not affiliated with or endorsed by LarpCity or the game's publisher. You need your own legal copy of the game; the launcher does not provide it.</span>
+      </p>
+    </div>
+
+    <!-- ================= FEATURES ================= -->
+    <section class="section" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <header class="section-head reveal">
+          <p class="kicker" data-i18n="features.kicker">Features</p>
+          <h2 id="features-title" data-i18n="features.title">Everything around larp, in one place</h2>
+          <p class="section-sub" data-i18n="features.sub">No scripts, no hunting for files. The launcher handles the boring parts and backs up what it replaces.</p>
+        </header>
+
+        <ul class="feature-grid">
+          <li class="feature reveal">
+            <span class="f-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v11M7.5 9.5 12 14l4.5-4.5M4.5 19.5h15"/></svg></span>
+            <h3 data-i18n="f.install.t">Install &amp; update</h3>
+            <p data-i18n="f.install.d">Pick a finished release from GitHub – size, release notes and checksum checked – or update with one button. Every install backs up what it replaces, and "Restore previous version" puts it back.</p>
+          </li>
+          <li class="feature reveal">
+            <span class="f-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="7" cy="5.5" r="2.3"/><circle cx="7" cy="18.5" r="2.3"/><circle cx="17" cy="8.5" r="2.3"/><path d="M7 7.8v8.4M17 10.8c0 4-10 3-10 5.4"/></svg></span>
+            <h3 data-i18n="f.build.t">Build any branch</h3>
+            <p data-i18n="f.build.d">Build a larp branch on your PC with git and Rust, optionally with extra branches (forks) merged in. Branches that don't merge cleanly are left out with a note.</p>
+          </li>
+          <li class="feature reveal">
+            <span class="f-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 6h8M16 6h4M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="14" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg></span>
+            <h3 data-i18n="f.settings.t">Settings that make sense</h3>
+            <p data-i18n="f.settings.d">All graphics and display options in your language, each with its default and a reset. Shows the game's own values and the upscaler's internal render size, and suggests settings for your GPU.</p>
+          </li>
+          <li class="feature reveal">
+            <span class="f-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="10" rx="2"/><path d="M6 10.5h1M9.5 10.5h1M13 10.5h1M16.5 10.5h1M7.5 14h9"/></svg></span>
+            <h3 data-i18n="f.controls.t">Controls mapping</h3>
+            <p data-i18n="f.controls.d">Map keys for mouse and keyboard, tune mouse sensitivity and keep profiles – without editing ini files by hand.</p>
+          </li>
+          <li class="feature reveal">
+            <span class="f-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.8 20.5 7v10L12 21.2 3.5 17V7z"/><path d="M3.5 7 12 11.2 20.5 7M12 11.2v10"/></svg></span>
+            <h3 data-i18n="f.mods.t">Mods in one click</h3>
+            <p data-i18n="f.mods.d">Install, update, step back or delete mods from a curated catalogue, or add your own from any GitHub repository. Downloads are sha256-checked; nothing is installed automatically.</p>
+          </li>
+          <li class="feature reveal">
+            <span class="f-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 7 3.5 12 8 17M16 7l4.5 5-4.5 5M13.5 5l-3 14"/></svg></span>
+            <h3 data-i18n="f.vise.t">VISE &amp; load order</h3>
+            <p data-i18n="f.vise.d">Installs the VISE script extender as a bundle with its own on/off switch, adds VISE plugins, and lets you set the mod load order – safely, never renaming files that need their name.</p>
+          </li>
+          <li class="feature reveal">
+            <span class="f-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3.5 21 19.5H3z"/><path d="M12 10v4.5M12 17.2v.1"/></svg></span>
+            <h3 data-i18n="f.crash.t">Crash help &amp; Ask AI</h3>
+            <p data-i18n="f.crash.d">After a crash, see the exit code and known fixes. "Ask AI for help" builds a ready-to-paste prompt with your user and PC names removed. Nothing is ever sent automatically.</p>
+          </li>
+          <li class="feature reveal">
+            <span class="f-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5"/></svg></span>
+            <h3 data-i18n="f.self.t">Self-update &amp; clean uninstall</h3>
+            <p data-i18n="f.self.d">One "Check for updates" covers larp, your mods and the launcher itself (verified against its .sha256). The uninstaller lists every item with path and size and keeps your saves.</p>
+          </li>
+          <li class="feature reveal">
+            <span class="f-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.6 5.4 3.6 8.5s-1.1 5.9-3.6 8.5c-2.5-2.6-3.6-5.4-3.6-8.5s1.1-5.9 3.6-8.5"/></svg></span>
+            <h3 data-i18n="f.lang.t">Speaks your language</h3>
+            <p data-i18n="f.lang.d">German, English, Spanish, French and Brazilian Portuguese – including the game's own settings texts.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ================= HOW IT WORKS ================= -->
+    <section class="section section-alt" id="how" aria-labelledby="how-title">
+      <div class="wrap">
+        <header class="section-head reveal">
+          <p class="kicker" data-i18n="how.kicker">How it works</p>
+          <h2 id="how-title" data-i18n="how.title">From download to playing in three steps</h2>
+        </header>
+        <ol class="steps">
+          <li class="step reveal">
+            <span class="step-num" aria-hidden="true">1</span>
+            <h3 data-i18n="how.1.t">Download &amp; run</h3>
+            <p data-i18n="how.1.d">Grab <code>larp-launcher-vX.Y.Z.exe</code> from the Releases page and run it. No installer – it's one portable file. A <code>.sha256</code> file sits next to it.</p>
+          </li>
+          <li class="step reveal">
+            <span class="step-num" aria-hidden="true">2</span>
+            <h3 data-i18n="how.2.t">Install larp</h3>
+            <p data-i18n="how.2.d">Open <strong>Source</strong>, pick a release (or a branch to build) and click install. The launcher downloads, verifies and sets everything up.</p>
+          </li>
+          <li class="step reveal">
+            <span class="step-num" aria-hidden="true">3</span>
+            <h3 data-i18n="how.3.t">Pick your game folder &amp; play</h3>
+            <p data-i18n="how.3.d">The launcher looks for your own copy of the game in the usual places. Then hit <strong>Play</strong>. The very first start compiles shaders and can take 10–60 minutes – that's normal.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- ================= SCREENSHOTS ================= -->
+    <section class="section" id="screenshots" aria-labelledby="shots-title">
+      <div class="wrap">
+        <header class="section-head reveal">
+          <p class="kicker" data-i18n="shots.kicker">Screenshots</p>
+          <h2 id="shots-title" data-i18n="shots.title">A closer look</h2>
+          <p class="section-sub" data-i18n="shots.sub">Dark, calm and quick – the same look as the app itself.</p>
+        </header>
+
+        <div class="gallery">
+          <figure class="shot reveal" data-shot="source">
+            <div class="win" role="img" aria-label="Screenshot placeholder: the Source page" data-i18n-attr="aria-label:shot.source.alt">
+              <div class="win-bar"><span class="win-title">larp Launcher</span><span class="win-ctrl" aria-hidden="true"><i></i><i></i><i></i></span></div>
+              <div class="win-body">
+                <!-- <img src="assets/shots/source-en.png" alt="Source page: larp folder, Release or Branch, prerequisites" width="1440" height="900"> -->
+                <div class="mock" aria-hidden="true">
+                  <div class="mock-side"><b class="logo">larp</b><i></i><i class="on"></i><i></i><i></i><i></i><i></i></div>
+                  <div class="mock-main"><i class="h"></i><i class="seg"></i><i class="card"></i><i class="card short"></i></div>
+                </div>
+                <span class="shot-tag" data-i18n="shot.soon">Screenshot coming soon</span>
+              </div>
+            </div>
+            <figcaption data-i18n="shot.source.cap">Source: release or branch, backups and restore</figcaption>
+          </figure>
+
+          <figure class="shot reveal" data-shot="settings">
+            <div class="win" role="img" aria-label="Screenshot placeholder: the Graphics &amp; display page" data-i18n-attr="aria-label:shot.settings.alt">
+              <div class="win-bar"><span class="win-title">larp Launcher</span><span class="win-ctrl" aria-hidden="true"><i></i><i></i><i></i></span></div>
+              <div class="win-body">
+                <!-- <img src="assets/shots/settings-en.png" alt="Graphics and display settings with defaults and render size" width="1440" height="900"> -->
+                <div class="mock" aria-hidden="true">
+                  <div class="mock-side"><b class="logo">larp</b><i></i><i></i><i></i><i class="on"></i><i></i><i></i></div>
+                  <div class="mock-main"><i class="h"></i><i class="row"></i><i class="row"></i><i class="row"></i><i class="row"></i></div>
+                </div>
+                <span class="shot-tag" data-i18n="shot.soon">Screenshot coming soon</span>
+              </div>
+            </div>
+            <figcaption data-i18n="shot.settings.cap">Graphics &amp; display: game values, render size, defaults</figcaption>
+          </figure>
+
+          <figure class="shot reveal" data-shot="mods">
+            <div class="win" role="img" aria-label="Screenshot placeholder: the Mods page" data-i18n-attr="aria-label:shot.mods.alt">
+              <div class="win-bar"><span class="win-title">larp Launcher</span><span class="win-ctrl" aria-hidden="true"><i></i><i></i><i></i></span></div>
+              <div class="win-body">
+                <!-- <img src="assets/shots/mods-en.png" alt="Mods page: curated mods, own mods, VISE and load order" width="1440" height="900"> -->
+                <div class="mock" aria-hidden="true">
+                  <div class="mock-side"><b class="logo">larp</b><i></i><i></i><i class="on"></i><i></i><i></i><i></i></div>
+                  <div class="mock-main"><i class="h"></i><i class="tiles"></i><i class="card short"></i></div>
+                </div>
+                <span class="shot-tag" data-i18n="shot.soon">Screenshot coming soon</span>
+              </div>
+            </div>
+            <figcaption data-i18n="shot.mods.cap">Mods: catalogue, own mods, VISE, load order</figcaption>
+          </figure>
+
+          <figure class="shot reveal" data-shot="controls">
+            <div class="win" role="img" aria-label="Screenshot placeholder: the Controls page" data-i18n-attr="aria-label:shot.controls.alt">
+              <div class="win-bar"><span class="win-title">larp Launcher</span><span class="win-ctrl" aria-hidden="true"><i></i><i></i><i></i></span></div>
+              <div class="win-body">
+                <!-- <img src="assets/shots/controls-en.png" alt="Controls page: key mapping for mouse and keyboard" width="1440" height="900"> -->
+                <div class="mock" aria-hidden="true">
+                  <div class="mock-side"><b class="logo">larp</b><i></i><i></i><i></i><i></i><i class="on"></i><i></i></div>
+                  <div class="mock-main"><i class="h"></i><i class="keys"></i><i class="row"></i><i class="row"></i></div>
+                </div>
+                <span class="shot-tag" data-i18n="shot.soon">Screenshot coming soon</span>
+              </div>
+            </div>
+            <figcaption data-i18n="shot.controls.cap">Controls: key mapping, sensitivity, profiles</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= FAQ ================= -->
+    <section class="section section-alt" id="faq" aria-labelledby="faq-title">
+      <div class="wrap wrap-narrow">
+        <header class="section-head reveal">
+          <p class="kicker" data-i18n="faq.kicker">FAQ</p>
+          <h2 id="faq-title" data-i18n="faq.title">Questions &amp; answers</h2>
+        </header>
+        <div class="faq">
+          <details class="reveal">
+            <summary data-i18n="faq.safe.q">Is it safe?</summary>
+            <div class="faq-a" data-i18n="faq.safe.a">
+              <p>The launcher is open source, so anyone can read what it does. Every release has a <code>.sha256</code> file next to the exe – compare it before running. Downloads of larp and mods are checked against size and checksum, and everything the launcher replaces is backed up first.</p>
+              <p>The exe is not code-signed, so Windows SmartScreen may warn about an unknown publisher. Click "More info", then "Run anyway" if you trust the download. Mods are their authors' responsibility: a checksum proves the file is the one GitHub published, not that it is safe.</p>
+            </div>
+          </details>
+          <details class="reveal">
+            <summary data-i18n="faq.game.q">Do I need the game?</summary>
+            <div class="faq-a" data-i18n="faq.game.a">
+              <p>Yes. You need your own legal copy of the game installed on this PC. The launcher does not provide, download or unlock the game – it only sets up and starts larp.</p>
+            </div>
+          </details>
+          <details class="reveal">
+            <summary data-i18n="faq.official.q">Is this official?</summary>
+            <div class="faq-a" data-i18n="faq.official.a">
+              <p>No. larp Launcher is an independent community tool. It is not affiliated with or endorsed by LarpCity or the game's publisher, and this is not the larp project's website. larp itself lives at <a href="https://github.com/larpcity/larp">github.com/larpcity/larp</a>.</p>
+            </div>
+          </details>
+          <details class="reveal">
+            <summary data-i18n="faq.langs.q">Which languages does it speak?</summary>
+            <div class="faq-a" data-i18n="faq.langs.a">
+              <p>German, English, Spanish, French and Brazilian Portuguese. You can switch at any time in the sidebar. Translations are welcome on GitHub.</p>
+            </div>
+          </details>
+          <details class="reveal">
+            <summary data-i18n="faq.req.q">What do I need to run it?</summary>
+            <div class="faq-a" data-i18n="faq.req.a">
+              <p>Windows 10 or 11 (x64) with the WebView2 runtime, which current Windows 11 and most updated Windows 10 already have. Building a branch from source additionally needs git, Rust and the MSVC Build Tools – the Source page links to each.</p>
+            </div>
+          </details>
+          <details class="reveal">
+            <summary data-i18n="faq.cost.q">Does it cost anything?</summary>
+            <div class="faq-a" data-i18n="faq.cost.a">
+              <p>No. It is free and open source under the GPL-3.0-or-later license. Bug reports, translations and pull requests are welcome.</p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= FINAL CTA ================= -->
+    <section class="section cta-band" aria-labelledby="cta-title">
+      <div class="wrap cta-inner reveal">
+        <img src="assets/icon.png" alt="" width="88" height="88" class="cta-icon">
+        <h2 id="cta-title" data-i18n="cta.title">Ready when you are.</h2>
+        <p class="section-sub" data-i18n="cta.sub">Download the latest release – one exe, no installer.</p>
+        <div class="cta-row cta-center">
+          <a class="btn btn-primary btn-lg" href="https://github.com/jonathansigg/larp-launcher/releases/latest">
+            <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 16.5h12"/></svg>
+            <span data-i18n="cta.download">Download for Windows</span>
+          </a>
+          <a class="btn btn-ghost btn-lg" href="https://github.com/jonathansigg/larp-launcher/blob/master/CHANGELOG.md" data-i18n="cta.changelog">Read the changelog</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <a class="brand" href="#top">
+          <img src="assets/icon.png" alt="" width="32" height="32">
+          <span class="brand-text"><span class="logo">larp</span> <span class="brand-sub">Launcher</span></span>
+        </a>
+        <p class="footer-license" data-i18n="footer.license">Free software under the <a href="https://github.com/jonathansigg/larp-launcher/blob/master/LICENSE">GPL-3.0-or-later</a> license.</p>
+      </div>
+      <nav class="footer-links" aria-label="Links" data-i18n-attr="aria-label:footer.links">
+        <a href="https://github.com/jonathansigg/larp-launcher/releases" data-i18n="footer.releases">Releases</a>
+        <a href="https://github.com/jonathansigg/larp-launcher" data-i18n="footer.source">Source code</a>
+        <a href="https://github.com/jonathansigg/larp-launcher/issues" data-i18n="footer.issues">Report a bug</a>
+        <a href="https://github.com/jonathansigg/larp-launcher/blob/master/CONTRIBUTING.md" data-i18n="footer.contrib">Contributing</a>
+      </nav>
+      <p class="footer-disclaimer" data-i18n="footer.disclaimer">larp Launcher is an independent, unofficial community tool. It is not affiliated with or endorsed by LarpCity or the game's publisher, and this is not the official larp website. You need your own legal copy of the game; the launcher does not provide it. All trademarks belong to their respective owners.</p>
+    </div>
+  </footer>
+</body>
+</html>
