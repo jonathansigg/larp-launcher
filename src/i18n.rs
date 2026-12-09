@@ -1745,6 +1745,13 @@ static TEXTS: &[Row] = &[
         "Le fichier existe déjà et reste inchangé : {p}",
         "O arquivo já existe e não foi alterado: {p}",
     ]),
+    ("err.backup_auto_busy", [
+        "Automatische Sicherung übersprungen: Der Launcher arbeitet gerade im larp-Ordner",
+        "Automatic backup skipped: the launcher is busy in the larp folder",
+        "Copia automática omitida: el launcher está trabajando en la carpeta de larp",
+        "Sauvegarde automatique ignorée : le launcher travaille dans le dossier larp",
+        "Backup automático ignorado: o launcher está trabalhando na pasta do larp",
+    ]),
     ("err.backup_no_dir", [
         "Wähle zuerst einen Ordner für die automatische Sicherung",
         "Choose a folder for the automatic backup first",

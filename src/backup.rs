@@ -30,6 +30,7 @@ use crate::i18n::{tr, trf};
 use crate::install::{is_link, safe_rel};
 use crate::paths::LauncherState;
 use crate::source::Source;
+use crate::stores::FOLDER_MARKERS;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -219,6 +220,42 @@ fn is_prefs(name: &str) -> bool {
     name == format!("{SETTINGS}/{PREFS_FILE}")
 }
 
+/// launcher-options.ini, which also holds the launcher's markers of this larp folder.
+const LAUNCHER_OPTIONS: &str = "launcher-options.ini";
+
+fn is_marker(section: &str, key: &str) -> bool {
+    section.is_empty() && FOLDER_MARKERS.iter().any(|m| m.eq_ignore_ascii_case(key))
+}
+
+/// launcher-options.ini's text without the markers bound to its larp folder
+/// (`stores::FOLDER_MARKERS`: larp started from here, stock frame rate copied).
+fn strip_markers(text: &str) -> String {
+    crate::ini::remove_key_lines(text, is_marker)
+}
+
+/// The markers of launcher-options.ini's text, as (section, key, value).
+fn markers_of(text: &str) -> Vec<(String, String, String)> {
+    crate::ini::parse(text)
+        .into_iter()
+        .filter(|s| is_marker(&s.section, &s.key))
+        .map(|s| (s.section, s.key, s.value))
+        .collect()
+}
+
+/// The bytes of the settings file `rel` as an import writes them: launcher-options.ini with
+/// the backup's markers dropped and the target folder's own `markers` kept; others as they are.
+fn for_target(rel: &str, bytes: Vec<u8>, markers: &[(String, String, String)]) -> Vec<u8> {
+    if !eq(rel, LAUNCHER_OPTIONS) {
+        return bytes;
+    }
+    let text = strip_markers(&String::from_utf8_lossy(&bytes));
+    if markers.is_empty() {
+        text.into_bytes()
+    } else {
+        crate::ini::set_values(&text, markers).into_bytes()
+    }
+}
+
 fn join_rel(base: &Path, rel: &str) -> PathBuf {
     let mut p = base.to_path_buf();
     for part in rel.split('/') {
@@ -392,7 +429,11 @@ fn export_inner(
             if fs::metadata(p).map_err(|e| rerr(lang, p, &e))?.len() > MAX_FILE {
                 return Err(trf(lang, "err.backup_too_big", &[("name", name)]));
             }
-            let bytes = fs::read(p).map_err(|e| rerr(lang, p, &e))?;
+            let mut bytes = fs::read(p).map_err(|e| rerr(lang, p, &e))?;
+            // the markers of this larp folder do not travel
+            if name == &format!("{SETTINGS}/{LAUNCHER_OPTIONS}") {
+                bytes = strip_markers(&String::from_utf8_lossy(&bytes)).into_bytes();
+            }
             add(&mut w, name, &bytes)?;
         }
         if let Some(pr) = prefs {
@@ -738,7 +779,7 @@ fn move_back(aside: &Path, target: &Path) -> std::io::Result<()> {
 
 /// Writes the files of the backup `zip` whose relative path lies at or under one of `rels`
 /// (exact for files, prefix for units) into `install`, after removing what is there.
-fn restore_from(lang: &str, zip: &Path, install: &Path, rels: &[String]) -> Result<(), String> {
+fn restore_from(lang: &str, zip: &Path, install: &Path, rels: &[String], markers: &[(String, String, String)]) -> Result<(), String> {
     let m = read_backup(lang, zip)?;
     let mut archive = open_zip(lang, zip)?;
     for r in rels {
@@ -753,7 +794,7 @@ fn restore_from(lang: &str, zip: &Path, install: &Path, rels: &[String]) -> Resu
         if !hit {
             continue;
         }
-        let bytes = read_entry(lang, &mut archive, &f.path, f.size)?;
+        let bytes = for_target(rel, read_entry(lang, &mut archive, &f.path, f.size)?, markers);
         let target = join_rel(install, rel);
         if let Some(dir) = target.parent() {
             fs::create_dir_all(dir).map_err(|e| werr(lang, dir, &e))?;
@@ -766,7 +807,9 @@ fn restore_from(lang: &str, zip: &Path, install: &Path, rels: &[String]) -> Resu
 /// Imports the parts `want` of the backup `zip` into `install` (see the module docs). The
 /// current files of those parts go to `<backups_dir>\pre-import-<stamp>.zip` first (with
 /// `current_prefs`). Settings files the backup lacks stay; a save the backup holds replaces the
-/// one here as a whole, other saves stay.
+/// one here as a whole, other saves stay. The backup's install source is left out of the
+/// returned preferences (`import_with` takes it on request); launcher-options.ini keeps this
+/// folder's markers.
 #[allow(clippy::too_many_arguments)]
 pub fn import(
     lang: &str,
@@ -778,7 +821,26 @@ pub fn import(
     stamp: &str,
     created: &str,
 ) -> Result<ImportOutcome, String> {
+    import_with(lang, zip, install, want, false, current_prefs, backups_dir, stamp, created)
+}
+
+/// `import`; `take_source`: the returned preferences keep the backup's install source (the
+/// import dialog's own, unticked choice).
+#[allow(clippy::too_many_arguments)]
+pub fn import_with(
+    lang: &str,
+    zip: &Path,
+    install: &Path,
+    want: Parts,
+    take_source: bool,
+    current_prefs: Option<&LauncherPrefs>,
+    backups_dir: &Path,
+    stamp: &str,
+    created: &str,
+) -> Result<ImportOutcome, String> {
     let m = read_backup(lang, zip)?;
+    // this folder's markers in launcher-options.ini stay whatever the backup says
+    let markers = markers_of(&crate::stores::read_or_empty(&install.join(LAUNCHER_OPTIONS)).unwrap_or_default());
     let chosen = Parts { settings: want.settings && m.parts.settings, saves: want.saves && m.parts.saves };
     if !chosen.any() {
         return Err(tr(lang, "err.backup_no_parts").to_string());
@@ -818,10 +880,16 @@ pub fn import(
                 return Err(trf(lang, "err.backup_hash", &[("name", &f.path)]));
             }
             if is_prefs(&f.path) {
-                prefs = Some(serde_json::from_slice(&bytes).unwrap_or_default());
+                let mut p: LauncherPrefs = serde_json::from_slice(&bytes).unwrap_or_default();
+                if !take_source {
+                    p.source = None;
+                }
+                prefs = Some(p);
                 continue;
             }
-            let target = join_rel(&staging.join("new"), classify(&f.path).expect("checked").1);
+            let rel = classify(&f.path).expect("checked").1;
+            let bytes = for_target(rel, bytes, &markers);
+            let target = join_rel(&staging.join("new"), rel);
             if let Some(dir) = target.parent() {
                 fs::create_dir_all(dir).map_err(|e| werr(lang, dir, &e))?;
             }
@@ -895,7 +963,7 @@ pub fn import(
         }
         let pre_s = pre.display().to_string();
         if !from_backup.is_empty() {
-            if let Err(re) = restore_from(lang, &pre, install, &from_backup) {
+            if let Err(re) = restore_from(lang, &pre, install, &from_backup, &markers) {
                 return Err(trf(lang, "err.backup_rollback", &[("e", &format!("{e}; {re}")), ("p", &pre_s)]));
             }
         }
@@ -992,6 +1060,37 @@ pub fn auto_backup(
     export(lang, install, parts, prefs, created, &dest)?;
     let deleted = prune(dir, AUTO_KEEP);
     Ok(AutoOutcome { path: dest, deleted })
+}
+
+/// The job slot as the automatic backup asks for it: held (its guard) or busy.
+pub enum Slot<G> {
+    Held(G),
+    Busy,
+}
+
+/// Runs `f` with the job slot held, so a backup never reads while an install, build, mod job
+/// or another window works in the folder: `try_take` once; when busy `wait` (until the job has
+/// ended, or a time limit) and `try_take` once more; still busy is Err `err.backup_auto_busy`
+/// and `f` does not run. The slot is let go after `f`.
+pub fn with_slot<G, T>(
+    lang: &str,
+    mut try_take: impl FnMut() -> Slot<G>,
+    wait: impl FnOnce(),
+    f: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let guard = match try_take() {
+        Slot::Held(g) => g,
+        Slot::Busy => {
+            wait();
+            match try_take() {
+                Slot::Held(g) => g,
+                Slot::Busy => return Err(tr(lang, "err.backup_auto_busy").to_string()),
+            }
+        }
+    };
+    let r = f();
+    drop(guard);
+    r
 }
 
 // ---------------------------------------------------------------- time

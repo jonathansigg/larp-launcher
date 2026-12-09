@@ -718,7 +718,10 @@
           <label class="check"><input id="backup-m-settings" type="checkbox"><span class="box" aria-hidden="true"></span><span id="backup-m-settings-label"></span></label>
           <label class="check"><input id="backup-m-saves" type="checkbox"><span class="box" aria-hidden="true"></span><span id="backup-m-saves-label"></span></label>
         </div>
-        <div id="backup-m-source" class="hint hidden"></div>
+        <div id="backup-m-source-row" class="backup-source hidden">
+          <label class="check"><input id="backup-m-source-take" type="checkbox" aria-describedby="backup-m-source"><span class="box" aria-hidden="true"></span><span data-i18n="backup.m_source_take"></span></label>
+          <div id="backup-m-source" class="hint backup-source-warn"></div>
+        </div>
         <div id="backup-m-list-head" class="field-label" data-i18n="backup.m_list"></div>
         <ul id="backup-m-list" class="rec-list backup-list"></ul>
         <div class="muted small" data-i18n="backup.m_note"></div>

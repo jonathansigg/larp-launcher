@@ -2839,7 +2839,7 @@ struct ImportDone {
 /// refused while larp runs or a job runs, in this window or another one. The backup's launcher
 /// preferences go into launcher.json afterwards.
 #[tauri::command]
-async fn backup_import(path: String, settings: bool, saves: bool) -> Result<ImportDone, String> {
+async fn backup_import(path: String, settings: bool, saves: bool, source: Option<bool>) -> Result<ImportDone, String> {
     blocking(move || {
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
@@ -2849,7 +2849,16 @@ async fn backup_import(path: String, settings: bool, saves: bool) -> Result<Impo
         let (_, stamp, created) = backup::now_stamps();
         let parts = backup::Parts { settings, saves };
         let backups = dir.join(backup::BACKUPS_DIR);
-        let result = run_caught(&lang, || backup::import(&lang, Path::new(&path), &dir, parts, Some(&prefs), &backups, &stamp, &created));
+        // the install source only when ticked in the dialog
+        let take_source = source.unwrap_or(false);
+        let result = run_caught(&lang, || {
+            let zip = Path::new(&path);
+            if take_source {
+                backup::import_with(&lang, zip, &dir, parts, true, Some(&prefs), &backups, &stamp, &created)
+            } else {
+                backup::import(&lang, zip, &dir, parts, Some(&prefs), &backups, &stamp, &created)
+            }
+        });
         drop(guard);
         let out = result?;
         let mut warnings = Vec::new();
@@ -2916,6 +2925,15 @@ struct AutoBackupDone {
     deleted: usize,
 }
 
+/// Waits (at most `limit`) until no job runs in this window and no other window holds the
+/// folder's lock file.
+fn wait_for_no_job(dir: &Path, limit: std::time::Duration) {
+    let until = std::time::Instant::now() + limit;
+    while (UPDATING.load(Ordering::SeqCst) || joblock::held_elsewhere(dir)) && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+}
+
 /// After a run of larp: the automatic backup into the chosen folder, when it is on
 /// (`backup::auto_backup`). A failure (the folder missing, say) is logged and told as
 /// `auto-backup-done`; it never stops anything else.
@@ -2926,7 +2944,15 @@ fn auto_backup_after_run(app: &AppHandle, dir: &Path) {
     let lang = st.lang().to_string();
     let prefs = backup::prefs_of(&st, dir);
     let (_, stamp, created) = backup::now_stamps();
-    let result = run_caught(&lang, || backup::auto_backup(&lang, dir, Path::new(target), auto.parts, Some(&prefs), &stamp, &created));
+    // the job slot, so it never reads while a job (or another window) works in the folder
+    let try_take = || match take_slot(&lang, dir) {
+        Ok(Some(g)) => backup::Slot::Held(g),
+        _ => backup::Slot::Busy,
+    };
+    let wait = || wait_for_no_job(dir, std::time::Duration::from_secs(30 * 60));
+    let result = backup::with_slot(&lang, try_take, wait, || {
+        run_caught(&lang, || backup::auto_backup(&lang, dir, Path::new(target), auto.parts, Some(&prefs), &stamp, &created))
+    });
     let done = match result {
         Ok(out) => AutoBackupDone { ok: true, msg: String::new(), path: Some(out.path.display().to_string()), deleted: out.deleted.len() },
         Err(e) => {

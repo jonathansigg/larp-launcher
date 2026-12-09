@@ -164,9 +164,10 @@ function renderBackupModal() {
     { n: pv.settings_files.length },
   );
   setI18n($("backup-m-saves-label"), pv.parts.saves ? "backup.m_saves" : "backup.m_saves_none", { n: pv.saves_files });
-  const src = $("backup-m-source");
-  src.classList.toggle("hidden", !pv.source_change);
-  if (pv.source_change) setI18n(src, "backup.m_source", { repo: pv.source_change });
+  // the install source only on its own, unticked choice
+  $("backup-m-source-row").classList.toggle("hidden", !pv.source_change);
+  $("backup-m-source-take").checked = false;
+  if (pv.source_change) setI18n($("backup-m-source"), "backup.m_source", { repo: pv.source_change });
   const list = $("backup-m-list");
   list.replaceChildren(
     ...pv.saves.map((u) => {
@@ -196,6 +197,7 @@ function renderBackupModalActions() {
   ok.disabled = !ready || !chosen || (why !== null && why !== "backup.busy");
   $("backup-m-settings").disabled = !ready || !BK.preview.parts.settings;
   $("backup-m-saves").disabled = !ready || !BK.preview.parts.saves || BK.preview.saves_files === 0;
+  $("backup-m-source-take").disabled = !ready || !$("backup-m-settings").checked;
   $("backup-m-cancel").classList.toggle("hidden", BK.phase === "running");
   setI18n($("backup-m-cancel"), BK.phase === "done" ? "backup.close" : "backup.cancel");
   $("backup-m-x").classList.toggle("hidden", BK.phase === "running");
@@ -257,6 +259,7 @@ async function runImport() {
   if (BK.phase !== "ready" || $("backup-m-ok").disabled) return;
   const settings = $("backup-m-settings").checked;
   const saves = $("backup-m-saves").checked;
+  const source = settings && !!BK.preview.source_change && $("backup-m-source-take").checked;
   BK.phase = "running";
   BK.busy = true;
   renderBackupModalActions();
@@ -265,7 +268,7 @@ async function runImport() {
   status.classList.remove("hidden", "err");
   setI18n(status, "backup.importing");
   try {
-    const done = await invoke("backup_import", { path: BK.path, settings, saves });
+    const done = await invoke("backup_import", { path: BK.path, settings, saves, source });
     BK.phase = "done";
     status.classList.add("hidden");
     $("backup-m-form").classList.add("hidden");

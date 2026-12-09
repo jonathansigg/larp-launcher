@@ -490,3 +490,125 @@ fn stamps_have_their_shapes() {
     assert_eq!(&iso[..10], day);
     assert_eq!(iso.as_bytes()[10], b'T');
 }
+
+/// The install source in a backup is not taken by a default import, only on request; the
+/// language and series come with the settings either way.
+#[test]
+fn import_leaves_the_source_unless_asked() {
+    let root = tmp("import-source");
+    let d = larp(&root);
+    let theirs = Source { repo: "https://github.com/someone/larp-fork".into(), ..Default::default() };
+    let prefs = LauncherPrefs { lang: Some("fr".into()), series: Some("s".into()), source: Some(theirs.clone()) };
+    let b = root.join("b.zip");
+    export("en", &d, both(), Some(&prefs), "x", &b).unwrap();
+    let mine = Source { repo: "https://github.com/larpcity/larp".into(), ..Default::default() };
+    let mut st = LauncherState::default();
+    crate::paths::set_source(&mut st, &d, mine.clone());
+    // default: no source in the returned preferences, so applying them leaves it
+    let out = import("en", &b, &d, both(), None, &root.join("bk"), "s1", "x").unwrap();
+    let p = out.prefs.unwrap();
+    assert_eq!(p.source, None);
+    assert_eq!(apply_prefs("en", &mut st, &d, &p), None);
+    assert_eq!(crate::paths::source_for(&st, &d), Some(mine));
+    assert_eq!((st.lang.as_deref(), st.series.as_str()), (Some("fr"), "s"));
+    // ticked: the source comes along
+    let out = import_with("en", &b, &d, both(), true, None, &root.join("bk"), "s2", "x").unwrap();
+    apply_prefs("en", &mut st, &d, &out.prefs.unwrap());
+    assert_eq!(crate::paths::source_for(&st, &d).unwrap().repo, theirs.repo);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// launcher-options.ini's folder markers never travel: an export leaves them out, an import
+/// keeps the target's own (also when an old backup still carries some).
+#[test]
+fn launcher_markers_stay_with_their_folder() {
+    let root = tmp("markers");
+    let d = larp(&root);
+    write(&d.join("launcher-options.ini"), "hdr = on
+larp_started = true
+frame_rate_copied = true
+intro = off
+");
+    let b = root.join("b.zip");
+    export("en", &d, Parts { settings: true, saves: false }, None, "x", &b).unwrap();
+    let mut a = zip::ZipArchive::new(fs::File::open(&b).unwrap()).unwrap();
+    let mut text = String::new();
+    a.by_name("settings/launcher-options.ini").unwrap().read_to_string(&mut text).unwrap();
+    assert_eq!(text, "hdr = on
+intro = off
+");
+    // a target that has not started larp yet: no marker comes in
+    let fresh = root.join("Fresh");
+    write(&fresh.join("bin").join("larp.exe"), "exe");
+    write(&fresh.join("launcher-options.ini"), "hdr = off
+");
+    import("en", &b, &fresh, both(), None, &root.join("bk"), "s1", "x").unwrap();
+    assert_eq!(fs::read_to_string(fresh.join("launcher-options.ini")).unwrap(), "hdr = on
+intro = off
+");
+    // a target with its own marker keeps it, and an old backup's markers are dropped
+    let old = root.join("old.zip");
+    let opts: &[u8] = b"hdr = on
+larp_started = true
+frame_rate_copied = true
+";
+    let entries: [(&str, &[u8]); 1] = [("settings/launcher-options.ini", opts)];
+    raw_zip(&old, Some(&manifest_for(&entries, Parts { settings: true, saves: false })), &entries);
+    write(&fresh.join("launcher-options.ini"), "hdr = off
+frame_rate_copied = true
+");
+    import("en", &old, &fresh, both(), None, &root.join("bk"), "s2", "x").unwrap();
+    let now = fs::read_to_string(fresh.join("launcher-options.ini")).unwrap();
+    assert!(now.contains("hdr = on") && now.contains("frame_rate_copied = true"), "{now}");
+    assert!(!now.contains("larp_started"), "{now}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// The automatic backup runs only with the job slot: busy, it waits once and tries again;
+/// still busy, it is skipped without reading anything.
+#[test]
+fn auto_backup_waits_for_the_slot() {
+    use std::cell::Cell;
+    // free at once
+    let ran = Cell::new(false);
+    let r = with_slot("en", || Slot::Held(()), || panic!("no wait"), || {
+        ran.set(true);
+        Ok(1)
+    });
+    assert_eq!(r, Ok(1));
+    assert!(ran.get());
+    // busy, then free after the wait
+    let tries = Cell::new(0);
+    let waited = Cell::new(false);
+    let r = with_slot(
+        "en",
+        || {
+            tries.set(tries.get() + 1);
+            if tries.get() == 1 { Slot::Busy } else { Slot::Held(()) }
+        },
+        || waited.set(true),
+        || Ok("done"),
+    );
+    assert_eq!((r, tries.get(), waited.get()), (Ok("done"), 2, true));
+    // busy twice: skipped, never run
+    let ran = Cell::new(false);
+    let r: Result<(), String> = with_slot("en", || Slot::<()>::Busy, || {}, || {
+        ran.set(true);
+        Ok(())
+    });
+    assert_eq!(r, Err(tr("en", "err.backup_auto_busy").to_string()));
+    assert!(!ran.get());
+    // the slot is let go after the backup
+    struct G<'a>(&'a Cell<bool>);
+    impl Drop for G<'_> {
+        fn drop(&mut self) {
+            self.0.set(true);
+        }
+    }
+    let freed = Cell::new(false);
+    let _ = with_slot("en", || Slot::Held(G(&freed)), || {}, || {
+        assert!(!freed.get());
+        Ok(())
+    });
+    assert!(freed.get());
+}

@@ -327,7 +327,7 @@ pub struct Item {
     pub refused: Option<String>,
     /// In use by the running launcher: removed after it closed.
     pub after_exit: bool,
-    /// Holds saves (`data\`).
+    /// Holds saves (`data\`) or the launcher's pre-import backups (`backups\`).
     pub saves: bool,
     /// This launcher's exe is inside it.
     pub holds_exe: bool,
@@ -357,7 +357,7 @@ fn item(lang: &str, env: &Env, game: Option<&Path>, kind: Kind, p: &Path) -> Ite
         is_dir,
         refused,
         after_exit: matches!(kind, Kind::Webview | Kind::Exe) || (holds_exe && !by_entries(env, kind, p)),
-        saves: matches!(kind, Kind::Larp | Kind::LarpRoot) && real_dir(&p.join("data")),
+        saves: matches!(kind, Kind::Larp | Kind::LarpRoot) && kept_dirs(p).next().is_some(),
         holds_exe,
         only_own: by_entries(env, kind, p),
     }
@@ -612,6 +612,12 @@ fn reason(lang: &str, e: &io::Error) -> String {
 
 // ---------------------------------------------------------------- saves
 
+/// The folders of a larp folder that "Spielstände behalten" keeps: the saves (`data\`) and
+/// the launcher's pre-import backups (`backups\`, see `backup`), those that are real folders.
+fn kept_dirs(larp: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    ["data", crate::backup::BACKUPS_DIR].into_iter().map(|d| larp.join(d)).filter(|d| real_dir(d))
+}
+
 /// Copies the folder `src` to `dst` (links skipped: their targets are not the saves' own) and
 /// checks every copied file against the original (size and sha256).
 fn copy_verified(lang: &str, src: &Path, dst: &Path) -> Result<(), String> {
@@ -658,8 +664,8 @@ fn fresh_dest(root: &Path, stamp: &str) -> PathBuf {
     d
 }
 
-/// Moves each saves folder (`data\`) of `sources` (folder, name to keep it under) to
-/// `<root>\<stamp>\<name>\data`: a rename on one drive, else a verified copy and then the
+/// Moves each kept folder (`data\`, `backups\`) of `sources` (folder, name to keep it under)
+/// to `<root>\<stamp>\<name>\<folder name>`: a rename on one drive, else a verified copy and then the
 /// original is deleted. All or nothing: on a failure what was moved goes back and Err says why;
 /// the originals are deleted only once every copy is verified.
 pub fn move_saves(lang: &str, sources: &[(PathBuf, String)], root: &Path, stamp: &str) -> Result<PathBuf, String> {
@@ -669,7 +675,7 @@ pub fn move_saves(lang: &str, sources: &[(PathBuf, String)], root: &Path, stamp:
     let mut done: Vec<(&Path, PathBuf, Moved)> = Vec::new();
     let mut failed = None;
     for (i, (src, name)) in sources.iter().enumerate() {
-        let to = dest.join(name).join("data");
+        let to = dest.join(name).join(src.file_name().unwrap_or_else(|| std::ffi::OsStr::new("data")));
         let r = (|| {
             #[cfg(test)]
             if hooks::FAIL_SAVES_AT.with(|c| c.get()) == Some(i) {
@@ -791,8 +797,8 @@ pub fn run(
     if keep_saves {
         let mut sources: Vec<(PathBuf, String)> = Vec::new();
         for it in todo.iter().filter(|i| i.saves) {
-            let data = Path::new(&it.path).join("data");
-            if sources.iter().any(|(s, _)| same_path(s, &data)) {
+            let dirs: Vec<PathBuf> = kept_dirs(Path::new(&it.path)).filter(|d| !sources.iter().any(|(s, _)| same_path(s, d))).collect();
+            if dirs.is_empty() {
                 continue;
             }
             let base = Path::new(&it.path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "larp".into());
@@ -802,7 +808,8 @@ pub fn run(
                 name = format!("{base} ({n})");
                 n += 1;
             }
-            sources.push((data, name));
+            // the saves and the backups of one larp folder go under the same name
+            sources.extend(dirs.into_iter().map(|d| (d, name.clone())));
         }
         if !sources.is_empty() {
             let root = env.documents.as_ref().map(|d| d.join(SAVES_DIR));

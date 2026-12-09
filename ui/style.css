@@ -1370,3 +1370,5 @@ body.fresh .installed-only { display: none !important; }
 .backup-unit.replaced .backup-unit-status { color: var(--warn); }
 .backup-unit.added .backup-unit-status { color: var(--accent-b); }
 #backup-m-status.err { color: var(--err); }
+.backup-source { display: flex; flex-direction: column; gap: 4px; }
+.backup-source-warn { padding-left: 27px; }

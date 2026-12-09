@@ -2,7 +2,7 @@
 
 ## 0.3.2
 
-- System page: **Sichern & Wiederherstellen** exports your larp settings (settings.ini, menu_style.ini, controls.ini, launcher-options.ini, options.ini, the launcher's language and source) and saves (`data\<title>\saves` and `storage`) as a checked zip, and imports one with a preview (date, version, parts, which saves are added or replaced); before an import the current files go to `<larp>ackups\pre-import-<time>.zip`, and a failed import puts everything back. Optionally, a backup is written automatically after every game session into a folder of your choice (e.g. OneDrive or Google Drive; the newest 10 are kept).
+- System page: **Sichern & Wiederherstellen** exports your larp settings (settings.ini, menu_style.ini, controls.ini, launcher-options.ini, options.ini, the launcher's language and source) and saves (`data\<title>\saves` and `storage`) as a checked zip, and imports one with a preview (date, version, parts, which saves are added or replaced); before an import the current files go to `<larp>ackups\pre-import-<time>.zip`, and a failed import puts everything back. The download source from a backup is only taken when you tick it, and the folder markers in launcher-options.ini stay with their larp folder. The uninstaller's "keep saves" also keeps `<larp>ackups`. Optionally, a backup is written automatically after every game session into a folder of your choice (e.g. OneDrive or Google Drive; the newest 10 are kept).
 
 ## 0.3.1
 

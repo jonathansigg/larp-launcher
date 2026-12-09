@@ -453,6 +453,10 @@ pub fn record_larp_start(install: &Path) -> Result<(), String> {
 /// Marker in launcher-options.ini: the stock frame rate was looked at (`copy_stock_frame_rate`).
 const FRAME_RATE_MARKER: &str = "frame_rate_copied";
 
+/// The markers in launcher-options.ini that belong to its larp folder, not to the user's
+/// choices: a backup leaves them out and an import keeps the target's (`backup`).
+pub const FOLDER_MARKERS: [&str; 2] = [STARTED_MARKER, FRAME_RATE_MARKER];
+
 /// The stock launch.ps1 forced `LARP_FRAME_RATE` from options.ini (60 when absent); the launcher
 /// does not set it, so `settings.ini` `[picture]` `frame_rate` decides. Once settings.ini exists
 /// and its frame_rate is `default` or missing, options.ini's frame_rate (60 when it has none or
