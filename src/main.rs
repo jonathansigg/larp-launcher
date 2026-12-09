@@ -11,6 +11,7 @@ mod durable;
 mod firststart;
 mod gamepads;
 mod gamedir;
+mod gdrive;
 mod hardware;
 mod i18n;
 mod install;
@@ -2716,6 +2717,11 @@ async fn start_uninstall(app: AppHandle, paths: Vec<String>, keep_saves: bool) -
             Err(msg) => stopped(msg, true),
             Ok(Err(msg)) => stopped(msg, false),
             Ok(Ok(mut out)) => {
+                // the launcher's own data goes: its Google sign-in too
+                let state_dir = env.appdata.as_ref().map(|a| a.join("larp-launcher").display().to_string());
+                if state_dir.is_some_and(|d| paths.iter().any(|p| p.trim_end_matches('\\').eq_ignore_ascii_case(&d))) {
+                    forget_google_sign_in();
+                }
                 if !out.after_exit.is_empty() || !out.after_exit_empty.is_empty() {
                     let temp = env.temp.clone().unwrap_or_else(std::env::temp_dir);
                     if let Err(e) = uninstall::start_cleanup(&temp, &out.after_exit, &out.after_exit_empty) {
@@ -2936,32 +2942,339 @@ fn wait_for_no_job(dir: &Path, limit: std::time::Duration) {
 }
 
 /// After a run of larp: the automatic backup into the chosen folder, when it is on
-/// (`backup::auto_backup`). A failure (the folder missing, say) is logged and told as
-/// `auto-backup-done`; it never stops anything else.
+/// (`backup::auto_backup`), and the one into Google Drive, when that is on
+/// (`drive_backup_after_run`). A failure (the folder missing, say) is logged and told as
+/// `auto-backup-done` / `gdrive-backup-done`; it never stops anything else.
 fn auto_backup_after_run(app: &AppHandle, dir: &Path) {
     let st = paths::load_state();
     let auto = st.auto_backup.clone();
-    let Some(target) = auto.dir.as_deref().filter(|_| auto.enabled) else { return };
-    let lang = st.lang().to_string();
-    let prefs = backup::prefs_of(&st, dir);
-    let (_, stamp, created) = backup::now_stamps();
-    // the job slot, so it never reads while a job (or another window) works in the folder
-    let try_take = || match take_slot(&lang, dir) {
+    if let Some(target) = auto.dir.as_deref().filter(|_| auto.enabled) {
+        let lang = st.lang().to_string();
+        let prefs = backup::prefs_of(&st, dir);
+        let (_, stamp, created) = backup::now_stamps();
+        let result = with_backup_slot(&lang, dir, || {
+            run_caught(&lang, || backup::auto_backup(&lang, dir, Path::new(target), auto.parts, Some(&prefs), &stamp, &created))
+        });
+        let done = match result {
+            Ok(out) => AutoBackupDone { ok: true, msg: String::new(), path: Some(out.path.display().to_string()), deleted: out.deleted.len() },
+            Err(e) => {
+                eprintln!("automatic backup: {e}");
+                AutoBackupDone { ok: false, msg: e, path: None, deleted: 0 }
+            }
+        };
+        let _ = app.emit("auto-backup-done", done);
+    }
+    drive_backup_after_run(app, dir);
+}
+
+/// Runs `f` with the job slot held (`backup::with_slot`), so a backup never reads while a job
+/// (or another window) works in the folder; waits up to 30 minutes for a running job.
+fn with_backup_slot<T>(lang: &str, dir: &Path, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    let try_take = || match take_slot(lang, dir) {
         Ok(Some(g)) => backup::Slot::Held(g),
         _ => backup::Slot::Busy,
     };
     let wait = || wait_for_no_job(dir, std::time::Duration::from_secs(30 * 60));
-    let result = backup::with_slot(&lang, try_take, wait, || {
-        run_caught(&lang, || backup::auto_backup(&lang, dir, Path::new(target), auto.parts, Some(&prefs), &stamp, &created))
+    backup::with_slot(lang, try_take, wait, f)
+}
+
+// ---------------------------------------------------------------- Google Drive backup
+
+/// Set while a Google sign-in waits for the browser (one at a time).
+static GDRIVE_SIGNING_IN: AtomicBool = AtomicBool::new(false);
+/// "Abbrechen" of a waiting sign-in.
+static GDRIVE_CANCEL: AtomicBool = AtomicBool::new(false);
+
+/// What the Google Drive part of the backup card shows.
+#[derive(Serialize)]
+struct DriveInfo {
+    /// This build has an OAuth client (`gdrive::client`).
+    available: bool,
+    /// Signed in: an account in launcher.json and its refresh token in the Credential Manager.
+    connected: bool,
+    email: Option<String>,
+    auto: bool,
+    signing_in: bool,
+}
+
+fn drive_info_of(st: &paths::LauncherState) -> DriveInfo {
+    let available = gdrive::client().is_some();
+    let g = &st.google_drive;
+    let connected = available && g.email.is_some() && gdrive::Secrets::read(&gdrive::CredStore).is_some();
+    DriveInfo {
+        available,
+        connected,
+        email: g.email.clone().filter(|_| connected),
+        auto: g.auto && connected,
+        signing_in: GDRIVE_SIGNING_IN.load(Ordering::SeqCst),
+    }
+}
+
+/// Changes the Drive part of launcher.json under the state lock.
+fn update_drive(lang: &str, f: impl FnOnce(&mut gdrive::DriveState)) -> Result<paths::LauncherState, String> {
+    let _l = lock(&STATE_LOCK);
+    let mut st = paths::load_state();
+    f(&mut st.google_drive);
+    paths::save_state(&st).map_err(|e| trf(lang, "err.save_choice", &[("e", &e.to_string())]))?;
+    Ok(st)
+}
+
+fn drive_client(lang: &str) -> Result<gdrive::Client, String> {
+    gdrive::client().ok_or_else(|| tr(lang, "err.gdrive_unavailable").to_string())
+}
+
+/// A valid access token; a refresh token Google no longer takes signs the account out here.
+fn drive_token(lang: &str, http: &dyn gdrive::Http) -> Result<String, String> {
+    let c = drive_client(lang)?;
+    let mut expired = false;
+    let r = gdrive::access_token(lang, http, c, &gdrive::CredStore, &mut expired);
+    if expired {
+        let _ = update_drive(lang, |g| *g = gdrive::DriveState { parts: g.parts, ..Default::default() });
+    }
+    r
+}
+
+/// Our backup folder's id (found or made, remembered in launcher.json).
+fn drive_folder(lang: &str, http: &dyn gdrive::Http, token: &str) -> Result<String, String> {
+    let known = paths::load_state().google_drive.folder_id;
+    let id = gdrive::ensure_folder(lang, http, token, known.as_deref())?;
+    if known.as_deref() != Some(id.as_str()) {
+        let keep = id.clone();
+        update_drive(lang, move |g| g.folder_id = Some(keep))?;
+    }
+    Ok(id)
+}
+
+/// `%TEMP%\larp-launcher-gdrive\<sub>`, emptied: where a backup waits for its upload or a
+/// download for its import.
+fn drive_tmp(lang: &str, sub: &str) -> Result<PathBuf, String> {
+    let d = std::env::temp_dir().join("larp-launcher-gdrive").join(sub);
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).map_err(|e| trf(lang, "err.write_file", &[("file", &d.display().to_string()), ("e", &e.to_string())]))?;
+    Ok(d)
+}
+
+#[derive(Clone, Serialize)]
+struct DriveBackupDone {
+    ok: bool,
+    msg: String,
+    /// The backup's name in Drive.
+    name: Option<String>,
+    files: usize,
+    /// Older backups moved to the Drive trash (the newest `backup::AUTO_KEEP` stay).
+    deleted: usize,
+}
+
+/// Writes the backup of `parts` to a temp zip (`backup::export`, the automatic backup's name).
+fn drive_export(lang: &str, dir: &Path, parts: backup::Parts, prefs: &backup::LauncherPrefs, sub: &str) -> Result<(PathBuf, usize), String> {
+    let (_, stamp, created) = backup::now_stamps();
+    let zip = drive_tmp(lang, sub)?.join(backup::auto_name(&stamp));
+    let out = backup::export(lang, dir, parts, Some(prefs), &created, &zip)?;
+    Ok((zip, out.manifest.files.len()))
+}
+
+/// Uploads the temp zip `zip` into our Drive folder and prunes the older ones; the temp zip is
+/// removed either way.
+fn drive_send(lang: &str, zip: &Path, files: usize) -> Result<DriveBackupDone, String> {
+    let r = (|| {
+        let http = gdrive::Ureq;
+        let token = drive_token(lang, &http)?;
+        let folder = drive_folder(lang, &http, &token)?;
+        let name = zip.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let up = gdrive::upload(lang, &http, &token, &folder, &name, zip)?;
+        let deleted = gdrive::prune(lang, &http, &token, &folder, backup::AUTO_KEEP).unwrap_or_else(|e| {
+            eprintln!("google drive prune: {e}");
+            0
+        });
+        Ok(DriveBackupDone { ok: true, msg: String::new(), name: Some(up.name), files, deleted })
+    })();
+    let _ = std::fs::remove_file(zip);
+    r
+}
+
+/// After a run: the backup into Google Drive when that is on and an account is connected.
+/// Reads the folder with the job slot held; the upload runs after it is let go.
+fn drive_backup_after_run(app: &AppHandle, dir: &Path) {
+    let st = paths::load_state();
+    let info = drive_info_of(&st);
+    if !info.auto || !st.google_drive.parts.any() {
+        return;
+    }
+    let lang = st.lang().to_string();
+    let prefs = backup::prefs_of(&st, dir);
+    let parts = st.google_drive.parts;
+    let result = with_backup_slot(&lang, dir, || run_caught(&lang, || drive_export(&lang, dir, parts, &prefs, "auto")))
+        .and_then(|(zip, files)| run_caught(&lang, || drive_send(&lang, &zip, files)));
+    let done = result.unwrap_or_else(|e| {
+        eprintln!("google drive backup: {e}");
+        DriveBackupDone { ok: false, msg: e, name: None, files: 0, deleted: 0 }
     });
-    let done = match result {
-        Ok(out) => AutoBackupDone { ok: true, msg: String::new(), path: Some(out.path.display().to_string()), deleted: out.deleted.len() },
-        Err(e) => {
-            eprintln!("automatic backup: {e}");
-            AutoBackupDone { ok: false, msg: e, path: None, deleted: 0 }
+    let _ = app.emit("gdrive-backup-done", done);
+}
+
+#[tauri::command]
+async fn gdrive_info() -> Result<DriveInfo, String> {
+    blocking(|| drive_info_of(&paths::load_state())).await
+}
+
+/// Clears the sign-in flag when the sign-in ends, however it ends.
+struct SigningIn;
+
+impl Drop for SigningIn {
+    fn drop(&mut self) {
+        GDRIVE_SIGNING_IN.store(false, Ordering::SeqCst);
+    }
+}
+
+/// "Mit Google anmelden": opens Google's sign-in in the browser (PKCE, loopback redirect on a
+/// free port), waits up to 5 minutes for the redirect, exchanges the code, stores the refresh
+/// token in the Credential Manager and the account's email in launcher.json.
+#[tauri::command]
+async fn gdrive_sign_in() -> Result<DriveInfo, String> {
+    blocking(|| {
+        let lang = lang();
+        let c = drive_client(&lang)?;
+        if GDRIVE_SIGNING_IN.swap(true, Ordering::SeqCst) {
+            return Err(tr(&lang, "err.gdrive_busy").to_string());
         }
-    };
-    let _ = app.emit("auto-backup-done", done);
+        let _flag = SigningIn;
+        GDRIVE_CANCEL.store(false, Ordering::SeqCst);
+        let listen_err = |e: &dyn std::fmt::Display| trf(&lang, "err.gdrive_listen", &[("e", &e.to_string())]);
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| listen_err(&e))?;
+        let port = listener.local_addr().map_err(|e| listen_err(&e))?.port();
+        let redirect = gdrive::redirect_uri(port);
+        let verifier = gdrive::new_verifier().map_err(|e| listen_err(&e))?;
+        let state = gdrive::new_state().map_err(|e| listen_err(&e))?;
+        let url = gdrive::auth_url(c.id, &redirect, &gdrive::pkce_challenge(&verifier), &state);
+        // only Google's own sign-in page is opened
+        if !url.starts_with("https://accounts.google.com/") {
+            return Err(trf(&lang, "err.gdrive_browser", &[("e", "url")]));
+        }
+        crash::open_url(&url).map_err(|e| trf(&lang, "err.gdrive_browser", &[("e", &e)]))?;
+        let deadline = std::time::Instant::now() + gdrive::LOGIN_TIMEOUT;
+        let code = gdrive::wait_for_code(&lang, &listener, &state, deadline, &GDRIVE_CANCEL).map_err(|e| match e {
+            gdrive::LoginError::Denied(_) => tr(&lang, "err.gdrive_denied").to_string(),
+            gdrive::LoginError::Timeout => tr(&lang, "err.gdrive_timeout").to_string(),
+            gdrive::LoginError::Cancelled => tr(&lang, "err.gdrive_cancelled").to_string(),
+            gdrive::LoginError::Io(e) => listen_err(&e),
+        })?;
+        drop(listener);
+        let http = gdrive::Ureq;
+        let t = gdrive::exchange_code(&lang, &http, c, &code, &verifier, &redirect)?;
+        if !gdrive::has_drive_scope(t.scope.as_deref()) {
+            let _ = gdrive::revoke(&http, t.refresh_token.as_deref().unwrap_or(&t.access_token));
+            return Err(tr(&lang, "err.gdrive_scope").to_string());
+        }
+        let rt = t.refresh_token.clone().ok_or_else(|| tr(&lang, "err.gdrive_no_refresh").to_string())?;
+        gdrive::Secrets::write(&gdrive::CredStore, &rt).map_err(|e| trf(&lang, "err.gdrive_cred", &[("e", &e)]))?;
+        gdrive::remember_access(&t);
+        let email = gdrive::account_email(&http, &t).unwrap_or_else(|| "Google".to_string());
+        // another account may have another folder
+        let st = update_drive(&lang, move |g| {
+            g.email = Some(email);
+            g.folder_id = None;
+        })?;
+        Ok(drive_info_of(&st))
+    })
+    .await?
+}
+
+/// Stops a sign-in that waits for the browser.
+#[tauri::command]
+fn gdrive_cancel_sign_in() {
+    GDRIVE_CANCEL.store(true, Ordering::SeqCst);
+}
+
+/// Revokes the stored refresh token at Google (best effort) and deletes it from the
+/// Credential Manager; the access token in memory goes too.
+fn forget_google_sign_in() {
+    if let Some(rt) = gdrive::Secrets::read(&gdrive::CredStore) {
+        if let Err(e) = gdrive::revoke(&gdrive::Ureq, &rt) {
+            eprintln!("google sign-out: revoke failed: {e}");
+        }
+    }
+    gdrive::Secrets::delete(&gdrive::CredStore);
+    gdrive::forget_access();
+}
+
+/// "Abmelden": revokes the refresh token at Google (best effort), deletes it from the
+/// Credential Manager and forgets the account in launcher.json.
+#[tauri::command]
+async fn gdrive_sign_out() -> Result<DriveInfo, String> {
+    blocking(|| {
+        let lang = lang();
+        forget_google_sign_in();
+        let st = update_drive(&lang, |g| *g = gdrive::DriveState { parts: g.parts, ..Default::default() })?;
+        Ok(drive_info_of(&st))
+    })
+    .await?
+}
+
+/// "Nach jedem Spielende auch in Google Drive sichern", with the card's ticks.
+#[tauri::command]
+async fn gdrive_set_auto(on: bool, settings: bool, saves: bool) -> Result<DriveInfo, String> {
+    blocking(move || {
+        let lang = lang();
+        let parts = backup::Parts { settings, saves };
+        if on && !parts.any() {
+            return Err(tr(&lang, "err.backup_no_parts").to_string());
+        }
+        let st = update_drive(&lang, move |g| {
+            g.auto = on;
+            g.parts = parts;
+        })?;
+        Ok(drive_info_of(&st))
+    })
+    .await?
+}
+
+/// "Jetzt in Google Drive sichern": the backup of the chosen parts, uploaded.
+#[tauri::command]
+async fn gdrive_backup_now(settings: bool, saves: bool) -> Result<DriveBackupDone, String> {
+    blocking(move || {
+        let st = paths::load_state();
+        let (dir, lang) = (larp_dir(&st), st.lang().to_string());
+        drive_client(&lang)?;
+        backup_precheck(&lang, &dir)?;
+        let prefs = backup::prefs_of(&st, &dir);
+        let (zip, files) = drive_export(&lang, &dir, backup::Parts { settings, saves }, &prefs, "upload")?;
+        drive_send(&lang, &zip, files)
+    })
+    .await?
+}
+
+/// Our backups in Drive, newest first.
+#[tauri::command]
+async fn gdrive_list() -> Result<Vec<gdrive::DriveFile>, String> {
+    blocking(|| {
+        let lang = lang();
+        let http = gdrive::Ureq;
+        let token = drive_token(&lang, &http)?;
+        let folder = drive_folder(&lang, &http, &token)?;
+        gdrive::list(&lang, &http, &token, &folder)
+    })
+    .await?
+}
+
+/// Downloads our backup `id` to a temp file for the import (`backup_preview`, `backup_import`);
+/// returns its path. Only a backup of ours in our folder is downloaded.
+#[tauri::command]
+async fn gdrive_download(id: String) -> Result<String, String> {
+    blocking(move || {
+        let lang = lang();
+        let http = gdrive::Ureq;
+        let token = drive_token(&lang, &http)?;
+        let folder = drive_folder(&lang, &http, &token)?;
+        let file = gdrive::list(&lang, &http, &token, &folder)?
+            .into_iter()
+            .find(|f| f.id == id)
+            .ok_or_else(|| tr(&lang, "err.gdrive_not_found").to_string())?;
+        // `list` keeps only names of the pattern, so the name is a plain file name
+        let dest = drive_tmp(&lang, "restore")?.join(&file.name);
+        gdrive::download(&lang, &http, &token, &file.id, &dest)?;
+        Ok(dest.display().to_string())
+    })
+    .await?
 }
 
 /// Closes the launcher after an uninstall (its cleanup script then removes what it still used).
@@ -3089,6 +3402,14 @@ fn main() {
             backup_import,
             open_backup_folder,
             set_auto_backup,
+            gdrive_info,
+            gdrive_sign_in,
+            gdrive_cancel_sign_in,
+            gdrive_sign_out,
+            gdrive_set_auto,
+            gdrive_backup_now,
+            gdrive_list,
+            gdrive_download,
             quit_launcher
         ])
         .run(tauri::generate_context!())

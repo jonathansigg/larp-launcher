@@ -13,4 +13,9 @@ jobs:
       - name: Test
         run: cargo test
       - name: Build
+        env:
+          # the Google Drive backup's OAuth client (docs/google-oauth-setup.md); optional:
+          # without these secrets the build works and shows Google Drive as unavailable
+          LARP_GOOGLE_CLIENT_ID: ${{ secrets.LARP_GOOGLE_CLIENT_ID }}
+          LARP_GOOGLE_CLIENT_SECRET: ${{ secrets.LARP_GOOGLE_CLIENT_SECRET }}
         run: cargo build --release

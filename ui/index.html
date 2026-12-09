@@ -566,6 +566,30 @@
             <button id="backup-auto-open" class="link hidden" type="button" data-i18n="backup.open_folder"></button>
           </div>
         </div>
+        <!-- the backup into the user's own Google Drive, signed in with Google (backup.js, gdrive.rs) -->
+        <div id="gdrive" class="backup-gdrive" role="group" aria-labelledby="gdrive-heading">
+          <h3 id="gdrive-heading" class="backup-sub" data-i18n="backup.gdrive_heading"></h3>
+          <div class="muted small backup-gdrive-note" data-i18n="backup.gdrive_privacy"></div>
+          <div id="gdrive-unavailable" class="hint hidden" data-i18n="backup.gdrive_unavailable"></div>
+          <div id="gdrive-out" class="backup-go hidden">
+            <button id="gdrive-sign-in" class="btn" type="button" aria-describedby="gdrive-wait" data-i18n="backup.gdrive_sign_in"></button>
+            <span id="gdrive-wait" class="muted small hidden" role="status" data-i18n="backup.gdrive_waiting"></span>
+            <button id="gdrive-cancel" class="link hidden" type="button" data-i18n="backup.cancel"></button>
+          </div>
+          <div id="gdrive-in" class="backup-gdrive-in hidden">
+            <div class="dir-row">
+              <span id="gdrive-account" class="dir"></span>
+              <button id="gdrive-sign-out" class="link" type="button" data-i18n="backup.gdrive_sign_out"></button>
+            </div>
+            <div class="backup-go">
+              <button id="gdrive-upload" class="btn" type="button" aria-describedby="gdrive-why" data-i18n="backup.gdrive_upload"></button>
+              <button id="gdrive-restore" class="btn" type="button" aria-describedby="gdrive-why" data-i18n="backup.gdrive_restore"></button>
+              <span id="gdrive-why" class="hint"></span>
+            </div>
+            <label class="check"><input id="gdrive-auto" type="checkbox" aria-describedby="gdrive-auto-hint"><span class="box" aria-hidden="true"></span><span data-i18n="backup.gdrive_auto"></span></label>
+            <div id="gdrive-auto-hint" class="muted small backup-auto-hint" data-i18n="backup.gdrive_auto_hint"></div>
+          </div>
+        </div>
       </section>
 
       <section id="uninst" class="card uninst">
@@ -742,6 +766,22 @@
       <div class="modal-actions">
         <button id="backup-m-cancel" class="btn ghost" type="button" data-i18n="backup.cancel"></button>
         <button id="backup-m-ok" class="btn primary" type="button" data-i18n="backup.import_ok"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- the backups in Google Drive: pick one to import (backup.js) -->
+  <div id="gdrive-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="gdrive-m-title" aria-describedby="gdrive-m-status">
+    <div class="modal-card backup-card">
+      <div class="modal-head">
+        <h2 id="gdrive-m-title" data-i18n="backup.gdrive_m_title"></h2>
+        <span class="spacer"></span>
+        <button id="gdrive-m-x" class="icon-btn" type="button" data-i18n-title="backup.cancel" data-i18n-aria-label="backup.cancel">✕</button>
+      </div>
+      <div id="gdrive-m-status" class="muted small" role="status"></div>
+      <ul id="gdrive-m-list" class="rec-list backup-list gdrive-list"></ul>
+      <div class="modal-actions">
+        <button id="gdrive-m-cancel" class="btn ghost" type="button" data-i18n="backup.cancel"></button>
       </div>
     </div>
   </div>

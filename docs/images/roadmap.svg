@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="947" viewBox="0 0 1600 947" role="img" aria-labelledby="rm-title rm-desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1036" viewBox="0 0 1600 1036" role="img" aria-labelledby="rm-title rm-desc">
 <title id="rm-title">larp Launcher Roadmap</title>
-<desc id="rm-desc">Done (0.3.1): The game's own values, with a “Game” tag, Upscaler shows the internal render size, Branch picker with search and checkboxes, VISE plugins and scripts, each with a switch, Load order for the mods folder, “Ask AI for help” after a failed action, Stable download link for the newest exe; Now (0.3.x): VISE plugin load order, WorldSmith keeps its file name if it needs it, Unchanged VISE demo trainer switched off once on existing installs, Consistent capitalisation of English choice words, Long values in the “Game” tag no longer cut off, Back up and restore settings and saves (zip), Automatic backup into a folder of your choice (e.g. OneDrive/Google Drive); Next (planned): Hint when Resizable BAR is off in the BIOS, More curated mods, e.g. a recommended VISE character editor, Settings profiles (“Performance” / “Quality”) to save and switch; Later (ideas): Linux / Steam Deck support (larp runs under Proton), Signed exe, no SmartScreen warning, Changelog page and a short demo video on the website, Optional direct OneDrive / Google Drive sign-in (free, no own server)</desc>
+<desc id="rm-desc">Done (0.3.1): The game's own values, with a “Game” tag, Upscaler shows the internal render size, Branch picker with search and checkboxes, VISE plugins and scripts, each with a switch, Load order for the mods folder, “Ask AI for help” after a failed action, Stable download link for the newest exe; Now (0.3.x): VISE plugin load order, WorldSmith keeps its file name if it needs it, Unchanged VISE demo trainer switched off once on existing installs, Consistent capitalisation of English choice words, Long values in the “Game” tag no longer cut off, Back up and restore settings and saves (zip), Automatic backup into a folder of your choice (e.g. OneDrive/Google Drive), Google Drive sign-in: back up into your own Drive, no Drive app needed; Next (planned): Hint when Resizable BAR is off in the BIOS, More curated mods, e.g. a recommended VISE character editor, Settings profiles (“Performance” / “Quality”) to save and switch; Later (ideas): Linux / Steam Deck support (larp runs under Proton), Signed exe, no SmartScreen warning, Changelog page and a short demo video on the website, Optional direct OneDrive sign-in (free, no own server)</desc>
 <defs>
 <linearGradient id="g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff2d95"/><stop offset="1" stop-color="#ff8a3d"/></linearGradient>
 <linearGradient id="gd" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff2d95"/><stop offset="1" stop-color="#ff8a3d"/></linearGradient>
@@ -11,9 +11,9 @@
 <radialGradient id="glow2" cx="0" cy="0" r="0.6"><stop offset="0" stop-color="#ff8a3d" stop-opacity="0.10"/><stop offset="1" stop-color="#ff8a3d" stop-opacity="0"/></radialGradient>
 <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
 </defs>
-<rect width="1600" height="947" fill="#0f1115"/>
-<rect width="1600" height="947" fill="url(#glow1)"/>
-<rect width="1600" height="947" fill="url(#glow2)"/>
+<rect width="1600" height="1036" fill="#0f1115"/>
+<rect width="1600" height="1036" fill="url(#glow1)"/>
+<rect width="1600" height="1036" fill="url(#glow2)"/>
 <g font-family="'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif">
 <text x="56" y="74" font-size="16" font-weight="700" letter-spacing="3" fill="#ff8a3d">LARP LAUNCHER</text>
 <text x="56" y="122" font-size="44" font-weight="800" letter-spacing="-1" fill="#e8e9ee">Roadmap</text>
@@ -24,7 +24,7 @@
 <circle cx="96.0" cy="196" r="15" fill="#0f1115" stroke="#3ddc97" stroke-width="3"/>
 <path d="M90.0 196 l4 4.5 l8 -9" fill="none" stroke="#3ddc97" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
 <rect x="95.0" y="213" width="2" height="23" fill="#323949"/>
-<rect x="56.0" y="236" width="354.0" height="583" rx="18" fill="url(#card)" stroke="#262b36"/>
+<rect x="56.0" y="236" width="354.0" height="672" rx="18" fill="url(#card)" stroke="#262b36"/>
 <rect x="82.0" y="258" width="36" height="4" rx="2" fill="#3ddc97"/>
 <text x="82.0" y="300" font-family="'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="27" font-weight="800" letter-spacing="-0.5" fill="#e8e9ee">Done</text>
 <rect x="326.8" y="279" width="57.2" height="28" rx="14" fill="#3ddc97" fill-opacity="0.12" stroke="#3ddc97" stroke-opacity="0.45"/>
@@ -67,8 +67,8 @@
 <circle cx="474.0" cy="196" r="15" fill="#0f1115" stroke="url(#gd)" stroke-width="3"/>
 <circle cx="474.0" cy="196" r="7" fill="url(#gd)"/>
 <rect x="473.0" y="213" width="2" height="23" fill="#323949"/>
-<rect x="434.0" y="236" width="354.0" height="583" rx="18" fill="url(#card)" stroke="#262b36"/>
-<rect x="434.75" y="236.75" width="352.5" height="581.5" rx="17.5" fill="none" stroke="url(#edge)" stroke-width="1.5"/>
+<rect x="434.0" y="236" width="354.0" height="672" rx="18" fill="url(#card)" stroke="#262b36"/>
+<rect x="434.75" y="236.75" width="352.5" height="670.5" rx="17.5" fill="none" stroke="url(#edge)" stroke-width="1.5"/>
 <rect x="460.0" y="258" width="36" height="4" rx="2" fill="url(#g)"/>
 <text x="460.0" y="300" font-family="'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="27" font-weight="800" letter-spacing="-0.5" fill="#e8e9ee">Now</text>
 <rect x="704.8" y="279" width="57.2" height="28" rx="14" fill="#ff2d95" fill-opacity="0.12" stroke="#ff2d95" stroke-opacity="0.45"/>
@@ -109,9 +109,15 @@
 <tspan x="490.0" y="755">your choice (e.g.</tspan>
 <tspan x="490.0" y="780">OneDrive/Google Drive)</tspan>
 </text>
+<circle cx="469.0" cy="813" r="5" fill="url(#gd)"/>
+<text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
+<tspan x="490.0" y="819">Google Drive sign-in: back up</tspan>
+<tspan x="490.0" y="844">into your own Drive, no Drive app</tspan>
+<tspan x="490.0" y="869">needed</tspan>
+</text>
 <circle cx="852.0" cy="196" r="15" fill="#0f1115" stroke="#ff8a3d" stroke-width="3"/>
 <rect x="851.0" y="213" width="2" height="23" fill="#323949"/>
-<rect x="812.0" y="236" width="354.0" height="583" rx="18" fill="url(#card)" stroke="#262b36"/>
+<rect x="812.0" y="236" width="354.0" height="672" rx="18" fill="url(#card)" stroke="#262b36"/>
 <rect x="838.0" y="258" width="36" height="4" rx="2" fill="#ff8a3d"/>
 <text x="838.0" y="300" font-family="'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="27" font-weight="800" letter-spacing="-0.5" fill="#e8e9ee">Next</text>
 <rect x="1065.0" y="279" width="75.0" height="28" rx="14" fill="#ff8a3d" fill-opacity="0.12" stroke="#ff8a3d" stroke-opacity="0.45"/>
@@ -134,7 +140,7 @@
 </text>
 <circle cx="1230.0" cy="196" r="15" fill="#0f1115" stroke="#5a6273" stroke-width="3" stroke-dasharray="5 4"/>
 <rect x="1229.0" y="213" width="2" height="23" fill="#323949"/>
-<rect x="1190.0" y="236" width="354.0" height="583" rx="18" fill="url(#card)" stroke="#262b36"/>
+<rect x="1190.0" y="236" width="354.0" height="672" rx="18" fill="url(#card)" stroke="#262b36"/>
 <rect x="1216.0" y="258" width="36" height="4" rx="2" fill="#5a6273"/>
 <text x="1216.0" y="300" font-family="'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="27" font-weight="800" letter-spacing="-0.5" fill="#e8e9ee">Later</text>
 <rect x="1457.8" y="279" width="60.2" height="28" rx="14" fill="#9097a7" fill-opacity="0.12" stroke="#9097a7" stroke-opacity="0.45"/>
@@ -156,12 +162,11 @@
 </text>
 <circle cx="1225.0" cy="532" r="4.5" fill="none" stroke="#5a6273" stroke-width="2" stroke-dasharray="2.5 2"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#a9afbd">
-<tspan x="1246.0" y="538">Optional direct OneDrive / Google</tspan>
-<tspan x="1246.0" y="563">Drive sign-in (free, no own</tspan>
-<tspan x="1246.0" y="588">server)</tspan>
+<tspan x="1246.0" y="538">Optional direct OneDrive sign-in</tspan>
+<tspan x="1246.0" y="563">(free, no own server)</tspan>
 </text>
-<rect x="56" y="837" width="1488" height="1" fill="#262b36"/>
-<g transform="translate(56,867)"><circle cx="9" cy="-6" r="9" fill="url(#gd)"/><path d="M9 -10.5v9M4.5 -6h9" stroke="#16060e" stroke-width="2.2" stroke-linecap="round"/></g>
-<text x="86" y="867" font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="19" font-weight="650" fill="#e8e9ee">Ideas and wishes: open an issue on GitHub<tspan fill="#9097a7" font-weight="400">  ·  </tspan><tspan fill="#ff8a3d" font-weight="600">github.com/jonathansigg/larp-launcher/issues</tspan></text>
-<text x="56" y="903" font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="14" fill="#6f7686">Unofficial community tool. Not affiliated with LarpCity or the game's publisher. Plans can change.</text>
+<rect x="56" y="926" width="1488" height="1" fill="#262b36"/>
+<g transform="translate(56,956)"><circle cx="9" cy="-6" r="9" fill="url(#gd)"/><path d="M9 -10.5v9M4.5 -6h9" stroke="#16060e" stroke-width="2.2" stroke-linecap="round"/></g>
+<text x="86" y="956" font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="19" font-weight="650" fill="#e8e9ee">Ideas and wishes: open an issue on GitHub<tspan fill="#9097a7" font-weight="400">  ·  </tspan><tspan fill="#ff8a3d" font-weight="600">github.com/jonathansigg/larp-launcher/issues</tspan></text>
+<text x="56" y="992" font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="14" fill="#6f7686">Unofficial community tool. Not affiliated with LarpCity or the game's publisher. Plans can change.</text>
 </svg>

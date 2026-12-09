@@ -69,6 +69,16 @@ function aiCmdAction(cmd, args = {}, tag = "") {
       return "read a backup zip of the larp settings and saves to import it";
     case "backup_import":
       return "import a backup zip of the larp settings and saves (the current files were backed up first)";
+    case "gdrive_sign_in":
+      return "sign in with a Google account (OAuth in the browser, loopback redirect) to back up to Google Drive";
+    case "gdrive_sign_out":
+      return "sign out of Google Drive (revoke the token, delete it from the Windows Credential Manager)";
+    case "gdrive_backup_now":
+      return "back up the larp settings and saves as a zip and upload it to Google Drive";
+    case "gdrive_list":
+      return "list the launcher's backups in Google Drive";
+    case "gdrive_download":
+      return "download a backup zip from Google Drive to import it";
     case "start_uninstall":
       return "uninstall larp and the launcher (delete the chosen folders)";
     default:

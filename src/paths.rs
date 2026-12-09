@@ -289,6 +289,14 @@ pub struct LauncherState {
     /// default (off).
     #[serde(default, deserialize_with = "lenient_value", skip_serializing_if = "is_default_auto")]
     pub auto_backup: crate::backup::AutoBackup,
+    /// The Google Drive backup (`gdrive`): the connected account's email, our folder's id and
+    /// the "after every run" choice; never a token (that is in the Credential Manager).
+    #[serde(default, deserialize_with = "lenient_value", skip_serializing_if = "is_default_drive")]
+    pub google_drive: crate::gdrive::DriveState,
+}
+
+fn is_default_drive(d: &crate::gdrive::DriveState) -> bool {
+    *d == crate::gdrive::DriveState::default()
 }
 
 fn is_default_auto(a: &crate::backup::AutoBackup) -> bool {
@@ -318,6 +326,7 @@ impl Default for LauncherState {
             title_values: BTreeMap::new(),
             load_order: BTreeMap::new(),
             auto_backup: crate::backup::AutoBackup::default(),
+            google_drive: crate::gdrive::DriveState::default(),
         }
     }
 }

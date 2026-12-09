@@ -30,6 +30,7 @@ T = {
                 "Long values in the “Game” tag no longer cut off",
                 "Back up and restore settings and saves (zip)",
                 "Automatic backup into a folder of your choice (e.g. OneDrive/Google Drive)",
+                "Google Drive sign-in: back up into your own Drive, no Drive app needed",
             ]),
             ("next", "Next", "planned", [
                 "Hint when Resizable BAR is off in the BIOS",
@@ -40,7 +41,7 @@ T = {
                 "Linux / Steam Deck support (larp runs under Proton)",
                 "Signed exe, no SmartScreen warning",
                 "Changelog page and a short demo video on the website",
-                "Optional direct OneDrive / Google Drive sign-in (free, no own server)",
+                "Optional direct OneDrive sign-in (free, no own server)",
             ]),
         ],
         "foot": "Ideas and wishes: open an issue on GitHub",
@@ -68,6 +69,7 @@ T = {
                 "Lange Werte im „Spiel“-Tag werden nicht mehr abgeschnitten",
                 "Einstellungen und Spielstände sichern und wiederherstellen (Zip)",
                 "Automatische Sicherung in einen Ordner deiner Wahl (z. B. OneDrive/Google Drive)",
+                "Anmeldung bei Google Drive: direkt ins eigene Drive sichern, ohne Drive-App",
             ]),
             ("next", "Als Nächstes", "geplant", [
                 "Hinweis, wenn Resizable BAR im BIOS aus ist",
@@ -78,7 +80,7 @@ T = {
                 "Linux / Steam Deck (larp läuft unter Proton)",
                 "Signierte exe, keine SmartScreen-Warnung",
                 "Changelog-Seite und ein kurzes Demo-Video auf der Website",
-                "Optionale direkte Anmeldung bei OneDrive / Google Drive (kostenlos, ohne eigenen Server)",
+                "Optionale direkte Anmeldung bei OneDrive (kostenlos, ohne eigenen Server)",
             ]),
         ],
         "foot": "Ideen und Wünsche: eröffne ein Issue auf GitHub",

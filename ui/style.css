@@ -1391,3 +1391,11 @@ body.fresh .installed-only { display: none !important; }
 #backup-m-status.err { color: var(--err); }
 .backup-source { display: flex; flex-direction: column; gap: 4px; }
 .backup-source-warn { padding-left: 27px; }
+.backup-gdrive { margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; gap: 8px; }
+.backup-sub { margin: 0; font-size: 14px; }
+.backup-gdrive-note { max-width: 70ch; line-height: 1.5; }
+.backup-gdrive-in { display: flex; flex-direction: column; gap: 8px; }
+.gdrive-list { max-height: 320px; }
+.gdrive-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12.5px; }
+.gdrive-item-meta { color: var(--muted); white-space: nowrap; }
+#gdrive-m-status.err { color: var(--err); }

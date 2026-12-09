@@ -25,6 +25,11 @@ jobs:
           Set-Content Cargo.toml $text -NoNewline
           Select-String -Path Cargo.toml -Pattern '^version' | Select-Object -First 1
       - name: Build
+        env:
+          # the Google Drive backup's OAuth client (docs/google-oauth-setup.md); optional:
+          # without these secrets the build works and shows Google Drive as unavailable
+          LARP_GOOGLE_CLIENT_ID: ${{ secrets.LARP_GOOGLE_CLIENT_ID }}
+          LARP_GOOGLE_CLIENT_SECRET: ${{ secrets.LARP_GOOGLE_CLIENT_SECRET }}
         run: cargo build --release
       - name: Package
         shell: pwsh
