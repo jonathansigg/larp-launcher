@@ -1,0 +1,285 @@
+/* larp Launcher website – small progressive enhancements:
+   EN/DE text toggle, latest release tag from the GitHub API, screenshot auto-swap,
+   scroll reveal. The page is complete in English without this file. */
+(function () {
+  "use strict";
+
+  var REPO = "jonathansigg/larp-launcher";
+  var LANG_KEY = "larp-site-lang";
+  var VER_KEY = "larp-site-version";
+
+  /* German texts. English lives in index.html and is read from the DOM at start. */
+  var DE = {
+    "doc.title": "larp Launcher – larp unter Windows installieren, einstellen und modden",
+    "doc.desc": "larp Launcher ist eine kostenlose, quelloffene, portable Windows-App, die larp installiert, aktualisiert und startet, Einstellungen und Steuerung bearbeitet und Mods verwaltet. Inoffizielles Community-Tool.",
+    "skip": "Zum Inhalt springen",
+    "brand.aria": "larp Launcher – Startseite",
+    "nav.label": "Hauptmenü",
+    "nav.features": "Funktionen",
+    "nav.how": "So geht’s",
+    "nav.shots": "Screenshots",
+    "nav.faq": "FAQ",
+    "lang.label": "Sprache",
+    "gh.aria": "Quellcode auf GitHub",
+    "hero.eyebrow": "Kostenlos &amp; Open Source · Windows 10/11",
+    "hero.title1": "larp installieren, einstellen, modden.",
+    "hero.title2": "Eine kleine App.",
+    "hero.lead": "Der larp Launcher installiert, aktualisiert und baut larp – das Community-Projekt, das ein Konsolenspiel auf dem PC laufen lässt –, startet es, bearbeitet Einstellungen und Steuerung und verwaltet deine Mods. Eine einzige portable exe, nichts zu installieren.",
+    "cta.download": "Für Windows herunterladen",
+    "cta.github": "Auf GitHub ansehen",
+    "ver.fallback": "Neueste Version auf GitHub",
+    "ver.latest": "{v} · aktuell",
+    "meta.license": "GPL-3.0",
+    "meta.portable": "Portable, eine exe",
+    "meta.langs": "5 Sprachen",
+    "shot.soon": "Screenshot folgt",
+    "shot.start.alt": "Screenshot-Platzhalter: die Startseite des Launchers",
+    "shot.start.cap": "Start: Spielen, Eingabemodus, ohne Mods starten, Absturzhilfe",
+    "shot.start.img": "Startseite: Eingabemodus, Optionen und Spielen",
+    "disclaimer.short": "<strong>Inoffizielles Community-Tool.</strong> Nicht mit LarpCity oder dem Publisher des Spiels verbunden und nicht von ihnen unterstützt. Du brauchst eine eigene legale Kopie des Spiels; der Launcher stellt sie nicht bereit.",
+    "features.kicker": "Funktionen",
+    "features.title": "Alles rund um larp an einem Ort",
+    "features.sub": "Keine Skripte, kein Dateien-Suchen. Der Launcher erledigt das Lästige und sichert, was er ersetzt.",
+    "f.install.t": "Installieren &amp; aktualisieren",
+    "f.install.d": "Wähle eine fertige Version von GitHub – Größe, Release-Notes und Prüfsumme werden geprüft – oder aktualisiere mit einem Klick. Jede Installation sichert, was sie ersetzt; „Vorherige Version wiederherstellen“ holt es zurück.",
+    "f.build.t": "Jeden Branch bauen",
+    "f.build.d": "Baue einen larp-Branch mit git und Rust auf deinem PC, auf Wunsch mit weiteren Branches (Forks) zusammengeführt. Branches, die sich nicht sauber zusammenführen lassen, bleiben mit Hinweis draußen.",
+    "f.settings.t": "Einstellungen, die man versteht",
+    "f.settings.d": "Alle Grafik- und Anzeigeoptionen in deiner Sprache, jede mit Standardwert und Zurücksetzen. Zeigt die Werte des Spiels und die interne Renderauflösung des Upscalers und schlägt Einstellungen für deine GPU vor.",
+    "f.controls.t": "Tastenbelegung",
+    "f.controls.d": "Belege Tasten für Maus und Tastatur, stelle die Mausempfindlichkeit ein und speichere Profile – ohne ini-Dateien von Hand zu bearbeiten.",
+    "f.mods.t": "Mods mit einem Klick",
+    "f.mods.d": "Installiere, aktualisiere, wechsle zurück oder lösche Mods aus einem kuratierten Katalog, oder füge eigene aus einem beliebigen GitHub-Repository hinzu. Downloads werden per sha256 geprüft; nichts wird automatisch installiert.",
+    "f.vise.t": "VISE &amp; Ladereihenfolge",
+    "f.vise.d": "Installiert den Script-Extender VISE als Paket mit eigenem Ein/Aus-Schalter, fügt VISE-Plugins hinzu und legt die Ladereihenfolge der Mods fest – sicher, Dateien, die ihren Namen brauchen, werden nie umbenannt.",
+    "f.crash.t": "Absturzhilfe &amp; KI fragen",
+    "f.crash.d": "Nach einem Absturz siehst du den Exit-Code und bekannte Lösungen. „KI um Hilfe bitten“ baut einen fertigen Prompt zum Einfügen, ohne Benutzer- und PC-Namen. Es wird nie etwas automatisch gesendet.",
+    "f.self.t": "Selbst-Update &amp; saubere Deinstallation",
+    "f.self.d": "Ein „Nach Updates suchen“ prüft larp, deine Mods und den Launcher selbst (gegen seine .sha256 geprüft). Der Deinstaller listet jedes Element mit Pfad und Größe und behält deine Spielstände.",
+    "f.lang.t": "Spricht deine Sprache",
+    "f.lang.d": "Deutsch, Englisch, Spanisch, Französisch und brasilianisches Portugiesisch – auch die Einstellungstexte des Spiels.",
+    "how.kicker": "So geht’s",
+    "how.title": "In drei Schritten vom Download zum Spielen",
+    "how.1.t": "Herunterladen &amp; starten",
+    "how.1.d": "Lade <code>larp-launcher-vX.Y.Z.exe</code> von der Releases-Seite und starte sie. Kein Installer – es ist eine einzige portable Datei. Daneben liegt eine <code>.sha256</code>-Datei.",
+    "how.2.t": "larp installieren",
+    "how.2.d": "Öffne <strong>Quelle</strong>, wähle eine Version (oder einen Branch zum Bauen) und klicke auf Installieren. Der Launcher lädt herunter, prüft und richtet alles ein.",
+    "how.3.t": "Spielordner wählen &amp; spielen",
+    "how.3.d": "Der Launcher sucht deine eigene Kopie des Spiels an den üblichen Orten. Dann auf <strong>Spielen</strong>. Der allererste Start kompiliert Shader und kann 10–60 Minuten dauern – das ist normal.",
+    "shots.kicker": "Screenshots",
+    "shots.title": "Ein genauerer Blick",
+    "shots.sub": "Dunkel, ruhig und schnell – derselbe Look wie die App selbst.",
+    "shot.source.alt": "Screenshot-Platzhalter: die Seite Quelle",
+    "shot.source.cap": "Quelle: Release oder Branch, Sicherungen und Wiederherstellen",
+    "shot.source.img": "Seite Quelle: larp-Ordner, Release oder Branch, Voraussetzungen",
+    "shot.settings.alt": "Screenshot-Platzhalter: die Seite Grafik &amp; Anzeige",
+    "shot.settings.cap": "Grafik &amp; Anzeige: Spielwerte, Renderauflösung, Standardwerte",
+    "shot.settings.img": "Grafik- und Anzeigeeinstellungen mit Standardwerten und Renderauflösung",
+    "shot.mods.alt": "Screenshot-Platzhalter: die Seite Mods",
+    "shot.mods.cap": "Mods: Katalog, eigene Mods, VISE, Ladereihenfolge",
+    "shot.mods.img": "Seite Mods: kuratierte Mods, eigene Mods, VISE und Ladereihenfolge",
+    "shot.controls.alt": "Screenshot-Platzhalter: die Seite Steuerung",
+    "shot.controls.cap": "Steuerung: Tastenbelegung, Empfindlichkeit, Profile",
+    "shot.controls.img": "Seite Steuerung: Tastenbelegung für Maus und Tastatur",
+    "faq.kicker": "FAQ",
+    "faq.title": "Fragen &amp; Antworten",
+    "faq.safe.q": "Ist das sicher?",
+    "faq.safe.a": "<p>Der Launcher ist Open Source, jeder kann nachlesen, was er tut. Zu jedem Release gibt es neben der exe eine <code>.sha256</code>-Datei – vergleiche sie vor dem Start. Downloads von larp und Mods werden gegen Größe und Prüfsumme geprüft, und alles, was der Launcher ersetzt, wird vorher gesichert.</p><p>Die exe ist nicht code-signiert, daher warnt Windows SmartScreen eventuell vor einem unbekannten Herausgeber. Klicke auf „Weitere Informationen“ und dann „Trotzdem ausführen“, wenn du dem Download vertraust. Mods verantworten ihre Autoren: Eine Prüfsumme beweist, dass die Datei die von GitHub veröffentlichte ist, nicht dass sie sicher ist.</p>",
+    "faq.game.q": "Brauche ich das Spiel?",
+    "faq.game.a": "<p>Ja. Du brauchst eine eigene legale Kopie des Spiels auf diesem PC. Der Launcher stellt das Spiel nicht bereit, lädt es nicht herunter und schaltet nichts frei – er richtet nur larp ein und startet es.</p>",
+    "faq.official.q": "Ist das offiziell?",
+    "faq.official.a": "<p>Nein. Der larp Launcher ist ein unabhängiges Community-Tool. Er ist nicht mit LarpCity oder dem Publisher des Spiels verbunden und wird nicht von ihnen unterstützt, und dies ist nicht die Website des larp-Projekts. larp selbst findest du unter <a href=\"https://github.com/larpcity/larp\">github.com/larpcity/larp</a>.</p>",
+    "faq.langs.q": "Welche Sprachen spricht er?",
+    "faq.langs.a": "<p>Deutsch, Englisch, Spanisch, Französisch und brasilianisches Portugiesisch. Du kannst jederzeit in der Seitenleiste wechseln. Übersetzungen sind auf GitHub willkommen.</p>",
+    "faq.req.q": "Was brauche ich zum Ausführen?",
+    "faq.req.a": "<p>Windows 10 oder 11 (x64) mit der WebView2-Runtime, die aktuelles Windows 11 und die meisten aktualisierten Windows-10-Systeme schon haben. Um einen Branch aus dem Quellcode zu bauen, brauchst du zusätzlich git, Rust und die MSVC Build Tools – die Seite Quelle verlinkt jedes davon.</p>",
+    "faq.cost.q": "Kostet das etwas?",
+    "faq.cost.a": "<p>Nein. Er ist kostenlos und Open Source unter der Lizenz GPL-3.0-or-later. Fehlerberichte, Übersetzungen und Pull Requests sind willkommen.</p>",
+    "cta.title": "Bereit, wenn du es bist.",
+    "cta.sub": "Lade die neueste Version herunter – eine exe, kein Installer.",
+    "cta.changelog": "Changelog lesen",
+    "footer.license": "Freie Software unter der Lizenz <a href=\"https://github.com/jonathansigg/larp-launcher/blob/master/LICENSE\">GPL-3.0-or-later</a>.",
+    "footer.links": "Links",
+    "footer.releases": "Releases",
+    "footer.source": "Quellcode",
+    "footer.issues": "Fehler melden",
+    "footer.contrib": "Mitmachen",
+    "footer.disclaimer": "Der larp Launcher ist ein unabhängiges, inoffizielles Community-Tool. Er ist nicht mit LarpCity oder dem Publisher des Spiels verbunden und wird nicht von ihnen unterstützt, und dies ist nicht die offizielle larp-Website. Du brauchst eine eigene legale Kopie des Spiels; der Launcher stellt sie nicht bereit. Alle Marken gehören ihren jeweiligen Inhabern."
+  };
+
+  /* English strings that are not in the DOM. */
+  var EN_EXTRA = {
+    "ver.latest": "{v} · latest",
+    "shot.start.img": "Start page: input mode, options and Play",
+    "shot.source.img": "Source page: larp folder, Release or Branch, prerequisites",
+    "shot.settings.img": "Graphics and display settings with defaults and render size",
+    "shot.mods.img": "Mods page: curated mods, own mods, VISE and load order",
+    "shot.controls.img": "Controls page: key mapping for mouse and keyboard"
+  };
+
+  var EN = {};
+  var lang = "en";
+  var version = null;
+  var descMeta = document.querySelector('meta[name="description"]');
+
+  function collectEnglish() {
+    EN["doc.title"] = document.title;
+    EN["doc.desc"] = descMeta ? descMeta.getAttribute("content") : "";
+    document.querySelectorAll("[data-i18n]").forEach(function (el) {
+      var k = el.getAttribute("data-i18n");
+      if (!(k in EN)) EN[k] = el.innerHTML.trim();
+    });
+    document.querySelectorAll("[data-i18n-attr]").forEach(function (el) {
+      parseAttrs(el).forEach(function (p) {
+        if (!(p.key in EN)) EN[p.key] = el.getAttribute(p.attr) || "";
+      });
+    });
+    Object.keys(EN_EXTRA).forEach(function (k) { EN[k] = EN_EXTRA[k]; });
+  }
+
+  function parseAttrs(el) {
+    return el.getAttribute("data-i18n-attr").split(";").map(function (s) {
+      var i = s.indexOf(":");
+      return { attr: s.slice(0, i).trim(), key: s.slice(i + 1).trim() };
+    }).filter(function (p) { return p.attr && p.key; });
+  }
+
+  function t(key) {
+    var dict = lang === "de" ? DE : EN;
+    return key in dict ? dict[key] : EN[key];
+  }
+
+  /* Attribute values come from our own dictionaries; decode the few entities used. */
+  function plain(s) {
+    return String(s || "").replace(/&amp;/g, "&");
+  }
+
+  function applyLang(next) {
+    lang = next === "de" ? "de" : "en";
+    document.documentElement.lang = lang;
+    document.title = t("doc.title");
+    if (descMeta) descMeta.setAttribute("content", t("doc.desc"));
+    document.querySelectorAll("[data-i18n]").forEach(function (el) {
+      var v = t(el.getAttribute("data-i18n"));
+      if (v != null) el.innerHTML = v; // static strings from this file only
+    });
+    document.querySelectorAll("[data-i18n-attr]").forEach(function (el) {
+      parseAttrs(el).forEach(function (p) {
+        var v = t(p.key);
+        if (v != null) el.setAttribute(p.attr, plain(v));
+      });
+    });
+    document.querySelectorAll(".lang-toggle button").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.getAttribute("data-lang") === lang));
+    });
+    renderVersion();
+    try { localStorage.setItem(LANG_KEY, lang); } catch (e) { /* storage blocked */ }
+  }
+
+  /* ---------- latest release tag ---------- */
+  function renderVersion() {
+    var el = document.getElementById("version-text");
+    if (!el) return;
+    if (version) {
+      el.removeAttribute("data-i18n");
+      el.textContent = t("ver.latest").replace("{v}", version);
+    } else {
+      el.textContent = plain(t("ver.fallback"));
+    }
+  }
+
+  function validTag(tag) {
+    return typeof tag === "string" && /^v?\d+(\.\d+){1,3}([-.+][0-9A-Za-z.-]+)?$/.test(tag) ? tag : null;
+  }
+
+  function loadVersion() {
+    try {
+      var cached = JSON.parse(localStorage.getItem(VER_KEY) || "null");
+      if (cached && validTag(cached.tag) && Date.now() - cached.at < 3600 * 1000) {
+        version = cached.tag;
+        renderVersion();
+        return;
+      }
+    } catch (e) { /* ignore */ }
+    if (!window.fetch) return;
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 6000) : null;
+    fetch("https://api.github.com/repos/" + REPO + "/releases/latest", {
+      headers: { Accept: "application/vnd.github+json" },
+      signal: ctrl ? ctrl.signal : undefined
+    })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        var tag = data && validTag(data.tag_name);
+        if (!tag) return;
+        version = tag;
+        renderVersion();
+        try { localStorage.setItem(VER_KEY, JSON.stringify({ tag: tag, at: Date.now() })); } catch (e) { /* ignore */ }
+      })
+      .catch(function () { /* offline or rate-limited: keep the fallback text */ })
+      .then(function () { if (timer) clearTimeout(timer); });
+  }
+
+  /* ---------- screenshots: use assets/shots/<name>.png when the file exists ---------- */
+  function loadShots() {
+    document.querySelectorAll("[data-shot]").forEach(function (fig) {
+      var name = fig.getAttribute("data-shot");
+      if (!/^[a-z0-9-]+$/.test(name)) return;
+      var probe = new Image();
+      probe.onload = function () {
+        var body = fig.querySelector(".win-body");
+        var win = fig.querySelector(".win");
+        if (!body || !win) return;
+        var img = document.createElement("img");
+        img.src = probe.src;
+        img.width = probe.naturalWidth;
+        img.height = probe.naturalHeight;
+        img.loading = "lazy";
+        img.decoding = "async";
+        img.setAttribute("data-i18n-attr", "alt:shot." + name + ".img");
+        img.alt = plain(t("shot." + name + ".img"));
+        body.insertBefore(img, body.firstChild);
+        win.removeAttribute("role");
+        win.removeAttribute("aria-label");
+        win.removeAttribute("data-i18n-attr");
+        fig.classList.add("has-img");
+      };
+      probe.src = "assets/shots/" + name + ".png";
+    });
+  }
+
+  /* ---------- scroll reveal ---------- */
+  function reveal() {
+    var items = document.querySelectorAll(".reveal");
+    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduce || !("IntersectionObserver" in window)) {
+      items.forEach(function (el) { el.classList.add("in"); });
+      return;
+    }
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) {
+          e.target.classList.add("in");
+          io.unobserve(e.target);
+        }
+      });
+    }, { rootMargin: "0px 0px -8% 0px", threshold: 0.08 });
+    items.forEach(function (el) { io.observe(el); });
+  }
+
+  function init() {
+    collectEnglish();
+    var saved = null;
+    try { saved = localStorage.getItem(LANG_KEY); } catch (e) { /* ignore */ }
+    if (saved === "de") applyLang("de");
+    document.querySelectorAll(".lang-toggle button").forEach(function (b) {
+      b.addEventListener("click", function () { applyLang(b.getAttribute("data-lang")); });
+    });
+    reveal();
+    loadVersion();
+    loadShots();
+  }
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+  else init();
+})();
