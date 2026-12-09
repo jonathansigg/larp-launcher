@@ -374,6 +374,7 @@ pub struct PerfReport {
 pub fn after_run(app: &AppHandle, install: &Path) {
     let lang = crate::lang();
     let Some(r) = analyze(&lang, install, true) else { return };
+    crate::adapted::record_analysis(install, &r.analysis);
     if r.analysis.findings.is_empty() {
         return;
     }
@@ -517,7 +518,11 @@ pub fn logs_unfollow() {
 pub async fn perf_analyze(mask: bool) -> Result<Option<PerfReport>, String> {
     crate::blocking(move || {
         let (dir, lang) = crate::current();
-        analyze(&lang, &dir, mask)
+        let r = analyze(&lang, &dir, mask);
+        if let Some(r) = &r {
+            crate::adapted::record_analysis(&dir, &r.analysis);
+        }
+        r
     })
     .await
 }

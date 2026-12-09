@@ -1378,6 +1378,7 @@ async function init() {
   initBackup();
   initDebugMode();
   initAiAgents();
+  initAiFix();
 
   const consoleSeg = $("console-seg");
   const pickConsole = (b) => saveNow({ console: b.dataset.console });

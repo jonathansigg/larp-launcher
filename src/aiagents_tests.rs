@@ -231,12 +231,12 @@ fn line_buffer_joins_pieces() {
 
 #[test]
 fn settings_are_normalized_and_survive_launcher_json() {
-    let s = AiSettings { enabled: vec!["codex".into(), "x".into(), "claude".into(), "claude".into()], default: Some("gemini".into()) }.normalized();
+    let s = AiSettings { enabled: vec!["codex".into(), "x".into(), "claude".into(), "claude".into()], default: Some("gemini".into()), ..Default::default() }.normalized();
     assert_eq!(s.enabled, ["claude", "codex"], "known ids once, in order");
     assert_eq!(s.default.as_deref(), Some("claude"), "a default that is not on falls back to the first");
-    let s2 = AiSettings { enabled: vec!["gemini".into(), "claude".into()], default: Some("gemini".into()) }.normalized();
+    let s2 = AiSettings { enabled: vec!["gemini".into(), "claude".into()], default: Some("gemini".into()), ..Default::default() }.normalized();
     assert_eq!(s2.default.as_deref(), Some("gemini"));
-    assert_eq!(AiSettings { enabled: vec![], default: Some("claude".into()) }.normalized(), AiSettings::default());
+    assert_eq!(AiSettings { enabled: vec![], default: Some("claude".into()), ..Default::default() }.normalized(), AiSettings::default());
     // launcher.json: stored, read back; absent when default; a broken entry costs only itself
     let mut st = crate::paths::LauncherState { ai_agents: s2.clone(), ..Default::default() };
     let json = serde_json::to_string(&st).unwrap();
@@ -256,7 +256,7 @@ fn views_show_install_hints_and_choice() {
     let mut found = BTreeMap::new();
     found.insert("claude", Some(Found { path: PathBuf::from(r"C:\x\claude.exe"), version: Some("2.1.339".into()) }));
     found.insert("gemini", None);
-    let s = AiSettings { enabled: vec!["claude".into()], default: Some("claude".into()) };
+    let s = AiSettings { enabled: vec!["claude".into()], default: Some("claude".into()), ..Default::default() };
     let v = views(&found, &s);
     assert_eq!(v.iter().map(|a| a.id).collect::<Vec<_>>(), ["claude", "gemini", "codex"]);
     assert!(v[0].found && v[0].enabled && v[0].is_default && v[0].version.as_deref() == Some("2.1.339"));

@@ -247,3 +247,96 @@
   .log > span, .ai-block { animation: none; }
   .ai-block.running .ai-badge { animation: none; }
 }
+
+/* ---------- "Mit KI beheben" (aifix.js) ---------- */
+/* a setting the answer names: a button to its field */
+.ai-key {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted rgba(255, 138, 61, 0.6);
+  text-underline-offset: 3px;
+}
+.ai-key:hover, .ai-key:focus-visible { color: #fff; text-decoration-color: var(--accent-b); }
+.ai-key code { cursor: pointer; }
+.ai-key-go { margin-left: 5px; font-family: "Segoe UI", sans-serif; font-size: 11.5px; font-weight: 600; color: var(--accent-b); white-space: nowrap; }
+.ai-key:hover .ai-key-go { text-decoration: underline; }
+
+.afx-card {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(183, 123, 255, 0.28);
+  border-radius: 10px;
+  background: linear-gradient(110deg, rgba(183, 123, 255, 0.1), rgba(255, 45, 149, 0.04) 60%), rgba(8, 8, 14, 0.55);
+  font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  font-size: 13px;
+  white-space: normal;
+}
+.afx-head { display: flex; align-items: center; gap: 8px; font-weight: 700; color: #f0dcff; }
+.afx-head .ai-badge { width: 18px; height: 18px; font-size: 10px; }
+.afx-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.afx-list li { display: flex; align-items: flex-start; gap: 12px; padding: 7px 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.05); }
+.afx-list li.done { opacity: 0.55; }
+.afx-list li.done .afx-label::after { content: " ✓"; color: var(--ok); }
+.afx-main { flex: 1; min-width: 0; }
+.afx-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.afx-label { color: #fff; font-weight: 650; }
+.afx-top .rec-change { justify-content: flex-start; font-size: 12.5px; }
+.afx-why { margin-top: 2px; color: var(--text-2); font-size: 12.5px; }
+.afx-jump { flex: none; align-self: center; color: var(--accent-b); }
+.afx-error { margin-top: 8px; color: var(--warn); font-size: 12.5px; }
+.afx-dropped { margin-top: 8px; display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 12px; }
+.afx-acts { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.afx-result { margin-top: 8px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-family: var(--mono); font-size: 12px; }
+.afx-result.ok { color: var(--ok); }
+.afx-result.undone { color: var(--text-2); }
+.afx-undo { font-family: "Segoe UI", sans-serif; }
+.afx-modal-card { width: min(640px, 100%); }
+.afx-dlg-list .rec-label { display: flex; flex-direction: column; gap: 2px; }
+.afx-dlg-label { color: var(--text); font-weight: 600; }
+.afx-dlg-why { color: var(--muted); font-size: 12px; }
+.afx-instr-text { height: min(60vh, 520px); margin: 0; overflow: auto; white-space: pre-wrap; user-select: text; }
+
+/* the KI-Assistenten card: own instructions, adapted recommendations */
+.aia-own { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+.aia-user { height: 92px; font-size: 12.5px; }
+.aia-own-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.aia-adapted { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; padding: 8px 12px; border: 1px solid rgba(255, 138, 61, 0.3); border-radius: 10px; background: rgba(255, 138, 61, 0.06); }
+.aia-adapted.hidden { display: none; }
+
+/* an adapted recommendation (recommend.js, cselect.js): the sparkle with a dot, the field hint */
+.rec-adapted-mark { position: relative; display: inline-flex; flex: none; cursor: help; }
+.rec-adapted-mark::after {
+  content: "";
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ai);
+  box-shadow: 0 0 0 1.5px var(--card-2), 0 0 6px rgba(183, 123, 255, 0.9);
+}
+.field .rec-adapted-hint {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: -2px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  color: var(--text-2);
+  background: linear-gradient(110deg, rgba(183, 123, 255, 0.1), rgba(255, 138, 61, 0.06));
+  border: 1px solid rgba(183, 123, 255, 0.22);
+}
+.rec-adapted-why { line-height: 1.4; }
+.rec-adapted-why .rec-star { width: 11px; height: 11px; margin-right: 5px; vertical-align: -1px; }
+.rec-adapted-row { display: flex; align-items: center; gap: 10px; }
+.rec-adapted-hw { color: var(--muted); }
+.rec-adapted-hint .link { font-size: 11.5px; margin-left: auto; }

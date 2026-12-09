@@ -2222,6 +2222,55 @@ static TEXTS: &[Row] = &[
         "Pas encore de play.log – joue d’abord une fois",
         "Ainda não há play.log – jogue uma vez primeiro",
     ]),
+    ("aifix.drop_unknown", [
+        "unbekannte Einstellung",
+        "unknown setting",
+        "ajuste desconocido",
+        "réglage inconnu",
+        "configuração desconhecida",
+    ]),
+    ("aifix.drop_locked", [
+        "darf nicht von der KI geändert werden (freier Text, Pfad oder erst nach dem ersten Start)",
+        "may not be changed by the AI (free text, a path, or only after the first start)",
+        "la IA no puede cambiarlo (texto libre, una ruta o solo tras el primer inicio)",
+        "l’IA ne peut pas le modifier (texte libre, chemin ou seulement après le premier lancement)",
+        "a IA não pode alterá-la (texto livre, caminho ou só após a primeira inicialização)",
+    ]),
+    ("aifix.drop_unchanged", [
+        "hat diesen Wert schon",
+        "already has this value",
+        "ya tiene este valor",
+        "a déjà cette valeur",
+        "já tem esse valor",
+    ]),
+    ("aifix.drop_duplicate", [
+        "doppelt vorgeschlagen",
+        "proposed twice",
+        "propuesto dos veces",
+        "proposé deux fois",
+        "proposta duas vezes",
+    ]),
+    ("aifix.drop_too_many", [
+        "mehr als {n} Änderungen",
+        "more than {n} changes",
+        "más de {n} cambios",
+        "plus de {n} modifications",
+        "mais de {n} alterações",
+    ]),
+    ("aifix.drop_item", [
+        "Eintrag ohne Schlüssel oder Wert",
+        "entry without a key or value",
+        "entrada sin clave o valor",
+        "entrée sans clé ni valeur",
+        "entrada sem chave ou valor",
+    ]),
+    ("aifix.bad_json", [
+        "Der Block mit den vorgeschlagenen Änderungen ist kein gültiges JSON ({e}) – nichts übernommen",
+        "The block of proposed changes is not valid JSON ({e}) – nothing taken",
+        "El bloque de cambios propuestos no es JSON válido ({e}): no se tomó nada",
+        "Le bloc des modifications proposées n’est pas du JSON valide ({e}) – rien n’a été repris",
+        "O bloco de alterações propostas não é um JSON válido ({e}) – nada foi aproveitado",
+    ]),
 ];
 
 /// The code itself if it is a supported language, else None.

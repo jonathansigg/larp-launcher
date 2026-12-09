@@ -88,6 +88,10 @@ pub struct AiSettings {
     /// The id used by default; one of `enabled`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default: Option<String>,
+    /// The user's own instructions (Markdown), appended to every run's instructions
+    /// (`aifix::instructions_md`, capped at `aifix::USER_MAX_CHARS`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub user_instructions: String,
 }
 
 impl AiSettings {
@@ -459,6 +463,15 @@ pub fn agent_prompt(task: &str, mask: &dyn Fn(&str) -> String) -> String {
     format!("{PREAMBLE}\n\n{task}\n")
 }
 
+/// What goes on stdin: the instructions (`aifix`), then the prompt (`agent_prompt`).
+pub fn run_prompt(instructions: &str, prompt: &str) -> String {
+    format!("{}
+
+---
+
+{prompt}", instructions.trim_end())
+}
+
 /// Facts about the PC for the performance prompt.
 #[derive(Debug, Clone, Default)]
 pub struct PerfFacts {
@@ -686,11 +699,16 @@ fn pump(r: impl Read, tx: mpsc::Sender<Out>, wrap: fn(String) -> Out) {
     }
 }
 
-/// Runs agent `a` at `path` with `prompt` on stdin; every answer line goes to `emit(text, kind)`.
-/// Ok(true) when the run ended well, Err its message in `lang`.
-fn run_agent(lang: &str, a: &Agent, path: &Path, spec: &RunSpec, prompt: &str, cancel: &AtomicBool, emit: &dyn Fn(&str, &str)) -> Result<(), String> {
+/// Runs agent `a` at `path` with `prompt` on stdin, `files` (name, text) written into its fresh
+/// folder first (the instruction file it loads by itself); every answer line goes to
+/// `emit(text, kind)`. Ok(true) when the run ended well, Err its message in `lang`.
+#[allow(clippy::too_many_arguments)]
+fn run_agent(lang: &str, a: &Agent, path: &Path, spec: &RunSpec, prompt: &str, files: &[(&str, &str)], cancel: &AtomicBool, emit: &dyn Fn(&str, &str)) -> Result<(), String> {
     let dir = run_dir().map_err(|e| trf(lang, "ai.spawn_failed", &[("e", &e.to_string())]))?;
     let res = (|| {
+        for (name, text) in files {
+            std::fs::write(dir.join(name), text).map_err(|e| trf(lang, "ai.spawn_failed", &[("e", &e.to_string())]))?;
+        }
         let mut child = command_for(path)
             .args(&spec.args)
             .current_dir(&dir)
@@ -842,7 +860,8 @@ pub async fn ai_agents_set(enabled: Vec<String>, default: Option<String>) -> Res
     crate::blocking(move || {
         let _l = crate::lock(&crate::STATE_LOCK);
         let mut st = crate::paths::load_state();
-        st.ai_agents = AiSettings { enabled, default }.normalized();
+        let user_instructions = std::mem::take(&mut st.ai_agents.user_instructions);
+        st.ai_agents = AiSettings { enabled, default, user_instructions }.normalized();
         crate::paths::save_state(&st).map_err(|e| trf(st.lang(), "err.save_choice", &[("e", &e.to_string())]))?;
         Ok(st.ai_agents)
     })
@@ -900,13 +919,16 @@ pub async fn ai_run(app: AppHandle, run: u64, agent: Option<String>, prompt: Str
             *r = Some(c.clone());
             c
         };
-        let prompt = agent_prompt(&prompt, &|t| crate::mask_personal(t));
+        // the instructions: the file the CLI loads by itself, and in front of the prompt
+        let instructions = crate::aifix::instructions_now();
+        let prompt = run_prompt(&instructions, &agent_prompt(&prompt, &|t| crate::mask_personal(t)));
+        let file = crate::aifix::instruction_file(a.id).unwrap_or("INSTRUCTIONS.md");
         let name = a.name.to_string();
         std::thread::spawn(move || {
             let emit = |text: &str, kind: &str| {
                 let _ = app.emit("ai-line", AiLine { run, text, kind });
             };
-            let res = run_agent(&lang, a, &f.path, &spec, &prompt, &cancel, &emit);
+            let res = run_agent(&lang, a, &f.path, &spec, &prompt, &[(file, &instructions)], &cancel, &emit);
             *crate::lock(&RUNNING) = None;
             let done = match res {
                 Ok(()) => AiDone { run, ok: true, msg: String::new() },
