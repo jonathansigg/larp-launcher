@@ -1,6 +1,6 @@
 "use strict";
 
-// "Sichern & Wiederherstellen" on the System page (main.rs backup_*, backup.rs): ticks for
+// The Backup page ("Sicherung", main.rs backup_*, backup.rs). "Export & Import": ticks for
 // "Einstellungen" and "Spielstände", "Exportieren …" (save dialog, default
 // Documents\larp-backup-YYYY-MM-DD.zip) and "Importieren …" (open dialog, then a preview
 // dialog: date, launcher version, parts, file counts and which saves are added or replaced;
@@ -10,7 +10,9 @@
 // Google Drive or Dropbox folder: their app uploads it, no login here). Last: "Google Drive",
 // signed in with a Google account (gdrive.rs): upload now (with an optional label), the list of
 // the backups in Drive (restore one: downloaded to a temp file, then the same import dialog;
-// or move one to the Drive trash), how many to keep, and optionally after every run too.
+// or move one to the Drive trash), how many to keep, and optionally after every run too. The
+// Drive card comes first on the page; the newest backup (any kind) also shows as a chip on the
+// Start page, as the menu item's dot after a week, and as a one-time tip after a session.
 
 const BK = {
   info: null, // main.rs BackupInfo
@@ -75,6 +77,8 @@ async function loadBackup() {
   }
   renderBackupAuto();
   renderBackupButtons();
+  renderPartsUsed();
+  renderBackupStatus();
 }
 
 async function saveAuto(enabled, dir, quiet = false) {
@@ -146,6 +150,7 @@ async function exportBackup() {
     const done = await invoke("backup_export", { path, settings: p.settings, saves: p.saves });
     const msg = t("backup.exported", { n: done.files, p: done.path });
     toast(done.skipped && done.skipped.length ? `${msg} ${t("backup.skipped", { list: done.skipped.join(", ") })}` : msg);
+    bkReloadLast();
   } catch (e) {
     toast(errText(e), true, aiCmdAction("backup_export"));
   } finally {
@@ -346,6 +351,7 @@ function renderDrive() {
     renderDriveList();
   }
   renderDriveButtons();
+  renderBackupStatus();
   if (g.connected && !DRV.listed && !DRV.loading) driveRefresh();
 }
 
@@ -440,6 +446,7 @@ async function driveUpload() {
     const done = await invoke("gdrive_backup_now", { settings: p.settings, saves: p.saves, label });
     toast(t("backup.gdrive_uploaded", { n: done.files, name: done.name || "" }));
     $("gdrive-label").value = "";
+    bkReloadLast();
   } catch (e) {
     toast(errText(e), true, aiCmdAction("gdrive_backup_now"));
     loadDrive();
@@ -556,6 +563,7 @@ async function driveRefresh() {
       DRV.loading = false;
       DRV.listed = true;
       renderDriveButtons();
+      renderBackupStatus();
     }
   }
   // a sign-in Google no longer takes signs the account out
@@ -625,8 +633,10 @@ function initDrive() {
     const p = e.payload || {};
     if (p.ok) toast(t("backup.gdrive_auto_done", { name: p.name || "" }));
     else toast(p.msg || t("backup.gdrive_auto_failed"), true, aiCmdAction("gdrive_backup_now"));
-    if (p.ok) driveRefresh();
-    else loadDrive();
+    if (p.ok) {
+      driveRefresh();
+      bkReloadLast();
+    } else loadDrive();
   });
   loadDrive();
 }
@@ -666,7 +676,9 @@ function initBackup() {
     const p = e.payload || {};
     if (p.ok) toast(t("backup.auto_done", { p: p.path || "" }));
     else toast(p.msg || t("backup.auto_failed"), true);
+    if (p.ok) bkReloadLast();
   });
+  initBackupStatus();
   loadBackup();
   initDrive();
   if (typeof initCacheBackup === "function") initCacheBackup(); // cachebackup.js
@@ -675,8 +687,165 @@ function initBackup() {
 // A changed tick: the buttons, and the automatic backup takes the same parts.
 function onPartsChange() {
   renderBackupButtons();
+  renderPartsUsed();
   const p = bkParts();
   const a = BK.info && BK.info.auto;
   if (a && a.enabled && a.dir && (p.settings || p.saves)) saveAuto(true, a.dir, true);
   if (DRV.info && DRV.info.auto && (p.settings || p.saves)) driveSetAuto(true);
+}
+
+/* ---------- the backup status: Start page chip, "Letzte Sicherung", menu dot, tip ---------- */
+
+// After this long without a backup the chip turns amber and the menu item gets its dot.
+const BK_STALE_SEC = 7 * 24 * 3600;
+// Where the newest backup went (backup.rs LastBackup kind) → its text key.
+const BK_WHERE = { file: "backup.where_file", folder: "backup.where_folder", drive: "backup.where_drive" };
+// localStorage: the tip after a session without any backup was closed (or followed).
+const BK_HINT_KEY = "larp.backupHintDone";
+
+// The newest backup known: the remembered one (main.rs BackupInfo.last) or the newest in the
+// Drive list (also one made on another PC); { at: unix seconds, kind } or null.
+function bkNewest(last, files) {
+  let best = last && last.at > 0 ? { at: last.at, kind: last.kind } : null;
+  for (const f of files || []) {
+    const d = driveDate(f);
+    const at = d ? Math.floor(d.getTime() / 1000) : 0;
+    if (at > 0 && (!best || at > best.at)) best = { at, kind: "drive" };
+  }
+  return best;
+}
+
+// How long ago `sec` seconds is, for Intl.RelativeTimeFormat: [n, unit], unit "now" under a minute.
+function bkAge(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  if (s < 60) return [0, "now"];
+  if (s < 3600) return [Math.floor(s / 60), "minute"];
+  if (s < 86400) return [Math.floor(s / 3600), "hour"];
+  return [Math.floor(s / 86400), "day"];
+}
+
+// "vor 2 Stunden", "2 hours ago", … in the UI language.
+function bkAgeText([n, unit]) {
+  const f = new Intl.RelativeTimeFormat(currentLang, { numeric: "auto" });
+  return unit === "now" ? f.format(0, "second") : f.format(-n, unit);
+}
+
+// No backup known, or the newest is older than BK_STALE_SEC.
+function bkStale(newest, now) {
+  return !newest || now - newest.at > BK_STALE_SEC;
+}
+
+// The chip on the Start page: { level: "ok" | "warn", key, age: [n, unit] | null, kind }.
+// A recent backup is green; an old one, none at all, or none and Drive not connected is amber.
+function bkStatus(newest, now, drive) {
+  if (newest) {
+    const age = bkAge(now - newest.at);
+    return { level: bkStale(newest, now) ? "warn" : "ok", key: bkStale(newest, now) ? "backup.chip_old" : "backup.chip_ok", age, kind: newest.kind };
+  }
+  const noDrive = !!drive && !!drive.available && !drive.connected;
+  return { level: "warn", key: noDrive ? "backup.chip_no_drive" : "backup.chip_none", age: null, kind: null };
+}
+
+const bkNow = () => Math.floor(Date.now() / 1000);
+
+// The backup info and the Drive state have answered (and the Drive list, when signed in).
+function backupKnown() {
+  return !!BK.info && !!DRV.info && (!DRV.info.connected || DRV.listed);
+}
+
+// The menu dot on "Sicherung": larp installed, and no backup yet or the newest is a week old.
+function backupDue() {
+  return app.installed && backupKnown() && bkStale(bkNewest(BK.info.last, DRV.files), bkNow());
+}
+
+// The Start page chip and "Letzte Sicherung …" in the Drive card.
+function renderBackupStatus() {
+  const chip = $("bk-chip");
+  if (!chip) return;
+  if (!backupKnown()) {
+    chip.classList.add("hidden");
+    return;
+  }
+  const newest = bkNewest(BK.info.last, DRV.files);
+  const st = bkStatus(newest, bkNow(), DRV.info);
+  const params = st.age ? { age: bkAgeText(st.age), where: t(BK_WHERE[st.kind] || "backup.where_file") } : undefined;
+  chip.classList.remove("hidden");
+  chip.classList.toggle("ok", st.level === "ok");
+  chip.classList.toggle("warn", st.level === "warn");
+  setI18n($("bk-chip-text"), st.key, params);
+  const last = $("bk-last");
+  if (newest) setI18n(last, "backup.last_at", params);
+  else setI18n(last, "backup.last_none");
+  last.classList.toggle("warn", st.level === "warn");
+  renderNav();
+}
+
+// "Gesichert werden: Einstellungen + Spielstände." under the Drive button (the ticks of Export & Import).
+function renderPartsUsed() {
+  const el = $("bk-parts-used");
+  if (!el) return;
+  const p = bkParts();
+  const key = p.settings && p.saves ? "backup.gdrive_parts_both" : p.settings ? "backup.gdrive_parts_settings" : p.saves ? "backup.gdrive_parts_saves" : "backup.parts_none";
+  setI18n(el, "backup.parts_used", { parts: t(key) });
+}
+
+// After a backup worked: the remembered one is new (main.rs note_backup).
+async function bkReloadLast() {
+  try {
+    const info = await invoke("backup_info");
+    if (BK.info) BK.info.last = info.last;
+    else BK.info = info;
+  } catch (e) {
+    console.error(e);
+  }
+  renderBackupStatus();
+}
+
+// Shows a control of the Backup page (scrolled to, focused).
+function bkGoto(el) {
+  showPage("backup", { focus: el });
+}
+
+/* the one-time tip after a game session while no backup exists */
+
+function backupSessionEnded() {
+  if (localStorage.getItem(BK_HINT_KEY)) return;
+  // after the automatic backups had their chance, and not on top of the crash panel's first look
+  setTimeout(() => {
+    if (!app.installed || app.running || !backupKnown() || bkNewest(BK.info.last, DRV.files)) return;
+    if ((BK.info.auto && BK.info.auto.enabled) || DRV.info.auto) return;
+    $("bk-hint").classList.remove("hidden");
+  }, 5000);
+}
+
+function closeBackupHint(go) {
+  localStorage.setItem(BK_HINT_KEY, "1");
+  $("bk-hint").classList.add("hidden");
+  if (go) bkGoto($("gdrive-sign-in").offsetParent ? $("gdrive-sign-in") : $("gdrive-upload").offsetParent ? $("gdrive-upload") : null);
+}
+
+// "☕ Unterstützen": the fixed Buy Me a Coffee page (main.rs open_support_link, no URL from here).
+function openSupport() {
+  invoke("open_support_link").catch((e) => toast(errText(e), true));
+}
+
+function initBackupStatus() {
+  $("bk-chip").addEventListener("click", () => {
+    const g = DRV.info || {};
+    const target = g.connected ? $("gdrive-upload") : g.available ? $("gdrive-sign-in") : $("backup-export");
+    bkGoto(target);
+  });
+  $("bk-parts-goto").addEventListener("click", () => bkGoto($("backup-settings")));
+  $("bk-cache-goto").addEventListener("click", () => bkGoto($("cache-bk-save")));
+  $("bk-hint-go").addEventListener("click", () => closeBackupHint(true));
+  $("bk-hint-x").addEventListener("click", () => closeBackupHint(false));
+  $("side-support").addEventListener("click", openSupport);
+  $("bk-support").addEventListener("click", openSupport);
+  // the age in the texts moves on
+  setInterval(renderBackupStatus, 60 * 1000);
+  renderPartsUsed();
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { bkNewest, bkAge, bkStale, bkStatus, BK_STALE_SEC };
 }

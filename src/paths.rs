@@ -293,6 +293,9 @@ pub struct LauncherState {
     /// the "after every run" choice; never a token (that is in the Credential Manager).
     #[serde(default, deserialize_with = "lenient_value", skip_serializing_if = "is_default_drive")]
     pub google_drive: crate::gdrive::DriveState,
+    /// The newest backup that worked (`backup::LastBackup`); None before the first one.
+    #[serde(default, deserialize_with = "lenient_value", skip_serializing_if = "Option::is_none")]
+    pub last_backup: Option<crate::backup::LastBackup>,
     /// The larp installations side by side (`installs`); `larp_dir` is the current one's
     /// folder. Empty in a launcher.json from before: `installs::ensure` fills it.
     #[serde(default, deserialize_with = "crate::installs::lenient_list", skip_serializing_if = "Vec::is_empty")]
@@ -338,6 +341,7 @@ impl Default for LauncherState {
             load_order: BTreeMap::new(),
             auto_backup: crate::backup::AutoBackup::default(),
             google_drive: crate::gdrive::DriveState::default(),
+            last_backup: None,
             installations: Vec::new(),
             default_install: None,
             ai_agents: crate::aiagents::AiSettings::default(),
@@ -362,7 +366,7 @@ impl LauncherState {
         self.lang.as_deref().unwrap_or(i18n::FALLBACK)
     }
 
-    fn parse(text: &str) -> Self {
+    pub(crate) fn parse(text: &str) -> Self {
         serde_json::from_str::<LauncherState>(text)
             .map(LauncherState::normalized)
             .unwrap_or_default()

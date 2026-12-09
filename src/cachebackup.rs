@@ -1,5 +1,5 @@
 //! Optional backup of larp's shader and pipeline cache ("Shader- & Pipeline-Cache", the third
-//! part of the backup card on the System page): the folders under `<larp>\cache\` larp fills
+//! section of the "Sicherung" page): the folders under `<larp>\cache\` larp fills
 //! while it plays (`pipelines`, `shaders`, `dstorage`, `images`), in a zip of its own. It is
 //! never mixed into the settings and saves zip (`backup`), whose size caps stay.
 //!

@@ -1,4 +1,4 @@
-//! Backup and restore ("Sichern & Wiederherstellen", System page): larp's settings files, the
+//! Backup and restore ("Sicherung" page): larp's settings files, the
 //! saves and the launcher's own preferences in one zip, and back; plus the optional automatic
 //! backup into a folder of the user's choice after every run (a OneDrive, Google Drive or
 //! Dropbox folder: the cloud app uploads it, the launcher needs no login).
@@ -990,6 +990,28 @@ pub struct AutoBackup {
 impl Default for AutoBackup {
     fn default() -> Self {
         AutoBackup { enabled: false, dir: None, parts: Parts { settings: true, saves: true } }
+    }
+}
+
+/// The newest backup the launcher made that worked (a zip export, the automatic folder backup or
+/// one into Google Drive), in launcher.json: the Start page's backup status and the Backup
+/// page's menu dot read it. Pre-import backups do not count.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct LastBackup {
+    /// Unix seconds.
+    pub at: u64,
+    /// "file", "folder" or "drive" (`LastBackup::KINDS`).
+    pub kind: String,
+}
+
+impl LastBackup {
+    pub const KINDS: [&'static str; 3] = ["file", "folder", "drive"];
+
+    /// A backup of `kind` made now; None for a kind that is not one of `KINDS`.
+    pub fn now(kind: &str) -> Option<LastBackup> {
+        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        Self::KINDS.contains(&kind).then(|| LastBackup { at, kind: kind.to_string() })
     }
 }
 

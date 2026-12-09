@@ -137,6 +137,20 @@ fn release_urls_only_for_plain_versions() {
     assert_eq!(release_url("v0.4.0-rc1"), None);
 }
 
+/// The support link is one fixed https page on buymeacoffee.com; the command that opens it takes
+/// no URL from the UI.
+#[test]
+fn support_link_is_fixed() {
+    let rest = SUPPORT_URL.strip_prefix("https://").expect("https");
+    let host = rest.split('/').next().unwrap();
+    assert_eq!(host, "buymeacoffee.com");
+    assert_eq!(SUPPORT_URL, "https://buymeacoffee.com/jonathansigg");
+    let main = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("main.rs")).unwrap().replace("\r\n", "\n");
+    assert!(main.contains("async fn open_support_link() -> Result<(), String> {"), "no arguments");
+    assert!(main.contains("crash::open_url(selfupdate::SUPPORT_URL)"));
+    assert!(main.contains("            open_support_link,\n"), "registered");
+}
+
 fn files(dir: &Path) -> Vec<String> {
     let mut v: Vec<String> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     v.sort();

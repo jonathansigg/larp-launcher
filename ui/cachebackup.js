@@ -1,6 +1,6 @@
 "use strict";
 
-// "Shader- & Pipeline-Cache (optional)", the third part of the backup card on the System page
+// "Shader- & Pipeline-Cache (optional)", the last section of the "Sicherung" page
 // (main.rs cache_*, cachebackup.rs): the live size of <larp>\cache\pipelines, shaders, dstorage
 // and images (read in the background), a tick per folder (shaders + pipelines first),
 // "Cache sichern …" (save dialog; a zip of its own, never mixed with settings and saves) and
