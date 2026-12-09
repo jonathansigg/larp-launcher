@@ -792,6 +792,10 @@ fn spawn_job(
             if let Some(line) = installs::pending_copy(&lang, &dir) {
                 ok.warnings.push(line);
             }
+            // and the shader and pipeline cache, with progress in the job panel
+            if let Some(line) = pending_cache(&app, &lang, &dir) {
+                ok.warnings.push(line);
+            }
             ok
         });
         if install::restore_pending(&dir) {
@@ -3979,6 +3983,92 @@ async fn cache_restore_start(app: AppHandle, path: String, parts: Vec<String>) -
     Ok(true)
 }
 
+/// What the new-installation dialog shows for "Also copy the shader & pipeline cache": the
+/// current installation's cache (`cachebackup::copy_plan`), whether its pipeline blobs fit this
+/// PC's driver, and the free space at `target`.
+#[derive(Serialize)]
+struct CacheCopyCheck {
+    /// The current installation is a larp folder with a cache to copy.
+    available: bool,
+    bytes: u64,
+    files: usize,
+    /// The bytes with 10 % to spare (`cachebackup::need_with_margin`).
+    need: u64,
+    /// Free bytes at `target`; None when unknown.
+    free: Option<u64>,
+    space_ok: bool,
+    driver: cachebackup::DriverCheck,
+    /// The larp version of the current installation, for the hint.
+    larp: cachebackup::LarpId,
+}
+
+#[tauri::command]
+async fn cache_copy_check(target: String) -> Result<CacheCopyCheck, String> {
+    blocking(move || {
+        let (dir, _) = current();
+        let gpu = cache_gpu();
+        let installed = paths::is_larp_dir(&dir);
+        let plan = if installed { cachebackup::copy_plan(&dir, gpu) } else { Vec::new() };
+        let bytes: u64 = plan.iter().map(|(_, _, s)| s).sum();
+        let need = cachebackup::need_with_margin(bytes);
+        let target = target.trim().trim_matches('"').trim();
+        let free = if target.is_empty() { None } else { cachebackup::free_bytes(Path::new(target)) };
+        CacheCopyCheck {
+            available: !plan.is_empty(),
+            bytes,
+            files: plan.len(),
+            need,
+            free,
+            space_ok: cachebackup::space_ok(need, free),
+            driver: cachebackup::driver_check(&cachebackup::blob_drivers(&dir), gpu),
+            larp: cachebackup::larp_id(&dir),
+        }
+    })
+    .await
+}
+
+/// After a successful job in `dir`: the pending copy of another installation's shader and
+/// pipeline cache (`installs::take_pending_cache`), as the job's last step with progress and
+/// Cancel. Left out (with the reason) when larp would not use it. Its log line, if one was
+/// pending.
+fn pending_cache(app: &AppHandle, lang: &str, dir: &Path) -> Option<String> {
+    let from = {
+        let _l = lock(&STATE_LOCK);
+        let mut st = paths::load_state();
+        let from = installs::take_pending_cache(&mut st, dir)?;
+        if let Err(e) = paths::save_state(&st) {
+            eprintln!("installation not saved: {e}");
+        }
+        from
+    };
+    let shown = from.display().to_string();
+    let gpu = cache_gpu();
+    if let Some(d) = cachebackup::copy_blocker(&from, gpu, &cachebackup::larp_id(&from), &cachebackup::larp_id(dir)) {
+        let key = if d.what == "driver" { "msg.inst_cache_skip_driver" } else { "msg.inst_cache_skip_larp" };
+        let unknown = tr(lang, "msg.inst_cache_unknown");
+        let or_unknown = |v: &str| if v.trim().is_empty() { unknown.to_string() } else { v.to_string() };
+        return Some(trf(lang, key, &[("from", &or_unknown(&d.from)), ("to", &or_unknown(&d.to))]));
+    }
+    emit_line(app, &trf(lang, "msg.inst_cache_copying", &[("p", &shown)]));
+    CANCEL.store(false, Ordering::SeqCst);
+    let _ = app.emit("job-cancellable", true);
+    let report = |done: u64, total: u64| {
+        let _ = app.emit("job-progress", JobProgress { done, total });
+    };
+    let progress = cachebackup::Progress { cancel: &CANCEL, report: &report };
+    let result = run_caught(lang, || cachebackup::copy_cache(lang, &from, dir, gpu, &progress));
+    let _ = app.emit("job-cancellable", false);
+    Some(match result {
+        Ok(out) if out.files == 0 => trf(lang, "msg.inst_cache_kept", &[("p", &shown)]),
+        Ok(out) => trf(
+            lang,
+            "msg.inst_cache_copied",
+            &[("n", &out.files.to_string()), ("size", &install::fmt_size(out.bytes)), ("p", &shown)],
+        ),
+        Err(e) => trf(lang, "err.inst_cache_copy", &[("p", &shown), ("e", &e)]),
+    })
+}
+
 /// "Abbrechen" of the running cache backup, restore or upload.
 #[tauri::command]
 fn cache_cancel() {
@@ -4223,6 +4313,7 @@ fn main() {
             cache_preview,
             cache_restore_start,
             cache_cancel,
+            cache_copy_check,
             cache_drive_gate,
             gdrive_set_cache_limit,
             gdrive_cache_list,

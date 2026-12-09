@@ -1020,6 +1020,212 @@ pub fn restore(lang: &str, zip: &Path, install: &Path, want: &[String], stamp: &
     }
 }
 
+// ---------------------------------------------------------------- copy into another installation
+
+/// `<install>\cache.copy-part`: a copy into this installation's cache in progress. larp never
+/// reads it; the finished subfolders are renamed into `cache\` only once complete.
+pub const COPY_TMP: &str = "cache.copy-part";
+/// The subfolders a copy into a new installation takes: the two that take long to build again
+/// (`dstorage` and `images` fill again quickly and are large).
+pub const COPY_PARTS: [&str; 2] = DEFAULT_PARTS;
+
+/// The driver (DXGI user-mode version) of one of larp's native pipeline blob folders,
+/// `blobs-windows-v1-<adapter>-<driver as 16 hex digits>-<mode>`; None for any other name
+/// (Wine's `blobs`, `blobs-pix`, `blobs-<host>`, the lists beside them).
+pub fn blob_dir_driver(name: &str) -> Option<u64> {
+    let rest = name.strip_prefix("blobs-windows-v1-")?;
+    let mut it = rest.split('-');
+    let (adapter, driver, mode) = (it.next()?, it.next()?, it.next()?);
+    if it.next().is_some() || adapter.is_empty() || mode.is_empty() || driver.len() != 16 {
+        return None;
+    }
+    u64::from_str_radix(driver, 16).ok().filter(|&d| d != 0)
+}
+
+/// The drivers larp's native pipeline blob folders under `<install>\cache\pipelines` were made
+/// with, each once, sorted.
+pub fn blob_drivers(install: &Path) -> Vec<u64> {
+    let dir = install.join(CACHE_DIR).join("pipelines");
+    let mut out: Vec<u64> = fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| blob_dir_driver(&e.file_name().to_string_lossy()))
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// Whether a cache with pipeline blobs for `recorded` drivers helps on `gpu`.
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+pub struct DriverCheck {
+    /// No blob folder says otherwise: none recorded, this PC's driver unknown, or one of them
+    /// is for this PC's driver.
+    pub fits: bool,
+    /// The recorded drivers as the vendor names them.
+    pub recorded: Vec<String>,
+    /// This PC's driver as the vendor names it (empty unknown).
+    pub current: String,
+}
+
+/// The driver of `gpu` as a 64-bit user-mode version (from `driver_raw`, `a.b.c.d`).
+fn gpu_umd(gpu: &GpuId) -> Option<u64> {
+    let p: Vec<u64> = gpu.driver_raw.trim().split('.').map(|x| x.parse::<u16>().ok().map(u64::from)).collect::<Option<_>>()?;
+    (p.len() == 4).then(|| (p[0] << 48) | (p[1] << 32) | (p[2] << 16) | p[3]).filter(|&v| v != 0)
+}
+
+pub fn driver_check(recorded: &[u64], gpu: &GpuId) -> DriverCheck {
+    let current = gpu_umd(gpu);
+    DriverCheck {
+        fits: recorded.is_empty() || current.is_none_or(|c| recorded.contains(&c)),
+        recorded: recorded.iter().map(|&d| driver_display(gpu.vendor_id, d)).collect(),
+        current: if gpu.driver.is_empty() { gpu.driver_raw.clone() } else { gpu.driver.clone() },
+    }
+}
+
+/// Why a copy of `from`'s cache into an installation with `to_larp` would be useless on `gpu`:
+/// its pipeline blobs are all for another driver (`driver`), or the larp versions do not share
+/// the cache (`larp`, `larp_build`, `larp_unknown`, see `compare`). None: it fits.
+pub fn copy_blocker(from: &Path, gpu: &GpuId, from_larp: &LarpId, to_larp: &LarpId) -> Option<Diff> {
+    let d = driver_check(&blob_drivers(from), gpu);
+    if !d.fits {
+        return Some(Diff { what: "driver", from: d.recorded.join(", "), to: d.current });
+    }
+    // the same PC on both sides: only larp can differ
+    compare(gpu, from_larp, gpu, to_larp).diffs.into_iter().find(|x| x.what != "larp_same_cache")
+}
+
+/// The files a copy of `from`'s cache takes (`COPY_PARTS`, as `collect`), without the native
+/// blob folders of a driver other than `gpu`'s (larp would never read them again).
+pub fn copy_plan(from: &Path, gpu: &GpuId) -> Vec<(String, PathBuf, u64)> {
+    let current = gpu_umd(gpu);
+    let (files, _) = collect(from, &COPY_PARTS);
+    files
+        .into_iter()
+        .filter(|(rel, _, _)| {
+            let mut it = rel.split('/');
+            let (sub, dir) = (it.next(), it.next());
+            let other_driver = sub == Some("pipelines")
+                && it.next().is_some()
+                && dir.and_then(blob_dir_driver).is_some_and(|d| current.is_some_and(|c| c != d));
+            !other_driver
+        })
+        .collect()
+}
+
+/// What a copy did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CopyOutcome {
+    pub files: usize,
+    pub bytes: u64,
+    /// The subfolders copied.
+    pub parts: Vec<String>,
+    /// Subfolders the target had already (not empty): left as they were.
+    pub kept: Vec<String>,
+}
+
+fn has_entries(p: &Path) -> bool {
+    fs::read_dir(p).is_ok_and(|mut rd| rd.next().is_some())
+}
+
+/// Copies the shader and pipeline cache of the installation `from` into the installation `to`
+/// (`copy_plan`), with progress and cancel: into `<to>\cache.copy-part\` first, each subfolder
+/// renamed into `<to>\cache\` only once all files are there, so larp never sees half a cache;
+/// a failure or a cancel removes what was written. Subfolders `to` has already stay untouched.
+/// Checks the free space at `to` first (size + 10 %).
+pub fn copy_cache(lang: &str, from: &Path, to: &Path, gpu: &GpuId, progress: &Progress) -> Result<CopyOutcome, String> {
+    let (src, dst) = (from.join(CACHE_DIR), to.join(CACHE_DIR));
+    for p in std::iter::once(src.clone()).chain(std::iter::once(dst.clone())).chain(COPY_PARTS.iter().map(|s| dst.join(s))) {
+        if is_link(&p) {
+            return Err(trf(lang, "err.cache_link", &[("p", &p.display().to_string())]));
+        }
+    }
+    let plan = copy_plan(from, gpu);
+    if plan.is_empty() {
+        return Err(tr(lang, "err.cache_empty").to_string());
+    }
+    let kept: Vec<&str> = COPY_PARTS.iter().copied().filter(|s| has_entries(&dst.join(s))).collect();
+    let files: Vec<_> = plan.into_iter().filter(|(rel, _, _)| part_of(rel).is_some_and(|p| !kept.contains(&p))).collect();
+    let parts: Vec<&str> = COPY_PARTS.iter().copied().filter(|s| files.iter().any(|(r, _, _)| part_of(r) == Some(*s))).collect();
+    let kept: Vec<String> = kept.iter().map(|s| s.to_string()).collect();
+    if files.is_empty() {
+        return Ok(CopyOutcome { files: 0, bytes: 0, parts: Vec::new(), kept });
+    }
+    let bytes: u64 = files.iter().map(|(_, _, s)| s).sum();
+    let tmp = to.join(COPY_TMP);
+    if is_link(&tmp) {
+        return Err(trf(lang, "err.cache_link", &[("p", &tmp.display().to_string())]));
+    }
+    // left over from a copy that was killed
+    if tmp.exists() {
+        fs::remove_dir_all(&tmp).map_err(|e| werr(lang, &tmp, &e))?;
+    }
+    check_space(lang, to, bytes)?;
+    let mut placed: Vec<&str> = Vec::new();
+    let result = (|| -> Result<u64, String> {
+        fs::create_dir_all(&tmp).map_err(|e| werr(lang, &tmp, &e))?;
+        let mut meter = Meter::new(progress, bytes);
+        let mut buf = vec![0u8; BUF];
+        let mut done = 0u64;
+        for (i, (rel, path, _)) in files.iter().enumerate() {
+            #[cfg(test)]
+            if hooks::FAIL_AT_FILE.with(|c| c.get()) == Some(i) {
+                return Err("injected failure".to_string());
+            }
+            let _ = i;
+            if meter.cancelled() {
+                return Err(cancelled(lang));
+            }
+            let target = join_rel(&tmp, rel);
+            if let Some(dir) = target.parent() {
+                fs::create_dir_all(dir).map_err(|e| werr(lang, dir, &e))?;
+            }
+            let mut input = fs::File::open(path).map_err(|e| rerr(lang, path, &e))?;
+            let mut out = BufWriter::with_capacity(BUF, fs::File::create(&target).map_err(|e| werr(lang, &target, &e))?);
+            loop {
+                let k = input.read(&mut buf).map_err(|e| rerr(lang, path, &e))?;
+                if k == 0 {
+                    break;
+                }
+                out.write_all(&buf[..k]).map_err(|e| werr(lang, &target, &e))?;
+                done += k as u64;
+                meter.add(k as u64);
+                if meter.cancelled() {
+                    return Err(cancelled(lang));
+                }
+            }
+            let file = out.into_inner().map_err(|e| werr(lang, &target, &e.error()))?;
+            file.sync_all().map_err(|e| werr(lang, &target, &e))?;
+        }
+        meter.finish();
+        // all there: each subfolder into place in one rename
+        fs::create_dir_all(&dst).map_err(|e| werr(lang, &dst, &e))?;
+        for sub in &parts {
+            let target = dst.join(sub);
+            // an empty folder of that name (checked above) makes way
+            if fs::symlink_metadata(&target).is_ok() {
+                fs::remove_dir(&target).map_err(|e| werr(lang, &target, &e))?;
+            }
+            fs::rename(tmp.join(sub), &target).map_err(|e| werr(lang, &target, &e))?;
+            placed.push(sub);
+        }
+        Ok(done)
+    })();
+    let _ = fs::remove_dir_all(&tmp);
+    match result {
+        Ok(done) => Ok(CopyOutcome { files: files.len(), bytes: done, parts: parts.iter().map(|s| s.to_string()).collect(), kept }),
+        Err(e) => {
+            // all or nothing: a subfolder already placed goes again
+            for sub in &placed {
+                let _ = fs::remove_dir_all(dst.join(sub));
+            }
+            Err(e)
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "cachebackup_tests.rs"]
 mod tests;

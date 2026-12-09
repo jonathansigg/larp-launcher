@@ -843,6 +843,16 @@
       { name: "shaders", exists: true, bytes: 412_000_000, files: 86 },
       { name: "images", exists: true, bytes: 96_000_000, files: 212 },
     ],
+    cache_copy_check: () => ({
+      available: true,
+      bytes: 2_252_000_000,
+      files: 89,
+      need: 2_477_200_000,
+      free: 1_610_000_000_000,
+      space_ok: true,
+      driver: { fits: true, recorded: ["566.36"], current: "566.36" },
+      larp: { version: "v1.3.0", commit: "8c41f0e", local_build: false, cache_same_as: [] },
+    }),
     cache_drive_gate: (a) => ({ ok: true, reason: null, size: a.size || 0, limit: 10240 * 1048576, free: 1_610_000_000_000, total: 2_000_000_000_000 }),
     gdrive_cache_list: () => [],
     debug_state: () => ({

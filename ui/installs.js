@@ -20,6 +20,9 @@ const INST = {
   dirEdited: false,
   suggestTimer: 0,
   suggestSeq: 0,
+  cache: null, // cache_copy_check of the dialog's target
+  cacheTimer: 0,
+  cacheSeq: 0,
   lastFocus: null,
 };
 
@@ -56,6 +59,10 @@ async function instLoadSizes() {
 function instSizeText(id) {
   const b = INST.sizes[id];
   if (b === undefined || b === null) return "";
+  return instBytes(b);
+}
+
+function instBytes(b) {
   if (b >= 1e9) return `${new Intl.NumberFormat(currentLang, { maximumFractionDigits: 1 }).format(b / 1e9)} GB`;
   return megabytes(b);
 }
@@ -201,6 +208,12 @@ function instRender() {
       const n = document.createElement("div");
       n.className = "muted small inst-note";
       setI18n(n, "inst.copy_pending");
+      li.append(n);
+    }
+    if (v.cache_pending) {
+      const n = document.createElement("div");
+      n.className = "muted small inst-note";
+      setI18n(n, "inst.cache_pending");
       li.append(n);
     }
 
@@ -492,11 +505,61 @@ function instNewSuggest(delay = 0) {
       const sug = await invoke("suggest_installation", args);
       if (seq !== INST.suggestSeq) return;
       if (!INST.nameEdited) $("inst-new-name").value = sug.name;
-      if (!INST.dirEdited) $("inst-new-dir").value = sug.dir;
+      if (!INST.dirEdited && $("inst-new-dir").value !== sug.dir) {
+        $("inst-new-dir").value = sug.dir;
+        instNewCacheCheck();
+      }
     } catch (e) {
       console.error(e);
     }
   }, delay);
+}
+
+// "Also copy the shader & pipeline cache": offered when the current installation has one (its
+// size, the free space at the target); blocked with the reason when its pipeline blobs are for
+// another driver than this PC's or the target lacks the space. Whether the new larp version
+// shares the cache is only known after the install: the backend checks it then (main.rs
+// pending_cache) and copies nothing otherwise.
+function instNewCacheCheck(delay = 0) {
+  clearTimeout(INST.cacheTimer);
+  INST.cacheTimer = setTimeout(async () => {
+    const seq = ++INST.cacheSeq;
+    let c = null;
+    try {
+      c = await invoke("cache_copy_check", { target: $("inst-new-dir").value });
+    } catch (e) {
+      console.error(e);
+    }
+    if (seq !== INST.cacheSeq) return;
+    INST.cache = c;
+    instNewCacheRender();
+  }, delay);
+}
+
+function instNewCacheRender() {
+  const c = INST.cache;
+  const cur = instCurrent();
+  const box = $("inst-new-copy-cache");
+  const note = $("inst-new-cache-note");
+  const offered = !!(c && c.available && cur && cur.installed);
+  $("inst-new-cache").classList.toggle("hidden", !offered);
+  if (!offered) {
+    box.checked = false;
+    setRaw(note, "");
+    return;
+  }
+  const free = c.free === null || c.free === undefined ? t("inst.cache_free_unknown") : instBytes(c.free);
+  let why = null;
+  if (!c.driver.fits) why = ["inst.cache_no_driver", { from: c.driver.recorded.join(", "), to: c.driver.current }];
+  else if (!c.space_ok) why = ["inst.cache_no_space", { need: instBytes(c.need), free }];
+  box.disabled = !!why;
+  if (why) {
+    box.checked = false;
+    setI18n(note, why[0], why[1]);
+    return;
+  }
+  const ver = (c.larp && (c.larp.version || (c.larp.commit || "").slice(0, 7))) || t("inst.cache_ver_unknown");
+  setI18n(note, "inst.cache_hint", { size: instBytes(c.bytes), name: cur.name, ver, free });
 }
 
 function instNewOpen() {
@@ -514,7 +577,11 @@ function instNewOpen() {
   setI18n($("inst-new-copy-label"), "inst.copy_data", { name: curName });
   setRaw($("inst-new-copy"), cur ? t("inst.src_copy_detail", { name: cur.name, src: instSourceText(cur) }) : "");
   $("inst-new-copy-data").disabled = !(cur && cur.installed);
+  $("inst-new-copy-cache").checked = false;
+  INST.cache = null;
+  instNewCacheRender();
   instNewModeSet("copy");
+  instNewCacheCheck();
   $("inst-new-modal").classList.remove("hidden");
   $("inst-new-name").focus();
 }
@@ -546,6 +613,7 @@ async function instNewPick() {
   }
   $("inst-new-dir").value = used;
   INST.dirEdited = true;
+  instNewCacheCheck();
 }
 
 async function instNewGo() {
@@ -557,10 +625,12 @@ async function instNewGo() {
   const source = instNewSource();
   const mode = source ? source.mode : (srcInfo() || { mode: "release" }).mode;
   const tag = instNewTag();
+  const cacheBox = $("inst-new-copy-cache");
+  const copyCache = !$("inst-new-cache").classList.contains("hidden") && !cacheBox.disabled && cacheBox.checked;
   INST.busy = true;
   $("inst-new-ok").disabled = true;
   try {
-    await invoke("create_installation", { name, dir, source, copyData: $("inst-new-copy-data").checked });
+    await invoke("create_installation", { name, dir, source, copyData: $("inst-new-copy-data").checked, copyCache });
     $("inst-new-modal").classList.add("hidden");
     await refreshState();
     INST.sizes = {};
@@ -615,6 +685,7 @@ function initInstalls() {
   });
   $("inst-new-dir").addEventListener("input", () => {
     INST.dirEdited = $("inst-new-dir").value.trim() !== "";
+    instNewCacheCheck(400);
   });
   $("inst-new-pick").addEventListener("click", instNewPick);
   $("inst-new-ok").addEventListener("click", instNewGo);

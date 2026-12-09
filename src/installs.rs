@@ -35,6 +35,11 @@ pub struct Installation {
     /// finished (`copy_data`); cleared then.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub copy_from: Option<String>,
+    /// The larp folder whose shader and pipeline cache this one takes over once its first
+    /// install has finished (`cachebackup::copy_cache`, if the larp versions share the cache);
+    /// cleared then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_from: Option<String>,
 }
 
 /// The list entries that parse; a broken entry costs only itself.
@@ -159,6 +164,7 @@ pub fn ensure(st: &mut LauncherState, current: &Path, name: impl FnOnce() -> Str
             created: now.to_string(),
             last_used: None,
             copy_from: None,
+            cache_from: None,
         });
         changed = true;
     }
@@ -233,6 +239,7 @@ pub fn add(st: &mut LauncherState, lang: &str, name: &str, dir: &Path, copy_from
         created: now.to_string(),
         last_used: None,
         copy_from: copy_from.filter(|c| !same_dir(c, dir)).map(|c| c.display().to_string()),
+        cache_from: None,
     });
     if st.default_install.is_none() {
         st.default_install = Some(id.clone());
@@ -373,6 +380,25 @@ pub fn take_pending_copy(st: &mut LauncherState, dir: &Path) -> Option<PathBuf> 
     inst.copy_from.take().map(PathBuf::from)
 }
 
+/// Notes that `id` takes over the shader and pipeline cache of the larp folder `from` after its
+/// first install (`take_pending_cache`). Its own folder is never its source.
+pub fn set_pending_cache(st: &mut LauncherState, lang: &str, id: &str, from: &Path) -> Result<(), String> {
+    let inst = by_id_mut(st, id).ok_or_else(|| unknown(lang, id))?;
+    inst.cache_from = (!same_dir(from, Path::new(&inst.dir))).then(|| from.display().to_string());
+    Ok(())
+}
+
+/// After a successful job in the larp folder `dir`: the pending takeover of the shader and
+/// pipeline cache (`Installation::cache_from`) once larp is installed there. Cleared whatever
+/// the outcome, like `take_pending_copy`. The folder to copy from.
+pub fn take_pending_cache(st: &mut LauncherState, dir: &Path) -> Option<PathBuf> {
+    if !crate::paths::is_larp_dir(dir) {
+        return None;
+    }
+    let inst = st.installations.iter_mut().find(|i| same_dir(Path::new(&i.dir), dir))?;
+    inst.cache_from.take().map(PathBuf::from)
+}
+
 /// The size of the folder `p` in bytes; links are not followed.
 pub fn dir_size(p: &Path) -> u64 {
     let Ok(m) = std::fs::symlink_metadata(p) else { return 0 };
@@ -438,6 +464,8 @@ pub struct View {
     pub source: Option<Source>,
     /// Settings and saves wait to be taken over after the first install.
     pub copy_pending: bool,
+    /// The shader and pipeline cache waits to be copied after the first install.
+    pub cache_pending: bool,
 }
 
 pub fn view(st: &LauncherState, current: &Path, i: &Installation) -> View {
@@ -459,6 +487,7 @@ pub fn view(st: &LauncherState, current: &Path, i: &Installation) -> View {
         installed_tag: source.as_ref().and_then(|s| crate::installed_release(dir, s)),
         source,
         copy_pending: i.copy_from.is_some(),
+        cache_pending: i.cache_from.is_some(),
     }
 }
 
@@ -621,10 +650,11 @@ pub async fn suggest_installation(name: Option<String>, source: Option<Source>, 
 
 /// Adds a new installation in `dir` (a place for a first install, or an existing larp folder,
 /// see `paths::check_target`) with `source` (None: the current installation's), takes over the
-/// current one's settings and saves after its first install when `copy_data`, and makes it the
-/// current installation. The UI then starts the install or build job. Its id.
+/// current one's settings and saves after its first install when `copy_data` (and its shader and
+/// pipeline cache when `copy_cache`, `pending_cache`), and makes it the current installation.
+/// The UI then starts the install or build job. Its id.
 #[tauri::command]
-pub async fn create_installation(name: String, dir: String, source: Option<Source>, copy_data: bool) -> Result<String, String> {
+pub async fn create_installation(name: String, dir: String, source: Option<Source>, copy_data: bool, copy_cache: Option<bool>) -> Result<String, String> {
     crate::blocking(move || {
         let _l = crate::lock(&crate::STATE_LOCK);
         let (mut st, current) = load_ensured();
@@ -652,6 +682,9 @@ pub async fn create_installation(name: String, dir: String, source: Option<Sourc
         let from = (copy_data && crate::paths::is_larp_dir(&current)).then_some(current.as_path());
         let now = crate::build::local_now();
         let id = add(&mut st, &lang, &name, &target, from, &now)?;
+        if copy_cache.unwrap_or(false) && crate::paths::is_larp_dir(&current) {
+            set_pending_cache(&mut st, &lang, &id, &current)?;
+        }
         // an existing larp folder keeps the source stored for it
         if crate::paths::source_for(&st, &target).is_none() || !crate::paths::is_larp_dir(&target) {
             crate::paths::set_source(&mut st, &target, src);

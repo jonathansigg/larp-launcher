@@ -238,6 +238,36 @@ fn settings_and_saves_are_taken_over_after_the_first_install() {
     let _ = crate::uninstall::remove_tree(&root);
 }
 
+/// "Also copy the shader & pipeline cache": noted on the new installation, taken once after its
+/// first install, never from its own folder, kept in launcher.json only while pending.
+#[test]
+fn pending_cache_copy_is_taken_once_after_the_install() {
+    let root = tmp("cachecopy");
+    let (from, to) = (root.join("a"), root.join("b"));
+    make_larp(&from);
+    let mut st = LauncherState::default();
+    let id = add(&mut st, "de", "b", &to, None, "t").unwrap();
+    let json = serde_json::to_string(by_id(&st, &id).unwrap()).unwrap();
+    assert!(!json.contains("cache_from"), "{json}");
+    set_pending_cache(&mut st, "de", &id, &from).unwrap();
+    let v = view(&st, &to, by_id(&st, &id).unwrap());
+    assert!(v.cache_pending && !v.copy_pending);
+    let json = serde_json::to_string(by_id(&st, &id).unwrap()).unwrap();
+    let back: Installation = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.cache_from.as_deref(), Some(from.display().to_string().as_str()));
+    // not installed yet: still pending
+    assert_eq!(take_pending_cache(&mut st, &to), None);
+    make_larp(&to);
+    assert_eq!(take_pending_cache(&mut st, &to), Some(from.clone()));
+    assert_eq!(take_pending_cache(&mut st, &to), None, "taken once");
+    assert!(!view(&st, &to, by_id(&st, &id).unwrap()).cache_pending);
+    // never from its own folder; an unknown id is refused
+    set_pending_cache(&mut st, "de", &id, &to).unwrap();
+    assert!(by_id(&st, &id).unwrap().cache_from.is_none());
+    assert!(set_pending_cache(&mut st, "de", "inst-99", &from).is_err());
+    let _ = crate::uninstall::remove_tree(&root);
+}
+
 fn fake_env(root: &Path, larp: &Path) -> crate::uninstall::Env {
     let profile = root.join("Users").join("me");
     crate::uninstall::Env {

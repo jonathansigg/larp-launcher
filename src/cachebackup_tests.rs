@@ -494,6 +494,159 @@ fn restore_refuses_too_little_space_before_touching_anything() {
     let _ = fs::remove_dir_all(&dst);
 }
 
+// ---------------------------------------------------------------- copy into another installation
+
+/// The driver larp_with_cache's blob folder was made with (0020000000100863: 32.0.16.2147).
+fn this_pc() -> GpuId {
+    gpu("NVIDIA GeForce RTX 5080", 0x10DE, 0x2C02, "32.0.16.2147", "621.47")
+}
+
+fn names_under(d: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    walk(d, "", &mut out);
+    out.into_iter().map(|(r, _, _)| r).collect()
+}
+
+#[test]
+fn blob_folders_name_their_driver() {
+    assert_eq!(blob_dir_driver("blobs-windows-v1-ab-0020000000100863-plain"), Some(0x0020_0000_0010_0863));
+    let full = format!("blobs-windows-v1-{}-0020000000100863-pix", "0f".repeat(32));
+    assert_eq!(blob_dir_driver(&full), Some(0x0020_0000_0010_0863));
+    for other in ["blobs", "blobs-pix", "blobs-0123456789abcdef", "blobs-windows-v1-ab-123-plain", "blobs-windows-v1-ab-0020000000100863", "blobs-windows-v1--0020000000100863-plain", "blobs-windows-v1-ab-0000000000000000-plain", "blobs-windows-v1-ab-002000000010086g-plain", "created-pipelines.bin"] {
+        assert_eq!(blob_dir_driver(other), None, "{other}");
+    }
+    let d = larp_with_cache("drivers");
+    fs::create_dir_all(d.join(CACHE_DIR).join("pipelines").join("blobs-windows-v1-cd-00200000000f1e00-plain")).unwrap();
+    fs::create_dir_all(d.join(CACHE_DIR).join("pipelines").join("blobs-pix")).unwrap();
+    let drivers = blob_drivers(&d);
+    assert_eq!(drivers, vec![0x0020_0000_000f_1e00, 0x0020_0000_0010_0863]);
+    // one of them is this PC's: fits; shown as NVIDIA names them
+    let c = driver_check(&drivers, &this_pc());
+    assert!(c.fits);
+    assert_eq!(c.recorded, ["576.80", "621.47"]);
+    assert_eq!(c.current, "621.47");
+    // none of them: does not fit
+    let newer = gpu("NVIDIA GeForce RTX 5080", 0x10DE, 0x2C02, "32.0.16.3000", "630.00");
+    assert!(!driver_check(&drivers, &newer).fits);
+    // nothing recorded, or this PC's driver unknown: nothing says no
+    assert!(driver_check(&[], &newer).fits);
+    assert!(driver_check(&drivers, &GpuId::default()).fits);
+    assert!(blob_drivers(&tmp("drivers-none")).is_empty());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn copy_blocker_says_why_a_copy_would_not_help() {
+    let d = larp_with_cache("blocker");
+    let pc = this_pc();
+    assert_eq!(copy_blocker(&d, &pc, &larp("v1.2.6"), &larp("v1.2.6")), None);
+    // another driver than the blobs'
+    let newer = gpu("NVIDIA GeForce RTX 5080", 0x10DE, 0x2C02, "32.0.16.3000", "630.00");
+    let b = copy_blocker(&d, &newer, &larp("v1.2.6"), &larp("v1.2.6")).unwrap();
+    assert_eq!((b.what, b.from.as_str(), b.to.as_str()), ("driver", "621.47", "630.00"));
+    // another larp version
+    let b = copy_blocker(&d, &pc, &larp("v1.2.5"), &larp("v1.2.6")).unwrap();
+    assert_eq!((b.what, b.from.as_str(), b.to.as_str()), ("larp", "v1.2.5", "v1.2.6"));
+    // ... unless BUILD.txt says they share the cache
+    let shared = LarpId { cache_same_as: s(&["v1.2.5"]), ..larp("v1.2.6") };
+    assert_eq!(copy_blocker(&d, &pc, &larp("v1.2.5"), &shared), None);
+    // a version unknown on one side
+    assert_eq!(copy_blocker(&d, &pc, &larp("v1.2.6"), &LarpId::default()).unwrap().what, "larp_unknown");
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn copy_plan_takes_pipelines_and_shaders_without_other_drivers_blobs() {
+    let d = larp_with_cache("plan");
+    write(&d.join(CACHE_DIR).join("pipelines").join("blobs-windows-v1-cd-00200000000f1e00-plain").join("00").join("old"), b"old driver");
+    write(&d.join(CACHE_DIR).join("pipelines").join("blobs-pix").join("p"), b"pix");
+    let names = |g: &GpuId| copy_plan(&d, g).into_iter().map(|(r, _, _)| r).collect::<Vec<_>>();
+    assert_eq!(
+        names(&this_pc()),
+        [
+            "pipelines/blobs-pix/p",
+            "pipelines/blobs-windows-v1-ab-0020000000100863-plain/00/blob",
+            "pipelines/created-pipelines.bin",
+            "shaders/00/s1",
+        ]
+    );
+    // this PC's driver unknown: every blob folder goes along
+    assert_eq!(names(&GpuId::default()).len(), 5);
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn copy_cache_moves_only_complete_folders_into_place() {
+    let from = larp_with_cache("copy-from");
+    let to = tmp("copy-to");
+    // left over from a killed copy
+    write(&to.join(COPY_TMP).join("pipelines").join("half"), b"half");
+    let cancel = AtomicBool::new(false);
+    let seen = std::cell::RefCell::new(Vec::new());
+    let report = |d: u64, t: u64| seen.borrow_mut().push((d, t));
+    let out = copy_cache("en", &from, &to, &this_pc(), &Progress { cancel: &cancel, report: &report }).unwrap();
+    assert_eq!(out, CopyOutcome { files: 3, bytes: 3019, parts: s(&["pipelines", "shaders"]), kept: vec![] });
+    let c = to.join(CACHE_DIR);
+    assert_eq!(fs::read(c.join("pipelines").join("blobs-windows-v1-ab-0020000000100863-plain").join("00").join("blob")).unwrap(), b"blob data");
+    assert_eq!(fs::read(c.join("shaders").join("00").join("s1")).unwrap(), b"shader one");
+    assert!(!c.join("dstorage").exists(), "only pipelines and shaders");
+    assert!(!to.join(COPY_TMP).exists(), "no temp folder stays");
+    assert_eq!(seen.borrow().last(), Some(&(3019, 3019)));
+    assert_eq!(names_under(&from.join(CACHE_DIR)).len(), 4, "the source is untouched");
+    let _ = fs::remove_dir_all(&from);
+    let _ = fs::remove_dir_all(&to);
+}
+
+#[test]
+fn copy_cache_keeps_what_the_target_has() {
+    let from = larp_with_cache("keep-from");
+    let to = tmp("keep-to");
+    write(&to.join(CACHE_DIR).join("shaders").join("mine"), b"own");
+    // an empty folder makes way
+    fs::create_dir_all(to.join(CACHE_DIR).join("pipelines")).unwrap();
+    let cancel = AtomicBool::new(false);
+    let out = copy_cache("en", &from, &to, &this_pc(), &quiet(&cancel)).unwrap();
+    assert_eq!((out.files, out.parts.clone(), out.kept.clone()), (2, s(&["pipelines"]), s(&["shaders"])));
+    assert_eq!(names_under(&to.join(CACHE_DIR).join("shaders")), ["/mine"]);
+    // both there now: nothing to copy
+    let again = copy_cache("en", &from, &to, &this_pc(), &quiet(&cancel)).unwrap();
+    assert_eq!((again.files, again.kept.len()), (0, 2));
+    let _ = fs::remove_dir_all(&from);
+    let _ = fs::remove_dir_all(&to);
+}
+
+#[test]
+fn a_failed_or_cancelled_copy_leaves_nothing_behind() {
+    let from = larp_with_cache("fail-from");
+    let to = tmp("fail-to");
+    let cancel = AtomicBool::new(false);
+    // fails at the last file: the first two were written to the temp folder only
+    hooks::FAIL_AT_FILE.with(|c| c.set(Some(2)));
+    let e = copy_cache("en", &from, &to, &this_pc(), &quiet(&cancel));
+    hooks::FAIL_AT_FILE.with(|c| c.set(None));
+    assert_eq!(e.unwrap_err(), "injected failure");
+    assert!(!to.join(CACHE_DIR).join("pipelines").exists() && !to.join(CACHE_DIR).join("shaders").exists());
+    assert!(!to.join(COPY_TMP).exists());
+    // cancelled
+    cancel.store(true, Ordering::SeqCst);
+    let e = copy_cache("en", &from, &to, &this_pc(), &quiet(&cancel)).unwrap_err();
+    assert_eq!(e, "Cancelled");
+    assert!(!to.join(CACHE_DIR).join("pipelines").exists() && !to.join(COPY_TMP).exists());
+    cancel.store(false, Ordering::SeqCst);
+    // too little space: refused before anything is written
+    hooks::FREE.with(|c| c.set(Some(3000)));
+    let e = copy_cache("en", &from, &to, &this_pc(), &quiet(&cancel)).unwrap_err();
+    hooks::FREE.with(|c| c.set(None));
+    assert!(e.starts_with("Not enough free space"), "{e}");
+    assert!(!to.join(COPY_TMP).exists() && !to.join(CACHE_DIR).exists());
+    // no cache at the source
+    let empty = tmp("fail-empty");
+    assert_eq!(copy_cache("en", &empty, &to, &this_pc(), &quiet(&cancel)).unwrap_err(), tr("en", "err.cache_empty"));
+    for d in [from, to, empty] {
+        let _ = fs::remove_dir_all(&d);
+    }
+}
+
 // ---------------------------------------------------------------- the UI's texts
 
 /// Every `cachebk.` key cachebackup.js and index.html use exists in all five languages, and
