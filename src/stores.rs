@@ -287,7 +287,8 @@ type Entry = (String, String, String);
 ///   launch.ps1 reads it) goes to its store when the v1 rules accept it; `default` for a
 ///   Settings or Menu key means "what the game or F10 holds", so nothing is written for it.
 ///   Launcher keys are written as they are. An invalid value is dropped (the backup keeps it).
-/// - settings.ini is never created: while it is missing (before larp's first start),
+/// - settings.ini is never created here (the launcher may make one before larp's first start, `firststart`;
+///   `main::migrate` then waits for `larp_has_run`): while it is missing,
 ///   resolution and hud_placement stay in options.ini, pending, and move on a later run.
 /// - The stock keys stay in options.ini and are copied once, as launch.ps1 made them win:
 ///   frame_rate to settings.ini `[picture]` in the run that moves the Settings keys (or the
@@ -368,14 +369,20 @@ pub fn migrate_options(install: &Path) -> Result<Option<Vec<String>>, String> {
         let path = store_path(install, *store);
         let old = read_or_empty(&path).map_err(|e| file_err(lang, "err.read_file", store.file_name(), e))?;
         let list: Vec<_> = if *store == Store::Settings {
-            // a key settings.ini lists values for takes only those
+            // a key settings.ini lists values for takes only those, and a value the user chose
+            // there (anything but `default`) is never replaced, except the stock frame_rate
             let current = ini::parse(&old);
             list.iter()
                 .filter(|(sec, key, v)| {
                     current
                         .iter()
+                        .rev()
                         .find(|s| &s.section == sec && &s.key == key)
-                        .is_none_or(|s| crate::settings::validate_game_value(lang, s, v).is_ok())
+                        .is_none_or(|s| {
+                            // the stock frame_rate wins as launch.ps1 made it (once, `first`)
+                            (key == "frame_rate" || s.value.trim().eq_ignore_ascii_case("default"))
+                                && crate::settings::validate_game_value(lang, s, v).is_ok()
+                        })
                 })
                 .cloned()
                 .collect()
@@ -406,6 +413,37 @@ pub fn migrate_options(install: &Path) -> Result<Option<Vec<String>>, String> {
         crate::durable::write_atomic(&opt_path, reduced.as_bytes()).map_err(|e| file_err(lang, "err.write_file", OPTIONS_FILE, e))?;
     }
     Ok(Some(keys.into_iter().map(String::from).collect()))
+}
+
+/// Marker in launcher-options.ini: the launcher started larp from this folder.
+const STARTED_MARKER: &str = "larp_started";
+
+/// Whether larp has run from `install`, the one place that asks: the launcher recorded a start
+/// (`record_larp_start`, a marker in launcher-options.ini, per folder), or the title's data
+/// folder holds an entry besides the settings.ini and menu_style.ini the launcher writes itself
+/// (saves, storage, logs). A settings.ini alone, the launcher's own or not, is no proof.
+pub fn larp_has_run(install: &Path) -> bool {
+    let launcher = read_or_empty(&store_path(install, Store::Launcher)).unwrap_or_default();
+    if plain_value(&ini::parse(&launcher), STARTED_MARKER).is_some() {
+        return true;
+    }
+    let own = [Store::Settings.file_name(), Store::Menu.file_name()];
+    std::fs::read_dir(title_dir(install)).is_ok_and(|mut d| {
+        d.any(|e| e.is_ok_and(|e| !own.iter().any(|o| e.file_name().to_string_lossy().eq_ignore_ascii_case(o))))
+    })
+}
+
+/// Notes in launcher-options.ini that the launcher started larp (once; later calls change nothing).
+pub fn record_larp_start(install: &Path) -> Result<(), String> {
+    let lang = i18n::FALLBACK;
+    let path = store_path(install, Store::Launcher);
+    let old = read_or_empty(&path).map_err(|e| file_err(lang, "err.read_file", Store::Launcher.file_name(), e))?;
+    if plain_value(&ini::parse(&old), STARTED_MARKER).is_some() {
+        return Ok(());
+    }
+    let new = ini::set_values(&old, &[(String::new(), STARTED_MARKER.to_string(), "true".to_string())]);
+    crate::durable::write_atomic(&path, new.as_bytes())
+        .map_err(|e| file_err(lang, "err.write_file", Store::Launcher.file_name(), e))
 }
 
 /// Marker in launcher-options.ini: the stock frame rate was looked at (`copy_stock_frame_rate`).
@@ -962,6 +1000,42 @@ desired_fps = default
         fs::write(store_path(&d, Store::Settings), settings_with_frame_rate("default")).unwrap();
         assert!(!copy_stock_frame_rate(&d).unwrap());
         assert_eq!(picture_value(&d, "frame_rate"), "default");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// A settings.ini alone, the launcher's own or not, is no proof that larp ran; a record of a
+    /// start or any other entry in the title's data folder is.
+    #[test]
+    fn larp_has_run_needs_more_than_a_settings_ini() {
+        let d = temp_install("has-run");
+        assert!(!larp_has_run(&d));
+        fs::write(store_path(&d, Store::Settings), "[picture]\nreflex = on\n").unwrap();
+        fs::write(store_path(&d, Store::Menu), "console = series-s\n").unwrap();
+        fs::write(store_path(&d, Store::Launcher), "hdr = on\n").unwrap();
+        assert!(!larp_has_run(&d));
+        // the launcher's record of a start, kept once and next to the other lines
+        record_larp_start(&d).unwrap();
+        record_larp_start(&d).unwrap();
+        assert!(larp_has_run(&d));
+        assert_eq!(fs::read_to_string(store_path(&d, Store::Launcher)).unwrap(), "hdr = on\nlarp_started = true\n");
+        // or something larp left in its data folder
+        let e = temp_install("has-run-data");
+        fs::write(title_dir(&e).join("crashes.log"), "x").unwrap();
+        assert!(larp_has_run(&e));
+        let _ = fs::remove_dir_all(&d);
+        let _ = fs::remove_dir_all(&e);
+    }
+
+    /// A value the user chose in settings.ini is never replaced by options.ini's; keys at
+    /// `default` still take it.
+    #[test]
+    fn migrate_never_overwrites_a_chosen_value() {
+        let d = temp_install("migrate-keep");
+        fs::write(opts_path(&d), "resolution = 5120x1440\r\nhud_placement = centered\r\n").unwrap();
+        fs::write(store_path(&d, Store::Settings), "[picture]\nresolution = 1920x1080\nhud_placement = default\n").unwrap();
+        migrate_options(&d).unwrap();
+        assert_eq!(picture_value(&d, "resolution"), "1920x1080");
+        assert_eq!(picture_value(&d, "hud_placement"), "centered");
         let _ = fs::remove_dir_all(&d);
     }
 

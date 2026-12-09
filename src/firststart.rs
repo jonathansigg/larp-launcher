@@ -73,9 +73,9 @@ pub enum Outcome {
 }
 
 /// The settings.ini text after `changes` (`exists`: the file is there, holding the minimal
-/// `text`). Every change must be a key of the table that does not need the first start, with
-/// a valid value; `default` removes the key (larp reads a missing key as default).
-pub fn prepare(lang: &str, text: &str, exists: bool, changes: &[&Change]) -> Result<Outcome, String> {
+/// `text`; `ran`: larp has run, so a key that needed the first start is free text now). Every
+/// change must be a key of the table (not a first-start-only one unless `ran`) with a valid value; `default` removes the key (larp reads a missing key as default).
+pub fn prepare(lang: &str, text: &str, exists: bool, ran: bool, changes: &[&Change]) -> Result<Outcome, String> {
     let table = known_game();
     for c in changes {
         let s = table
@@ -83,7 +83,13 @@ pub fn prepare(lang: &str, text: &str, exists: bool, changes: &[&Change]) -> Res
             .find(|s| s.section == c.section && s.key == c.key)
             .ok_or_else(|| trf(lang, "err.unknown_game_setting", &[("key", &c.key)]))?;
         if needs_first_start(s) {
-            return Err(trf(lang, "err.first_start_only", &[("key", &c.key)]));
+            if !ran {
+                return Err(trf(lang, "err.first_start_only", &[("key", &c.key)]));
+            }
+            // no closed list: any single-line text
+            let free = Setting { choices: Vec::new(), range: None, ..s.clone() };
+            settings::validate_game_value(lang, &free, &c.value)?;
+            continue;
         }
         settings::validate_game_value(lang, s, &c.value)?;
     }
@@ -169,7 +175,7 @@ mod tests {
         let a = c("picture", "reflex", "on");
         let b = c("layer", "keep_graphics_pipelines", "on");
         let top = c("picture", "frame_rate", "60");
-        let out = prepare("en", "", false, &[&b, &a, &top]).unwrap();
+        let out = prepare("en", "", false, false, &[&b, &a, &top]).unwrap();
         // table order, [picture] before [layer]
         assert_eq!(
             out,
@@ -179,26 +185,26 @@ mod tests {
 
     #[test]
     fn prepare_default_removes_and_empties() {
-        let on = prepare("en", "", false, &[&c("picture", "reflex", "on"), &c("picture", "gamma", "5")]).unwrap();
+        let on = prepare("en", "", false, false, &[&c("picture", "reflex", "on"), &c("picture", "gamma", "5")]).unwrap();
         let Outcome::Write(text) = on else { panic!() };
         assert_eq!(text, "[picture]\nreflex = on\ngamma = 5\n");
-        let out = prepare("en", &text, true, &[&c("picture", "gamma", "default")]).unwrap();
+        let out = prepare("en", &text, true, false, &[&c("picture", "gamma", "default")]).unwrap();
         assert_eq!(out, Outcome::Write("[picture]\nreflex = on\n".into()));
-        assert_eq!(prepare("en", "[picture]\nreflex = on\n", true, &[&c("picture", "reflex", "default")]).unwrap(), Outcome::Remove);
+        assert_eq!(prepare("en", "[picture]\nreflex = on\n", true, false, &[&c("picture", "reflex", "default")]).unwrap(), Outcome::Remove);
         // no file and only defaults: no file
-        assert_eq!(prepare("en", "", false, &[&c("picture", "reflex", "default")]).unwrap(), Outcome::Keep);
+        assert_eq!(prepare("en", "", false, false, &[&c("picture", "reflex", "default")]).unwrap(), Outcome::Keep);
         // same value again
-        assert_eq!(prepare("en", "[picture]\nreflex = on\n", true, &[&c("picture", "reflex", "on")]).unwrap(), Outcome::Keep);
+        assert_eq!(prepare("en", "[picture]\nreflex = on\n", true, false, &[&c("picture", "reflex", "on")]).unwrap(), Outcome::Keep);
     }
 
     #[test]
     fn prepare_refuses_first_start_keys_unknown_keys_and_bad_values() {
-        let e = prepare("en", "", false, &[&c("layer", "pipeline_cache_dir", "D:\\x")]).unwrap_err();
+        let e = prepare("en", "", false, false, &[&c("layer", "pipeline_cache_dir", "D:\\x")]).unwrap_err();
         assert!(e.contains("pipeline_cache_dir") && e.contains("first"), "{e}");
-        assert!(prepare("en", "", false, &[&c("picture", "nope", "1")]).is_err());
-        assert!(prepare("en", "", false, &[&c("layer", "reflex", "on")]).is_err());
-        assert!(prepare("en", "", false, &[&c("picture", "reflex", "turbo")]).is_err());
-        assert!(prepare("en", "", false, &[&c("picture", "gamma", "99")]).is_err());
+        assert!(prepare("en", "", false, false, &[&c("picture", "nope", "1")]).is_err());
+        assert!(prepare("en", "", false, false, &[&c("layer", "reflex", "on")]).is_err());
+        assert!(prepare("en", "", false, false, &[&c("picture", "reflex", "turbo")]).is_err());
+        assert!(prepare("en", "", false, false, &[&c("picture", "gamma", "99")]).is_err());
     }
 
     #[test]

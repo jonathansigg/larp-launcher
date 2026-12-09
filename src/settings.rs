@@ -189,11 +189,15 @@ pub fn load_all(lang: &str, install: &Path) -> Result<AllSettings, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(file_err(lang, "err.read_file", Store::Settings.file_name(), e)),
     };
-    // no file, or the launcher's own (no comments): larp's key table, over which the file's values lie
-    let defaults = game_text.as_deref().is_none_or(firststart::is_minimal);
+    // Before larp's first start (no sign that it ran, and no file of larp's own, which has
+    // comments): larp's key table, over which the values of the launcher's file lie. A minimal
+    // file larp kept is shown as before: its keys, and the table's defaults for the others.
+    let ran = stores::larp_has_run(install);
+    let minimal = game_text.as_deref().is_some_and(firststart::is_minimal);
+    let defaults = !ran && (game_text.is_none() || minimal);
     let game = match &game_text {
-        Some(t) if !defaults => parse_game(t),
-        Some(t) => firststart::overlay(t),
+        Some(t) if minimal => firststart::overlay(t),
+        Some(t) => parse_game(t),
         None => firststart::known_game(),
     };
     Ok(AllSettings {
@@ -261,7 +265,8 @@ pub fn save_with(lang: &str, install: &Path, changes: &[Change], added: &[Settin
                 // before larp's first start: the launcher's file of just the changed keys
                 other => {
                     let text = other.as_ref().map_or("", |(t, _)| t.as_str());
-                    match firststart::prepare(lang, text, other.is_some(), &mine)? {
+                    let ran = stores::larp_has_run(install);
+                    match firststart::prepare(lang, text, other.is_some(), ran, &mine)? {
                         Outcome::Keep => None,
                         Outcome::Write(t) => Some(Some(t)),
                         Outcome::Remove => Some(None),
@@ -582,6 +587,31 @@ mod tests {
         // a save of only defaults creates nothing
         save("de", &d, &[gchange("picture", "reflex", "default")]).unwrap();
         assert!(!path.exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// The first-start mode ends when larp has run, though it kept the launcher's file: the page
+    /// is in normal mode again (no banner state, nothing locked, every table key listed).
+    #[test]
+    fn a_kept_minimal_file_is_normal_once_larp_has_run() {
+        let d = temp_larp("ran");
+        let path = store_path(&d, Store::Settings);
+        save("de", &d, &[gchange("picture", "reflex", "on")]).unwrap();
+        let before = load_all("de", &d).unwrap();
+        assert!(before.game_defaults && !before.game_available);
+        assert_eq!(before.first_start_only, ["layer|pipeline_cache_dir"]);
+
+        // larp ran and left its own entries; the file stays as the launcher made it
+        fs::write(d.join("data").join("7952987A").join("crashes.log"), "x").unwrap();
+        let after = load_all("de", &d).unwrap();
+        assert!(after.game_available && !after.game_defaults);
+        assert!(after.first_start_only.is_empty());
+        assert_eq!(after.game.len(), 105);
+        assert_eq!(after.game.iter().find(|s| s.key == "reflex").unwrap().value, "on");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[picture]\nreflex = on\n");
+        // the folder key takes a path now
+        save("de", &d, &[gchange("layer", "pipeline_cache_dir", "D:/cache")]).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[picture]\nreflex = on\n\n[layer]\npipeline_cache_dir = D:/cache\n");
         let _ = fs::remove_dir_all(&d);
     }
 
