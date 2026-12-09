@@ -1,5 +1,7 @@
 # Changelog
 
+## 0.3.3
+
 ## 0.3.2
 
 - Backup gets its own menu page **Sicherung** (cloud icon, after **Steuerung**): **Google Drive** first (sign-in, **Jetzt in Google Drive sichern**, the list of Drive backups with label, restore, delete and **Behalten**, "Letzte Sicherung vor 2 Stunden · Google Drive"), then **Export & Import** (zip; the import preview shows what the zip holds and lets you pick the parts), **Automatische Sicherung** (folder after every session) and **Shader- & Pipeline-Cache (optional)**. The Start page shows a backup chip below the controller status ("Gesichert vor 2 Stunden · Google Drive" green; "Noch keine Sicherung" / "Google Drive nicht verbunden – Sicherung einrichten" / a week-old backup amber, opening the page), the menu item gets a dot while there is no backup or the newest is older than 7 days, and after a game session without any backup a one-time tip points to it. The launcher remembers its newest successful backup (zip, folder or Drive) in launcher.json. The sidebar and the Backup page have a small **☕ Unterstützen** / **Buy me a coffee** link (opens the fixed Buy Me a Coffee page).
