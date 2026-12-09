@@ -13,9 +13,14 @@ jobs:
     runs-on: ${{ (github.event_name == 'push' && github.actor == github.repository_owner && vars.LOCAL_RUNNER == 'true') && fromJSON('["self-hosted", "Windows", "larp-pc"]') || 'windows-latest' }}
     steps:
       - uses: actions/checkout@v4
+      # GitHub's runners get Rust and a dependency cache. The local runner already has Rust and keeps
+      # its target folder between runs; there `bash` would also be WSL's, which these actions can't use.
       - uses: dtolnay/rust-toolchain@stable
-      # caches the dependency build on GitHub's runners (the local runner keeps its target folder)
+        if: runner.environment == 'github-hosted'
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
+      - name: Rust version
+        run: cargo --version
       - name: Test
         run: cargo test
       - name: Build
