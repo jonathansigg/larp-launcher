@@ -7,6 +7,8 @@
 - Uninstaller: shortcut check also matches short 8.3 path names.
 - When an install, build, restore, mod action or uninstall fails, **Ask AI for help** builds a prompt with the action, the error, the log and your system (user and PC names removed) to copy into Claude, ChatGPT or Gemini. Nothing is sent automatically.
 - Game settings: the "layer" section, the pipeline cache folder and the keep-pipelines-in-RAM setting (and the volumetrics quality) show in the chosen language instead of English; a test now checks that every setting of the default settings.ini has a text in all five languages. The texts come from larp 931b7a1.
+- Own mods: a GitHub zip with a `plugins/` folder (a VISE plugin such as Modmee) installs that folder into `bin\plugins\` once VISE is there, never over VISE's files, keeps files you changed, and has its own on/off switch (`plugins\.disabled\`). An added repo shows in the list right away, also if its install fails.
+- VISE: an update while switched off stays off (and leaves a foreign `xinput1_4.dll` alone), a foreign `xinput1_4.dll` is now kept as `xinput1_4.dll.pre-vise.bak` (the old `.vise-bak` is still restored), deleting VISE says how many VISE plugins stay (unloaded), and the card no longer links the mod catalogue.
 
 ## 0.3.0
 

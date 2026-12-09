@@ -40,7 +40,7 @@ fn files_in(dir: &Path) -> Vec<String> {
 }
 
 fn ci<'a>(old: Option<&'a CustomMod>, tag: &'a str, repair: bool, save: &'a dyn Fn(Option<&CustomMod>) -> Result<(), String>) -> CustomInstall<'a> {
-    CustomInstall { repo: "someone/cool-mod", pattern: "cool-mod-*.zip", tag, old, repair, save }
+    CustomInstall { repo: "someone/cool-mod", pattern: "cool-mod-*.zip", tag, old, repair, save, kind: ModKind::Mods, protected: &[] }
 }
 
 fn bytes(files: &[(&str, &str)]) -> Vec<(String, Vec<u8>)> {
@@ -135,11 +135,12 @@ fn a_zip_gives_every_top_level_dll_and_asi() {
     let z = root.join("cool-mod-1.1.zip");
     make_zip(&z, &[("a.dll", b"A"), ("b.ASI", b"B"), ("readme.txt", b"r"), ("sub/c.dll", b"C")]);
     let files = files_from_download("en", &z, "cool-mod-1.1.zip", None).unwrap();
-    assert_eq!(files, bytes(&[("a.dll", "A"), ("b.ASI", "B")]));
+    assert_eq!(files.files, bytes(&[("a.dll", "A"), ("b.ASI", "B")]));
+    assert_eq!(files.kind, ModKind::Mods);
     // a single dll asset is the mod itself
     let d = root.join("plain.dll");
     fs::write(&d, b"P").unwrap();
-    assert_eq!(files_from_download("en", &d, "plain.dll", None).unwrap(), bytes(&[("plain.dll", "P")]));
+    assert_eq!(files_from_download("en", &d, "plain.dll", None).unwrap().files, bytes(&[("plain.dll", "P")]));
 }
 
 #[test]
@@ -167,7 +168,7 @@ fn sha256sums_are_checked_when_the_release_has_them() {
     let z = root.join("m.zip");
     make_zip(&z, &[("a.dll", b"A")]);
     let good = format!("{}  m.zip\n{}  a.dll\n", crate::mods::sha256_file(&z).unwrap(), crate::mods::sha256_hex(b"A"));
-    assert_eq!(files_from_download("en", &z, "m.zip", Some(&good)).unwrap().len(), 1);
+    assert_eq!(files_from_download("en", &z, "m.zip", Some(&good)).unwrap().files.len(), 1);
     let unlisted = format!("{}  other.zip\n", "0".repeat(64));
     assert_eq!(files_from_download("en", &z, "m.zip", Some(&unlisted)).unwrap_err(), trf("en", "err.mod_sums", &[("name", "m.zip")]));
     let bad_inner = format!("{}  m.zip\n{}  a.dll\n", crate::mods::sha256_file(&z).unwrap(), "0".repeat(64));
@@ -252,7 +253,7 @@ fn delete_removes_only_recorded_unchanged_files() {
     assert_eq!(d.kept, ["b.dll"]);
     assert_eq!(files_in(&install.join("mods")), ["b.dll", "other.dll"]);
     // nothing installed: still fine (Remove from list)
-    let empty = CustomMod { repo: "x/y".into(), asset: "y.dll".into(), tag: None, files: Vec::new() };
+    let empty = CustomMod { repo: "x/y".into(), asset: "y.dll".into(), tag: None, files: Vec::new(), kind: ModKind::Mods };
     assert_eq!(delete_custom("en", &install, &empty, &no_line).unwrap(), crate::mods::Deleted::default());
 }
 
@@ -265,10 +266,11 @@ fn custom_entries_survive_launcher_json() {
         asset: "cool-mod-*.zip".into(),
         tag: Some("v1.1".into()),
         files: vec![crate::mods::ModFile { name: "a.dll".into(), sha256: "ab".repeat(32) }],
+        kind: ModKind::Mods,
     };
     let mut st = crate::paths::LauncherState::default();
     set_custom(&mut st, &install, "someone/cool-mod", Some(rec.clone()));
-    set_custom(&mut st, &install, "other/mod", Some(CustomMod { repo: "other/mod".into(), asset: "m.dll".into(), tag: None, files: Vec::new() }));
+    set_custom(&mut st, &install, "other/mod", Some(CustomMod { repo: "other/mod".into(), asset: "m.dll".into(), tag: None, files: Vec::new(), kind: ModKind::Mods }));
     // stored again under the same repo (any case): replaced, not doubled
     set_custom(&mut st, &install, "Someone/Cool-Mod", Some(rec.clone()));
     let json = serde_json::to_string_pretty(&st).unwrap();
@@ -422,4 +424,366 @@ fn an_older_fallback_release_is_no_update() {
     let items = vec![UpdateItem { id: "c".into(), repo: "someone/cool-mod".into(), installed: Some("v1.2".into()), rule: Rule::Custom("cool-mod-*.zip".into()) }];
     let rows = check_updates(&items, &mut |_, _| Ok(json.clone()));
     assert_eq!((rows[0].latest.as_deref(), rows[0].update), (Some("v1.1"), false));
+}
+
+// ---------------------------------------------------------------- VISE plugins
+
+/// A larp folder with VISE (by hand: only `bin\vise_core.dll`).
+fn larp_with_vise(root: &Path) -> PathBuf {
+    let install = larp(root);
+    fs::write(install.join("bin").join("vise_core.dll"), b"core").unwrap();
+    install
+}
+
+fn plugin_ci<'a>(old: Option<&'a CustomMod>, tag: &'a str, protected: &'a [String], save: &'a dyn Fn(Option<&CustomMod>) -> Result<(), String>) -> CustomInstall<'a> {
+    CustomInstall { repo: "Modmee/modmee-character-editor", pattern: "ModmeeCharacterEditor-*.zip", tag, old, repair: false, save, kind: ModKind::VisePlugin, protected }
+}
+
+/// Every file under `dir`, relative with `/`, sorted.
+fn tree(dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![(dir.to_path_buf(), String::new())];
+    while let Some((d, prefix)) = stack.pop() {
+        for e in fs::read_dir(&d).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let rel = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
+            if e.file_type().unwrap().is_dir() {
+                stack.push((e.path(), rel));
+            } else {
+                out.push(rel);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The modmee release zip's layout (shortened).
+fn modmee_zip(path: &Path, top: &str, ver: &str) {
+    let txt = format!("controls {ver}");
+    let entries: Vec<(String, Vec<u8>)> = [
+        ("assets/banner.png", "png".to_string()),
+        ("plugins/modmee.asi", format!("asi {ver}")),
+        ("plugins/modmee_controls_default.txt", txt),
+        ("plugins/modmee_core/modmee_core.dll", format!("core {ver}")),
+        ("source/CMakeLists.txt", "cmake".to_string()),
+    ]
+    .iter()
+    .map(|(n, d)| (format!("{top}{n}"), d.clone().into_bytes()))
+    .collect();
+    let borrowed: Vec<(&str, &[u8])> = entries.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
+    make_zip(path, &borrowed);
+}
+
+fn modmee_files(ver: &str) -> Vec<(String, Vec<u8>)> {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let z = std::env::temp_dir().join(format!("larp-launcher-custom-modmee-{ver}-{}-{n}.zip", std::process::id()));
+    modmee_zip(&z, "", ver);
+    let d = files_from_download("en", &z, "ModmeeCharacterEditor-0.22.8.zip", None).unwrap();
+    let _ = fs::remove_file(&z);
+    d.files
+}
+
+#[test]
+fn a_vise_plugin_is_detected_by_its_plugins_folder() {
+    assert_eq!(vise_plugin_root(&["assets/logo.png", "plugins/modmee.asi", "plugins/modmee_core/modmee_core.dll"]).as_deref(), Some("plugins/"));
+    assert_eq!(vise_plugin_root(&["Modmee-0.22/plugins/modmee.asi", "Modmee-0.22/source/x.c"]).as_deref(), Some("Modmee-0.22/plugins/"));
+    assert_eq!(vise_plugin_root(&["Plugins/A.ASI"]).as_deref(), Some("Plugins/"));
+    // no .asi directly in plugins/
+    assert_eq!(vise_plugin_root(&["plugins/readme.txt", "plugins/sub/a.asi"]), None);
+    // two top folders
+    assert_eq!(vise_plugin_root(&["a/plugins/x.asi", "b/y.txt"]), None);
+    // deeper than one top folder
+    assert_eq!(vise_plugin_root(&["a/b/plugins/x.asi"]), None);
+
+    let root = tmp("detect");
+    let z = root.join("ModmeeCharacterEditor-0.22.8.zip");
+    modmee_zip(&z, "", "0.22.8");
+    let d = files_from_download("en", &z, "ModmeeCharacterEditor-0.22.8.zip", None).unwrap();
+    assert_eq!(d.kind, ModKind::VisePlugin);
+    assert_eq!(d.files.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["modmee.asi", "modmee_controls_default.txt", "modmee_core/modmee_core.dll"]);
+    assert_eq!(d.skipped, ["assets/banner.png", "source/CMakeLists.txt"]);
+    assert!(skipped_line("en", &d.skipped).contains("assets/banner.png, source/CMakeLists.txt"));
+    // the same below one common top folder
+    let z2 = root.join("top.zip");
+    modmee_zip(&z2, "ModmeeCharacterEditor-0.22.8/", "0.22.8");
+    let d2 = files_from_download("en", &z2, "top.zip", None).unwrap();
+    assert_eq!((d2.kind, d2.files.len(), d2.skipped.len()), (ModKind::VisePlugin, 3, 2));
+    // plugins/ without an .asi: neither kind
+    let z3 = root.join("noasi.zip");
+    make_zip(&z3, &[("plugins/readme.txt", b"r"), ("plugins/core.dll", b"c")]);
+    assert_eq!(
+        files_from_download("en", &z3, "noasi.zip", None).unwrap_err(),
+        trf("en", "err.mod_custom_zip_empty", &[("files", "plugins/core.dll, plugins/readme.txt")])
+    );
+    // a top-level dll wins: the old kind, plugins/ ignored
+    let z4 = root.join("both.zip");
+    make_zip(&z4, &[("mod.dll", b"M"), ("plugins/x.asi", b"X")]);
+    let d4 = files_from_download("en", &z4, "both.zip", None).unwrap();
+    assert_eq!((d4.kind, d4.files), (ModKind::Mods, bytes(&[("mod.dll", "M")])));
+}
+
+#[test]
+fn a_vise_plugin_traversal_or_disabled_entry_is_refused() {
+    let root = tmp("plugslip");
+    let z = root.join("m.zip");
+    make_zip(&z, &[("plugins/a.asi", b"A"), ("plugins/../../evil.dll", b"E")]);
+    assert_eq!(files_from_download("en", &z, "m.zip", None).unwrap_err(), trf("en", "err.zip_unsafe", &[("name", "plugins/../../evil.dll")]));
+    let z2 = root.join("d.zip");
+    make_zip(&z2, &[("plugins/a.asi", b"A"), ("plugins/.disabled/b.asi", b"B")]);
+    assert_eq!(files_from_download("en", &z2, "d.zip", None).unwrap_err(), trf("en", "err.zip_unsafe", &[("name", "plugins/.disabled/b.asi")]));
+    // and install_custom checks the names again
+    let install = larp_with_vise(&root);
+    let bad = bytes(&[("../x.asi", "X")]);
+    assert_eq!(install_custom("en", &install, &bad, &plugin_ci(None, "v1", &[], &ok_save), &no_line).unwrap_err(), trf("en", "err.zip_unsafe", &[("name", "../x.asi")]));
+}
+
+#[test]
+fn a_vise_plugin_installs_only_its_plugins_folder_into_bin_plugins() {
+    let root = tmp("pluginst");
+    let install = larp_with_vise(&root);
+    let protected = vise_protected(None);
+    let lines = std::cell::RefCell::new(Vec::new());
+    let rec = install_custom("en", &install, &modmee_files("0.22.8"), &plugin_ci(None, "v0.22.8", &protected, &ok_save), &|l| lines.borrow_mut().push(l.to_string())).unwrap();
+    assert_eq!(rec.kind, ModKind::VisePlugin);
+    assert_eq!(tree(&install.join("bin")), ["larp.exe", "plugins/modmee.asi", "plugins/modmee_controls_default.txt", "plugins/modmee_core/modmee_core.dll", "vise_core.dll"]);
+    assert!(!install.join("mods").exists());
+    assert_eq!(rec.files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["modmee.asi", "modmee_controls_default.txt", "modmee_core/modmee_core.dll"]);
+    assert!(lines.borrow().iter().any(|l| l.contains(r"bin\plugins\modmee_core\modmee_core.dll")), "{:?}", lines.borrow());
+    assert_eq!(shown_in(rec.kind, "modmee_core/modmee_core.dll"), r"bin\plugins\modmee_core\modmee_core.dll");
+    let st = custom_state(&install, &rec);
+    assert!(st.installed && st.changed.is_empty());
+    assert!(plugin_enabled(&install, &rec));
+    // a larp release update keeps them (both places of the switchable .asi)
+    let kept = kept_paths(&rec);
+    for p in ["bin/plugins/modmee.asi", "bin/plugins/.disabled/modmee.asi", "bin/plugins/modmee_core/modmee_core.dll"] {
+        assert!(kept.contains(&p.to_string()), "{p}");
+    }
+    let mut lstate = crate::paths::LauncherState::default();
+    set_custom(&mut lstate, &install, &rec.repo, Some(rec.clone()));
+    assert!(crate::bundle::kept_paths_in(&lstate, &install).contains("bin/plugins/modmee.asi"));
+}
+
+#[test]
+fn a_vise_plugin_is_refused_without_vise() {
+    let root = tmp("plugnovise");
+    let install = larp(&root);
+    assert_eq!(
+        install_custom("en", &install, &modmee_files("0.22.8"), &plugin_ci(None, "v0.22.8", &[], &ok_save), &no_line).unwrap_err(),
+        tr("en", "err.mod_vise_plugin_no_vise")
+    );
+    assert_eq!(tree(&install.join("bin")), ["larp.exe"]);
+}
+
+#[test]
+fn a_vise_plugin_never_overwrites_vise_files_or_foreign_files() {
+    let root = tmp("plugprot");
+    let install = larp_with_vise(&root);
+    let plugins = install.join("bin").join("plugins");
+    // a bundled plugin name: refused even when the file is missing
+    let protected = vise_protected(None);
+    let e = install_custom("en", &install, &bytes(&[("mine.asi", "M"), ("vise-menu.asi", "X")]), &plugin_ci(None, "v1", &protected, &ok_save), &no_line).unwrap_err();
+    assert_eq!(e, trf("en", "err.mod_foreign_file", &[("file", r"bin\plugins\vise-menu.asi")]));
+    assert!(!plugins.exists());
+    // a file the VISE record holds or preserves
+    let vrec = crate::bundle::BundleRecord {
+        tag: "v0.3.1".into(),
+        files: vec![crate::bundle::BundleFile { path: "plugins/extra.asi".into(), sha256: "ab".repeat(32) }],
+        preserved: vec!["plugins/vise-mnk.ini".into()],
+        proxy_backup: false,
+    };
+    let protected = vise_protected(Some(&vrec));
+    for name in ["extra.asi", "VISE-MNK.ini"] {
+        assert!(install_custom("en", &install, &bytes(&[("mine.asi", "M"), (name, "X")]), &plugin_ci(None, "v1", &protected, &ok_save), &no_line).is_err(), "{name}");
+    }
+    // a foreign file: nothing written, no folder made
+    fs::create_dir_all(&plugins).unwrap();
+    fs::write(plugins.join("modmee.asi"), b"by hand").unwrap();
+    let e = install_custom("en", &install, &modmee_files("0.22.8"), &plugin_ci(None, "v0.22.8", &protected, &ok_save), &no_line).unwrap_err();
+    assert_eq!(e, trf("en", "err.mod_foreign_file", &[("file", r"bin\plugins\modmee.asi")]));
+    assert_eq!(tree(&plugins), ["modmee.asi"]);
+    assert!(!plugins.join("modmee_core").exists());
+    assert_eq!(fs::read(plugins.join("modmee.asi")).unwrap(), b"by hand");
+}
+
+#[test]
+fn a_vise_plugin_update_keeps_a_user_changed_file() {
+    let root = tmp("plugupd");
+    let install = larp_with_vise(&root);
+    let plugins = install.join("bin").join("plugins");
+    let rec = install_custom("en", &install, &modmee_files("0.22.8"), &plugin_ci(None, "v0.22.8", &[], &ok_save), &no_line).unwrap();
+    fs::write(plugins.join("modmee_controls_default.txt"), b"my keys").unwrap();
+    assert_eq!(custom_state(&install, &rec).changed, ["modmee_controls_default.txt"]);
+    let rec2 = install_custom("en", &install, &modmee_files("0.23.0"), &plugin_ci(Some(&rec), "v0.23.0", &[], &ok_save), &no_line).unwrap();
+    assert_eq!(fs::read(plugins.join("modmee_controls_default.txt")).unwrap(), b"my keys");
+    assert_eq!(fs::read(plugins.join("modmee.asi")).unwrap(), b"asi 0.23.0");
+    assert_eq!(fs::read(plugins.join("modmee_core").join("modmee_core.dll")).unwrap(), b"core 0.23.0");
+    // no .bak, and the kept file keeps its old record: still the user's change
+    assert_eq!(tree(&plugins), ["modmee.asi", "modmee_controls_default.txt", "modmee_core/modmee_core.dll"]);
+    let old_hash = &rec.files.iter().find(|f| f.name == "modmee_controls_default.txt").unwrap().sha256;
+    assert_eq!(&rec2.files.iter().find(|f| f.name == "modmee_controls_default.txt").unwrap().sha256, old_hash);
+    let st = custom_state(&install, &rec2);
+    assert!(st.installed);
+    assert_eq!(st.changed, ["modmee_controls_default.txt"]);
+}
+
+#[test]
+fn a_vise_plugin_delete_removes_only_recorded_unchanged_files_and_emptied_folders() {
+    let root = tmp("plugdel");
+    let install = larp_with_vise(&root);
+    let plugins = install.join("bin").join("plugins");
+    fs::create_dir_all(&plugins).unwrap();
+    fs::write(plugins.join("vise-menu.asi"), b"vise's").unwrap();
+    let rec = install_custom("en", &install, &modmee_files("0.22.8"), &plugin_ci(None, "v0.22.8", &vise_protected(None), &ok_save), &no_line).unwrap();
+    fs::write(plugins.join("modmee_controls_default.txt"), b"my keys").unwrap();
+    let d = delete_custom("en", &install, &rec, &no_line).unwrap();
+    assert_eq!(d.removed, ["modmee.asi", "modmee_core/modmee_core.dll"]);
+    assert_eq!(d.kept, ["modmee_controls_default.txt"]);
+    assert_eq!(tree(&plugins), ["modmee_controls_default.txt", "vise-menu.asi"]);
+    assert!(!plugins.join("modmee_core").exists());
+    assert!(plugins.is_dir() && install.join("bin").join("vise_core.dll").is_file());
+}
+
+#[test]
+fn a_vise_plugin_switches_through_the_disabled_folder() {
+    let root = tmp("plugswitch");
+    let install = larp_with_vise(&root);
+    let plugins = install.join("bin").join("plugins");
+    let rec = install_custom("en", &install, &modmee_files("0.22.8"), &plugin_ci(None, "v0.22.8", &[], &ok_save), &no_line).unwrap();
+    set_plugin_enabled("en", &install, &rec, false).unwrap();
+    assert!(!plugins.join("modmee.asi").exists() && plugins.join(".disabled").join("modmee.asi").is_file());
+    // only the .asi moves
+    assert!(plugins.join("modmee_core").join("modmee_core.dll").is_file());
+    assert!(!plugin_enabled(&install, &rec));
+    assert!(custom_state(&install, &rec).installed, "switched off is still installed");
+    set_plugin_enabled("en", &install, &rec, false).unwrap(); // already off
+    // an update keeps it off
+    let rec2 = install_custom("en", &install, &modmee_files("0.23.0"), &plugin_ci(Some(&rec), "v0.23.0", &[], &ok_save), &no_line).unwrap();
+    assert_eq!(fs::read(plugins.join(".disabled").join("modmee.asi")).unwrap(), b"asi 0.23.0");
+    assert!(!plugins.join("modmee.asi").exists() && !plugin_enabled(&install, &rec2));
+    // on is refused while its place is taken, nothing moves
+    fs::write(plugins.join("modmee.asi"), b"by hand").unwrap();
+    assert_eq!(set_plugin_enabled("en", &install, &rec2, true).unwrap_err(), trf("en", "err.mod_plugin_switch", &[("file", r"bin\plugins\modmee.asi")]));
+    assert!(plugins.join(".disabled").join("modmee.asi").is_file());
+    fs::remove_file(plugins.join("modmee.asi")).unwrap();
+    set_plugin_enabled("en", &install, &rec2, true).unwrap();
+    assert_eq!(fs::read(plugins.join("modmee.asi")).unwrap(), b"asi 0.23.0");
+    assert!(!plugins.join(".disabled").exists() && plugin_enabled(&install, &rec2));
+    // switched off, delete finds it in .disabled
+    set_plugin_enabled("en", &install, &rec2, false).unwrap();
+    let d = delete_custom("en", &install, &rec2, &no_line).unwrap();
+    assert_eq!(d.removed.len(), 3);
+    assert!(tree(&plugins).is_empty());
+    // a mod in mods\ has no switch
+    let m = CustomMod { repo: "x/y".into(), asset: "y.dll".into(), tag: None, files: Vec::new(), kind: ModKind::Mods };
+    assert!(set_plugin_enabled("en", &install, &m, false).is_err());
+}
+
+#[test]
+fn a_mod_that_changes_its_kind_is_refused_while_installed() {
+    let root = tmp("plugkind");
+    let install = larp_with_vise(&root);
+    let rec = install_custom("en", &install, &bytes(&[("a.dll", "A")]), &ci(None, "v1.0", false, &ok_save), &no_line).unwrap();
+    assert_eq!(
+        install_custom("en", &install, &modmee_files("0.22.8"), &plugin_ci(Some(&rec), "v2", &[], &ok_save), &no_line).unwrap_err(),
+        trf("en", "err.mod_custom_kind_changed", &[("repo", "someone/cool-mod")])
+    );
+    // without files (deleted) it may change
+    let empty = CustomMod { files: Vec::new(), tag: None, ..rec };
+    install_custom("en", &install, &modmee_files("0.22.8"), &plugin_ci(Some(&empty), "v2", &[], &ok_save), &no_line).unwrap();
+}
+
+#[test]
+fn the_kind_survives_launcher_json_and_old_entries_are_mods() {
+    let root = tmp("plugjson");
+    let install = larp(&root);
+    let rec = CustomMod {
+        repo: "Modmee/modmee-character-editor".into(),
+        asset: "ModmeeCharacterEditor-*.zip".into(),
+        tag: Some("v0.22.8".into()),
+        files: vec![crate::mods::ModFile { name: "modmee_core/modmee_core.dll".into(), sha256: "ab".repeat(32) }],
+        kind: ModKind::VisePlugin,
+    };
+    let mut st = crate::paths::LauncherState::default();
+    set_custom(&mut st, &install, &rec.repo, Some(rec.clone()));
+    let json = serde_json::to_string(&st).unwrap();
+    assert!(json.contains(r#""kind":"vise_plugin""#), "{json}");
+    let back: crate::paths::LauncherState = serde_json::from_str(&json).unwrap();
+    assert_eq!(custom_of(&back, &install, &rec.repo), Some(rec));
+    let old: CustomMod = serde_json::from_str(r#"{"repo":"x/y","asset":"y.dll","tag":"v1","files":[]}"#).unwrap();
+    assert_eq!(old.kind, ModKind::Mods);
+}
+
+// ---------------------------------------------------------------- an added repo is listed at once
+
+fn two_asset_release() -> CustomRelease {
+    let a = |n: &str| Asset { name: n.into(), url: String::new(), size: 1, sha256: None };
+    CustomRelease { tag: "v1.2".into(), published: "2026-01-01".into(), assets: vec![a("mod-x64-1.2.dll"), a("mod-x86-1.2.dll")], sums: None }
+}
+
+#[test]
+fn a_lookup_stores_a_not_installed_entry() {
+    let root = tmp("lookup");
+    let install = larp(&root);
+    let mut r = two_asset_release();
+    // several assets: no pattern yet; it fits any single asset only
+    let e = lookup_entry("someone/cool-mod", &r);
+    assert_eq!((e.asset.as_str(), e.tag.as_deref(), e.files.len(), e.kind), ("", None, 0, ModKind::Mods));
+    assert!(latest_matching(std::slice::from_ref(&r), "").is_none());
+    r.assets.truncate(1);
+    assert!(latest_matching(std::slice::from_ref(&r), "").is_some());
+    // one asset: its pattern
+    let e = lookup_entry("someone/cool-mod", &r);
+    assert_eq!(e.asset, "mod-x64-*.dll");
+    let mut st = crate::paths::LauncherState::default();
+    set_custom(&mut st, &install, &e.repo, Some(e.clone()));
+    let list = customs_of(&st, &install);
+    assert_eq!(list, std::slice::from_ref(&e));
+    assert!(!custom_state(&install, &list[0]).installed);
+    assert_eq!(update_items(&install, &list)[0].installed, None);
+}
+
+#[test]
+fn a_failed_install_leaves_the_entry_listed_and_remove_just_forgets_it() {
+    let root = tmp("lookupfail");
+    let install = larp(&root);
+    let e = lookup_entry("someone/cool-mod", &two_asset_release());
+    let st = std::cell::RefCell::new(crate::paths::LauncherState::default());
+    set_custom(&mut st.borrow_mut(), &install, &e.repo, Some(e.clone()));
+    let save = |r: Option<&CustomMod>| {
+        // the record save fails (disk full); putting the old entry back works
+        match r {
+            Some(r) if !r.files.is_empty() => Err("disk full".to_string()),
+            _ => {
+                set_custom(&mut st.borrow_mut(), &install, "someone/cool-mod", r.cloned());
+                Ok(())
+            }
+        }
+    };
+    // a VISE plugin without VISE, then a failing save: the entry stays either way
+    assert!(install_custom("en", &install, &modmee_files("0.22.8"), &plugin_ci(Some(&e), "v1", &[], &save), &no_line).is_err());
+    assert_eq!(install_custom("en", &install, &bytes(&[("a.dll", "A")]), &ci(Some(&e), "v1.2", false, &save), &no_line).unwrap_err(), "disk full");
+    assert_eq!(customs_of(&st.borrow(), &install), std::slice::from_ref(&e));
+    assert!(files_in(&install.join("mods")).is_empty());
+    // Remove from list: nothing to delete, the entry goes
+    assert_eq!(delete_custom("en", &install, &e, &no_line).unwrap(), crate::mods::Deleted::default());
+    set_custom(&mut st.borrow_mut(), &install, &e.repo, None);
+    assert!(customs_of(&st.borrow(), &install).is_empty());
+}
+
+#[test]
+fn texts_of_vise_plugins_exist() {
+    for key in [
+        "err.mod_vise_plugin_no_vise",
+        "err.mod_custom_kind_changed",
+        "err.mod_custom_pick",
+        "err.mod_plugin_switch",
+        "msg.mod_vise_plugin",
+        "msg.mod_vise_plugin_skipped",
+    ] {
+        for lang in crate::i18n::LANGS {
+            assert_ne!(tr(lang, key), key, "{lang}: {key}");
+        }
+    }
 }
