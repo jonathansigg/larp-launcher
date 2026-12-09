@@ -3,7 +3,7 @@
    scroll reveal. The page is complete in English without this file. */
 /* Donate link: set to e.g. https://buymeacoffee.com/<name> or https://ko-fi.com/<name>.
    While empty, the coffee button and every donate mention stay hidden. */
-const DONATE_URL = "";
+const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
 
 (function () {
   "use strict";
