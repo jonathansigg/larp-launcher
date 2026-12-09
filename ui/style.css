@@ -656,6 +656,8 @@ button:disabled { cursor: not-allowed; }
 .game-note { color: var(--muted); font-size: 12px; line-height: 1.4; margin: -2px 0 8px; }
 .field .help { grid-column: 1 / -1; color: var(--muted); font-size: 11.5px; margin-top: -4px;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.field.locked > label, .field.locked .ctl { opacity: 0.55; }
+.field .lock-hint { grid-column: 1 / -1; color: var(--muted); font-size: 11.5px; margin-top: -4px; }
 .ctl { display: flex; gap: 6px; min-width: 0; }
 select, input[type="text"], input[type="number"], input[type="search"] {
   width: 100%;

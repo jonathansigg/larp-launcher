@@ -297,12 +297,12 @@ static TEXTS: &[Row] = &[
         "Paramètre de jeu inconnu : {key}",
         "Configuração do jogo desconhecida: {key}",
     ]),
-    ("err.game_settings_missing", [
-        "Spiel-Einstellungen gibt es erst nach dem ersten Spielstart (settings.ini fehlt)",
-        "Game settings exist only after the first game start (settings.ini missing)",
-        "Los ajustes del juego existen solo tras el primer inicio (falta settings.ini)",
-        "Les paramètres du jeu n’existent qu’après le premier lancement (settings.ini manquant)",
-        "As configurações do jogo só existem após o primeiro início (falta settings.ini)",
+    ("err.first_start_only", [
+        "{key}: erst nach dem ersten Spielstart einstellbar (settings.ini fehlt noch)",
+        "{key}: can only be set after the first game start (settings.ini is missing)",
+        "{key}: solo se puede ajustar tras el primer inicio (falta settings.ini)",
+        "{key} : réglable seulement après le premier lancement (settings.ini manquant)",
+        "{key}: só pode ser definido após o primeiro início (falta settings.ini)",
     ]),
     ("err.invalid_allowed", [
         "{key}: „{value}“ ist ungültig (erlaubt: {allowed})",

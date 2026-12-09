@@ -94,6 +94,30 @@ pub fn current_build(larp_dir: &Path) -> String {
     }
 }
 
+/// The short text of the sidebar's build pill: `<short commit> · <branch>`, plus ` (+N ext)` when
+/// N extra branches are merged in. A build file in the old format (no Branch line) gives the
+/// short commit alone, anything unreadable `current_build`'s text. The pill's tooltip keeps the
+/// full `current_build` line.
+pub fn build_label(larp_dir: &Path) -> String {
+    let Ok(bytes) = std::fs::read(larp_dir.join("BUILD-LOCAL.txt")) else {
+        return current_build(larp_dir);
+    };
+    match crate::source::parse_build_local(&String::from_utf8_lossy(&bytes)) {
+        Some(b) if !b.short.is_empty() => {
+            let mut out = b.short.clone();
+            if let Some(branch) = b.branch.as_deref().filter(|b| !b.is_empty()) {
+                out.push_str(" · ");
+                out.push_str(branch);
+            }
+            if !b.extras.is_empty() {
+                out.push_str(&format!(" (+{} ext)", b.extras.len()));
+            }
+            out
+        }
+        _ => current_build(larp_dir),
+    }
+}
+
 /// Most stderr lines of larp kept for a failure message.
 pub const PLAY_TAIL_LINES: usize = 20;
 
@@ -265,6 +289,28 @@ b
         let d = temp_dir("build-noprefix");
         fs::write(d.join("BUILD-LOCAL.txt"), "something else\nmore\n").unwrap();
         assert_eq!(current_build(&d), "something else");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn build_label_is_short_commit_branch_and_extras() {
+        let d = temp_dir("build-label");
+        let file = d.join("BUILD-LOCAL.txt");
+        let full = "\u{feff}Gebaut aus git: abc1234 Merge x\r\nCommit: abc1234def\r\nBranch: local/daily\r\nExtra: o/r fix/a 1111111\r\nExtra: o/r fix/b 2222222\r\nAm: 2026-12-09 10:00\r\n";
+        fs::write(&file, full).unwrap();
+        assert_eq!(build_label(&d), "abc1234 · local/daily (+2 ext)");
+        // the tooltip keeps the whole line
+        assert_eq!(current_build(&d), "abc1234 Merge x");
+        fs::write(&file, full.replace("Extra: o/r fix/a 1111111\r\nExtra: o/r fix/b 2222222\r\n", "")).unwrap();
+        assert_eq!(build_label(&d), "abc1234 · local/daily");
+        // the old script's file: no branch
+        fs::write(&file, "\u{feff}Gebaut aus git: 122f313 Merge branch 'x'\r\nAm: 2026-12-07 22:34\r\n").unwrap();
+        assert_eq!(build_label(&d), "122f313");
+        // not a build file of ours: the first line, as the tooltip has it
+        fs::write(&file, "something else\nmore\n").unwrap();
+        assert_eq!(build_label(&d), "something else");
+        fs::remove_file(&file).unwrap();
+        assert_eq!(build_label(&d), "Release");
         let _ = fs::remove_dir_all(&d);
     }
 

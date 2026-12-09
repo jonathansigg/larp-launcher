@@ -180,6 +180,8 @@ const app = {
   start: [], // start options: { store, key, value, choices, range, ... }
   game: [],
   gameAvailable: true,
+  // "section|key" of the settings.ini keys that wait for the first game start (disabled)
+  firstOnly: new Set(),
   loaded: false,
   hw: null, // hardware_info()
   migrated: [],
@@ -249,7 +251,8 @@ async function refreshState() {
     app.stateKnown = true;
     renderDirRow();
     if (st.running) app.startingUntil = 0;
-    $("build").textContent = st.build;
+    // short text in the pill, the whole BUILD line as its tooltip
+    $("build").textContent = st.build_short || st.build;
     $("build").title = st.build;
     // "larp Launcher 0.3.0", as the window title (main.rs window_title)
     if (st.launcher && $("launcher-version").textContent !== st.launcher) $("launcher-version").textContent = st.launcher;
@@ -678,6 +681,16 @@ function makeResetButton(id) {
   return b;
 }
 
+// A settings.ini key that only exists after the first game start: disabled, with the hint.
+function lockField(f) {
+  f.classList.add("locked");
+  for (const c of f.querySelectorAll(".ctl select, .ctl input, .reset-btn")) c.disabled = true;
+  const h = document.createElement("div");
+  h.className = "lock-hint";
+  setI18n(h, "settings.unavailable");
+  f.append(h);
+}
+
 // labelKey: text key of the label (game settings with an own label), else null.
 function makeField(s, id, labelKey, showHelp) {
   app.orig.set(id, s.value);
@@ -700,6 +713,7 @@ function makeField(s, id, labelKey, showHelp) {
   app.fields.set(id, f);
   labelField(id);
   renderReset(id);
+  if (id.startsWith("g|") && app.firstOnly.has(`${s.section}|${s.key}`)) lockField(f);
   return f;
 }
 
@@ -793,22 +807,17 @@ function renderSettings() {
 
   const display = $("display-grid");
   display.replaceChildren();
-  let gameMissing = false;
   for (const [kind, key] of DISPLAY_FIELDS) {
     if (kind === "s") {
       const s = startSetting(key);
       if (s) display.append(makeField(s, startId(s), null, false));
     } else {
       const s = gameSetting(key);
-      if (!s) {
-        gameMissing = true;
-        continue;
-      }
+      if (!s) continue;
       placed.add(gameId(s));
       display.append(makeField(s, gameId(s), GAME_LABELS[key], false));
     }
   }
-  $("display-later").classList.toggle("hidden", !gameMissing || app.gameAvailable || !app.loaded);
   $("display-game-note").classList.toggle("hidden", !DISPLAY_FIELDS.some(([k, key]) => k === "g" && gameSetting(key) && isGameDefault(gameId(gameSetting(key)))));
 
   const quick = $("quick");
@@ -886,6 +895,7 @@ async function loadSettings() {
     app.start = all.start;
     app.game = all.game;
     app.gameAvailable = all.game_available;
+    app.firstOnly = new Set(all.first_start_only || []);
     app.migrated = all.migrated || [];
     app.migrationError = all.migration_error || null;
     app.loaded = true;
@@ -894,6 +904,7 @@ async function loadSettings() {
     app.start = [];
     app.game = [];
     app.gameAvailable = true;
+    app.firstOnly = new Set();
     app.loaded = false;
     setI18n($("settings-error"), "settings.load_failed", { e: errText(e) });
     $("settings-error").classList.remove("hidden");

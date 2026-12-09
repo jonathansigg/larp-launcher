@@ -4,6 +4,7 @@ mod controls;
 mod build;
 mod crash;
 mod durable;
+mod firststart;
 mod gamedir;
 mod hardware;
 mod i18n;
@@ -100,6 +101,8 @@ struct StateInfo {
     /// None until the UI has picked a language.
     lang: Option<String>,
     build: String,
+    /// The sidebar pill's short text (`procs::build_label`); `build` is its tooltip.
+    build_short: String,
     running: bool,
     updating: bool,
     /// The larp folder has `bin\larp.exe`; false before a first install.
@@ -131,6 +134,7 @@ fn state_of(st: &paths::LauncherState, dir: &Path, running: bool) -> StateInfo {
     let installed = paths::is_larp_dir(dir);
     StateInfo {
         build: procs::current_build(dir),
+        build_short: procs::build_label(dir),
         larp_dir: dir.to_string_lossy().into_owned(),
         // during a job the folder is its working state (a first install fills it)
         target_error: if installed || UPDATING.load(Ordering::SeqCst) { None } else { paths::check_target(st.lang(), dir).err() },
@@ -1595,6 +1599,10 @@ async fn play(app: AppHandle, no_mods: Option<bool>) -> Result<(), String> {
             *LAST_CRASH.lock().unwrap_or_else(|e| e.into_inner()) = Some((run, ctx));
             let _ = app.emit("play-failed", f.message);
         })?;
+        // from now on larp has run from this folder (`stores::larp_has_run`)
+        if let Err(e) = stores::record_larp_start(&dir) {
+            eprintln!("larp start record: {e}");
+        }
         // started: an older run's crash is no longer the last one
         let mut last = LAST_CRASH.lock().unwrap_or_else(|e| e.into_inner());
         if last.as_ref().is_some_and(|(r, _)| *r != run) {
@@ -1648,7 +1656,9 @@ async fn open_chat(site: String) -> Result<(), String> {
 /// be checked) and notes the moved keys for the UI. A failed migration does not stop
 /// loading: its message is kept for the UI, and it is retried next time.
 fn migrate(dir: &std::path::Path) {
-    if !paths::is_larp_dir(dir) || procs::larp_running_strict() {
+    // not before larp has run: a settings.ini the launcher made for it is no sign of that, and
+    // the v1 values wait in options.ini until larp has written its own file
+    if !paths::is_larp_dir(dir) || procs::larp_running_strict() || !stores::larp_has_run(dir) {
         return;
     }
     let result = stores::migrate_options(dir);
@@ -1693,18 +1703,25 @@ async fn load_settings() -> Result<AllSettings, String> {
 async fn save_settings(changes: Vec<Change>) -> Result<(), String> {
     blocking(move || {
         let (dir, lang) = current();
-        need_larp(&lang, &dir)?;
-        need_no_job(&lang)?;
-        if procs::larp_running_strict() {
-            return Err(tr(&lang, "err.running").into());
-        }
-        // settings.ini keys the file lacks that load_settings offers (missing_appendable)
-        let text = stores::read_or_empty(&stores::store_path(&dir, stores::Store::Settings))
-            .map_err(|e| stores::file_err(&lang, "err.read_file", stores::Store::Settings.file_name(), e))?;
-        let added = recommend::missing_appendable(&ini::parse(&text));
-        settings::save_with(&lang, &dir, &changes, &added)
+        save_settings_in(&lang, &dir, &changes, procs::larp_running_strict())
     })
     .await?
+}
+
+/// `save_settings` for the larp folder `dir`; `running`: larp runs (or that cannot be checked),
+/// which refuses the save before anything is read or written, also the one that creates
+/// settings.ini before larp's first start.
+fn save_settings_in(lang: &str, dir: &Path, changes: &[Change], running: bool) -> Result<(), String> {
+    need_larp(lang, dir)?;
+    need_no_job(lang)?;
+    if running {
+        return Err(tr(lang, "err.running").into());
+    }
+    // settings.ini keys the file lacks that load_settings offers (missing_appendable)
+    let text = stores::read_or_empty(&stores::store_path(dir, stores::Store::Settings))
+        .map_err(|e| stores::file_err(lang, "err.read_file", stores::Store::Settings.file_name(), e))?;
+    let added = recommend::missing_appendable(&ini::parse(&text));
+    settings::save_with(lang, dir, changes, &added)
 }
 
 /// The hardware facts and their VRAM tier, for the X/S badge, the recommendations and the
@@ -1732,13 +1749,13 @@ async fn hardware_info() -> Result<HardwareInfo, String> {
 }
 
 /// The recommendations for this PC that would change a value, with the current values.
-/// Without settings.ini only the Menu and Launcher values are offered.
+/// Before larp's first start the settings.ini values are offered for the keys of larp's key table.
 #[tauri::command]
 async fn preview_recommendations() -> Result<Vec<recommend::Preview>, String> {
     blocking(|| {
         let (dir, lang) = current();
         let all = settings::load_all(&lang, &dir)?;
-        let recs = recommend::recommend(&hardware_cached().hw, all.game_available);
+        let recs = recommend::recommend(&hardware_cached().hw, !all.game.is_empty());
         Ok(recommend::preview(&all, recs))
     })
     .await?
@@ -2117,6 +2134,51 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Saving settings before larp's first start (it creates settings.ini) is refused while larp
+    /// runs, or when that cannot be checked, like every other write.
+    /// The options.ini migration and the stock frame-rate copy wait until larp has run: a
+    /// settings.ini the launcher made before the first start is not a reason to touch it.
+    #[test]
+    fn migration_waits_for_larp_to_have_run() {
+        let d = tmp("migrate-wait");
+        make_larp(&d);
+        let title = d.join("data").join("7952987A");
+        std::fs::create_dir_all(&title).unwrap();
+        let ini = title.join("settings.ini");
+        let own = "[picture]\nresolution = 1920x1080\n";
+        std::fs::write(&ini, own).unwrap();
+        let opts = d.join("options.ini");
+        std::fs::write(&opts, "resolution = 5120x1440\r\nframe_rate = 40\r\n").unwrap();
+        migrate(&d);
+        assert_eq!(std::fs::read_to_string(&ini).unwrap(), own, "the user's file is untouched");
+        assert_eq!(std::fs::read_to_string(&opts).unwrap(), "resolution = 5120x1440\r\nframe_rate = 40\r\n");
+        assert!(!d.join("launcher-options.ini").exists(), "no frame-rate marker either");
+        // larp ran: the chosen resolution stays
+        std::fs::write(title.join("crashes.log"), "x").unwrap();
+        migrate(&d);
+        assert!(std::fs::read_to_string(&ini).unwrap().contains("resolution = 1920x1080"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_settings_save_is_refused_while_larp_runs() {
+        let _one = lock(&SLOT_TESTS); // UPDATING must be free for the check to reach the running test
+        let d = std::env::temp_dir().join(format!("larp-launcher-t13-running-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("bin")).unwrap();
+        std::fs::write(d.join("bin").join("larp.exe"), b"").unwrap();
+        let change = Change {
+            store: stores::Store::Settings,
+            section: "picture".into(),
+            key: "reflex".into(),
+            value: "on".into(),
+        };
+        let e = save_settings_in("en", &d, &[change], true).unwrap_err();
+        assert_eq!(e, tr("en", "err.running"));
+        assert!(!stores::store_path(&d, stores::Store::Settings).exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn window_title_names_the_version() {

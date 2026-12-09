@@ -269,6 +269,9 @@ pub fn preview(all: &AllSettings, recs: Vec<Rec>) -> Vec<Preview> {
             let label_key = label_key(&rec.key)?;
             let current = if rec.store == Store::Settings {
                 let s = resolve(&all.game, &rec)?;
+                if all.game_defaults && crate::firststart::needs_first_start(&s) {
+                    return None;
+                }
                 settings::validate_game_value(crate::i18n::FALLBACK, &s, &rec.value).ok()?;
                 rec.section = s.section;
                 s.value
@@ -296,7 +299,7 @@ pub fn select(lang: &str, previews: Vec<Preview>, keys: &[String]) -> Result<Vec
 /// caller checks that larp does not run.
 pub fn apply_selected(lang: &str, install: &Path, hw: &Hardware, keys: &[String]) -> Result<(), String> {
     let all = settings::load_all(lang, install)?;
-    let previews = preview(&all, recommend(hw, all.game_available));
+    let previews = preview(&all, recommend(hw, !all.game.is_empty()));
     let recs = select(lang, previews, keys)?;
     if recs.is_empty() {
         return Ok(());
@@ -641,7 +644,7 @@ mod tests {
         let on_top = "; Values: default (off), off, on.\nkeep_graphics_pipelines = on\n";
         let none = "[picture]\n; Values: default, 30, 40, 60.\nframe_rate = 60\n";
         let rec = |t: &str| {
-            let all = AllSettings { start: Vec::new(), game: ini::parse(t), game_available: true, migrated: Vec::new(), migration_error: None };
+            let all = AllSettings { start: Vec::new(), game: ini::parse(t), game_available: true, game_defaults: false, first_start_only: Vec::new(), migrated: Vec::new(), migration_error: None };
             preview(&all, vec![r(Store::Settings, "layer", "keep_graphics_pipelines", "on")])
                 .into_iter()
                 .map(|p| (p.rec.section, p.current))
@@ -653,15 +656,32 @@ mod tests {
         assert_eq!(rec(none), [("layer".to_string(), "default".to_string())]);
     }
 
+    /// Before larp's first start the settings.ini recommendations apply too (to the keys larp's
+    /// table lists), and applying them creates a file with just those keys.
     #[test]
     fn preview_without_settings_file() {
         let d = temp_install("preview-fresh");
         let all = settings::load_all("en", &d).unwrap();
-        assert!(!all.game_available);
-        let p = preview(&all, recommend(&rtx5080(), all.game_available));
+        assert!(!all.game_available && all.game_defaults);
+        let p = preview(&all, recommend(&rtx5080(), !all.game.is_empty()));
         let keys: Vec<_> = p.iter().map(|x| x.rec.key.as_str()).collect();
         // console series-x and stream_budget default are the defaults already
-        assert_eq!(keys, ["display_mode", "hdr"]);
+        assert_eq!(
+            keys,
+            [
+                "display_mode", "hdr", "resolution", "hud_placement", "frame_rate", "upscaler", "upscaler_mode",
+                "frame_generation", "frame_generator", "reflex", "keep_graphics_pipelines"
+            ]
+        );
+        assert!(p.iter().filter(|x| x.rec.store == Store::Settings).all(|x| x.current == "default"));
+        let settings_keys: Vec<String> =
+            p.iter().filter(|x| x.rec.store == Store::Settings).map(|x| x.rec.key.clone()).collect();
+        apply_selected("en", &d, &rtx5080(), &settings_keys).unwrap();
+        let text = fs::read_to_string(stores::store_path(&d, Store::Settings)).unwrap();
+        assert_eq!(
+            text,
+            "[picture]\nresolution = 5120x1440\nframe_rate = 60\nupscaler = dlss\nupscaler_mode = quality\nhud_placement = centered\nframe_generation = 2x\nframe_generator = dlss\nreflex = on\n\n[layer]\nkeep_graphics_pipelines = on\n"
+        );
         let _ = fs::remove_dir_all(&d);
     }
 

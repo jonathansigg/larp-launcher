@@ -82,7 +82,6 @@ function renderRecDialog() {
     setI18n(d, key);
     notes.append(d);
   };
-  if (!rec.busy && !app.gameAvailable) note("rec.no_game");
   if (!rec.busy && rec.previews.length && changedIds().length) note("rec.discard");
   $("rec-apply").classList.toggle("hidden", !rec.busy && rec.previews.length === 0);
   setI18n($("rec-cancel"), !rec.busy && rec.previews.length === 0 ? "rec.close" : "rec.cancel");
