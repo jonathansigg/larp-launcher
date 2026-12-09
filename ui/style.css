@@ -1056,7 +1056,7 @@ input.bad { border-color: var(--err); }
 .cap-zone:focus { border-color: var(--accent-b); box-shadow: 0 0 0 3px rgba(255, 138, 61, 0.18); }
 .cap-keys { display: flex; gap: 6px; opacity: 0.7; animation: pulse 1.6s infinite ease-in-out; }
 .cap-hint { min-height: 17px; }
-.confirm-text { color: var(--text-2); line-height: 1.5; }
+.confirm-text { color: var(--text-2); line-height: 1.5; white-space: pre-line; }
 
 /* ---------- toast ---------- */
 .toast {
@@ -1560,6 +1560,12 @@ body.fresh .installed-only { display: none !important; }
 .rebar-steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.5; max-width: 90ch; }
 .rebar-warn { color: #ffd79a; }
 .rebar-cvv-hint { color: #ffd79a; }
+/* the page file card (pagefile.js); pills and verdict share the ReBAR card's classes */
+.pf-warning { margin: 12px 0 0; padding: 8px 12px; border-left: 3px solid var(--warn); border-radius: 8px; background: rgba(255, 181, 71, 0.07); color: #ffd79a; font-size: 13px; line-height: 1.5; }
+.pf-why { margin: 6px 0 0; color: var(--text-2); line-height: 1.55; max-width: 90ch; }
+.pf-pending { margin: 8px 0 0; }
+.pf-actions { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 10px; }
+.pf-actions:not(:has(.btn:not(.hidden))) { display: none; }
 /* the optional shader and pipeline cache backup (cachebackup.js) */
 .backup-cache { margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; gap: 8px; }
 .cache-bk-parts { display: flex; flex-direction: column; gap: 6px; }
@@ -1667,4 +1673,5 @@ body.fresh .installed-only { display: none !important; }
 .lg-clean strong { color: var(--ok); font-size: 15px; }
 .lg-clean p { margin: 6px 0 0; }
 .field.lg-flash { animation: lg-flash 2.4s ease-out; border-radius: 8px; }
+.card.lg-flash { animation: lg-flash 2.4s ease-out; }
 @keyframes lg-flash { 0%, 30% { box-shadow: 0 0 0 2px var(--accent-b); } 100% { box-shadow: 0 0 0 2px transparent; } }

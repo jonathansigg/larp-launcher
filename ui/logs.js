@@ -860,7 +860,8 @@ function perfSuggestion(s) {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "link small";
-      setI18n(b, "logs.jump");
+      // "#pagefile": a card of the System page, not a setting
+      setI18n(b, s.jump.startsWith("#") ? `logs.jump_${s.jump.slice(1)}` : "logs.jump");
       b.addEventListener("click", () => perfJump(s.jump));
       acts.append(b);
     }
@@ -909,6 +910,15 @@ async function perfApply(s) {
 
 // "Zur Einstellung": the settings page with the field focused (the drawer opened if it is there).
 function perfJump(id) {
+  if (id.startsWith("#")) {
+    const card = $(id.slice(1));
+    showPage("system", { focus: card && (card.querySelector("h2") || card) });
+    if (card) {
+      card.classList.add("lg-flash");
+      setTimeout(() => card.classList.remove("lg-flash"), 2400);
+    }
+    return;
+  }
   showPage("settings");
   const f = [...document.querySelectorAll(".field[data-id]")].find((x) => x.dataset.id === id);
   if (!f) {

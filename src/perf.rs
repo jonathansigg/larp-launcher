@@ -715,7 +715,9 @@ pub fn analyze(text: &str, ctx: &Context) -> Analysis {
     // Windows' commit memory short with resident pipelines
     if !s.commit_low.is_empty() {
         let paused = s.commit_low.iter().any(|c| c.1);
-        let mut sug = vec![tip("close_apps"), tip("page_file")];
+        // "Zur Empfehlung": the page file card of the System page (ui/pagefile.js)
+        let page_file = Suggestion { jump: Some("#pagefile".into()), ..tip("page_file") };
+        let mut sug = vec![tip("close_apps"), page_file];
         if paused || s.keep_pipelines == Some(true) {
             sug.extend(set(ctx, "keep_pipelines_off", "keep_graphics_pipelines", "off", &[]));
         }

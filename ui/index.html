@@ -652,6 +652,29 @@
         <p class="sys-note" data-i18n="rebar.privacy"></p>
       </section>
 
+      <!-- Page file: Windows' commit limit for larp's pipelines and a recommended size (pagefile.js, src/pagefile.rs) -->
+      <section id="pagefile" class="card pagefile" aria-labelledby="pagefile-heading">
+        <div class="card-head">
+          <h2 id="pagefile-heading" tabindex="-1" data-i18n="pagefile.heading"></h2>
+          <span id="pagefile-pill" class="rebar-pill busy" data-i18n="pagefile.status_loading"></span>
+          <span id="pagefile-pending" class="rebar-pill warn hidden" data-i18n="pagefile.status_pending"></span>
+          <span class="spacer"></span>
+          <button id="pagefile-recheck" class="btn small-btn" type="button" data-i18n="pagefile.recheck"></button>
+        </div>
+        <p class="muted small rebar-intro" data-i18n="pagefile.intro"></p>
+        <ul id="pagefile-facts" class="sys-rows"></ul>
+        <p id="pagefile-warning" class="pf-warning hidden"></p>
+        <p id="pagefile-verdict" class="rebar-verdict" role="status"></p>
+        <p id="pagefile-why" class="pf-why small hidden"></p>
+        <p id="pagefile-pending-text" class="small rebar-warn pf-pending hidden" data-i18n="pagefile.pending"></p>
+        <div class="pf-actions">
+          <button id="pagefile-apply" class="btn primary hidden" type="button" data-i18n="pagefile.apply"></button>
+          <button id="pagefile-restart" class="btn hidden" type="button" data-i18n="pagefile.restart"></button>
+          <button id="pagefile-auto" class="btn ghost hidden" type="button" data-i18n="pagefile.automatic"></button>
+        </div>
+        <p class="sys-note" data-i18n="pagefile.privacy"></p>
+      </section>
+
       <!-- backup and restore of the settings and saves, and the automatic backup (backup.js) -->
       <section id="backup" class="card backup installed-only" aria-labelledby="backup-heading">
         <div class="card-head"><h2 id="backup-heading" data-i18n="backup.heading"></h2></div>
@@ -1147,6 +1170,7 @@
   <script src="aihelp.js"></script>
   <script src="syscheck.js"></script>
   <script src="rebar.js"></script>
+  <script src="pagefile.js"></script>
   <script src="controls.js"></script>
   <script src="gamepads.js"></script>
   <script src="source.js"></script>

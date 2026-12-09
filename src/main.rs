@@ -26,6 +26,7 @@ mod loadorder;
 mod logs;
 mod mods;
 mod options;
+mod pagefile;
 mod paths;
 mod perf;
 mod procs;
@@ -4195,6 +4196,9 @@ fn main() {
             logs::logs_follow,
             logs::logs_unfollow,
             logs::perf_analyze,
+            pagefile::pagefile_check,
+            pagefile::pagefile_apply,
+            pagefile::pagefile_restart,
             quit_launcher
         ])
         .run(tauri::generate_context!())
