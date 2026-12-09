@@ -530,7 +530,7 @@
       target_error: null,
       dir_exists: true,
       damaged: false,
-      launcher: "larp Launcher 0.3.1",
+      launcher: "larp Launcher " + (window.__SHOTS_VERSION || "0.0.0"),
     }),
     set_lang: () => null,
     load_settings: () => ({

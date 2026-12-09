@@ -85,7 +85,12 @@ def fixtures_js():
         "settingsIni": _read("tests", "fixtures", "settings-v1.2.3.ini"),
         "controls": controls_tables(),
     }
-    return "window.__SHOTS_FIXTURES = " + json.dumps(data) + ";\n"
+    # the launcher's version from Cargo.toml, so the shots show the version being released
+    with open(os.path.join(os.path.dirname(UI), "Cargo.toml"), encoding="utf-8") as f:
+        m = re.search(r'^version = "([^"]+)"', f.read(), re.M)
+    version = m.group(1) if m else "0.0.0"
+    return ("window.__SHOTS_FIXTURES = " + json.dumps(data) + ";\n"
+            + "window.__SHOTS_VERSION = " + json.dumps(version) + ";\n")
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
