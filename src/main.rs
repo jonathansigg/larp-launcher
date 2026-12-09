@@ -418,6 +418,8 @@ struct SourceInfo {
     build_dir_exists: bool,
     /// The branch source changed since the installed build (`source::needs_rebuild`).
     needs_rebuild: bool,
+    /// The repo is larpcity/larp (`source::is_official_repo`); the card warns otherwise.
+    official_repo: bool,
 }
 
 fn source_info(lang: &str, dir: &Path, refresh_prereqs: bool) -> SourceInfo {
@@ -427,6 +429,7 @@ fn source_info(lang: &str, dir: &Path, refresh_prereqs: bool) -> SourceInfo {
     SourceInfo {
         installed_tag: installed_release(dir, &src),
         needs_rebuild: source::needs_rebuild(&src, local_build.as_ref()),
+        official_repo: source::is_official_repo(&src.repo),
         local_build,
         prereqs: build::check_prereqs(refresh_prereqs),
         has_previous: install::has_previous(dir),
@@ -592,6 +595,19 @@ async fn list_branches(repo: String) -> Result<Vec<String>, String> {
 #[tauri::command]
 fn parse_repo(input: String) -> Result<source::RepoInput, String> {
     source::normalize_repo(&lang(), &input, source::Mode::Branch)
+}
+
+/// Opens the GitHub page of an extra branch (`source::github_branch_url`) in the browser.
+#[tauri::command]
+async fn open_branch_page(repo: String, branch: String) -> Result<(), String> {
+    blocking(move || {
+        let lang = lang();
+        let url = source::github_branch_url(&repo, &branch)
+            .filter(|_| build::branch_ok(&branch))
+            .ok_or_else(|| tr(&lang, "err.repo_github").to_string())?;
+        crash::open_url(&url).map_err(|e| trf(&lang, "err.open_chat", &[("e", &e)]))
+    })
+    .await?
 }
 
 /// Opens the build folder in use (the picked one or the managed clone) when it exists.
@@ -3444,6 +3460,7 @@ fn main() {
             list_releases,
             list_branches,
             parse_repo,
+            open_branch_page,
             open_build_folder,
             start_install,
             start_build,

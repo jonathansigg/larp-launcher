@@ -262,6 +262,24 @@ pub fn dedup_extras(extras: Vec<Extra>) -> Vec<Extra> {
     out
 }
 
+/// The repo is larpcity/larp, the project the launcher is built for (any form `normalize_repo`
+/// reads, case ignored). Another repo (a fork) may not fit the launcher's mods and settings, so
+/// the Source card asks before it is changed and marks it while it is in use.
+pub fn is_official_repo(repo: &str) -> bool {
+    normalize_repo("en", repo, Mode::Branch).is_ok_and(|r| r.repo.eq_ignore_ascii_case(DEFAULT_REPO))
+}
+
+/// The GitHub page of `branch` in a GitHub `repo` (`https://github.com/<owner>/<repo>/tree/<branch>`);
+/// None for another host or an empty branch. `%` and `#` in the name are escaped.
+pub fn github_branch_url(repo: &str, branch: &str) -> Option<String> {
+    let (owner, name) = github_owner_repo(repo)?;
+    if branch.is_empty() {
+        return None;
+    }
+    let branch = branch.replace('%', "%25").replace('#', "%23");
+    Some(format!("https://github.com/{owner}/{name}/tree/{branch}"))
+}
+
 /// The stored branch source differs from what the installed local build was built from (repo,
 /// branch, or the extra branches asked for), so a new build is needed for it to take effect.
 /// False in Release mode, without a local build, and for parts an older BUILD-LOCAL.txt does
@@ -886,6 +904,28 @@ mod tests {
             ]
         );
         assert_eq!(dedup_extras(listed.clone()), listed);
+    }
+
+    #[test]
+    fn official_repo_in_any_form() {
+        for r in [DEFAULT_REPO, "larpcity/larp", "https://github.com/LarpCity/Larp.git", "github.com/larpcity/larp/tree/main", "git@github.com:larpcity/larp.git"] {
+            assert!(is_official_repo(r), "{r}");
+        }
+        for r in ["jonathansigg/larp", "https://github.com/larpcity/larp-fork", "https://gitlab.com/larpcity/larp", "", "larp"] {
+            assert!(!is_official_repo(r), "{r}");
+        }
+        assert!(is_official_repo(&Source::default().repo));
+    }
+
+    #[test]
+    fn github_branch_page() {
+        assert_eq!(
+            github_branch_url("https://github.com/jonathansigg/larp", FIX).as_deref(),
+            Some("https://github.com/jonathansigg/larp/tree/fix/ultrawide-cinematic-bars")
+        );
+        assert_eq!(github_branch_url("https://github.com/a/b.git", "x#1%").as_deref(), Some("https://github.com/a/b/tree/x%231%25"));
+        assert_eq!(github_branch_url("https://gitlab.com/a/b", "main"), None);
+        assert_eq!(github_branch_url("https://github.com/a/b", ""), None);
     }
 
     #[test]
