@@ -29,54 +29,253 @@ pub(crate) mod hooks {
 
 // ---------------------------------------------------------------- prerequisites
 
-/// Whether the tools a branch build needs are installed.
-#[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+/// Whether the tools a branch build needs are installed, with what the Source card shows of
+/// them: the versions of git and cargo, the Build Tools' product name, and whether winget is
+/// there (for the "install with winget" button).
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct Prereqs {
     pub git: bool,
     pub cargo: bool,
     pub msvc: bool,
+    pub git_version: Option<String>,
+    pub cargo_version: Option<String>,
+    /// vswhere's displayName of the installation with the C++ tools.
+    pub msvc_name: Option<String>,
+    pub winget: bool,
 }
 
-/// The fixed download page of a prerequisite the Source card links to: git, rust (rustup) or
-/// msvc (the Build Tools). Nothing else can be opened through it.
+#[cfg(test)]
+impl Prereqs {
+    /// All three tools there (no versions, no winget).
+    pub fn all() -> Prereqs {
+        Prereqs { git: true, cargo: true, msvc: true, git_version: None, cargo_version: None, msvc_name: None, winget: false }
+    }
+}
+
+/// The fixed download page of a prerequisite the Source card links to: git, rust (rustup), msvc
+/// (the Build Tools) or winget (the App Installer in the Microsoft Store). Nothing else can be
+/// opened through it.
 pub fn prereq_url(name: &str) -> Option<&'static str> {
     match name {
         "git" => Some("https://git-scm.com/download/win"),
         "rust" => Some("https://rustup.rs/"),
         "msvc" => Some("https://visualstudio.microsoft.com/visual-cpp-build-tools/"),
+        "winget" => Some("https://apps.microsoft.com/detail/9NBLGGH4NNS1"),
         _ => None,
     }
 }
 
+/// The fixed winget command that installs a prerequisite (same ids as `prereq_url`). Only these
+/// three can run through `install_prereq_with_winget`; the UI passes the id, never a command.
+pub fn winget_command(name: &str) -> Option<&'static str> {
+    match name {
+        "git" => Some("winget install --id Git.Git -e --source winget"),
+        "rust" => Some("winget install --id Rustlang.Rustup -e --source winget"),
+        "msvc" => Some(
+            "winget install --id Microsoft.VisualStudio.2022.BuildTools -e --source winget --override \
+             \"--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended\"",
+        ),
+        _ => None,
+    }
+}
+
+/// CREATE_NEW_CONSOLE: the installer gets its own visible window.
+#[cfg(windows)]
+const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+
+/// A new visible PowerShell window that runs the winget command of `name` and stays open
+/// (progress, UAC prompts and the result stay readable). None for an unknown id.
+pub fn winget_console(name: &str) -> Option<Command> {
+    let cmd = winget_command(name)?;
+    let mut c = Command::new("powershell.exe");
+    c.args(["-NoLogo", "-NoProfile", "-NoExit", "-Command", cmd]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(CREATE_NEW_CONSOLE);
+    }
+    Some(c)
+}
+
 static PREREQS: OnceLock<Mutex<Option<Prereqs>>> = OnceLock::new();
 
-/// Checks git, cargo and the MSVC C++ tools once per process; `refresh` checks again.
+/// Checks git, cargo, the MSVC C++ tools and winget once per process; `refresh` checks again.
+/// A check also looks in the user and machine PATH of the registry (a tool installed after the
+/// launcher started) and in the default install folders; a tool found only there has its
+/// folder added to this process's PATH, so the build finds it without a restart.
 pub fn check_prereqs(refresh: bool) -> Prereqs {
     let cell = PREREQS.get_or_init(|| Mutex::new(None));
     let mut cached = cell.lock().unwrap_or_else(|e| e.into_inner());
     if refresh {
         *cached = None;
     }
-    *cached.get_or_insert_with(|| Prereqs {
-        git: runs_ok("git", &["--version"]),
-        cargo: runs_ok("cargo", &["--version"]),
-        msvc: msvc_present(),
-    })
+    cached.get_or_insert_with(detect_prereqs).clone()
 }
 
-fn runs_ok(program: &str, args: &[&str]) -> bool {
-    crate::procs::command(program)
-        .args(args)
+fn detect_prereqs() -> Prereqs {
+    let process_path = std::env::var("PATH").unwrap_or_default();
+    let dirs = search_dirs(&process_path);
+    let (git, git_version) = tool_version("git", &find_tool(&dirs, "git.exe"), &process_path);
+    let (cargo, cargo_version) = tool_version("cargo", &find_tool(&dirs, "cargo.exe"), &process_path);
+    let msvc_name = msvc_installation();
+    let local = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(PathBuf::from);
+    Prereqs {
+        git,
+        cargo,
+        msvc: msvc_name.is_some(),
+        git_version,
+        cargo_version,
+        msvc_name,
+        winget: winget_in(&dirs, local.as_deref()),
+    }
+}
+
+/// Runs `<tool> --version` (the file found, else the bare name): (runs, parsed version). A
+/// tool whose folder is not on this process's PATH yet gets it appended.
+fn tool_version(program: &str, found: &Option<PathBuf>, process_path: &str) -> (bool, Option<String>) {
+    let exe = found.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| program.to_string());
+    let out = crate::procs::command(&exe)
+        .arg("--version")
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+        .output();
+    let Some(out) = out.ok().filter(|o| o.status.success()) else { return (false, None) };
+    if let Some(dir) = found.as_ref().and_then(|p| p.parent()) {
+        if !split_path(process_path).iter().any(|d| same_path_dir(d, dir)) {
+            let joined = if process_path.trim().is_empty() {
+                dir.display().to_string()
+            } else {
+                format!("{};{}", process_path.trim_end_matches(';'), dir.display())
+            };
+            std::env::set_var("PATH", joined);
+        }
+    }
+    (true, parse_tool_version(&String::from_utf8_lossy(&out.stdout)))
 }
 
-/// vswhere names an installation with the x86/x64 C++ tools.
-fn msvc_present() -> bool {
-    let Some(pf) = std::env::var_os("ProgramFiles(x86)").filter(|v| !v.is_empty()) else { return false };
+/// The version in `git --version` / `cargo --version` output: `git version 2.47.1.windows.1`
+/// gives `2.47.1`, `cargo 1.92.0 (ded4fd5f1 2025-11-08)` gives `1.92.0`. The first word that
+/// starts with a digit, without git's `.windows.N` suffix.
+pub fn parse_tool_version(out: &str) -> Option<String> {
+    let word = out.split_whitespace().find(|w| w.starts_with(|c: char| c.is_ascii_digit()))?;
+    let v = match word.find(".windows") {
+        Some(i) => &word[..i],
+        None => word,
+    };
+    Some(v.to_string())
+}
+
+/// The folders of a PATH value: split at `;`, quotes and blanks trimmed, empty ones dropped.
+pub fn split_path(value: &str) -> Vec<PathBuf> {
+    value
+        .split(';')
+        .map(|p| p.trim().trim_matches('"').trim())
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// Two PATH folders the same (case-insensitive, a trailing separator ignored).
+fn same_path_dir(a: &Path, b: &Path) -> bool {
+    let norm = |p: &Path| p.to_string_lossy().trim_end_matches(['\\', '/']).to_lowercase();
+    norm(a) == norm(b)
+}
+
+/// The folders of several PATH values in order, each once.
+pub fn merge_paths(values: &[&str]) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for dir in values.iter().flat_map(|v| split_path(v)) {
+        if !out.iter().any(|d| same_path_dir(d, &dir)) {
+            out.push(dir);
+        }
+    }
+    out
+}
+
+/// Whether something exists at `p` (also an app execution alias such as WindowsApps\winget.exe,
+/// a reparse point that cannot be followed).
+fn exists(p: &Path) -> bool {
+    fs::symlink_metadata(p).is_ok()
+}
+
+/// The first `dirs` entry that holds `exe`.
+pub fn find_tool(dirs: &[PathBuf], exe: &str) -> Option<PathBuf> {
+    dirs.iter().map(|d| d.join(exe)).find(|p| exists(p))
+}
+
+/// Where the tools are looked for: this process's PATH, the user and machine PATH in the
+/// registry (changed by an installer since the launcher started), then the default folders of
+/// rustup (`%USERPROFILE%\.cargo\bin`) and Git for Windows (`C:\Program Files\Git\cmd`).
+fn search_dirs(process_path: &str) -> Vec<PathBuf> {
+    let user = registry_path(false).unwrap_or_default();
+    let machine = registry_path(true).unwrap_or_default();
+    let mut defaults = Vec::new();
+    if let Some(home) = std::env::var_os("USERPROFILE").filter(|v| !v.is_empty()) {
+        defaults.push(PathBuf::from(home).join(".cargo").join("bin").display().to_string());
+    }
+    let pf = std::env::var("ProgramFiles").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| r"C:\Program Files".into());
+    defaults.push(Path::new(&pf).join("Git").join("cmd").display().to_string());
+    let defaults = defaults.join(";");
+    merge_paths(&[process_path, &user, &machine, &defaults])
+}
+
+/// The PATH value of the registry, expanded: `HKCU\Environment` or (machine)
+/// `HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment`.
+#[cfg(windows)]
+fn registry_path(machine: bool) -> Option<String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (root, key) = if machine {
+        (HKEY_LOCAL_MACHINE, wide(r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"))
+    } else {
+        (HKEY_CURRENT_USER, wide("Environment"))
+    };
+    let value = wide("Path");
+    let mut buf = vec![0u16; 8192];
+    for _ in 0..3 {
+        let mut size = (buf.len() * 2) as u32;
+        // SAFETY: `buf` holds `size` bytes; the strings are NUL-terminated and outlive the call.
+        // RRF_RT_REG_SZ also reads REG_EXPAND_SZ, expanded.
+        let err = unsafe {
+            RegGetValueW(
+                root,
+                PCWSTR(key.as_ptr()),
+                PCWSTR(value.as_ptr()),
+                RRF_RT_REG_SZ,
+                None,
+                Some(buf.as_mut_ptr().cast()),
+                Some(&mut size),
+            )
+        };
+        if err.is_ok() {
+            let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+            return Some(String::from_utf16_lossy(&buf[..len]));
+        }
+        // ERROR_MORE_DATA: `size` is what it needs (with room for the expansion)
+        if err.0 != 234 {
+            return None;
+        }
+        buf = vec![0u16; (size as usize / 2).max(buf.len()) * 2];
+    }
+    None
+}
+
+#[cfg(not(windows))]
+fn registry_path(_machine: bool) -> Option<String> {
+    None
+}
+
+/// Whether winget is there: `winget.exe` in one of `dirs`, or the App Installer's execution
+/// alias `%LOCALAPPDATA%\Microsoft\WindowsApps\winget.exe`.
+pub fn winget_in(dirs: &[PathBuf], local_app_data: Option<&Path>) -> bool {
+    find_tool(dirs, "winget.exe").is_some()
+        || local_app_data.is_some_and(|l| exists(&l.join("Microsoft").join("WindowsApps").join("winget.exe")))
+}
+
+/// The displayName of the installation with the x86/x64 C++ tools vswhere names, or None.
+fn msvc_installation() -> Option<String> {
+    let pf = std::env::var_os("ProgramFiles(x86)").filter(|v| !v.is_empty())?;
     let vswhere = PathBuf::from(pf).join("Microsoft Visual Studio").join("Installer").join("vswhere.exe");
     crate::procs::command(&vswhere.to_string_lossy())
         .args([
@@ -86,12 +285,16 @@ fn msvc_present() -> bool {
             "-requires",
             "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
             "-property",
-            "installationPath",
+            "displayName",
+            "-utf8",
         ])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
-        .is_ok_and(|o| o.status.success() && !String::from_utf8_lossy(&o.stdout).trim().is_empty())
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|n| !n.is_empty())
 }
 
 // ---------------------------------------------------------------- checks

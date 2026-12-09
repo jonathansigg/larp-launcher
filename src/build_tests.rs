@@ -832,9 +832,93 @@ fn prereq_links_are_the_fixed_download_pages() {
     assert_eq!(prereq_url("git"), Some("https://git-scm.com/download/win"));
     assert_eq!(prereq_url("rust"), Some("https://rustup.rs/"));
     assert_eq!(prereq_url("msvc"), Some("https://visualstudio.microsoft.com/visual-cpp-build-tools/"));
+    assert_eq!(prereq_url("winget"), Some("https://apps.microsoft.com/detail/9NBLGGH4NNS1"));
     for bad in ["", "cargo", "https://example.com", "git "] {
         assert_eq!(prereq_url(bad), None, "{bad:?}");
     }
+}
+
+#[test]
+fn winget_commands_are_the_three_fixed_ones() {
+    assert_eq!(winget_command("git"), Some("winget install --id Git.Git -e --source winget"));
+    assert_eq!(winget_command("rust"), Some("winget install --id Rustlang.Rustup -e --source winget"));
+    assert_eq!(
+        winget_command("msvc"),
+        Some(
+            "winget install --id Microsoft.VisualStudio.2022.BuildTools -e --source winget --override \"--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended\""
+        )
+    );
+    for bad in ["", "cargo", "Git", "git ", "winget install --id Evil", "git; calc"] {
+        assert_eq!(winget_command(bad), None, "{bad:?}");
+        assert!(winget_console(bad).is_none(), "{bad:?}");
+    }
+    // the window: powershell, kept open, the fixed command as one argument (never spawned here)
+    for id in ["git", "rust", "msvc"] {
+        let c = winget_console(id).unwrap();
+        assert_eq!(c.get_program(), "powershell.exe");
+        let args: Vec<_> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert_eq!(args, ["-NoLogo", "-NoProfile", "-NoExit", "-Command", winget_command(id).unwrap()]);
+    }
+    // the Source card shows the same commands (ui/source.js PREREQS)
+    let ui = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join("source.js")).unwrap();
+    for id in ["git", "rust", "msvc"] {
+        assert!(ui.contains(&format!("'{}'", winget_command(id).unwrap())), "ui/source.js lacks the {id} command");
+    }
+}
+
+#[test]
+fn tool_versions_are_parsed() {
+    assert_eq!(parse_tool_version("git version 2.47.1.windows.1\n").as_deref(), Some("2.47.1"));
+    assert_eq!(parse_tool_version("git version 2.45.0").as_deref(), Some("2.45.0"));
+    assert_eq!(parse_tool_version("cargo 1.92.0 (ded4fd5f1 2025-11-08)\n").as_deref(), Some("1.92.0"));
+    assert_eq!(parse_tool_version("cargo 1.94.0-nightly (abc 2026-01-01)").as_deref(), Some("1.94.0-nightly"));
+    assert_eq!(parse_tool_version(""), None);
+    assert_eq!(parse_tool_version("no version here"), None);
+}
+
+#[test]
+fn path_values_merge_and_tools_are_found() {
+    let root = tmp("pathsearch");
+    let (a, b, c) = (root.join("a"), root.join("b dir"), root.join("c"));
+    for d in [&a, &b, &c] {
+        fs::create_dir_all(d).unwrap();
+    }
+    fs::write(b.join("git.exe"), "").unwrap();
+    fs::write(c.join("git.exe"), "").unwrap();
+    fs::write(c.join("cargo.exe"), "").unwrap();
+    let (sa, sb, sc) = (a.display().to_string(), b.display().to_string(), c.display().to_string());
+    // split: blanks, quotes and empty entries; merge: each folder once (case, trailing \)
+    assert_eq!(split_path(&format!(" {sa} ;;\"{sb}\";")), vec![a.clone(), b.clone()]);
+    let process = format!("{sa};{}\\", sb.to_uppercase());
+    let merged = merge_paths(&[&process, &format!("{sb};{sc}"), "", &sa]);
+    assert_eq!(merged.len(), 3, "{merged:?}");
+    assert_eq!(merged[2], c);
+    // the first folder that holds the tool wins; a tool only in the registry PATH is found
+    assert!(same_path_dir(&merged[1], &b), "{merged:?}");
+    assert_eq!(find_tool(&merged, "git.exe"), Some(merged[1].join("git.exe")));
+    assert_eq!(find_tool(&merged, "cargo.exe"), Some(c.join("cargo.exe")));
+    assert_eq!(find_tool(&split_path(&sa), "cargo.exe"), None);
+    assert_eq!(find_tool(&[], "git.exe"), None);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn winget_is_found_on_path_or_as_the_app_alias() {
+    let root = tmp("winget");
+    let (bin, local, empty) = (root.join("bin"), root.join("local"), root.join("empty"));
+    let apps = local.join("Microsoft").join("WindowsApps");
+    for d in [&bin, &apps, &empty] {
+        fs::create_dir_all(d).unwrap();
+    }
+    assert!(!winget_in(std::slice::from_ref(&bin), None));
+    assert!(!winget_in(std::slice::from_ref(&bin), Some(&local)));
+    assert!(!winget_in(&[], Some(&empty)));
+    fs::write(apps.join("winget.exe"), "").unwrap();
+    assert!(winget_in(&[], Some(&local)), "the WindowsApps alias");
+    assert!(!winget_in(std::slice::from_ref(&bin), Some(&empty)));
+    fs::write(bin.join("winget.exe"), "").unwrap();
+    assert!(winget_in(&[empty.clone(), bin.clone()], None), "on the PATH");
+    let _ = fs::remove_dir_all(&root);
 }
 
 // ---------------------------------------------------------------- git locale
