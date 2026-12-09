@@ -33,6 +33,8 @@ const LARP_TEXT = window.LARP_SETTING_TEXT || {};
 const LARP_DEFAULTS = window.LARP_SETTING_DEFAULTS || {};
 const LARP_RENAMED = window.LARP_RENAMED_KEYS || {};
 const LARP_CHOICE = window.LARP_CHOICE_TEXT || {};
+// The launcher's own texts for keys larp has none for (setting-texts-extra.js).
+const EXTRA_TEXT = window.LARP_EXTRA_TEXT || {};
 // What larp does with one of its own options left at default, as LARP_SETTING_DEFAULTS has it
 // (English): sentences → text keys; words go through choiceText, numbers get the language's
 // decimal separator.
@@ -58,7 +60,9 @@ function larpText(key) {
   const k = larpKey(key);
   const own = LARP_TEXT[currentLang] || {};
   const en = LARP_TEXT.en || {};
-  return (hasOwn(own, k) && own[k]) || (hasOwn(en, k) && en[k]) || null;
+  const extra = EXTRA_TEXT[currentLang] || {};
+  const extraEn = EXTRA_TEXT.en || {};
+  return (hasOwn(own, k) && own[k]) || (hasOwn(en, k) && en[k]) || (hasOwn(extra, key) && extra[key]) || (hasOwn(extraEn, key) && extraEn[key]) || null;
 }
 
 // What "default" means for a settings.ini key: { known: text } for larp's own options,
@@ -166,7 +170,7 @@ const GAME_LABELS = { resolution: "opt.resolution", hud_placement: "opt.hud_plac
 // settings.ini's title). keep_graphics_pipelines' title there is a long English sentence.
 const DRAWER_LABELS = { keep_graphics_pipelines: "rec.keep_graphics_pipelines" };
 const HDR_ONLY = ["hdr_max_nits", "hdr_paper_white"];
-const SECTION_KEYS = { picture: "section.picture", untested: "section.untested", "": "section.general" };
+const SECTION_KEYS = { picture: "section.picture", untested: "section.untested", layer: "section.layer", "": "section.general" };
 const NUM = "__num";
 
 // Input modes → menu_style.ini values (spec, "Input mode UI"); the mode is read back from
