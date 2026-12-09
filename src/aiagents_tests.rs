@@ -360,7 +360,7 @@ console.log(C.conEscape("<a href=\"x\">&'</a>"));
 /// The UI's texts of the assistants exist in all five languages (ui/i18n.js, one block each).
 #[test]
 fn ui_texts_in_every_language() {
-    let text = fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join("i18n.js")).unwrap();
+    let text = fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join("i18n.js")).unwrap().replace("\r\n", "\n"); // a Windows checkout has CRLF
     let keys = [
         "aia.heading", "aia.intro", "aia.privacy", "aia.found", "aia.missing", "aia.use", "aia.default", "aia.refresh",
         "aia.docs", "aia.copy", "aia.install_hint", "aia.loading", "aia.run", "aia.deepen", "aia.cancel", "aia.header",
