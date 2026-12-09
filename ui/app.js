@@ -1278,6 +1278,7 @@ function setLang(code, store) {
   renderSource();
   renderMods();
   renderGameCard();
+  renderDriveList(); // its dates in the language's format
   if (!app.installed) renderFreshBanner();
   if (recOpen()) renderRecDialog();
   renderNav(); // the items' tooltips

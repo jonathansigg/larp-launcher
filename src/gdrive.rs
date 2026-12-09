@@ -16,9 +16,10 @@
 //!   in memory. launcher.json keeps the account's email (for display), the folder id and the
 //!   "after every run" choice (`DriveState`).
 //! - Drive: a folder "larp Launcher Backups" made by the app (marked with an app property),
-//!   backups named as the automatic ones (`backup::auto_name`), the newest `backup::AUTO_KEEP`
-//!   kept; older ones of ours (our name pattern and app property, in that folder) go to the
-//!   Drive trash. Hosts: accounts.google.com (browser only), oauth2.googleapis.com and
+//!   backups named as the automatic ones (`backup::auto_name`) with app properties for the
+//!   parts, automatic or manual and an optional label (`BackupProps`); the newest `keep` (5, 10,
+//!   20, 50 or all) kept, older ones of ours without a label (our name pattern and app
+//!   property, in that folder) go to the Drive trash, as does one the user deletes. Hosts: accounts.google.com (browser only), oauth2.googleapis.com and
 //!   www.googleapis.com.
 //!
 //! Everything that talks HTTP goes through `Http`, so the tests run without a network.
@@ -94,11 +95,26 @@ pub struct DriveState {
     pub auto: bool,
     /// The parts that backup takes (the card's ticks).
     pub parts: crate::backup::Parts,
+    /// How many backups without a label stay in Drive ("Behalten"); 0: all.
+    pub keep: u32,
 }
 
 impl Default for DriveState {
     fn default() -> Self {
-        DriveState { email: None, folder_id: None, auto: false, parts: crate::backup::Parts { settings: true, saves: true } }
+        DriveState { email: None, folder_id: None, auto: false, parts: crate::backup::Parts { settings: true, saves: true }, keep: DEFAULT_KEEP }
+    }
+}
+
+/// "Behalten": the choices (0 is "alle") and the default.
+pub const KEEP_CHOICES: [u32; 5] = [5, 10, 20, 50, 0];
+pub const DEFAULT_KEEP: u32 = 10;
+
+/// `keep` when it is one of the choices, else the default.
+pub fn keep_or_default(keep: u32) -> u32 {
+    if KEEP_CHOICES.contains(&keep) {
+        keep
+    } else {
+        DEFAULT_KEEP
     }
 }
 
@@ -800,6 +816,8 @@ pub struct DriveFile {
     pub app_properties: BTreeMap<String, String>,
     #[serde(default, skip_serializing)]
     pub trashed: bool,
+    #[serde(default, skip_serializing)]
+    pub parents: Vec<String>,
 }
 
 fn size_of<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
@@ -846,14 +864,131 @@ pub fn files_query(folder: &str) -> String {
     format!("{} in parents and trashed = false", q_lit(folder))
 }
 
-/// A backup's metadata: name, parent folder, type and our app property.
-pub fn file_metadata(name: &str, folder: &str) -> serde_json::Value {
+/// The app properties a backup carries besides ours: which parts, automatic or manual, and the
+/// user's label.
+pub const PROP_PARTS: &str = "parts";
+pub const PROP_KIND: &str = "kind";
+pub const PROP_LABEL: &str = "label";
+/// The longest label, in characters.
+pub const LABEL_MAX: usize = 60;
+/// Drive allows 124 bytes for an app property's key and value together.
+const LABEL_MAX_BYTES: usize = 124 - PROP_LABEL.len();
+
+/// What a backup is, stored as app properties at the upload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackupProps {
+    pub parts: crate::backup::Parts,
+    /// After a run (true) or "Jetzt in Google Drive sichern".
+    pub auto: bool,
+    /// Already sanitized (`sanitize_label`).
+    pub label: Option<String>,
+}
+
+/// `settings,saves`, `settings` or `saves`.
+fn parts_value(p: crate::backup::Parts) -> String {
+    let mut v = Vec::new();
+    if p.settings {
+        v.push("settings");
+    }
+    if p.saves {
+        v.push("saves");
+    }
+    v.join(",")
+}
+
+/// The parts of `parts_value`; None when missing or not ours.
+fn parts_of(v: &str) -> Option<crate::backup::Parts> {
+    let mut p = crate::backup::Parts::default();
+    for x in v.split(',') {
+        match x {
+            "settings" => p.settings = true,
+            "saves" => p.saves = true,
+            _ => return None,
+        }
+    }
+    p.any().then_some(p)
+}
+
+/// The user's label made safe: control characters become spaces, quotes, backslashes and angle
+/// brackets go, runs of whitespace become one space, at most `LABEL_MAX` characters (and what
+/// fits in an app property); None when nothing is left.
+pub fn sanitize_label(s: &str) -> Option<String> {
+    let cleaned: String = s
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .filter(|c| !matches!(c, '"' | '\'' | '`' | '\\' | '<' | '>' | '\u{201C}' | '\u{201D}' | '\u{201E}' | '\u{2018}' | '\u{2019}' | '\u{00AB}' | '\u{00BB}'))
+        .collect();
+    let mut out = String::new();
+    for (i, word) in cleaned.split_whitespace().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    let mut cut = String::new();
+    for c in out.chars().take(LABEL_MAX) {
+        if cut.len() + c.len_utf8() > LABEL_MAX_BYTES {
+            break;
+        }
+        cut.push(c);
+    }
+    let cut = cut.trim_end().to_string();
+    (!cut.is_empty()).then_some(cut)
+}
+
+/// A backup's metadata: name, parent folder, type, our app property and `props`.
+pub fn file_metadata(name: &str, folder: &str, props: &BackupProps) -> serde_json::Value {
+    let mut app = serde_json::Map::new();
+    app.insert(APP_KEY.into(), APP_FILE.into());
+    app.insert(PROP_PARTS.into(), parts_value(props.parts).into());
+    app.insert(PROP_KIND.into(), (if props.auto { "auto" } else { "manual" }).into());
+    if let Some(l) = props.label.as_deref().and_then(sanitize_label) {
+        app.insert(PROP_LABEL.into(), l.into());
+    }
     serde_json::json!({
         "name": name,
         "parents": [folder],
         "mimeType": "application/zip",
-        "appProperties": { APP_KEY: APP_FILE },
+        "appProperties": app,
     })
+}
+
+/// A backup as the card's list shows it.
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveItem {
+    pub id: String,
+    pub name: String,
+    pub size: u64,
+    pub created_time: String,
+    /// None for a backup made before the launcher stored them.
+    pub parts: Option<crate::backup::Parts>,
+    /// `auto` or `manual`; None as `parts`.
+    pub kind: Option<&'static str>,
+    pub label: Option<String>,
+}
+
+/// The label of a backup, if it has one.
+fn label_of(f: &DriveFile) -> Option<String> {
+    f.app_properties.get(PROP_LABEL).and_then(|l| sanitize_label(l))
+}
+
+/// `f` with its app properties read (missing or unknown ones: None).
+pub fn item_of(f: &DriveFile) -> DriveItem {
+    let kind = match f.app_properties.get(PROP_KIND).map(String::as_str) {
+        Some("auto") => Some("auto"),
+        Some("manual") => Some("manual"),
+        _ => None,
+    };
+    DriveItem {
+        id: f.id.clone(),
+        name: f.name.clone(),
+        size: f.size,
+        created_time: f.created_time.clone(),
+        parts: f.app_properties.get(PROP_PARTS).and_then(|v| parts_of(v)),
+        kind,
+        label: label_of(f),
+    }
 }
 
 /// A `multipart/related` body: the JSON metadata, then the content.
@@ -866,23 +1001,33 @@ pub fn multipart_body(boundary: &str, metadata: &str, content_type: &str, data: 
     out
 }
 
+/// Whether `f` is a backup of ours: our name pattern and app property, not trashed.
+fn is_ours(f: &DriveFile) -> bool {
+    !f.trashed && crate::backup::is_auto_name(&f.name) && f.app_properties.get(APP_KEY).map(String::as_str) == Some(APP_FILE)
+}
+
 /// Our backups among `files`: our name pattern and app property, newest first.
 pub fn our_backups(files: &[DriveFile]) -> Vec<DriveFile> {
-    let mut out: Vec<DriveFile> = files
-        .iter()
-        .filter(|f| {
-            !f.trashed && crate::backup::is_auto_name(&f.name) && f.app_properties.get(APP_KEY).map(String::as_str) == Some(APP_FILE)
-        })
-        .cloned()
-        .collect();
+    let mut out: Vec<DriveFile> = files.iter().filter(|f| is_ours(f)).cloned().collect();
     // the stamp in the name sorts by time; the id breaks a tie
     out.sort_by(|a, b| b.name.cmp(&a.name).then_with(|| b.id.cmp(&a.id)));
     out
 }
 
-/// The backups of ours beyond the newest `keep`.
-pub fn to_prune(files: &[DriveFile], keep: usize) -> Vec<DriveFile> {
-    our_backups(files).into_iter().skip(keep).collect()
+/// The backups of ours without a label beyond the newest `keep` (0: none goes); a backup with
+/// a label is never pruned and does not count.
+pub fn to_prune(files: &[DriveFile], keep: u32) -> Vec<DriveFile> {
+    if keep == 0 {
+        return Vec::new();
+    }
+    our_backups(files).into_iter().filter(|f| label_of(f).is_none()).skip(keep as usize).collect()
+}
+
+/// Whether the file `meta` (as Drive tells it for `id`) may go to the trash at the user's
+/// request: the id asked for, a backup of ours (name pattern, app property, not trashed) and
+/// in our folder `folder`.
+pub fn may_delete(meta: &DriveFile, id: &str, folder: &str) -> bool {
+    id_ok(id) && meta.id == id && is_ours(meta) && meta.parents.iter().any(|p| p == folder)
 }
 
 /// A Drive id as the API makes them (letters, digits, `-`, `_`), so it is safe in a URL path.
@@ -954,11 +1099,12 @@ fn parse_file(lang: &str, r: &Resp) -> Result<DriveFile, String> {
     serde_json::from_slice(&r.body).map_err(|e| gerr(lang, &e.to_string()))
 }
 
-/// Uploads the zip `path` as `name` into `folder`: multipart up to 5 MiB, resumable above.
-pub fn upload(lang: &str, http: &dyn Http, token: &str, folder: &str, name: &str, path: &Path) -> Result<DriveFile, String> {
+/// Uploads the zip `path` as `name` into `folder` with `props`: multipart up to 5 MiB,
+/// resumable above.
+pub fn upload(lang: &str, http: &dyn Http, token: &str, folder: &str, name: &str, path: &Path, props: &BackupProps) -> Result<DriveFile, String> {
     id_checked(lang, folder)?;
     let size = std::fs::metadata(path).map_err(|e| gerr(lang, &e.to_string()))?.len();
-    let meta = file_metadata(name, folder).to_string();
+    let meta = file_metadata(name, folder, props).to_string();
     if size <= MULTIPART_MAX {
         let data = std::fs::read(path).map_err(|e| gerr(lang, &e.to_string()))?;
         let boundary = format!("larp-launcher-{}", base64url(&random(12).map_err(|e| gerr(lang, &e))?));
@@ -997,23 +1143,47 @@ pub fn download(lang: &str, http: &dyn Http, token: &str, id: &str, dest: &Path)
     }
 }
 
-/// Moves our backups in `folder` beyond the newest `keep` to the Drive trash; returns how many.
-pub fn prune(lang: &str, http: &dyn Http, token: &str, folder: &str, keep: usize) -> Result<usize, String> {
+/// Moves the file `id` to the Drive trash (Drive keeps it there 30 days).
+fn trash_file(lang: &str, http: &dyn Http, token: &str, id: &str) -> Result<(), String> {
+    id_checked(lang, id)?;
+    let req = Req::new("PATCH", format!("{DRIVE_API}/files/{id}?fields=id"))
+        .auth(token)
+        .body(Body::Json(serde_json::json!({ "trashed": true }).to_string()));
+    checked(lang, http.send(req)).map(|_| ())
+}
+
+/// Moves our backups in `folder` without a label beyond the newest `keep` to the Drive trash
+/// (`keep` 0: none); returns how many.
+pub fn prune(lang: &str, http: &dyn Http, token: &str, folder: &str, keep: u32) -> Result<usize, String> {
     id_checked(lang, folder)?;
+    if keep == 0 {
+        return Ok(0);
+    }
     let all = list_query(lang, http, token, &files_query(folder))?;
     let mut n = 0;
     for f in to_prune(&all, keep) {
-        if !id_ok(&f.id) {
-            continue;
-        }
-        let req = Req::new("PATCH", format!("{DRIVE_API}/files/{}?fields=id", f.id))
-            .auth(token)
-            .body(Body::Json(serde_json::json!({ "trashed": true }).to_string()));
-        if checked(lang, http.send(req)).is_ok() {
+        if id_ok(&f.id) && trash_file(lang, http, token, &f.id).is_ok() {
             n += 1;
         }
     }
     Ok(n)
+}
+
+/// "Löschen": moves our backup `id` in `folder` to the Drive trash, after Drive confirms it is
+/// one (`may_delete`); anything else is `err.gdrive_not_found`.
+pub fn delete(lang: &str, http: &dyn Http, token: &str, folder: &str, id: &str) -> Result<(), String> {
+    id_checked(lang, folder)?;
+    id_checked(lang, id)?;
+    let url = format!("{DRIVE_API}/files/{id}?fields={}", pct("id,name,parents,trashed,appProperties"));
+    let r = http.send(Req::new("GET", url).auth(token)).map_err(|e| gerr(lang, &e))?;
+    if r.status == 404 {
+        return Err(tr(lang, "err.gdrive_not_found").to_string());
+    }
+    let meta = parse_file(lang, &checked(lang, Ok(r))?)?;
+    if !may_delete(&meta, id, folder) {
+        return Err(tr(lang, "err.gdrive_not_found").to_string());
+    }
+    trash_file(lang, http, token, id)
 }
 
 #[cfg(test)]

@@ -68,7 +68,7 @@ Safety:
 On the **System** page, **Sichern & Wiederherstellen** can also back up straight into your own Google Drive, without the Google Drive app on your PC:
 
 - **Mit Google anmelden** opens Google's sign-in page in your browser (OAuth 2.0 with PKCE; the browser returns to the launcher on `127.0.0.1`). The launcher asks only for `drive.file`, so it sees only the files it created itself, no other files in your Drive, plus your email address to show which account is connected.
-- **Jetzt in Google Drive sichern** uploads a backup (the same zip as **Exportieren**) into the folder "larp Launcher Backups"; **Aus Google Drive wiederherstellen …** lists them and imports the one you pick with the usual preview. Optionally a backup goes to Drive after every game session too. The newest 10 stay; older ones of the launcher's go to the Drive trash.
+- **Jetzt in Google Drive sichern** uploads a backup (the same zip as **Exportieren**) into the folder "larp Launcher Backups", with an optional **Bezeichnung** (label). The card lists the backups in Drive (date, size, parts, automatic or manual, label); **Wiederherstellen …** imports one with the usual preview, **Löschen** moves one to the Drive trash. Optionally a backup goes to Drive after every game session too. **Behalten** (5, 10, 20, 50 or all; default 10) sets how many stay; older ones of the launcher's go to the Drive trash, never one with a label.
 - The sign-in is kept in the Windows Credential Manager (`larp-launcher/google-drive`), never in `launcher.json`. **Abmelden** revokes it at Google and deletes it.
 - No server of ours is involved and it costs nothing. Builds without an OAuth client show the feature as unavailable; maintainers: see [docs/google-oauth-setup.md](docs/google-oauth-setup.md).
 
