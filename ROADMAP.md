@@ -23,18 +23,20 @@ Details in the [changelog](CHANGELOG.md).
 - [ ] Switch off the unchanged VISE demo trainer once on existing installs
 - [ ] Consistent capitalisation of English choice words
 - [ ] Long values in the "Game" tag are no longer cut off
+- [ ] Back up and restore settings and saves (export and import as a zip)
+- [ ] Automatic backup into a folder of your choice (e.g. OneDrive/Google Drive) after every game session
 
 ## Next
 
 - [ ] A hint when Resizable BAR is off in the BIOS
 - [ ] More curated mods, for example a recommended VISE character editor
 - [ ] Settings profiles (for example "Performance" and "Quality") to save and switch between
-- [ ] Save-game backup and restore
 
 ## Later
 
 - [ ] Linux / Steam Deck support (larp runs under Proton)
 - [ ] A signed exe, so Windows SmartScreen no longer warns
 - [ ] A changelog page and a short demo video on the website
+- [ ] Optional direct OneDrive / Google Drive sign-in (free, no own server)
 
 Ideas and wishes: [open an issue on GitHub](https://github.com/jonathansigg/larp-launcher/issues).
