@@ -268,7 +268,7 @@
   function loadDownloads() {
     try {
       var c = JSON.parse(localStorage.getItem(DL_KEY) || "null");
-      if (c && typeof c.n === "number" && Date.now() - c.at < 3600 * 1000) { downloads = c.n; renderDownloads(); return; }
+      if (c && typeof c.n === "number") { downloads = c.n; renderDownloads(); }
     } catch (e) { /* ignore */ }
     if (!window.fetch) return;
     fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=100", { headers: { Accept: "application/vnd.github+json" } })
@@ -295,7 +295,7 @@
         version = cached.tag;
         renderVersion();
         setDownload(cached.exe);
-        return;
+        // shown at once, but asked again below so a new release appears right away
       }
     } catch (e) { /* ignore */ }
     if (!window.fetch) return;
