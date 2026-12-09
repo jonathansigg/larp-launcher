@@ -8,8 +8,9 @@
 // <larp>\backups\pre-import-<stamp>.zip ("Ordner öffnen"). Refused while the game or a job
 // runs. Below: the automatic backup after every run into a chosen folder (e.g. a OneDrive,
 // Google Drive or Dropbox folder: their app uploads it, no login here). Last: "Google Drive",
-// signed in with a Google account (gdrive.rs): upload now, restore from a list (downloaded to a
-// temp file, then the same import dialog), and optionally after every run too.
+// signed in with a Google account (gdrive.rs): upload now (with an optional label), the list of
+// the backups in Drive (restore one: downloaded to a temp file, then the same import dialog;
+// or move one to the Drive trash), how many to keep, and optionally after every run too.
 
 const BK = {
   info: null, // main.rs BackupInfo
@@ -22,8 +23,10 @@ const BK = {
 
 const DRV = {
   info: null, // main.rs DriveInfo
-  files: [], // gdrive.rs DriveFile, newest first
-  lastFocus: null,
+  files: [], // gdrive.rs DriveItem, newest first
+  listed: false, // the list was loaded (or failed) for this account
+  loading: false, // gdrive_list runs
+  listing: 0, // the newest gdrive_list request
 };
 
 const bkParts = () => ({ settings: $("backup-settings").checked, saves: $("backup-saves").checked });
@@ -323,7 +326,7 @@ function openBackupFolder(which) {
 
 function renderDrive() {
   if (!$("gdrive")) return;
-  const g = DRV.info || { available: false, connected: false, email: null, auto: false, signing_in: false };
+  const g = DRV.info || { available: false, connected: false, email: null, auto: false, signing_in: false, keep: 10 };
   $("gdrive-unavailable").classList.toggle("hidden", !!g.available || !DRV.info);
   $("gdrive-out").classList.toggle("hidden", !g.available || g.connected);
   $("gdrive-in").classList.toggle("hidden", !g.connected);
@@ -332,7 +335,18 @@ function renderDrive() {
   $("gdrive-sign-in").disabled = !!g.signing_in;
   if (g.connected) setI18n($("gdrive-account"), "backup.gdrive_connected", { email: g.email || "" });
   $("gdrive-auto").checked = !!g.auto;
+  $("gdrive-keep").value = String(g.keep ?? 10);
+  if (!g.connected && (DRV.listed || DRV.files.length)) {
+    // signed out: the list belonged to that account
+    DRV.listing++;
+    DRV.loading = false;
+    DRV.listed = false;
+    DRV.files = [];
+    setRaw($("gdrive-status"), "");
+    renderDriveList();
+  }
   renderDriveButtons();
+  if (g.connected && !DRV.listed && !DRV.loading) driveRefresh();
 }
 
 function renderDriveButtons() {
@@ -341,8 +355,13 @@ function renderDriveButtons() {
   const p = bkParts();
   const none = !p.settings && !p.saves;
   setBlocked($("gdrive-upload"), $("gdrive-why"), why ? [why] : none ? ["backup.none_chosen"] : null);
-  setBlocked($("gdrive-restore"), null, why ? [why] : null);
   $("gdrive-sign-out").disabled = BK.busy;
+  $("gdrive-refresh").disabled = DRV.loading;
+  // the list's rows: restoring waits like an import, deleting only for another Drive action
+  for (const b of $("gdrive-list").querySelectorAll("button[data-act]")) {
+    if (b.dataset.act === "restore") setBlocked(b, null, why ? [why] : null);
+    else setBlocked(b, null, BK.busy ? ["backup.busy"] : null);
+  }
 }
 
 async function loadDrive() {
@@ -362,6 +381,7 @@ async function driveSignIn() {
   toast(t("backup.gdrive_browser"));
   try {
     DRV.info = await invoke("gdrive_sign_in");
+    DRV.listed = false; // another account has other backups
     toast(t("backup.gdrive_signed_in", { email: DRV.info.email || "" }));
   } catch (e) {
     DRV.info.signing_in = false;
@@ -397,15 +417,28 @@ async function driveSetAuto(quiet = false) {
   renderDrive();
 }
 
+// "Behalten": 5, 10, 20, 50 or all (0).
+async function driveSetKeep() {
+  const keep = Number($("gdrive-keep").value);
+  try {
+    DRV.info = await invoke("gdrive_set_keep", { keep });
+  } catch (e) {
+    toast(errText(e), true);
+  }
+  renderDrive();
+}
+
 async function driveUpload() {
   if (isBlocked($("gdrive-upload"))) return;
   const p = bkParts();
+  const label = $("gdrive-label").value.trim() || null;
   BK.busy = true;
   renderBackupButtons();
   toast(t("backup.gdrive_uploading"));
   try {
-    const done = await invoke("gdrive_backup_now", { settings: p.settings, saves: p.saves });
+    const done = await invoke("gdrive_backup_now", { settings: p.settings, saves: p.saves, label });
     toast(t("backup.gdrive_uploaded", { n: done.files, name: done.name || "" }));
+    $("gdrive-label").value = "";
   } catch (e) {
     toast(errText(e), true, aiCmdAction("gdrive_backup_now"));
     loadDrive();
@@ -413,84 +446,129 @@ async function driveUpload() {
     BK.busy = false;
     renderBackupButtons();
   }
+  driveRefresh();
 }
 
-// `larp-backup-2026-01-02_030405.zip` → "2026-01-02 03:04:05"; else Drive's createdTime.
+// When a backup was made: Drive's createdTime, else the local time in its name
+// (`larp-backup-2026-01-02_030405.zip`); null when neither reads.
 function driveDate(f) {
-  const m = /^larp-backup-(\d{4}-\d{2}-\d{2})_(\d{2})(\d{2})(\d{2})\.zip$/.exec(f.name);
-  if (m) return `${m[1]} ${m[2]}:${m[3]}:${m[4]}`;
-  return String(f.createdTime || "").replace("T", " ").replace(/\..*$/, "");
+  const d = new Date(f.createdTime || "");
+  if (f.createdTime && !isNaN(d)) return d;
+  const m = /^larp-backup-(\d{4})-(\d{2})-(\d{2})_(\d{2})(\d{2})(\d{2})\.zip$/.exec(f.name);
+  return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : null;
 }
 
+// The date and time in the language's local format.
+function driveWhen(f) {
+  const d = driveDate(f);
+  return d ? d.toLocaleString(currentLang, { dateStyle: "medium", timeStyle: "short" }) : f.name;
+}
+
+// The text key of a backup's parts, or null for an older backup that does not say.
+function drivePartsKey(p) {
+  if (!p) return null;
+  if (p.settings && p.saves) return "backup.gdrive_parts_both";
+  return p.settings ? "backup.gdrive_parts_settings" : "backup.gdrive_parts_saves";
+}
+
+// A span with the text `key`, or "–" when there is none.
+function driveMetaSpan(key) {
+  const s = document.createElement("span");
+  if (key) setI18n(s, key);
+  else setRaw(s, "–");
+  return s;
+}
+
+// The card's one list of the backups in Drive (newest first): date and time, label, size,
+// parts, automatic or manual; "Wiederherstellen …" and "Löschen" per row.
 function renderDriveList() {
-  const list = $("gdrive-m-list");
+  const list = $("gdrive-list");
+  if (!list) return;
   list.replaceChildren(
-    ...DRV.files.map((f) => {
+    ...DRV.files.map((f, i) => {
       const li = document.createElement("li");
       li.className = "gdrive-item";
-      const name = document.createElement("span");
+      const text = document.createElement("div");
+      text.className = "gdrive-item-text";
+      text.id = `gdrive-item-${i}`;
+      const head = document.createElement("span");
       const date = document.createElement("strong");
-      date.textContent = driveDate(f);
+      date.textContent = driveWhen(f);
+      head.append(date);
+      if (f.label) {
+        const label = document.createElement("span");
+        label.className = "gdrive-item-label";
+        label.textContent = ` · ${f.label}`;
+        head.append(label);
+      }
       const meta = document.createElement("span");
       meta.className = "gdrive-item-meta";
-      meta.textContent = ` · ${uninSize(f.size || 0)}`;
-      name.append(date, meta);
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "btn small-btn";
-      setI18n(b, "backup.gdrive_pick");
-      b.addEventListener("click", () => drivePick(f));
-      li.append(name, b);
+      const kind = f.kind === "auto" ? "backup.gdrive_kind_auto" : f.kind === "manual" ? "backup.gdrive_kind_manual" : null;
+      meta.append(`${uninSize(f.size || 0)} · `, driveMetaSpan(drivePartsKey(f.parts)), " · ", driveMetaSpan(kind));
+      text.append(head, meta);
+      const acts = document.createElement("div");
+      acts.className = "gdrive-item-acts";
+      const restore = document.createElement("button");
+      restore.type = "button";
+      restore.className = "btn small-btn";
+      restore.dataset.act = "restore";
+      restore.setAttribute("aria-describedby", text.id);
+      setI18n(restore, "backup.gdrive_restore_one");
+      restore.addEventListener("click", () => driveRestoreItem(f, restore));
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "link";
+      del.dataset.act = "delete";
+      del.setAttribute("aria-describedby", text.id);
+      setI18n(del, "backup.gdrive_delete");
+      del.addEventListener("click", () => driveDelete(f, del));
+      acts.append(restore, del);
+      li.append(text, acts);
       return li;
     }),
   );
-  list.classList.toggle("hidden", !DRV.files.length);
+  renderDriveButtons();
 }
 
-async function driveRestore() {
-  if (isBlocked($("gdrive-restore")) || BK.phase !== "closed") return;
-  DRV.lastFocus = document.activeElement;
-  DRV.files = [];
-  renderDriveList();
-  const status = $("gdrive-m-status");
+// Loads the list (gdrive_list); a newer request wins over an older one still on its way.
+async function driveRefresh() {
+  if (!DRV.info || !DRV.info.connected) return;
+  const gen = ++DRV.listing;
+  DRV.loading = true;
+  const status = $("gdrive-status");
   status.classList.remove("err");
-  setI18n(status, "backup.gdrive_loading");
-  $("gdrive-modal").classList.remove("hidden");
-  $("gdrive-m-cancel").focus();
-  BK.busy = true;
-  renderBackupButtons();
+  if (!DRV.files.length) setI18n(status, "backup.gdrive_loading");
+  renderDriveButtons();
   try {
-    DRV.files = await invoke("gdrive_list");
-    setI18n(status, DRV.files.length ? "backup.gdrive_m_text" : "backup.gdrive_empty");
+    const files = await invoke("gdrive_list");
+    if (gen !== DRV.listing) return;
+    DRV.files = files;
+    if (files.length) setRaw(status, "");
+    else setI18n(status, "backup.gdrive_empty");
     renderDriveList();
   } catch (e) {
+    if (gen !== DRV.listing) return;
     status.classList.add("err");
     setRaw(status, errText(e));
-    toast(errText(e), true, aiCmdAction("gdrive_list"));
-    loadDrive();
   } finally {
-    BK.busy = false;
-    renderBackupButtons();
+    if (gen === DRV.listing) {
+      DRV.loading = false;
+      DRV.listed = true;
+      renderDriveButtons();
+    }
   }
+  // a sign-in Google no longer takes signs the account out
+  if (gen === DRV.listing && status.classList.contains("err")) loadDrive();
 }
 
-function closeDriveModal() {
-  if ($("gdrive-modal").classList.contains("hidden")) return;
-  $("gdrive-modal").classList.add("hidden");
-  const last = DRV.lastFocus;
-  if (last && document.body.contains(last)) last.focus();
-  else focusPage();
-}
-
-// The chosen backup: downloaded to a temp file, then the usual import dialog.
-async function drivePick(f) {
-  if (BK.busy) return;
-  const status = $("gdrive-m-status");
+// "Wiederherstellen …": downloaded to a temp file, then the usual import dialog.
+async function driveRestoreItem(f, btn) {
+  if (isBlocked(btn) || BK.busy || BK.phase !== "closed") return;
+  const status = $("gdrive-status");
   status.classList.remove("err");
   setI18n(status, "backup.gdrive_downloading");
   BK.busy = true;
   renderBackupButtons();
-  $("gdrive-m-list").querySelectorAll("button").forEach((b) => (b.disabled = true));
   let path;
   try {
     path = await invoke("gdrive_download", { id: f.id });
@@ -502,10 +580,29 @@ async function drivePick(f) {
   } finally {
     BK.busy = false;
     renderBackupButtons();
-    $("gdrive-m-list").querySelectorAll("button").forEach((b) => (b.disabled = false));
   }
-  closeDriveModal();
+  setRaw(status, "");
   await openImportPreview(path);
+}
+
+// "Löschen": after a confirmation the backup goes to the Drive trash.
+async function driveDelete(f, btn) {
+  if (isBlocked(btn) || BK.busy) return;
+  const name = f.label ? `${driveWhen(f)} · ${f.label}` : driveWhen(f);
+  if (!(await confirmDialog("backup.gdrive_delete_title", "backup.gdrive_delete_text", "backup.gdrive_delete_ok", { name }))) return;
+  if (BK.busy) return; // something started while the dialog was open
+  BK.busy = true;
+  renderBackupButtons();
+  try {
+    await invoke("gdrive_delete", { id: f.id });
+    toast(t("backup.gdrive_deleted"));
+  } catch (e) {
+    toast(errText(e), true, aiCmdAction("gdrive_delete"));
+  } finally {
+    BK.busy = false;
+    renderBackupButtons();
+  }
+  driveRefresh();
 }
 
 function initDrive() {
@@ -513,30 +610,22 @@ function initDrive() {
   $("gdrive-cancel").addEventListener("click", driveCancel);
   $("gdrive-sign-out").addEventListener("click", driveSignOut);
   $("gdrive-upload").addEventListener("click", driveUpload);
-  $("gdrive-restore").addEventListener("click", driveRestore);
-  $("gdrive-auto").addEventListener("change", () => driveSetAuto());
-  $("gdrive-m-x").addEventListener("click", closeDriveModal);
-  $("gdrive-m-cancel").addEventListener("click", closeDriveModal);
-  $("gdrive-modal").addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
+  $("gdrive-label").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
       e.preventDefault();
-      e.stopPropagation();
-      closeDriveModal();
-    } else if (e.key === "Tab") {
-      const f = [...$("gdrive-modal").querySelectorAll("button")].filter((el) => !el.disabled && el.offsetParent !== null);
-      if (!f.length) return;
-      const i = f.indexOf(document.activeElement);
-      const n = e.shiftKey ? (i <= 0 ? f.length - 1 : i - 1) : i === f.length - 1 ? 0 : i + 1;
-      f[n].focus();
-      e.preventDefault();
+      driveUpload();
     }
   });
+  $("gdrive-auto").addEventListener("change", () => driveSetAuto());
+  $("gdrive-keep").addEventListener("change", driveSetKeep);
+  $("gdrive-refresh").addEventListener("click", driveRefresh);
   // the Drive backup after a run (main.rs drive_backup_after_run)
   tauri.event.listen("gdrive-backup-done", (e) => {
     const p = e.payload || {};
     if (p.ok) toast(t("backup.gdrive_auto_done", { name: p.name || "" }));
     else toast(p.msg || t("backup.gdrive_auto_failed"), true, aiCmdAction("gdrive_backup_now"));
-    if (!p.ok) loadDrive();
+    if (p.ok) driveRefresh();
+    else loadDrive();
   });
   loadDrive();
 }

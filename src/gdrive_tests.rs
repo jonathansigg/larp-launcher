@@ -90,7 +90,19 @@ fn file(id: &str, name: &str, ours: bool) -> DriveFile {
     if ours {
         app.insert(APP_KEY.to_string(), "backup".to_string());
     }
-    DriveFile { id: id.into(), name: name.into(), size: 10, created_time: String::new(), app_properties: app, trashed: false }
+    DriveFile { id: id.into(), name: name.into(), size: 10, created_time: String::new(), app_properties: app, trashed: false, parents: Vec::new() }
+}
+
+/// `f` with the app property `k` = `v`.
+fn with_prop(mut f: DriveFile, k: &str, v: &str) -> DriveFile {
+    f.app_properties.insert(k.into(), v.into());
+    f
+}
+
+const BOTH: crate::backup::Parts = crate::backup::Parts { settings: true, saves: true };
+
+fn manual(label: Option<&str>) -> BackupProps {
+    BackupProps { parts: BOTH, auto: false, label: label.map(String::from) }
 }
 
 fn tmp(name: &str) -> std::path::PathBuf {
@@ -374,7 +386,7 @@ fn multipart_body_layout() {
     let expected = b"--BND\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{\"name\":\"a.zip\"}\r\n\
 --BND\r\nContent-Type: application/zip\r\n\r\nPK\x03\x04data\r\n--BND--\r\n";
     assert_eq!(b, expected.to_vec());
-    let m = file_metadata("larp-backup-2026-01-02_030405.zip", "F1");
+    let m = file_metadata("larp-backup-2026-01-02_030405.zip", "F1", &manual(None));
     assert_eq!(m["parents"][0], "F1");
     assert_eq!(m["appProperties"][APP_KEY], "backup");
     assert_eq!(m["mimeType"], "application/zip");
@@ -478,7 +490,7 @@ fn small_upload_is_multipart() {
     let zip = d.join("b.zip");
     std::fs::write(&zip, b"PKzip").unwrap();
     let http = Fake::default().reply(200, r#"{"id":"N1","name":"larp-backup-2026-01-02_030405.zip","size":"5","createdTime":"t"}"#);
-    let f = upload("en", &http, "T", "F1", "larp-backup-2026-01-02_030405.zip", &zip).unwrap();
+    let f = upload("en", &http, "T", "F1", "larp-backup-2026-01-02_030405.zip", &zip, &manual(Some("vor Mod-Test"))).unwrap();
     assert_eq!((f.id.as_str(), f.size), ("N1", 5));
     let s = &http.seen()[0];
     assert!(s.url.starts_with(&format!("{UPLOAD_API}/files?uploadType=multipart")), "{}", s.url);
@@ -487,6 +499,8 @@ fn small_upload_is_multipart() {
     let text = String::from_utf8_lossy(&body);
     assert!(text.starts_with(&format!("--{boundary}\r\n")));
     assert!(text.contains("\"parents\":[\"F1\"]"), "{text}");
+    assert!(text.contains("\"label\":\"vor Mod-Test\""), "{text}");
+    assert!(text.contains("\"kind\":\"manual\""), "{text}");
     assert!(text.contains("\r\n\r\nPKzip\r\n"), "{text}");
     assert!(text.ends_with(&format!("--{boundary}--\r\n")));
     let _ = std::fs::remove_dir_all(&d);
@@ -500,16 +514,18 @@ fn large_upload_is_resumable() {
     let http = Fake::default()
         .reply_loc(200, "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=U1")
         .reply(200, r#"{"id":"N2","name":"n.zip"}"#);
-    assert_eq!(upload("en", &http, "T", "F1", "n.zip", &zip).unwrap().id, "N2");
+    assert_eq!(upload("en", &http, "T", "F1", "n.zip", &zip, &manual(None)).unwrap().id, "N2");
     let seen = http.seen();
     assert!(seen[0].url.contains("uploadType=resumable"));
     assert!(seen[0].headers.contains(&("X-Upload-Content-Length", (MULTIPART_MAX + 1).to_string())));
+    let meta: serde_json::Value = serde_json::from_str(seen[0].json.as_deref().unwrap()).unwrap();
+    assert_eq!(meta["appProperties"]["parts"], "settings,saves");
     assert_eq!(seen[1].method, "PUT");
     assert!(seen[1].url.ends_with("upload_id=U1"));
     assert_eq!(seen[1].file.as_deref(), Some(zip.display().to_string().as_str()));
     // an upload session on a foreign host is refused
     let http = Fake::default().reply_loc(200, "https://evil.example/upload");
-    assert!(upload("en", &http, "T", "F1", "n.zip", &zip).is_err());
+    assert!(upload("en", &http, "T", "F1", "n.zip", &zip, &manual(None)).is_err());
     assert_eq!(http.seen().len(), 1);
     let _ = std::fs::remove_dir_all(&d);
 }
@@ -561,4 +577,204 @@ fn drive_state_defaults_and_keeps_no_token() {
     assert_eq!(s.parts, crate::backup::Parts { settings: true, saves: true });
     let json = serde_json::to_string(&s).unwrap();
     assert!(!json.contains("token"), "{json}");
+}
+
+// ---------------------------------------------------------------- several backups
+
+#[test]
+fn upload_metadata_carries_app_properties() {
+    let p = BackupProps { parts: crate::backup::Parts { settings: true, saves: false }, auto: true, label: None };
+    let m = file_metadata("larp-backup-2026-01-02_030405.zip", "F1", &p);
+    let app = m["appProperties"].as_object().unwrap();
+    assert_eq!(app[APP_KEY], "backup");
+    assert_eq!(app["parts"], "settings");
+    assert_eq!(app["kind"], "auto");
+    assert!(!app.contains_key("label"));
+    let p = BackupProps { parts: crate::backup::Parts { settings: false, saves: true }, auto: false, label: Some("vor Mod-Test".into()) };
+    let m = file_metadata("larp-backup-2026-01-02_030405.zip", "F1", &p);
+    assert_eq!(m["appProperties"]["parts"], "saves");
+    assert_eq!(m["appProperties"]["kind"], "manual");
+    assert_eq!(m["appProperties"]["label"], "vor Mod-Test");
+    // a label is sanitized here too, and a blank one is left out
+    let m = file_metadata("n.zip", "F1", &manual(Some("a\"b\n")));
+    assert_eq!(m["appProperties"]["label"], "ab");
+    let m = file_metadata("n.zip", "F1", &manual(Some("  \t ")));
+    assert!(m["appProperties"].get("label").is_none());
+    // every app property fits Drive's 124 bytes for key and value
+    let m = file_metadata("n.zip", "F1", &manual(Some(&"ü".repeat(200))));
+    for (k, v) in m["appProperties"].as_object().unwrap() {
+        assert!(k.len() + v.as_str().unwrap().len() <= 124, "{k}");
+    }
+}
+
+#[test]
+fn list_items_read_app_properties() {
+    let body = r#"{"files":[
+        {"id":"a","name":"larp-backup-2026-01-02_030405.zip","size":"2048","createdTime":"2026-01-02T02:04:06.000Z",
+         "appProperties":{"larpLauncher":"backup","parts":"settings,saves","kind":"manual","label":"vor Mod-Test"}},
+        {"id":"b","name":"larp-backup-2026-01-01_030405.zip","appProperties":{"larpLauncher":"backup"}},
+        {"id":"c","name":"larp-backup-2025-12-31_030405.zip","appProperties":{"larpLauncher":"backup","parts":"saves,bogus","kind":"weird","label":"  "}},
+        {"id":"d","name":"larp-backup-2025-12-30_030405.zip","appProperties":{"larpLauncher":"backup","parts":"saves","kind":"auto"}}]}"#;
+    let files = our_backups(&parse_list(body).unwrap().0);
+    let items: Vec<DriveItem> = files.iter().map(item_of).collect();
+    assert_eq!(items[0].parts, Some(BOTH));
+    assert_eq!(items[0].kind, Some("manual"));
+    assert_eq!(items[0].label.as_deref(), Some("vor Mod-Test"));
+    assert_eq!(items[0].size, 2048);
+    // an older backup without them
+    assert_eq!((items[1].parts, items[1].kind, items[1].label.as_deref()), (None, None, None));
+    // unknown values count as missing
+    assert_eq!((items[2].parts, items[2].kind, items[2].label.as_deref()), (None, None, None));
+    assert_eq!(items[3].parts, Some(crate::backup::Parts { settings: false, saves: true }));
+    assert_eq!(items[3].kind, Some("auto"));
+}
+
+#[test]
+fn list_item_json_shape() {
+    let f = with_prop(with_prop(with_prop(file("a1", "larp-backup-2026-01-02_030405.zip", true), "parts", "settings"), "kind", "manual"), "label", "x");
+    let json = serde_json::to_value(item_of(&f)).unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "id": "a1",
+            "name": "larp-backup-2026-01-02_030405.zip",
+            "size": 10,
+            "createdTime": "",
+            "parts": { "settings": true, "saves": false },
+            "kind": "manual",
+            "label": "x",
+        })
+    );
+    let json = serde_json::to_value(item_of(&file("a2", "larp-backup-2026-01-02_030405.zip", true))).unwrap();
+    assert!(json["parts"].is_null() && json["kind"].is_null() && json["label"].is_null(), "{json}");
+    assert!(json.get("appProperties").is_none() && json.get("parents").is_none());
+}
+
+#[test]
+fn labels_are_sanitized() {
+    assert_eq!(sanitize_label("vor Mod-Test").as_deref(), Some("vor Mod-Test"));
+    assert_eq!(sanitize_label("  a \t\n b\r\u{0}c  ").as_deref(), Some("a b c"));
+    assert_eq!(sanitize_label("say \"hi\" 'there' `x` \\y <b> „z“ «w»").as_deref(), Some("say hi there x y b z w"));
+    assert_eq!(sanitize_label(""), None);
+    assert_eq!(sanitize_label(" \u{7}\"' "), None);
+    let long = "x".repeat(100);
+    assert_eq!(sanitize_label(&long).unwrap().chars().count(), LABEL_MAX);
+    // multi-byte characters: at most 60 and within the app property's bytes
+    let l = sanitize_label(&"😀".repeat(70)).unwrap();
+    assert!(l.chars().count() <= LABEL_MAX && l.len() + PROP_LABEL.len() <= 124, "{}", l.len());
+    // 60 "ä" would be 120 bytes, one too many with the key
+    let l = sanitize_label(&"ä".repeat(70)).unwrap();
+    assert_eq!(l.chars().count(), 59);
+    assert_eq!(sanitize_label(&"ä".repeat(30)).unwrap().chars().count(), 30);
+    // no trailing space where the cut fell
+    assert_eq!(sanitize_label(&format!("{} b", "a".repeat(59))).as_deref(), Some("a".repeat(59).as_str()));
+}
+
+#[test]
+fn retention_follows_keep_and_spares_labels() {
+    let name = |d: u32| format!("larp-backup-2026-{:02}-{:02}_120000.zip", 1 + (d - 1) / 28, 1 + (d - 1) % 28);
+    let mut files: Vec<DriveFile> = (1..=60).map(|d| file(&format!("id{d}"), &name(d), true)).collect();
+    let order: Vec<String> = our_backups(&files).into_iter().map(|f| f.id).collect();
+    assert_eq!(order.len(), 60);
+    assert_eq!((order[0].as_str(), order[59].as_str()), ("id60", "id1"));
+    for keep in [5u32, 10, 20, 50] {
+        let gone = to_prune(&files, keep);
+        assert_eq!(gone.len(), 60 - keep as usize, "keep {keep}");
+        let gone_ids: Vec<String> = gone.into_iter().map(|f| f.id).collect();
+        assert_eq!(gone_ids, order[keep as usize..].to_vec());
+    }
+    assert!(to_prune(&files, 0).is_empty(), "all: nothing goes");
+    // labeled backups never go and do not count
+    let oldest = order[59].clone();
+    let second = order[1].clone();
+    for f in files.iter_mut() {
+        if f.id == oldest || f.id == second {
+            f.app_properties.insert("kind".into(), "manual".into());
+            f.app_properties.insert("label".into(), "vor Mod-Test".into());
+        }
+    }
+    let gone: Vec<String> = to_prune(&files, 5).into_iter().map(|f| f.id).collect();
+    assert_eq!(gone.len(), 58 - 5);
+    assert!(!gone.contains(&oldest) && !gone.contains(&second));
+    let kept: Vec<&String> = order.iter().filter(|id| !gone.contains(id)).collect();
+    assert_eq!(kept.len(), 7);
+    // a blank label protects nothing
+    for f in files.iter_mut() {
+        if f.id == oldest {
+            f.app_properties.insert("label".into(), " ".into());
+        }
+    }
+    assert!(to_prune(&files, 5).iter().any(|f| f.id == oldest));
+}
+
+#[test]
+fn keep_setting_defaults_and_choices() {
+    assert_eq!(DriveState::default().keep, 10);
+    let s: DriveState = serde_json::from_str(r#"{"email":"a@b.c"}"#).unwrap();
+    assert_eq!(s.keep, 10, "launcher.json without keep");
+    let s: DriveState = serde_json::from_str(r#"{"keep":0}"#).unwrap();
+    assert_eq!(s.keep, 0);
+    for k in [5, 10, 20, 50, 0] {
+        assert_eq!(keep_or_default(k), k);
+    }
+    for k in [1, 7, 100, 999] {
+        assert_eq!(keep_or_default(k), DEFAULT_KEEP);
+    }
+}
+
+#[test]
+fn prune_with_all_lists_nothing() {
+    let http = Fake::default();
+    assert_eq!(prune("en", &http, "T", "F1", 0).unwrap(), 0);
+    assert!(http.seen().is_empty());
+}
+
+#[test]
+fn delete_only_our_backups_in_our_folder() {
+    let ours = || {
+        let mut f = file("a1", "larp-backup-2026-01-02_030405.zip", true);
+        f.parents = vec!["F1".into()];
+        f
+    };
+    assert!(may_delete(&ours(), "a1", "F1"));
+    assert!(!may_delete(&ours(), "a2", "F1"), "another id");
+    assert!(!may_delete(&ours(), "a1", "F2"), "another folder");
+    let mut f = ours();
+    f.parents.clear();
+    assert!(!may_delete(&f, "a1", "F1"), "no parent");
+    let mut f = ours();
+    f.name = "notes.zip".into();
+    assert!(!may_delete(&f, "a1", "F1"), "not our name");
+    let mut f = ours();
+    f.app_properties.clear();
+    assert!(!may_delete(&f, "a1", "F1"), "not made by the launcher");
+    let mut f = ours();
+    f.trashed = true;
+    assert!(!may_delete(&f, "a1", "F1"), "trashed already");
+    let mut f = ours();
+    f.id = "../x".into();
+    assert!(!may_delete(&f, "../x", "F1"), "bad id");
+
+    // the real call: metadata, then the trash
+    let meta = r#"{"id":"a1","name":"larp-backup-2026-01-02_030405.zip","parents":["F1"],"appProperties":{"larpLauncher":"backup"}}"#;
+    let http = Fake::default().reply(200, meta).reply(200, r#"{"id":"a1"}"#);
+    delete("en", &http, "T", "F1", "a1").unwrap();
+    let seen = http.seen();
+    assert_eq!(seen[0].method, "GET");
+    assert!(seen[0].url.starts_with(&format!("{DRIVE_API}/files/a1?fields=")), "{}", seen[0].url);
+    assert!(seen[0].url.contains("parents"), "{}", seen[0].url);
+    assert_eq!((seen[1].method, seen[1].url.as_str()), ("PATCH", format!("{DRIVE_API}/files/a1?fields=id").as_str()));
+    assert_eq!(seen[1].json.as_deref(), Some(r#"{"trashed":true}"#));
+    // a file elsewhere is refused before any change
+    let elsewhere = r#"{"id":"a1","name":"larp-backup-2026-01-02_030405.zip","parents":["OTHER"],"appProperties":{"larpLauncher":"backup"}}"#;
+    let http = Fake::default().reply(200, elsewhere);
+    assert_eq!(delete("en", &http, "T", "F1", "a1").unwrap_err(), tr("en", "err.gdrive_not_found"));
+    assert_eq!(http.seen().len(), 1);
+    // gone, or a bad id: nothing sent at all for the latter
+    let http = Fake::default().reply(404, "{}");
+    assert_eq!(delete("en", &http, "T", "F1", "a1").unwrap_err(), tr("en", "err.gdrive_not_found"));
+    let http = Fake::default();
+    assert!(delete("en", &http, "T", "F1", "a/1").is_err());
+    assert!(delete("en", &http, "T", "F/1", "a1").is_err());
+    assert!(http.seen().is_empty());
 }

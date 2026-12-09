@@ -79,6 +79,8 @@ function aiCmdAction(cmd, args = {}, tag = "") {
       return "list the launcher's backups in Google Drive";
     case "gdrive_download":
       return "download a backup zip from Google Drive to import it";
+    case "gdrive_delete":
+      return "move one of the launcher's backups in Google Drive to the Drive trash";
     case "start_uninstall":
       return "uninstall larp and the launcher (delete the chosen folders)";
     default:

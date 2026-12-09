@@ -2995,6 +2995,8 @@ struct DriveInfo {
     email: Option<String>,
     auto: bool,
     signing_in: bool,
+    /// "Behalten": backups without a label kept in Drive; 0: all.
+    keep: u32,
 }
 
 fn drive_info_of(st: &paths::LauncherState) -> DriveInfo {
@@ -3007,6 +3009,7 @@ fn drive_info_of(st: &paths::LauncherState) -> DriveInfo {
         email: g.email.clone().filter(|_| connected),
         auto: g.auto && connected,
         signing_in: GDRIVE_SIGNING_IN.load(Ordering::SeqCst),
+        keep: gdrive::keep_or_default(g.keep),
     }
 }
 
@@ -3029,7 +3032,7 @@ fn drive_token(lang: &str, http: &dyn gdrive::Http) -> Result<String, String> {
     let mut expired = false;
     let r = gdrive::access_token(lang, http, c, &gdrive::CredStore, &mut expired);
     if expired {
-        let _ = update_drive(lang, |g| *g = gdrive::DriveState { parts: g.parts, ..Default::default() });
+        let _ = update_drive(lang, |g| *g = gdrive::DriveState { parts: g.parts, keep: g.keep, ..Default::default() });
     }
     r
 }
@@ -3061,7 +3064,7 @@ struct DriveBackupDone {
     /// The backup's name in Drive.
     name: Option<String>,
     files: usize,
-    /// Older backups moved to the Drive trash (the newest `backup::AUTO_KEEP` stay).
+    /// Older backups moved to the Drive trash (the newest "Behalten" stay, labeled ones too).
     deleted: usize,
 }
 
@@ -3073,16 +3076,17 @@ fn drive_export(lang: &str, dir: &Path, parts: backup::Parts, prefs: &backup::La
     Ok((zip, out.manifest.files.len()))
 }
 
-/// Uploads the temp zip `zip` into our Drive folder and prunes the older ones; the temp zip is
-/// removed either way.
-fn drive_send(lang: &str, zip: &Path, files: usize) -> Result<DriveBackupDone, String> {
+/// Uploads the temp zip `zip` with `props` into our Drive folder and prunes the older ones
+/// ("Behalten"); the temp zip is removed either way.
+fn drive_send(lang: &str, zip: &Path, files: usize, props: &gdrive::BackupProps) -> Result<DriveBackupDone, String> {
     let r = (|| {
         let http = gdrive::Ureq;
         let token = drive_token(lang, &http)?;
         let folder = drive_folder(lang, &http, &token)?;
         let name = zip.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let up = gdrive::upload(lang, &http, &token, &folder, &name, zip)?;
-        let deleted = gdrive::prune(lang, &http, &token, &folder, backup::AUTO_KEEP).unwrap_or_else(|e| {
+        let up = gdrive::upload(lang, &http, &token, &folder, &name, zip, props)?;
+        let keep = gdrive::keep_or_default(paths::load_state().google_drive.keep);
+        let deleted = gdrive::prune(lang, &http, &token, &folder, keep).unwrap_or_else(|e| {
             eprintln!("google drive prune: {e}");
             0
         });
@@ -3104,7 +3108,10 @@ fn drive_backup_after_run(app: &AppHandle, dir: &Path) {
     let prefs = backup::prefs_of(&st, dir);
     let parts = st.google_drive.parts;
     let result = with_backup_slot(&lang, dir, || run_caught(&lang, || drive_export(&lang, dir, parts, &prefs, "auto")))
-        .and_then(|(zip, files)| run_caught(&lang, || drive_send(&lang, &zip, files)));
+        .and_then(|(zip, files)| {
+            let props = gdrive::BackupProps { parts, auto: true, label: None };
+            run_caught(&lang, || drive_send(&lang, &zip, files, &props))
+        });
     let done = result.unwrap_or_else(|e| {
         eprintln!("google drive backup: {e}");
         DriveBackupDone { ok: false, msg: e, name: None, files: 0, deleted: 0 }
@@ -3204,7 +3211,7 @@ async fn gdrive_sign_out() -> Result<DriveInfo, String> {
     blocking(|| {
         let lang = lang();
         forget_google_sign_in();
-        let st = update_drive(&lang, |g| *g = gdrive::DriveState { parts: g.parts, ..Default::default() })?;
+        let st = update_drive(&lang, |g| *g = gdrive::DriveState { parts: g.parts, keep: g.keep, ..Default::default() })?;
         Ok(drive_info_of(&st))
     })
     .await?
@@ -3228,30 +3235,58 @@ async fn gdrive_set_auto(on: bool, settings: bool, saves: bool) -> Result<DriveI
     .await?
 }
 
-/// "Jetzt in Google Drive sichern": the backup of the chosen parts, uploaded.
+/// "Behalten": how many backups without a label stay in Drive (5, 10, 20, 50; 0: all).
 #[tauri::command]
-async fn gdrive_backup_now(settings: bool, saves: bool) -> Result<DriveBackupDone, String> {
+async fn gdrive_set_keep(keep: u32) -> Result<DriveInfo, String> {
+    blocking(move || {
+        let lang = lang();
+        let keep = gdrive::keep_or_default(keep);
+        let st = update_drive(&lang, move |g| g.keep = keep)?;
+        Ok(drive_info_of(&st))
+    })
+    .await?
+}
+
+/// "Jetzt in Google Drive sichern": the backup of the chosen parts with the optional label
+/// ("Bezeichnung"), uploaded.
+#[tauri::command]
+async fn gdrive_backup_now(settings: bool, saves: bool, label: Option<String>) -> Result<DriveBackupDone, String> {
     blocking(move || {
         let st = paths::load_state();
         let (dir, lang) = (larp_dir(&st), st.lang().to_string());
         drive_client(&lang)?;
         backup_precheck(&lang, &dir)?;
         let prefs = backup::prefs_of(&st, &dir);
-        let (zip, files) = drive_export(&lang, &dir, backup::Parts { settings, saves }, &prefs, "upload")?;
-        drive_send(&lang, &zip, files)
+        let parts = backup::Parts { settings, saves };
+        let props = gdrive::BackupProps { parts, auto: false, label: label.as_deref().and_then(gdrive::sanitize_label) };
+        let (zip, files) = drive_export(&lang, &dir, parts, &prefs, "upload")?;
+        drive_send(&lang, &zip, files, &props)
     })
     .await?
 }
 
-/// Our backups in Drive, newest first.
+/// Our backups in Drive, newest first, with what they hold.
 #[tauri::command]
-async fn gdrive_list() -> Result<Vec<gdrive::DriveFile>, String> {
+async fn gdrive_list() -> Result<Vec<gdrive::DriveItem>, String> {
     blocking(|| {
         let lang = lang();
         let http = gdrive::Ureq;
         let token = drive_token(&lang, &http)?;
         let folder = drive_folder(&lang, &http, &token)?;
-        gdrive::list(&lang, &http, &token, &folder)
+        Ok(gdrive::list(&lang, &http, &token, &folder)?.iter().map(gdrive::item_of).collect())
+    })
+    .await?
+}
+
+/// "Löschen": moves our backup `id` (in our folder, made by the launcher) to the Drive trash.
+#[tauri::command]
+async fn gdrive_delete(id: String) -> Result<(), String> {
+    blocking(move || {
+        let lang = lang();
+        let http = gdrive::Ureq;
+        let token = drive_token(&lang, &http)?;
+        let folder = drive_folder(&lang, &http, &token)?;
+        gdrive::delete(&lang, &http, &token, &folder, &id)
     })
     .await?
 }
@@ -3410,6 +3445,8 @@ fn main() {
             gdrive_backup_now,
             gdrive_list,
             gdrive_download,
+            gdrive_delete,
+            gdrive_set_keep,
             quit_launcher
         ])
         .run(tauri::generate_context!())
