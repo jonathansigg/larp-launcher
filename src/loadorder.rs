@@ -9,9 +9,15 @@
 //! Only files the launcher recorded (a catalog mod in `mods\`, an own mod of the `mods\` kind)
 //! are ever renamed, never a file put there by hand, and never one whose name matters
 //! (`FIXED_NAMES`: a proxy DLL Windows loads by name, a plugin host larp looks for by name).
-//! VISE plugins live in `bin\plugins\` and are ordered by VISE. The order the user picked is
-//! stored per larp folder (launcher.json `load_order`); without one nothing is renamed. Records
-//! always hold the name on disk; a rename keeps the content, so the recorded sha256 stays.
+//! VISE plugins (`<larp>\bin\plugins\`, `Folder::VisePlugins`) get the same: VISE
+//! (`hosts/offline_plugin_manager.hpp` `PluginManager::load_directory`) loads every `.asi`
+//! directly in that folder, sorted by file name (byte order, subfolders such as `.disabled\` are
+//! never read), and has no other order setting. There the movable files are the top-level `.asi`
+//! of own VISE plugins; VISE's own plugins keep their name (its record and updates know them by it).
+//!
+//! The order the user picked is stored per larp folder (launcher.json `load_order`, for VISE
+//! plugins `vise_load_order`); without one nothing is renamed. Records always hold the name on
+//! disk; a rename keeps the content, so the recorded sha256 stays.
 
 use crate::custom_mods::{self, ModKind};
 use crate::i18n::trf;
@@ -20,7 +26,7 @@ use crate::paths::LauncherState;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// larp's plugin hosts (`apps/larp/src/mods.rs` `ASI_HOSTS`): with one in the folder, its
 /// `.asi` files are loaded by the host, after larp's DLLs.
@@ -57,9 +63,65 @@ pub const FIXED_NAMES: &[&str] = &[
 ];
 
 /// Catalog mods (`mods::CATALOG` ids) whose files keep their name. Empty: WorldSmith Trainer VI
-/// (`mods\worldsmith.dll`) is found by the launcher through its record, and MFG Unlocker lives in
-/// `mfg\`, which larp does not load in name order.
+/// (`mods\worldsmith.dll`) does not need its file name: its loader takes only the folder of its
+/// own path (`GetModuleFileNameW`, then `parent()`) to find its core and data, and compares its
+/// name with nothing; the launcher finds it through its record. MFG Unlocker lives in `mfg\`,
+/// which larp does not load in name order. A catalog mod that needs its name goes here.
 pub const FIXED_MODS: &[&str] = &[];
+
+/// Whether the files of the catalog mod `id` keep their name (`FIXED_MODS`).
+pub fn is_fixed_mod(id: &str) -> bool {
+    FIXED_MODS.contains(&id)
+}
+
+/// The folder an order is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Folder {
+    /// `<larp>\mods\`, loaded by larp.
+    Mods,
+    /// `<larp>\bin\plugins\`, loaded by VISE.
+    VisePlugins,
+}
+
+impl Folder {
+    /// The folder in `install`.
+    pub fn dir(self, install: &Path) -> PathBuf {
+        match self {
+            Folder::Mods => install.join(MODS_DIR),
+            Folder::VisePlugins => install.join(crate::bundle::BIN).join(custom_mods::PLUGINS_DIR),
+        }
+    }
+
+    /// Whether the folder's loader takes `name`: `.dll`/`.asi` for larp, `.asi` for VISE.
+    pub fn loads(self, name: &str) -> bool {
+        match self {
+            Folder::Mods => is_load_file(name),
+            Folder::VisePlugins => is_asi(name) && name.len() > ".asi".len(),
+        }
+    }
+
+    /// `name` in the folder as the user reads it (`mods\a.dll`, `bin\plugins\a.asi`).
+    pub fn shown(self, name: &str) -> String {
+        match self {
+            Folder::Mods => custom_mods::shown(name),
+            Folder::VisePlugins => custom_mods::shown_in(ModKind::VisePlugin, name),
+        }
+    }
+
+    fn orders(self, st: &LauncherState) -> &std::collections::BTreeMap<String, Vec<OrderEntry>> {
+        match self {
+            Folder::Mods => &st.load_order,
+            Folder::VisePlugins => &st.vise_load_order,
+        }
+    }
+
+    fn orders_mut(self, st: &mut LauncherState) -> &mut std::collections::BTreeMap<String, Vec<OrderEntry>> {
+        match self {
+            Folder::Mods => &mut st.load_order,
+            Folder::VisePlugins => &mut st.vise_load_order,
+        }
+    }
+}
 
 /// The most files one order can number (`01-` … `99-`).
 pub const MAX_SLOTS: usize = 99;
@@ -224,8 +286,16 @@ pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
-fn rename_err(lang: &str, file: &str, e: &dyn std::fmt::Display) -> String {
-    trf(lang, "err.order_rename", &[("file", &custom_mods::shown(&mods::display_name(file))), ("e", &e.to_string())])
+/// `file` in the folder `dir` as the user reads it (`bin\plugins\` or `mods\`).
+fn shown_at(dir: &Path, file: &str) -> String {
+    let plugins = dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case(custom_mods::PLUGINS_DIR))
+        && dir.parent().and_then(|p| p.file_name()).is_some_and(|n| n.eq_ignore_ascii_case(crate::bundle::BIN));
+    let folder = if plugins { Folder::VisePlugins } else { Folder::Mods };
+    folder.shown(&mods::display_name(file))
+}
+
+fn rename_err(lang: &str, dir: &Path, file: &str, e: &dyn std::fmt::Display) -> String {
+    trf(lang, "err.order_rename", &[("file", &shown_at(dir, file)), ("e", &e.to_string())])
 }
 
 /// Applies `renames` in the folder `dir`: all or nothing. Every source must be a plain file and
@@ -240,16 +310,16 @@ pub fn apply_renames(lang: &str, dir: &Path, renames: &[(String, String)]) -> Re
 pub(crate) fn apply_with(lang: &str, dir: &Path, renames: &[(String, String)], mv: &mut dyn FnMut(&Path, &Path) -> io::Result<()>) -> Result<(), String> {
     for (from, to) in renames {
         if !plain_name(from) || !mods::is_plain_file(&dir.join(from)) {
-            return Err(rename_err(lang, from, &"not a plain file"));
+            return Err(rename_err(lang, dir, from, &"not a plain file"));
         }
         if !plain_name(to) {
-            return Err(rename_err(lang, to, &"not a plain name"));
+            return Err(rename_err(lang, dir, to, &"not a plain name"));
         }
         if fs::symlink_metadata(dir.join(to)).is_ok() && !renames.iter().any(|(f, _)| same(f, to)) {
             return Err(trf(lang, "err.order_taken", &[("file", &mods::display_name(to))]));
         }
         if fs::symlink_metadata(dir.join(format!("{from}{TMP_SUFFIX}"))).is_ok() {
-            return Err(rename_err(lang, &format!("{from}{TMP_SUFFIX}"), &"exists"));
+            return Err(rename_err(lang, dir, &format!("{from}{TMP_SUFFIX}"), &"exists"));
         }
     }
     // (moved from, moved to), undone backwards on a failure
@@ -268,7 +338,7 @@ pub(crate) fn apply_with(lang: &str, dir: &Path, renames: &[(String, String)], m
         let (pa, pb) = (dir.join(&a), dir.join(&b));
         if let Err(e) = mv(&pa, &pb) {
             undo(&done);
-            return Err(rename_err(lang, &b, &e));
+            return Err(rename_err(lang, dir, &b, &e));
         }
         done.push((pa, pb));
     }
@@ -282,24 +352,25 @@ pub fn reversed(renames: &[(String, String)]) -> Vec<(String, String)> {
 
 // ---------------------------------------------------------------- state
 
-/// The stored order of the larp folder `install`.
-pub fn order_of(st: &LauncherState, install: &Path) -> Vec<OrderEntry> {
-    st.load_order.get(&crate::source::install_key(install)).cloned().unwrap_or_default()
+/// The stored order of `folder` in the larp folder `install`.
+pub fn order_of(st: &LauncherState, install: &Path, folder: Folder) -> Vec<OrderEntry> {
+    folder.orders(st).get(&crate::source::install_key(install)).cloned().unwrap_or_default()
 }
 
-/// Stores (non-empty) or forgets (empty) the order of `install`.
-pub fn set_order(st: &mut LauncherState, install: &Path, order: Vec<OrderEntry>) {
+/// Stores (non-empty) or forgets (empty) the order of `folder` in `install`.
+pub fn set_order(st: &mut LauncherState, install: &Path, folder: Folder, order: Vec<OrderEntry>) {
     let key = crate::source::install_key(install);
     if order.is_empty() {
-        st.load_order.remove(&key);
+        folder.orders_mut(st).remove(&key);
     } else {
-        st.load_order.insert(key, order);
+        folder.orders_mut(st).insert(key, order);
     }
 }
 
-/// Renames the recorded files of `install`'s mods in `mods\` (catalog mods of that folder, own
-/// mods of the `mods\` kind) by `renames`; the sha256 stays.
-pub fn rename_in_state(st: &mut LauncherState, install: &Path, renames: &[(String, String)]) {
+/// Renames the recorded files of `install`'s mods in `folder` by `renames` (in `mods\`: catalog
+/// mods of that folder and own mods of the `mods\` kind; in `bin\plugins\`: own VISE plugins);
+/// the sha256 stays.
+pub fn rename_in_state(st: &mut LauncherState, install: &Path, folder: Folder, renames: &[(String, String)]) {
     let key = crate::source::install_key(install);
     let fix = |files: &mut Vec<ModFile>| {
         for f in files.iter_mut() {
@@ -308,7 +379,11 @@ pub fn rename_in_state(st: &mut LauncherState, install: &Path, renames: &[(Strin
             }
         }
     };
-    if let Some(m) = st.mods.get_mut(&key) {
+    let kind = match folder {
+        Folder::Mods => ModKind::Mods,
+        Folder::VisePlugins => ModKind::VisePlugin,
+    };
+    if let Some(m) = st.mods.get_mut(&key).filter(|_| folder == Folder::Mods) {
         for (id, rec) in m.iter_mut() {
             if mods::find(id).is_some_and(|e| e.dir == MODS_DIR) {
                 fix(&mut rec.files);
@@ -316,32 +391,48 @@ pub fn rename_in_state(st: &mut LauncherState, install: &Path, renames: &[(Strin
         }
     }
     if let Some(list) = st.custom_mods.get_mut(&key) {
-        for c in list.iter_mut().filter(|c| c.kind == ModKind::Mods) {
+        for c in list.iter_mut().filter(|c| c.kind == kind) {
             fix(&mut c.files);
         }
     }
 }
 
-/// A file in `mods\` the launcher recorded.
+/// A file of the folder the launcher recorded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Managed {
     /// The recorded (on-disk) name.
     pub name: String,
-    /// `mod:<id>` or `custom:<repo>`.
+    /// `mod:<id>`, `custom:<repo>` or `vise` (a plugin of VISE itself).
     pub owner: String,
     /// The mod's name as the page shows it.
     pub title: String,
-    /// Keeps its name (`FIXED_NAMES`, `FIXED_MODS`).
+    /// Keeps its name (`FIXED_NAMES`, `FIXED_MODS`, VISE's own plugins).
     pub fixed: bool,
 }
 
-/// The recorded files in `mods\` of `install`'s mods (VISE plugins are in `bin\plugins\`).
-pub fn managed(st: &LauncherState, install: &Path) -> Vec<Managed> {
+/// The recorded files of `install`'s mods in `folder`. In `bin\plugins\`: the top-level `.asi`
+/// of own VISE plugins (movable) and VISE's own plugins (fixed, also with VISE installed by hand).
+pub fn managed(st: &LauncherState, install: &Path, folder: Folder) -> Vec<Managed> {
     let mut out = Vec::new();
+    if folder == Folder::VisePlugins {
+        let vise = custom_mods::vise_protected(crate::bundle::record_of(st, install).as_ref());
+        let is_vise = |n: &str| vise.iter().any(|v| same(v, n));
+        for c in custom_mods::customs_of(st, install).into_iter().filter(|c| c.kind == ModKind::VisePlugin) {
+            for f in c.files.iter().filter(|f| plain_name(&f.name) && folder.loads(&f.name)) {
+                out.push(Managed { name: f.name.clone(), owner: c.id(), title: c.repo.clone(), fixed: is_vise(&f.name) });
+            }
+        }
+        for v in vise.iter().filter(|v| plain_name(v) && folder.loads(v)) {
+            if !out.iter().any(|m| same(&m.name, v)) {
+                out.push(Managed { name: v.clone(), owner: crate::bundle::VISE_ID.to_string(), title: crate::bundle::VISE_NAME.to_string(), fixed: true });
+            }
+        }
+        return out;
+    }
     for m in mods::CATALOG.iter().filter(|m| m.dir == MODS_DIR) {
         let Some(rec) = crate::paths::mod_record(st, install, m.id) else { continue };
         for f in rec.files.iter().filter(|f| plain_name(&f.name)) {
-            let fixed = FIXED_MODS.contains(&m.id) || is_fixed_name(&f.name);
+            let fixed = is_fixed_mod(m.id) || is_fixed_name(&f.name);
             out.push(Managed { name: f.name.clone(), owner: format!("mod:{}", m.id), title: m.name.to_string(), fixed });
         }
     }
@@ -353,9 +444,10 @@ pub fn managed(st: &LauncherState, install: &Path) -> Vec<Managed> {
     out
 }
 
-/// The `.dll`/`.asi` files directly in `<install>\mods\` (plain files, as larp lists them).
-pub fn folder_files(install: &Path) -> Vec<String> {
-    let dir = install.join(MODS_DIR);
+/// The files the loader of `folder` takes directly in it (plain files, as larp or VISE list them:
+/// `.dll`/`.asi` in `mods\`, `.asi` in `bin\plugins\`).
+pub fn folder_files(install: &Path, folder: Folder) -> Vec<String> {
+    let dir = folder.dir(install);
     if !fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_dir()) {
         return Vec::new();
     }
@@ -364,7 +456,7 @@ pub fn folder_files(install: &Path) -> Vec<String> {
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
         .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| is_load_file(n))
+        .filter(|n| folder.loads(n))
         .collect()
 }
 
@@ -433,20 +525,21 @@ fn entries_for(order: &[String], list: &[Managed], renames: &[(String, String)])
 fn apply_order(
     lang: &str,
     install: &Path,
+    folder: Folder,
     st: &mut LauncherState,
     desired: &[String],
     save: &dyn Fn(&LauncherState) -> Result<(), String>,
 ) -> Result<bool, String> {
-    let list = managed(st, install);
-    let files = folder_files(install);
+    let list = managed(st, install, folder);
+    let files = folder_files(install, folder);
     let plan = plan_renames(&files, desired, &fixed_of(&files, &list)).map_err(|e| e.text(lang))?;
-    let dir = install.join(MODS_DIR);
+    let dir = folder.dir(install);
     apply_renames(lang, &dir, &plan.renames)?;
     let old_name = |n: &str| plan.renames.iter().find(|(_, t)| t == n).map_or(n.to_string(), |(f, _)| f.clone());
     let new_movable: Vec<String> = plan.result.iter().filter(|n| movable_of(&list, &old_name(n)).is_some()).cloned().collect();
     let mut next = st.clone();
-    rename_in_state(&mut next, install, &plan.renames);
-    set_order(&mut next, install, entries_for(&new_movable, &list, &plan.renames));
+    rename_in_state(&mut next, install, folder, &plan.renames);
+    set_order(&mut next, install, folder, entries_for(&new_movable, &list, &plan.renames));
     if let Err(e) = save(&next) {
         let _ = apply_renames(lang, &dir, &reversed(&plan.renames));
         return Err(e);
@@ -460,13 +553,14 @@ fn apply_order(
 pub fn move_file(
     lang: &str,
     install: &Path,
+    folder: Folder,
     st: &mut LauncherState,
     file: &str,
     up: bool,
     save: &dyn Fn(&LauncherState) -> Result<(), String>,
 ) -> Result<bool, String> {
-    let list = managed(st, install);
-    let files = folder_files(install);
+    let list = managed(st, install, folder);
+    let files = folder_files(install, folder);
     let current = effective_order(&files);
     let host = host_of(&files).is_some();
     let group = |n: &str| host && is_asi(n);
@@ -479,7 +573,7 @@ pub fn move_file(
     let mut order = movables.clone();
     order.swap(i, j);
     let desired = refill(&current, &|n| movable_of(&list, n).is_some(), &order);
-    apply_order(lang, install, st, &desired, save)
+    apply_order(lang, install, folder, st, &desired, save)
 }
 
 /// After an install or update of a mod in `mods\` (its files `old` before, `new` after): an old
@@ -490,13 +584,14 @@ pub fn move_file(
 pub fn settle(
     lang: &str,
     install: &Path,
+    folder: Folder,
     (old, new): (&[ModFile], &[ModFile]),
     st: &mut LauncherState,
     save: &dyn Fn(&LauncherState) -> Result<(), String>,
     on_line: &dyn Fn(&str),
 ) -> Vec<String> {
     let mut warnings = Vec::new();
-    let dir = install.join(MODS_DIR);
+    let dir = folder.dir(install);
     for f in old.iter().filter(|f| plain_name(&f.name) && !new.iter().any(|n| same(&n.name, &f.name))) {
         if !new.iter().any(|n| same(base_name(&n.name), base_name(&f.name))) {
             continue;
@@ -505,7 +600,7 @@ pub fn settle(
         if !mods::is_plain_file(&p) {
             continue;
         }
-        let shown = custom_mods::shown(&mods::display_name(&f.name));
+        let shown = folder.shown(&mods::display_name(&f.name));
         if sha256_file(&p).ok().as_deref() == Some(f.sha256.as_str()) {
             match fs::remove_file(&p) {
                 Ok(()) => on_line(&trf(lang, "msg.mod_removed", &[("file", &shown)])),
@@ -513,20 +608,20 @@ pub fn settle(
             }
         } else {
             match mods::free_backup(&p).map(|b| fs::rename(&p, &b).map(|_| b)) {
-                Some(Ok(b)) => on_line(&trf(lang, "msg.mod_backup", &[("file", &shown), ("bak", &custom_mods::shown(&b.file_name().unwrap_or_default().to_string_lossy()))])),
+                Some(Ok(b)) => on_line(&trf(lang, "msg.mod_backup", &[("file", &shown), ("bak", &folder.shown(&b.file_name().unwrap_or_default().to_string_lossy()))])),
                 Some(Err(e)) => warnings.push(mods::write_err(lang, &p, &e)),
                 None => warnings.push(mods::write_err(lang, &p, &"no free .bak name")),
             }
         }
     }
-    let stored = order_of(st, install);
+    let stored = order_of(st, install, folder);
     if stored.is_empty() {
         return warnings;
     }
-    let list = managed(st, install);
-    let current = effective_order(&folder_files(install));
+    let list = managed(st, install, folder);
+    let current = effective_order(&folder_files(install, folder));
     let desired = refill(&current, &|n| movable_of(&list, n).is_some(), &sorted_by_stored(&current, &list, &stored));
-    if let Err(e) = apply_order(lang, install, st, &desired, save) {
+    if let Err(e) = apply_order(lang, install, folder, st, &desired, save) {
         warnings.push(e);
     }
     warnings
@@ -559,12 +654,14 @@ pub struct View {
     pub host: Option<String>,
     /// An order is stored (the launcher numbered the files).
     pub ordered: bool,
+    /// The folder is there (for VISE plugins: VISE is installed).
+    pub exists: bool,
 }
 
-/// The files larp loads from `<install>\mods\`, in its order.
-pub fn view(st: &LauncherState, install: &Path) -> View {
-    let list = managed(st, install);
-    let files = folder_files(install);
+/// The files larp (or VISE) loads from `folder` in `install`, in its order.
+pub fn view(st: &LauncherState, install: &Path, folder: Folder) -> View {
+    let list = managed(st, install, folder);
+    let files = folder_files(install, folder);
     let host = host_of(&files);
     let current = effective_order(&files);
     let movables: Vec<&String> = current.iter().filter(|c| movable_of(&list, c).is_some()).collect();
@@ -593,7 +690,8 @@ pub fn view(st: &LauncherState, install: &Path) -> View {
             }
         })
         .collect();
-    View { rows, host, ordered: !order_of(st, install).is_empty() }
+    let exists = fs::symlink_metadata(folder.dir(install)).is_ok_and(|m| m.file_type().is_dir());
+    View { rows, host, ordered: !order_of(st, install, folder).is_empty(), exists }
 }
 
 #[cfg(test)]

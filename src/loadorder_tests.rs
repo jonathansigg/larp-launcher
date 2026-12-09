@@ -196,7 +196,7 @@ fn a_move_renames_the_files_and_updates_records_and_order() {
     // a VISE plugin is not in mods\ and not listed
     custom_mods::set_custom(&mut st, &install, "me/plug", Some(CustomMod { kind: ModKind::VisePlugin, ..custom("me/plug", vec![ModFile { name: "plug.asi".into(), sha256: "x".into() }]) }));
 
-    let v = view(&st, &install);
+    let v = view(&st, &install, Folder::Mods);
     let rows: Vec<(&str, &str, bool, bool)> = v.rows.iter().map(|r| (r.file.as_str(), r.kind, r.can_up, r.can_down)).collect();
     assert_eq!(
         rows,
@@ -211,7 +211,7 @@ fn a_move_renames_the_files_and_updates_records_and_order() {
         *saved.borrow_mut() = Some(s.clone());
         Ok(())
     };
-    let exact = move_file("en", &install, &mut st, "worldsmith.dll", true, &save).unwrap();
+    let exact = move_file("en", &install, Folder::Mods, &mut st, "worldsmith.dll", true, &save).unwrap();
     // dxgi.dll and hand.dll keep their names, so they now load after both: said, not forced
     assert!(!exact);
     assert_eq!(files_in(&install.join(MODS_DIR)), ["10-worldsmith.dll", "20-cool.asi", "dxgi.dll", "hand.dll"]);
@@ -221,7 +221,7 @@ fn a_move_renames_the_files_and_updates_records_and_order() {
     let c = custom_mods::custom_of(&st, &install, "me/cool").unwrap();
     assert_eq!(c.files, vec![ModFile { name: "20-cool.asi".into(), sha256: cool.sha256.clone() }, proxy.clone()]);
     assert_eq!(
-        order_of(&st, &install),
+        order_of(&st, &install, Folder::Mods),
         vec![OrderEntry { owner: "mod:worldsmith".into(), base: "worldsmith.dll".into() }, OrderEntry { owner: "custom:me/cool".into(), base: "cool.asi".into() }]
     );
     assert_eq!(saved.borrow().as_ref(), Some(&st), "what was saved is the new state");
@@ -233,10 +233,10 @@ fn a_move_renames_the_files_and_updates_records_and_order() {
     assert_eq!(managed_names, ["10-worldsmith.dll"]);
 
     // a file that keeps its name cannot be moved
-    let e = move_file("en", &install, &mut st, "hand.dll", true, &save).unwrap_err();
+    let e = move_file("en", &install, Folder::Mods, &mut st, "hand.dll", true, &save).unwrap_err();
     assert_eq!(e, trf("en", "err.order_fixed", &[("file", "hand.dll")]));
     // the first one up does nothing
-    assert!(move_file("en", &install, &mut st, "10-worldsmith.dll", true, &save).unwrap());
+    assert!(move_file("en", &install, Folder::Mods, &mut st, "10-worldsmith.dll", true, &save).unwrap());
     assert_eq!(files_in(&install.join(MODS_DIR)), ["10-worldsmith.dll", "20-cool.asi", "dxgi.dll", "hand.dll"]);
     let _ = fs::remove_dir_all(&root);
 }
@@ -250,7 +250,7 @@ fn a_failed_save_renames_everything_back() {
     let b = put(&install, "b.dll", b"b");
     custom_mods::set_custom(&mut st, &install, "me/ab", Some(custom("me/ab", vec![a, b])));
     let before = st.clone();
-    let e = move_file("en", &install, &mut st, "b.dll", true, &|_| Err("disk full".into())).unwrap_err();
+    let e = move_file("en", &install, Folder::Mods, &mut st, "b.dll", true, &|_| Err("disk full".into())).unwrap_err();
     assert_eq!(e, "disk full");
     assert_eq!(files_in(&install.join(MODS_DIR)), ["a.dll", "b.dll"]);
     assert_eq!(st, before);
@@ -266,7 +266,7 @@ fn an_impossible_order_is_reported_not_forced() {
     custom_mods::set_custom(&mut st, &install, "me/abc", Some(custom("me/abc", files)));
     // put there by hand, sorts before them now; after numbering it sorts between 30- and 40-
     put(&install, "35-hand.dll", b"hand");
-    let exact = move_file("en", &install, &mut st, "c.dll", true, &ok_save).unwrap();
+    let exact = move_file("en", &install, Folder::Mods, &mut st, "c.dll", true, &ok_save).unwrap();
     assert!(!exact);
     assert_eq!(files_in(&install.join(MODS_DIR)), ["10-a.dll", "20-c.dll", "30-b.dll", "35-hand.dll"]);
     let _ = fs::remove_dir_all(&root);
@@ -284,7 +284,7 @@ fn a_curated_update_keeps_its_place_and_drops_the_old_file() {
     let cool = put(&install, "cool.asi", b"cool");
     crate::paths::set_mod_record(&mut st.borrow_mut(), &install, "worldsmith", Some(ModRecord { tag: "v1".into(), files: vec![ws] }));
     custom_mods::set_custom(&mut st.borrow_mut(), &install, "me/cool", Some(custom("me/cool", vec![cool])));
-    move_file("en", &install, &mut st.borrow_mut(), "worldsmith.dll", true, &ok_save).unwrap();
+    move_file("en", &install, Folder::Mods, &mut st.borrow_mut(), "worldsmith.dll", true, &ok_save).unwrap();
     assert_eq!(files_in(&install.join(MODS_DIR)), ["10-worldsmith.dll", "20-cool.asi"]);
 
     // the update writes worldsmith.dll (mods.rs knows nothing of prefixes)
@@ -300,7 +300,7 @@ fn a_curated_update_keeps_its_place_and_drops_the_old_file() {
     let new = mods::install_downloaded("en", &install, entry, "v2", &dl, &recording, &no_line).unwrap();
     let lines = RefCell::new(Vec::new());
     let mut state = st.borrow().clone();
-    let warnings = settle("en", &install, (&old.files, &new.files), &mut state, &ok_save, &|l| lines.borrow_mut().push(l.to_string()));
+    let warnings = settle("en", &install, Folder::Mods, (&old.files, &new.files), &mut state, &ok_save, &|l| lines.borrow_mut().push(l.to_string()));
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(files_in(&install.join(MODS_DIR)), ["10-worldsmith.dll", "20-cool.asi"]);
     assert_eq!(fs::read(install.join(MODS_DIR).join("10-worldsmith.dll")).unwrap(), b"ws v2");
@@ -323,7 +323,7 @@ fn a_changed_old_file_is_kept_as_bak_so_larp_never_loads_both() {
     fs::write(install.join(MODS_DIR).join("10-cool.asi"), b"edited by the user").unwrap();
     let new = vec![put(&install, "cool.asi", b"cool v2")];
     let mut st = LauncherState::default();
-    let warnings = settle("en", &install, (&old, &new), &mut st, &ok_save, &no_line);
+    let warnings = settle("en", &install, Folder::Mods, (&old, &new), &mut st, &ok_save, &no_line);
     assert!(warnings.is_empty());
     assert_eq!(files_in(&install.join(MODS_DIR)), ["10-cool.asi.bak", "cool.asi"]);
     let _ = fs::remove_dir_all(&root);
@@ -341,28 +341,145 @@ fn a_new_mod_goes_to_the_end_once_an_order_exists_and_none_without() {
     // without an order nothing is renamed
     let n = put(&install, "aaa.dll", b"a");
     custom_mods::set_custom(&mut st, &install, "me/a", Some(custom("me/a", vec![n.clone()])));
-    assert!(settle("en", &install, (&[], &[n]), &mut st, &ok_save, &no_line).is_empty());
+    assert!(settle("en", &install, Folder::Mods, (&[], &[n]), &mut st, &ok_save, &no_line).is_empty());
     assert_eq!(files_in(&install.join(MODS_DIR)), ["aaa.dll", "why.dll", "zed.dll"]);
     // zed before why
-    move_file("en", &install, &mut st, "zed.dll", true, &ok_save).unwrap();
+    move_file("en", &install, Folder::Mods, &mut st, "zed.dll", true, &ok_save).unwrap();
     assert_eq!(files_in(&install.join(MODS_DIR)), ["10-aaa.dll", "20-zed.dll", "30-why.dll"]);
     // a new mod is appended (it would sort first by name)
     let b = put(&install, "bbb.dll", b"b");
     custom_mods::set_custom(&mut st, &install, "me/b", Some(custom("me/b", vec![b.clone()])));
-    assert!(settle("en", &install, (&[], &[b]), &mut st, &ok_save, &no_line).is_empty());
+    assert!(settle("en", &install, Folder::Mods, (&[], &[b]), &mut st, &ok_save, &no_line).is_empty());
     assert_eq!(files_in(&install.join(MODS_DIR)), ["10-aaa.dll", "20-zed.dll", "30-why.dll", "40-bbb.dll"]);
     // an update whose file name changed (version in the name) takes its old place
     let old = custom_mods::custom_of(&st, &install, "me/z").unwrap().files;
     fs::remove_file(install.join(MODS_DIR).join("20-zed.dll")).unwrap(); // install_custom deletes the old unchanged file
     let z2 = put(&install, "zed-2.dll", b"z2");
     custom_mods::set_custom(&mut st, &install, "me/z", Some(custom("me/z", vec![z2.clone()])));
-    assert!(settle("en", &install, (&old, &[z2]), &mut st, &ok_save, &no_line).is_empty());
+    assert!(settle("en", &install, Folder::Mods, (&old, &[z2]), &mut st, &ok_save, &no_line).is_empty());
     assert_eq!(files_in(&install.join(MODS_DIR)), ["10-aaa.dll", "20-zed-2.dll", "30-why.dll", "40-bbb.dll"]);
     // an own mod's delete works with prefixed names too
     let c = custom_mods::custom_of(&st, &install, "me/b").unwrap();
     let done = custom_mods::delete_custom("en", &install, &c, &no_line).unwrap();
     assert_eq!(done.removed, ["40-bbb.dll"]);
     let _ = fs::remove_dir_all(&root);
+}
+
+// ---------------------------------------------------------------- VISE plugins
+
+/// Writes `name` with `content` into `bin\plugins\` (folders created) and gives its record.
+fn put_plugin(install: &Path, name: &str, content: &[u8]) -> ModFile {
+    let p = name.split('/').fold(Folder::VisePlugins.dir(install), |p, part| p.join(part));
+    fs::create_dir_all(p.parent().unwrap()).unwrap();
+    fs::write(&p, content).unwrap();
+    ModFile { name: name.to_string(), sha256: sha256_hex(content) }
+}
+
+fn plugin(repo: &str, files: Vec<ModFile>) -> CustomMod {
+    CustomMod { kind: ModKind::VisePlugin, ..custom(repo, files) }
+}
+
+#[test]
+fn vise_plugins_are_ordered_by_file_name_like_vise_loads_them() {
+    let root = tmp("vise-order");
+    let install = larp(&root);
+    let mut st = LauncherState::default();
+    // no plugins folder: nothing to list, and the page knows VISE is not there
+    let v = view(&st, &install, Folder::VisePlugins);
+    assert!(v.rows.is_empty() && !v.exists);
+
+    fs::write(install.join("bin").join("vise_core.dll"), b"core").unwrap();
+    put_plugin(&install, "vise-luau.asi", b"vise's own");
+    put_plugin(&install, "vise.ini.asi.bak", b"not loaded");
+    let zed = put_plugin(&install, "zed.asi", b"zed");
+    let zed_cfg = put_plugin(&install, "zed/config.json", b"{}");
+    let abc = put_plugin(&install, "abc.asi", b"abc");
+    put_plugin(&install, "hand.asi", b"by hand");
+    put_plugin(&install, ".disabled/off.asi", b"switched off");
+    custom_mods::set_custom(&mut st, &install, "me/zed", Some(plugin("me/zed", vec![zed.clone(), zed_cfg.clone()])));
+    custom_mods::set_custom(&mut st, &install, "me/abc", Some(plugin("me/abc", vec![abc.clone()])));
+    // a mod in mods\ is not part of this order
+    let m = put(&install, "cool.dll", b"cool");
+    custom_mods::set_custom(&mut st, &install, "me/cool", Some(custom("me/cool", vec![m])));
+
+    let v = view(&st, &install, Folder::VisePlugins);
+    assert!(v.exists && v.host.is_none() && !v.ordered);
+    let rows: Vec<(&str, &str, Option<&str>)> = v.rows.iter().map(|r| (r.file.as_str(), r.kind, r.title.as_deref())).collect();
+    assert_eq!(
+        rows,
+        [("abc.asi", "movable", Some("me/abc")), ("hand.asi", "foreign", None), ("vise-luau.asi", "fixed", Some("VISE")), ("zed.asi", "movable", Some("me/zed"))]
+    );
+
+    let exact = move_file("en", &install, Folder::VisePlugins, &mut st, "zed.asi", true, &ok_save).unwrap();
+    assert!(!exact, "hand.asi and vise-luau.asi keep their names and now load after both");
+    let dir = Folder::VisePlugins.dir(&install);
+    assert_eq!(files_in(&dir), [".disabled", "10-zed.asi", "20-abc.asi", "hand.asi", "vise-luau.asi", "vise.ini.asi.bak", "zed"]);
+    // the plugin's folder and other files keep their names; the record holds the new name
+    let c = custom_mods::custom_of(&st, &install, "me/zed").unwrap();
+    assert_eq!(c.files, vec![ModFile { name: "10-zed.asi".into(), sha256: zed.sha256.clone() }, zed_cfg.clone()]);
+    assert!(custom_mods::custom_state(&install, &c).installed);
+    assert_eq!(
+        order_of(&st, &install, Folder::VisePlugins),
+        vec![OrderEntry { owner: "custom:me/zed".into(), base: "zed.asi".into() }, OrderEntry { owner: "custom:me/abc".into(), base: "abc.asi".into() }]
+    );
+    assert!(order_of(&st, &install, Folder::Mods).is_empty(), "the mods order is separate");
+    assert_eq!(files_in(&install.join(MODS_DIR)), ["cool.dll"]);
+    // VISE's own plugin cannot be moved
+    let e = move_file("en", &install, Folder::VisePlugins, &mut st, "vise-luau.asi", true, &ok_save).unwrap_err();
+    assert_eq!(e, trf("en", "err.order_fixed", &[("file", "vise-luau.asi")]));
+
+    // the plugin's switch works with the new name, and on again it keeps its place
+    custom_mods::set_plugin_enabled("en", &install, &c, false).unwrap();
+    assert!(dir.join(".disabled").join("10-zed.asi").is_file());
+    assert_eq!(view(&st, &install, Folder::VisePlugins).rows.iter().filter(|r| r.kind == "movable").count(), 1);
+    custom_mods::set_plugin_enabled("en", &install, &c, true).unwrap();
+    assert_eq!(view(&st, &install, Folder::VisePlugins).rows[0].file, "10-zed.asi");
+
+    // an update writes zed.asi (install_custom deletes the old unchanged 10-zed.asi): back to its place
+    let old = c.files.clone();
+    fs::remove_file(dir.join("10-zed.asi")).unwrap();
+    let zed2 = put_plugin(&install, "zed.asi", b"zed v2");
+    custom_mods::set_custom(&mut st, &install, "me/zed", Some(plugin("me/zed", vec![zed2.clone(), zed_cfg.clone()])));
+    assert!(settle("en", &install, Folder::VisePlugins, (&old, &[zed2, zed_cfg]), &mut st, &ok_save, &no_line).is_empty());
+    assert_eq!(files_in(&dir), [".disabled", "10-zed.asi", "20-abc.asi", "hand.asi", "vise-luau.asi", "vise.ini.asi.bak", "zed"]);
+    assert_eq!(fs::read(dir.join("10-zed.asi")).unwrap(), b"zed v2");
+
+    // and Delete finds it under its prefixed name
+    let c = custom_mods::custom_of(&st, &install, "me/zed").unwrap();
+    let done = custom_mods::delete_custom("en", &install, &c, &no_line).unwrap();
+    assert!(done.removed.contains(&"10-zed.asi".to_string()));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn vise_plugin_rename_errors_name_the_plugins_folder() {
+    let install = PathBuf::from(r"C:\Games\Larp");
+    assert_eq!(shown_at(&Folder::VisePlugins.dir(&install), "10-a.asi"), r"bin\plugins\10-a.asi");
+    assert_eq!(shown_at(&Folder::Mods.dir(&install), "10-a.dll"), r"mods\10-a.dll");
+    assert!(Folder::VisePlugins.loads("a.ASI") && !Folder::VisePlugins.loads("a.dll") && !Folder::VisePlugins.loads(".asi"));
+}
+
+#[test]
+fn the_vise_order_round_trips_and_is_forgotten_with_the_folder() {
+    let install = PathBuf::from(r"C:\Games\Larp");
+    let mut st = LauncherState::default();
+    assert_eq!(serde_json::to_value(&st).unwrap().get("vise_load_order"), None, "not written while empty");
+    set_order(&mut st, &install, Folder::VisePlugins, vec![OrderEntry { owner: "custom:me/zed".into(), base: "zed.asi".into() }]);
+    let back: LauncherState = serde_json::from_str(&serde_json::to_string(&st).unwrap()).unwrap();
+    assert_eq!(order_of(&back, &install, Folder::VisePlugins), order_of(&st, &install, Folder::VisePlugins));
+    crate::installs::forget_folder(&mut st, &install);
+    assert!(st.vise_load_order.is_empty());
+}
+
+// ---------------------------------------------------------------- WorldSmith Trainer
+
+#[test]
+fn worldsmith_is_not_fixed_name_because_it_does_not_need_its_name() {
+    // its loader takes only the folder of its own path (core and data are found from there),
+    // so the order prefix is safe; a catalog mod that needs its name goes into FIXED_MODS
+    assert!(mods::find("worldsmith").is_some_and(|m| m.dir == MODS_DIR));
+    assert!(!is_fixed_mod("worldsmith") && !is_fixed_name("worldsmith.dll") && !is_fixed_name("10-worldsmith.dll"));
+    assert!(FIXED_MODS.iter().all(|id| mods::find(id).is_some()), "FIXED_MODS names catalog mods");
 }
 
 // ---------------------------------------------------------------- launcher.json
@@ -372,17 +489,17 @@ fn the_order_round_trips_and_old_files_have_none() {
     let install = PathBuf::from(r"C:\Games\Larp");
     let mut st = LauncherState::default();
     assert_eq!(serde_json::to_value(&st).unwrap().get("load_order"), None, "not written while empty");
-    set_order(&mut st, &install, vec![OrderEntry { owner: "mod:worldsmith".into(), base: "worldsmith.dll".into() }]);
+    set_order(&mut st, &install, Folder::Mods, vec![OrderEntry { owner: "mod:worldsmith".into(), base: "worldsmith.dll".into() }]);
     let json = serde_json::to_string(&st).unwrap();
     let back: LauncherState = serde_json::from_str(&json).unwrap();
-    assert_eq!(order_of(&back, &install), order_of(&st, &install));
+    assert_eq!(order_of(&back, &install, Folder::Mods), order_of(&st, &install, Folder::Mods));
     // a launcher.json from before: no order, nothing renamed
     let old: LauncherState = serde_json::from_str(r#"{"larp_dir":null,"series":"x","lang":"de"}"#).unwrap();
-    assert!(order_of(&old, &install).is_empty());
+    assert!(order_of(&old, &install, Folder::Mods).is_empty());
     // a broken entry is dropped, the rest stays
     let mixed: LauncherState = serde_json::from_str(r#"{"load_order":{"a":[{"owner":"mod:x","base":"x.dll"}],"b":"broken"}}"#).unwrap();
     assert_eq!(mixed.load_order.len(), 1);
-    set_order(&mut st, &install, Vec::new());
+    set_order(&mut st, &install, Folder::Mods, Vec::new());
     assert!(st.load_order.is_empty());
 }
 
@@ -395,7 +512,7 @@ fn ui_load_order_keys_exist_in_all_languages() {
     let mut used = 0;
     for file in ["loadorder.js", "index.html"] {
         let src = fs::read_to_string(root.join(file)).unwrap();
-        for (pos, _) in src.match_indices("\"mods.order.") {
+        for (pos, _) in src.match_indices("\"mods.order.").chain(src.match_indices("\"mods.viseorder.")) {
             let rest = &src[pos + 1..];
             let key = &rest[..rest.find('"').unwrap()];
             let n = i18n.matches(&format!("    \"{key}\":")).count();

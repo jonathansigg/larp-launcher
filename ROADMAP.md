@@ -23,11 +23,6 @@ Earlier releases and all details: [changelog](CHANGELOG.md).
 
 ## Now (0.3.x)
 
-- [ ] VISE plugin load order
-- [ ] Mark WorldSmith Trainer as fixed-name (never renamed) if it needs its file name
-- [ ] Switch off the unchanged VISE demo trainer once on existing installs
-- [ ] Consistent capitalisation of English choice words
-- [ ] Long values in the "Game" tag are no longer cut off
 - [ ] Copy the shader cache into a new installation (no long first compile)
 - [ ] "Apply recommended settings" also uses the recommendations adapted to your logs
 

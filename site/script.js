@@ -97,7 +97,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     "f.mods.t": "Mods mit einem Klick",
     "f.mods.d": "Installiere, aktualisiere, wechsle zurück oder lösche Mods aus einem kuratierten Katalog, oder füge eigene von GitHub hinzu – auch VISE-Plugins wie Charakter-Editoren, jeweils mit Ein/Aus-Schalter. Downloads werden per sha256 geprüft; nichts wird automatisch installiert.",
     "f.vise.t": "VISE &amp; Ladereihenfolge",
-    "f.vise.d": "Installiert den Script-Extender VISE als Paket mit eigenem Ein/Aus-Schalter, verwaltet seine Skripte mit je einem Schalter und warnt vor Hotkey-Konflikten (der Demo-Trainer ist standardmäßig aus) und legt die Ladereihenfolge für den <code>mods</code>-Ordner fest – Dateien, die ihren Namen brauchen, werden nie umbenannt.",
+    "f.vise.d": "Installiert den Script-Extender VISE als Paket mit eigenem Ein/Aus-Schalter, verwaltet seine Skripte mit je einem Schalter und warnt vor Hotkey-Konflikten (der Demo-Trainer ist standardmäßig aus) und legt die Ladereihenfolge für den <code>mods</code>-Ordner und für VISE-Plugins fest – Dateien, die ihren Namen brauchen, werden nie umbenannt.",
     "f.crash.t": "Absturzhilfe &amp; KI fragen",
     "f.crash.d": "Nach einem Absturz siehst du den Exit-Code und bekannte Lösungen. Nach jeder fehlgeschlagenen Aktion baut „KI um Hilfe bitten“ einen fertigen Prompt zum Einfügen, ohne Benutzer- und PC-Namen. Es wird nie etwas automatisch gesendet.",
     "f.self.t": "Selbst-Update &amp; saubere Deinstallation",
@@ -196,11 +196,6 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
       pill: { en: "Now", de: "Jetzt" },
       title: { en: "In progress (0.3.x)", de: "In Arbeit (0.3.x)" },
       items: [
-        { en: "VISE plugin load order", de: "Ladereihenfolge der VISE-Plugins" },
-        { en: "Mark WorldSmith Trainer as fixed-name (never renamed) if it needs its file name", de: "WorldSmith Trainer als Festnamen markieren (wird nie umbenannt), wenn er seinen Dateinamen braucht" },
-        { en: "Switch off the unchanged VISE demo trainer once on existing installs", de: "Den unveränderten VISE-Demo-Trainer bei bestehenden Installationen einmalig ausschalten" },
-        { en: "Consistent capitalisation of English choice words", de: "Einheitliche Groß-/Kleinschreibung englischer Auswahlwörter" },
-        { en: "Long values in the \"Game\" tag are no longer cut off", de: "Lange Werte im „Spiel“-Tag werden nicht mehr abgeschnitten" },
         { en: "Copy the shader cache into a new installation (no long first compile)", de: "Shader-Cache in eine neue Installation mitkopieren (kein langes erstes Kompilieren)" },
         { en: "\"Apply recommended settings\" also uses the recommendations adapted to your logs", de: "„Empfohlene Einstellungen übernehmen“ nutzt auch die an deine Logs angepassten Empfehlungen" }
       ] },

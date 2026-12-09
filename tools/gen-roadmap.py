@@ -27,11 +27,6 @@ T = {
                 "Local AI: analysis and “Fix with AI”",
             ]),
             ("now", "Now", "0.3.x", [
-                "VISE plugin load order",
-                "WorldSmith keeps its file name if it needs it",
-                "Unchanged VISE demo trainer switched off once",
-                "Consistent capitalisation of English choice words",
-                "Long values in the “Game” tag no longer cut off",
                 "Copy the shader cache into a new installation",
                 "Recommended settings dialog uses adapted values",
             ]),
@@ -68,11 +63,6 @@ T = {
                 "Lokale KI: Analyse und „Mit KI beheben“",
             ]),
             ("now", "Jetzt", "0.3.x", [
-                "Ladereihenfolge der VISE-Plugins",
-                "WorldSmith behält seinen Dateinamen, wenn nötig",
-                "Unveränderter VISE-Demo-Trainer einmalig aus",
-                "Einheitliche Groß-/Kleinschreibung englischer Auswahlwörter",
-                "Lange Werte im „Spiel“-Tag nicht mehr abgeschnitten",
                 "Shader-Cache in neue Installation mitkopieren",
                 "Empfehlungs-Dialog nutzt angepasste Werte",
             ]),

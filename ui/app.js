@@ -75,12 +75,16 @@ function defaultMeaning(key) {
 }
 
 // A choice word as the user reads it (the stored value stays the word): the launcher's own text,
-// a proper name, larp's menu text in this language, else the word itself.
+// a proper name, larp's menu text in this language, else the word itself. In English larp's
+// menu words ("low", "ultra performance") start with a capital like the launcher's own choices
+// ("Off", "Automatic", "Borderless").
 function choiceText(value) {
   if (hasOwn(VALUE_KEYS, value)) return t(VALUE_KEYS[value]);
   if (hasOwn(PROPER_NAMES, value)) return PROPER_NAMES[value];
   const own = LARP_CHOICE[currentLang] || {};
-  return hasOwn(own, value) ? own[value] : value;
+  if (!hasOwn(own, value)) return value;
+  const text = own[value];
+  return currentLang === "en" ? text.charAt(0).toUpperCase() + text.slice(1) : text;
 }
 
 // A number in a text with the language's decimal separator ("0.0 EV" → "0,0 EV" in German).
@@ -622,9 +626,11 @@ function renderGameBadge(id, ctl) {
     const l = b.querySelector(".game-pill-text");
     if (text && tv !== null) setI18n(l, "field.game_mark_is", { value: String(tv).trim() });
     else setI18n(l, "field.game_mark");
-    // the label says the value too: "Spiel: 16 – Wert des Spiels (…)"
+    // the label and the tooltip say the whole value too: "Spiel: 16 – Wert des Spiels (…)"
     delete b.dataset.i18nAriaLabel;
+    delete b.dataset.i18nTitle;
     b.setAttribute("aria-label", `${l.textContent} – ${t("field.title_value_help")}`);
+    b.title = b.getAttribute("aria-label");
   }
   const sel = ctl.querySelector("select");
   if (sel) sel.title = show ? t("field.title_value_help") : isGameDefault(id) ? t("field.game_default_help") : "";

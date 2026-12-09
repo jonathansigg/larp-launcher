@@ -1504,7 +1504,7 @@ fn run_mod_install(
     let _ = std::fs::remove_file(&file);
     let mut warnings = Vec::new();
     if entry.dir == mods::MODS_DIR {
-        warnings.extend(settle_load_order(app, lang, dir, rec.as_ref().map_or(&[][..], |r| &r.files), &new_rec.files));
+        warnings.extend(settle_load_order(app, lang, dir, loadorder::Folder::Mods, rec.as_ref().map_or(&[][..], |r| &r.files), &new_rec.files));
     }
     // larp loads the external DLL only while its start option is on (F10's own write); only a
     // first install turns it on: after Update, Reinstall or an older version it stays as the user
@@ -1696,20 +1696,31 @@ fn save_state_locked(lang: &str, st: &paths::LauncherState) -> Result<(), String
     paths::save_state(st).map_err(|e| trf(lang, "err.save_choice", &[("e", &e.to_string())]))
 }
 
-/// After a mod install into `mods\` (inside its job): `loadorder::settle`. Warnings only.
-fn settle_load_order(app: &AppHandle, lang: &str, dir: &Path, old: &[mods::ModFile], new: &[mods::ModFile]) -> Vec<String> {
+/// After a mod install into `mods\` or an own VISE plugin's install (inside its job):
+/// `loadorder::settle`. Warnings only.
+fn settle_load_order(app: &AppHandle, lang: &str, dir: &Path, folder: loadorder::Folder, old: &[mods::ModFile], new: &[mods::ModFile]) -> Vec<String> {
     let _l = lock(&STATE_LOCK);
     let mut st = paths::load_state();
-    loadorder::settle(lang, dir, (old, new), &mut st, &|s| save_state_locked(lang, s), &|l| emit_line(app, l))
+    loadorder::settle(lang, dir, folder, (old, new), &mut st, &|s| save_state_locked(lang, s), &|l| emit_line(app, l))
 }
 
 /// The files larp loads from `mods\`, in its order (`loadorder::view`). Local only.
 #[tauri::command]
 async fn get_load_order() -> Result<loadorder::View, String> {
-    blocking(|| {
+    load_order_view(loadorder::Folder::Mods).await
+}
+
+/// The VISE plugins VISE loads from `bin\plugins\`, in its order (`loadorder::view`). Local only.
+#[tauri::command]
+async fn get_vise_load_order() -> Result<loadorder::View, String> {
+    load_order_view(loadorder::Folder::VisePlugins).await
+}
+
+async fn load_order_view(folder: loadorder::Folder) -> Result<loadorder::View, String> {
+    blocking(move || {
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
-        Ok(loadorder::view(&paths::load_state(), &dir))
+        Ok(loadorder::view(&paths::load_state(), &dir, folder))
     })
     .await?
 }
@@ -1725,6 +1736,17 @@ struct LoadOrderMoved {
 /// (`loadorder::move_file`). Refused while larp runs or a job runs.
 #[tauri::command]
 async fn move_load_order(file: String, up: bool) -> Result<LoadOrderMoved, String> {
+    move_in_order(loadorder::Folder::Mods, file, up).await
+}
+
+/// Moves the own VISE plugin `file` (an `.asi` in `bin\plugins\`) one place up or down in the
+/// order VISE loads in (`loadorder::move_file`). Refused while larp runs or a job runs.
+#[tauri::command]
+async fn move_vise_load_order(file: String, up: bool) -> Result<LoadOrderMoved, String> {
+    move_in_order(loadorder::Folder::VisePlugins, file, up).await
+}
+
+async fn move_in_order(folder: loadorder::Folder, file: String, up: bool) -> Result<LoadOrderMoved, String> {
     blocking(move || {
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
@@ -1734,8 +1756,8 @@ async fn move_load_order(file: String, up: bool) -> Result<LoadOrderMoved, Strin
         }
         let _l = lock(&STATE_LOCK);
         let mut st = paths::load_state();
-        let exact = loadorder::move_file(&lang, &dir, &mut st, &file, up, &|s| save_state_locked(&lang, s))?;
-        Ok(LoadOrderMoved { view: loadorder::view(&st, &dir), exact })
+        let exact = loadorder::move_file(&lang, &dir, folder, &mut st, &file, up, &|s| save_state_locked(&lang, s))?;
+        Ok(LoadOrderMoved { view: loadorder::view(&st, &dir, folder), exact })
     })
     .await?
 }
@@ -1787,6 +1809,8 @@ struct ViseRow {
     plugins: usize,
     /// The scripts of `bin\scripts\` and its `.disabled\` (vise_scripts.rs).
     scripts: Vec<vise_scripts::ScriptInfo>,
+    /// The unchanged demo trainer was switched off just now, once (`bundle::trainer_off_once`).
+    trainer_switched_off: bool,
     #[serde(flatten)]
     state: bundle::BundleState,
 }
@@ -1801,6 +1825,18 @@ fn bound_keys(lang: &str, dir: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
+/// `bundle::trainer_off_once` while nothing else runs (no job, larp not running): otherwise, and
+/// on an error, it waits for the next list. Ok(true): switched off now.
+fn trainer_off_once_now(lang: &str, dir: &Path) -> bool {
+    if !bundle::record_of(&paths::load_state(), dir).is_some_and(|r| !r.trainer_checked) || procs::larp_running_strict() {
+        return false;
+    }
+    let Ok(Some(_guard)) = take_slot(lang, dir) else { return false };
+    let _l = lock(&STATE_LOCK);
+    let mut st = paths::load_state();
+    bundle::trainer_off_once(lang, dir, &mut st, &|s| save_state_locked(lang, s)).unwrap_or(false)
+}
+
 #[derive(Serialize)]
 struct ModsExtra {
     custom: Vec<CustomRow>,
@@ -1813,6 +1849,7 @@ async fn list_mods_extra() -> Result<ModsExtra, String> {
     blocking(|| {
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
+        let trainer_switched_off = trainer_off_once_now(&lang, &dir);
         let st = paths::load_state();
         let customs = custom_mods::customs_of(&st, &dir);
         let plugins = customs.iter().filter(|c| c.kind == custom_mods::ModKind::VisePlugin && !c.files.is_empty()).count();
@@ -1837,6 +1874,7 @@ async fn list_mods_extra() -> Result<ModsExtra, String> {
             license: bundle::VISE_LICENSE,
             plugins,
             scripts: vise_scripts::list_scripts(&dir, &bound_keys(&lang, &dir)),
+            trainer_switched_off,
             state: bundle::bundle_state(&dir, rec.as_ref()),
         };
         Ok(ModsExtra { custom, vise })
@@ -1972,10 +2010,12 @@ fn run_custom_install(
     let _ = std::fs::remove_file(&file);
     // a VISE plugin's files the user changed stay: named
     let mut warnings: Vec<String> = custom_mods::custom_state(dir, &rec).changed.iter().map(|f| trf(lang, "msg.mod_kept", &[("file", &custom_mods::shown_in(rec.kind, f))])).collect();
-    if rec.kind == custom_mods::ModKind::Mods {
-        let old_files = old.as_ref().filter(|o| o.kind == custom_mods::ModKind::Mods).map_or(&[][..], |o| &o.files);
-        warnings.extend(settle_load_order(app, lang, dir, old_files, &rec.files));
-    }
+    let folder = match rec.kind {
+        custom_mods::ModKind::Mods => loadorder::Folder::Mods,
+        custom_mods::ModKind::VisePlugin => loadorder::Folder::VisePlugins,
+    };
+    let old_files = old.as_ref().filter(|o| o.kind == rec.kind).map_or(&[][..], |o| &o.files);
+    warnings.extend(settle_load_order(app, lang, dir, folder, old_files, &rec.files));
     Ok(JobOk { msg: trf(lang, "msg.mod_installed", &[("name", repo), ("tag", &release.tag)]), warnings, commit_warning: None })
 }
 
@@ -4260,6 +4300,8 @@ fn main() {
             start_mod_delete,
             get_load_order,
             move_load_order,
+            get_vise_load_order,
+            move_vise_load_order,
             open_mod_link,
             check_launcher_update,
             install_launcher_update,

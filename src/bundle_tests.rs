@@ -509,6 +509,7 @@ fn bundle_records_survive_launcher_json() {
         files: vec![BundleFile { path: "vise.ini".into(), sha256: "ab".repeat(32) }],
         preserved: vec!["vise.ini".into()],
         proxy_backup: true,
+        trainer_checked: true,
     };
     let mut st = crate::paths::LauncherState::default();
     set_record(&mut st, &install, Some(rec.clone()));
@@ -729,6 +730,67 @@ fn a_fresh_install_puts_the_demo_trainer_off() {
     assert_eq!(fs::read_to_string(bin.join("scripts").join("vise_trainer.luau")).unwrap(), "scripts/vise_trainer.luau 0.3.2");
     assert!(!bin.join("scripts").join(".disabled").exists());
     assert!(done.kept.is_empty());
+}
+
+#[test]
+fn the_unchanged_demo_trainer_is_switched_off_once_on_an_older_install() {
+    let root = tmp("trainer-once");
+    let (install, bin, fresh_rec) = fresh(&root);
+    assert!(fresh_rec.trainer_checked, "this launcher's installs need no check");
+    let on = bin.join("scripts").join("vise_trainer.luau");
+    let off = bin.join("scripts").join(".disabled").join("vise_trainer.luau");
+    // an older launcher's install: no mark, the shipped trainer on
+    crate::vise_scripts::set_script_enabled("en", &install, "vise_trainer.luau", true).unwrap();
+    let old = BundleRecord { trainer_checked: false, ..fresh_rec.clone() };
+    let mut st = crate::paths::LauncherState::default();
+    set_record(&mut st, &install, Some(old.clone()));
+    // an update by this launcher leaves the check to come
+    let done = inst(&install, &prep_of(&root, "0.3.2"), "v0.3.2", Some(&old), false).unwrap();
+    assert!(!done.record.trainer_checked && on.is_file());
+    set_record(&mut st, &install, Some(done.record.clone()));
+
+    let saved = RefCell::new(None);
+    let save = |s: &crate::paths::LauncherState| {
+        *saved.borrow_mut() = Some(s.clone());
+        Ok(())
+    };
+    assert!(trainer_off_once("en", &install, &mut st, &save).unwrap());
+    assert!(!on.exists() && off.is_file());
+    assert!(record_of(&st, &install).unwrap().trainer_checked);
+    assert_eq!(saved.borrow().as_ref(), Some(&st));
+    // the user turns it on again: it stays on
+    crate::vise_scripts::set_script_enabled("en", &install, "vise_trainer.luau", true).unwrap();
+    assert!(!trainer_off_once("en", &install, &mut st, &save).unwrap());
+    assert!(on.is_file() && !off.exists());
+    // the mark survives launcher.json
+    let back: crate::paths::LauncherState = serde_json::from_str(&serde_json::to_string(&st).unwrap()).unwrap();
+    assert!(record_of(&back, &install).unwrap().trainer_checked);
+    // a record from before has no mark
+    let json = r#"{"tag":"v0.3.1","files":[],"preserved":[],"proxy_backup":false}"#;
+    assert!(!serde_json::from_str::<BundleRecord>(json).unwrap().trainer_checked);
+}
+
+#[test]
+fn a_changed_demo_trainer_is_never_switched_off_and_a_failed_save_changes_nothing() {
+    let root = tmp("trainer-once-changed");
+    let (install, bin, rec) = fresh(&root);
+    let on = bin.join("scripts").join("vise_trainer.luau");
+    crate::vise_scripts::set_script_enabled("en", &install, "vise_trainer.luau", true).unwrap();
+    let old = BundleRecord { trainer_checked: false, ..rec };
+    let mut st = crate::paths::LauncherState::default();
+    set_record(&mut st, &install, Some(old.clone()));
+    // a failed save: the trainer is on again and nothing is marked
+    let before = st.clone();
+    assert_eq!(trainer_off_once("en", &install, &mut st, &|_| Err("disk full".into())).unwrap_err(), "disk full");
+    assert!(on.is_file() && st == before);
+    // edited by the user: stays on, only marked
+    fs::write(&on, b"my trainer").unwrap();
+    assert!(!trainer_off_once("en", &install, &mut st, &|_| Ok(())).unwrap());
+    assert_eq!(fs::read(&on).unwrap(), b"my trainer");
+    assert!(record_of(&st, &install).unwrap().trainer_checked);
+    // no VISE record (VISE installed by hand): nothing to do
+    let mut empty = crate::paths::LauncherState::default();
+    assert!(!trainer_off_once("en", &install, &mut empty, &|_| panic!("nothing to save")).unwrap());
 }
 
 #[test]
