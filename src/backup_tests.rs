@@ -612,3 +612,26 @@ fn auto_backup_waits_for_the_slot() {
     });
     assert!(freed.get());
 }
+
+/// The last backup: only the three kinds, stamped now; a launcher.json without it, or with a
+/// broken entry, has none, and nothing is written while there is none.
+#[test]
+fn last_backup_kinds_and_state() {
+    let before = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    for kind in LastBackup::KINDS {
+        let l = LastBackup::now(kind).unwrap();
+        assert_eq!(l.kind, kind);
+        assert!(l.at >= before && l.at <= before + 60);
+    }
+    assert_eq!(LastBackup::now("pre-import"), None);
+    assert_eq!(LastBackup::now(""), None);
+    let st = crate::paths::LauncherState::parse(r#"{"larp_dir":null,"series":"x"}"#);
+    assert_eq!(st.last_backup, None);
+    let st = crate::paths::LauncherState::parse(r#"{"larp_dir":null,"series":"x","last_backup":"oops"}"#);
+    assert_eq!(st.last_backup, None);
+    assert_eq!(st.series, "x");
+    let st = crate::paths::LauncherState::parse(r#"{"larp_dir":null,"series":"x","last_backup":{"at":5,"kind":"drive"}}"#);
+    assert_eq!(st.last_backup, Some(LastBackup { at: 5, kind: "drive".into() }));
+    let json = serde_json::to_string(&crate::paths::LauncherState::default()).unwrap();
+    assert!(!json.contains("last_backup"), "{json}");
+}

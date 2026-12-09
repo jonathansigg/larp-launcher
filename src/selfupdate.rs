@@ -66,6 +66,10 @@ pub fn parse_version(s: &str) -> Option<(u64, u64, u64)> {
     parts.next().is_none().then_some(v)
 }
 
+/// "☕ Unterstützen" (sidebar, Backup page): the maintainer's Buy Me a Coffee page. The only page
+/// `open_support_link` opens; the UI never passes a URL.
+pub const SUPPORT_URL: &str = "https://buymeacoffee.com/jonathansigg";
+
 /// The page of the release `tag` (`v0.3.1`); None unless the tag is a plain version.
 pub fn release_url(tag: &str) -> Option<String> {
     parse_version(tag)?;

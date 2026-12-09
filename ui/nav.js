@@ -5,10 +5,10 @@
 // a control on another page (banner, crash pill, focus targets) goes through it. The banner and
 // the notes above the pages stay on every page.
 
-const PAGES = ["start", "source", "mods", "settings", "controls", "system", "logs"];
+const PAGES = ["start", "source", "mods", "settings", "controls", "backup", "system", "logs"];
 // Pages that need an installed larp. The first install itself lives on Source (source.js), so
 // Source is never one of them.
-const NEEDS_INSTALL = new Set(["mods", "settings", "controls"]);
+const NEEDS_INSTALL = new Set(["mods", "settings", "controls", "backup"]);
 
 const nav = {
   page: "start",
@@ -69,6 +69,7 @@ function renderNav() {
     if (id === "source") dot = !app.installed ? (app.damaged ? "damaged.current" : "fresh.current") : updateAvailable() ? "nav.badge_update" : "";
     else if (id === "mods") dot = modsUpdateAvailable() ? "nav.badge_update" : "";
     else if (id === "logs") dot = perfTipsPending() ? "logs.badge_tips" : "";
+    else if (id === "backup") dot = backupDue() ? "backup.badge_due" : "";
     else if (id === "start") dot = crashPending() && (nav.page !== "start" || !$("crash-link").classList.contains("hidden")) ? "crash.last" : "";
     b.querySelector(".nav-dot").classList.toggle("hidden", !dot);
     b.querySelector(".nav-dot").classList.toggle("err", id === "start");

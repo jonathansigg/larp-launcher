@@ -1674,6 +1674,17 @@ async fn open_launcher_release(tag: String) -> Result<(), String> {
     .await?
 }
 
+/// "☕ Unterstützen": opens the fixed Buy Me a Coffee page (`selfupdate::SUPPORT_URL`); no URL
+/// comes from the UI.
+#[tauri::command]
+async fn open_support_link() -> Result<(), String> {
+    blocking(|| {
+        let lang = lang();
+        crash::open_url(selfupdate::SUPPORT_URL).map_err(|e| trf(&lang, "err.open_chat", &[("e", &e)]))
+    })
+    .await?
+}
+
 // ---------------------------------------------------------------- mod load order (loadorder.rs)
 
 /// Saves launcher.json for the load order (the caller holds `STATE_LOCK`).
@@ -3144,7 +3155,7 @@ async fn open_saves_folder() -> Result<(), String> {
 
 // ---------------------------------------------------------------- backup and restore
 
-/// What the "Sichern & Wiederherstellen" card shows.
+/// What the Backup page shows.
 #[derive(Serialize)]
 struct BackupInfo {
     /// The export dialog's default: `<Documents>\larp-backup-YYYY-MM-DD.zip`.
@@ -3152,6 +3163,20 @@ struct BackupInfo {
     /// `<larp>\backups`, where the pre-import backups go.
     backups_dir: String,
     auto: backup::AutoBackup,
+    /// The newest backup that worked (the Start page's backup status, the menu dot).
+    last: Option<backup::LastBackup>,
+}
+
+/// Remembers a backup of `kind` ("file", "folder", "drive") that just worked
+/// (`backup::LastBackup`). A failure to save it is only logged: the backup itself worked.
+fn note_backup(kind: &str) {
+    let Some(last) = backup::LastBackup::now(kind) else { return };
+    let _l = lock(&STATE_LOCK);
+    let mut st = paths::load_state();
+    st.last_backup = Some(last);
+    if let Err(e) = paths::save_state(&st) {
+        eprintln!("last backup: {e}");
+    }
 }
 
 #[tauri::command]
@@ -3166,6 +3191,7 @@ async fn backup_info() -> Result<BackupInfo, String> {
             export_default: docs.map(|d| d.join(&name)).unwrap_or_else(|| PathBuf::from(&name)).display().to_string(),
             backups_dir: dir.join(backup::BACKUPS_DIR).display().to_string(),
             auto: st.auto_backup.clone(),
+            last: st.last_backup.clone(),
         }
     })
     .await
@@ -3199,6 +3225,7 @@ async fn backup_export(path: String, settings: bool, saves: bool) -> Result<Expo
         let prefs = backup::prefs_of(&st, &dir);
         let (_, _, created) = backup::now_stamps();
         let out = backup::export(&lang, &dir, backup::Parts { settings, saves }, Some(&prefs), &created, Path::new(&path))?;
+        note_backup("file");
         Ok(ExportDone { path, files: out.manifest.files.len(), skipped: out.skipped })
     })
     .await?
@@ -3339,7 +3366,10 @@ fn auto_backup_after_run(app: &AppHandle, dir: &Path) {
             run_caught(&lang, || backup::auto_backup(&lang, dir, Path::new(target), auto.parts, Some(&prefs), &stamp, &created))
         });
         let done = match result {
-            Ok(out) => AutoBackupDone { ok: true, msg: String::new(), path: Some(out.path.display().to_string()), deleted: out.deleted.len() },
+            Ok(out) => {
+                note_backup("folder");
+                AutoBackupDone { ok: true, msg: String::new(), path: Some(out.path.display().to_string()), deleted: out.deleted.len() }
+            }
             Err(e) => {
                 eprintln!("automatic backup: {e}");
                 AutoBackupDone { ok: false, msg: e, path: None, deleted: 0 }
@@ -3468,6 +3498,7 @@ fn drive_send(lang: &str, zip: &Path, files: usize, props: &gdrive::BackupProps)
         let folder = drive_folder(lang, &http, &token)?;
         let name = zip.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let up = gdrive::upload(lang, &http, &token, &folder, &name, zip, props)?;
+        note_backup("drive");
         let keep = gdrive::keep_or_default(paths::load_state().google_drive.keep);
         let deleted = gdrive::prune(lang, &http, &token, &folder, keep).unwrap_or_else(|e| {
             eprintln!("google drive prune: {e}");
@@ -4126,6 +4157,7 @@ fn main() {
             check_launcher_update,
             install_launcher_update,
             open_launcher_release,
+            open_support_link,
             list_mods_extra,
             custom_mod_lookup,
             start_custom_mod_install,

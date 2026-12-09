@@ -1,4 +1,4 @@
-//! Google Drive backup ("Sichern & Wiederherstellen", System page): sign in with a Google
+//! Google Drive backup ("Sicherung" page): sign in with a Google
 //! account, then upload, list, download and prune the launcher's backups (the zips of
 //! `backup`) in the user's own Drive, without the Google Drive app on the PC and without any
 //! server of ours.

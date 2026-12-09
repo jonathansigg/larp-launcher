@@ -130,6 +130,7 @@ body {
 .side-status { text-align: center; overflow-wrap: anywhere; }
 .side-status:empty { display: none; }
 .side-foot .lang-picker { margin-top: 4px; }
+.side-support { max-width: 100%; }
 .side-foot .lang-btn { min-width: 150px; justify-content: flex-start; letter-spacing: 0; }
 .side-foot .lang-btn .caret { margin-left: auto; }
 .side-foot .lang-code { display: none; }
@@ -1419,6 +1420,16 @@ body.fresh .installed-only { display: none !important; }
   .side-foot #side-check::before { content: "\21BB"; }
   .side-foot #launcher-update-btn::before { content: "\2191"; }
   .side-foot .lang-btn { min-width: 0; padding: 0 9px; }
+  .side-support { padding: 3px 8px; }
+  .side-support-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
   .side-foot .lang-current, .side-foot .lang-btn .caret { display: none; }
   .side-foot .lang-menu { left: 0; transform: none; }
   .app { padding: 16px 14px 96px; }
@@ -1486,11 +1497,87 @@ body.fresh .installed-only { display: none !important; }
 .lo-inexact { margin-top: 8px; color: var(--warn); }
 
 /* ---------- backup and restore (backup.js) ---------- */
-.backup { margin-top: 16px; }
+/* the Backup page: the Drive card first, then export and import, the folder backup, the cache */
+.backup-page { display: flex; flex-direction: column; gap: 14px; }
+.backup-hero {
+  background: linear-gradient(var(--card), var(--card)) padding-box, linear-gradient(120deg, rgba(255, 45, 149, 0.55), rgba(255, 138, 61, 0.45)) border-box;
+  border: 1px solid transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.backup-hero .card-head { margin-bottom: 0; flex-wrap: wrap; }
+.backup-hero h2 { font-size: 17px; }
+.bk-ico { width: 20px; height: 20px; }
+.bk-pitch { margin: 0; max-width: 70ch; line-height: 1.5; color: var(--text-2); font-size: 14px; }
+.bk-last { color: var(--ok); font-weight: 600; }
+.bk-last.warn { color: var(--warn); }
+.bk-upload-row { margin-top: 4px; }
+.bk-upload-row .btn.primary { padding-left: 18px; padding-right: 18px; font-weight: 600; }
+.bk-parts-used { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.bk-drive-opts { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.06); }
+.backup-io .card-head, .backup-auto .card-head, .backup-cache .card-head { margin-bottom: 4px; }
+.bk-cache-goto { font-size: 12.5px; }
+.bk-import-note { margin: 10px 0 0; max-width: 70ch; line-height: 1.5; }
+.bk-support { margin: 2px 0 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; color: var(--muted); font-size: 12.5px; }
+/* "☕ Unterstützen" / "Buy me a coffee": small, orange, not pushy */
+.support-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 138, 61, 0.45);
+  background: rgba(255, 138, 61, 0.08);
+  color: #ffc49c;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.support-pill:hover { background: rgba(255, 138, 61, 0.16); color: #ffd9bf; }
+/* the Start page's backup status (backup.js renderBackupStatus) */
+.bk-chip {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: -4px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: var(--card-2);
+  font-size: 12.5px;
+  color: var(--text-2);
+  text-align: left;
+}
+.bk-chip:hover { background: var(--card-3); }
+.bk-chip.ok { color: #a9f0cf; border-color: rgba(61, 220, 151, 0.4); background: rgba(61, 220, 151, 0.08); }
+.bk-chip.warn { color: #ffd59a; border-color: rgba(255, 181, 71, 0.45); background: rgba(255, 181, 71, 0.08); text-decoration: underline; text-decoration-color: rgba(255, 213, 154, 0.4); text-underline-offset: 3px; }
+.bk-chip-ico { width: 16px; height: 16px; }
+/* the one-time tip after a session without any backup */
+.bk-hint {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 59;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(460px, calc(100% - var(--side-w) - 44px));
+  padding: 10px 10px 10px 14px;
+  border-radius: 10px;
+  background: var(--card-2);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent-b);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  animation: pop 0.15s ease-out;
+}
+.bk-hint-text { flex: 1; font-size: 13px; line-height: 1.4; }
+.bk-hint .btn { flex: none; white-space: nowrap; }
+.savebar.show ~ .bk-hint { bottom: 84px; }
 .backup-text { margin: 0 0 12px; max-width: 70ch; line-height: 1.5; }
 .backup-parts { display: flex; gap: 22px; flex-wrap: wrap; margin-bottom: 12px; }
 .backup-go { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.backup-auto { margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; gap: 6px; }
+.backup-auto { display: flex; flex-direction: column; gap: 6px; }
 .backup-auto-hint { max-width: 70ch; line-height: 1.5; padding-left: 27px; }
 .backup-auto-row { margin: 4px 0 0; }
 .backup-card { width: min(620px, 100%); }
@@ -1505,11 +1592,11 @@ body.fresh .installed-only { display: none !important; }
 #backup-m-status.err { color: var(--err); }
 .backup-source { display: flex; flex-direction: column; gap: 4px; }
 .backup-source-warn { padding-left: 27px; }
-.backup-gdrive { margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; gap: 8px; }
 .backup-sub { margin: 0; font-size: 14px; }
 .backup-gdrive-note { max-width: 70ch; line-height: 1.5; }
 .backup-gdrive-in { display: flex; flex-direction: column; gap: 8px; }
 .gdrive-label { width: 220px; max-width: 100%; }
+.bk-upload-row .gdrive-label { flex: 0 1 260px; width: 260px; min-width: 0; }
 .gdrive-keep-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 13px; }
 .gdrive-keep-row select, .gdrive-keep-row .cs-trigger { width: auto; }
 .gdrive-files { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
@@ -1551,7 +1638,7 @@ body.fresh .installed-only { display: none !important; }
 .pf-actions { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 10px; }
 .pf-actions:not(:has(.btn:not(.hidden))) { display: none; }
 /* the optional shader and pipeline cache backup (cachebackup.js) */
-.backup-cache { margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; gap: 8px; }
+.backup-cache { display: flex; flex-direction: column; gap: 8px; }
 .cache-bk-parts { display: flex; flex-direction: column; gap: 6px; }
 .cache-bk-part { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .cache-bk-size { font-variant-numeric: tabular-nums; }

@@ -45,6 +45,12 @@
         <span class="nav-dot hidden" aria-hidden="true"></span>
         <span class="nav-dot-text sr-only"></span>
       </button>
+      <button type="button" class="nav-item" data-page="backup">
+        <svg class="nav-ico" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.8 15.5h8.4a3.3 3.3 0 0 0 .5-6.6 4.8 4.8 0 0 0-9.3-.6A3.6 3.6 0 0 0 5.8 15.5z"/><path d="M10 13V8.6M8 10.4l2-2 2 2"/></svg>
+        <span class="nav-label" data-i18n="nav.backup"></span>
+        <span class="nav-dot hidden" aria-hidden="true"></span>
+        <span class="nav-dot-text sr-only"></span>
+      </button>
       <button type="button" class="nav-item" data-page="system">
         <svg class="nav-ico" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3.5" width="15" height="10.5" rx="1.5"/><path d="M7 17.5h6M10 14v3.5"/></svg>
         <span class="nav-label" data-i18n="nav.system"></span>
@@ -72,6 +78,7 @@
       </div>
       <button id="side-check" class="btn ghost small-btn" type="button" data-i18n="selfupdate.check" data-i18n-title="selfupdate.check"></button>
       <div id="side-check-status" class="side-status muted small" aria-live="polite"></div>
+      <button id="side-support" class="support-pill side-support" type="button" data-i18n-title="support.title"><span aria-hidden="true">☕</span> <span class="side-support-label" data-i18n="support.button"></span></button>
       <div id="lang-picker" class="lang-picker">
         <button id="lang-btn" class="lang-btn" type="button" aria-haspopup="menu" aria-expanded="false"
           aria-controls="lang-menu" data-i18n-title="lang.label" data-i18n-aria-label="lang.label">
@@ -240,6 +247,12 @@
             <div id="pads-status" class="pads"></div>
             <div id="pads-live" class="sr-only" aria-live="polite"></div>
           </div>
+
+          <!-- how old the newest backup is; opens the Backup page (backup.js) -->
+          <button id="bk-chip" class="bk-chip installed-only hidden" type="button">
+            <svg class="ico bk-chip-ico" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.8 15.5h8.4a3.3 3.3 0 0 0 .5-6.6 4.8 4.8 0 0 0-9.3-.6A3.6 3.6 0 0 0 5.8 15.5z"/><path d="M10 13V8.6M8 10.4l2-2 2 2"/></svg>
+            <span id="bk-chip-text"></span>
+          </button>
         </div>
 
         <div class="hero-play">
@@ -607,6 +620,190 @@
       <p id="controls-none" class="game-note installed-only hidden" data-i18n="controls.none"></p>
     </div>
 
+    <!-- Backup: Google Drive, zip export and import, the automatic folder backup and the optional
+         shader cache backup (backup.js, cachebackup.js, gdrive.rs, backup.rs) -->
+    <div id="page-backup" class="page hidden" data-page="backup">
+      <header class="page-head">
+        <div class="page-titles">
+          <h1 id="page-backup-title" tabindex="-1" data-i18n="page.backup.title"></h1>
+          <p class="page-sub" data-i18n="page.backup.sub"></p>
+        </div>
+      </header>
+
+      <div id="backup" class="backup-page installed-only">
+        <!-- the backup into the user's own Google Drive, signed in with Google (backup.js, gdrive.rs) -->
+        <section id="gdrive" class="card backup-hero" aria-labelledby="gdrive-heading">
+          <div class="card-head">
+            <svg class="ico accent bk-ico" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5.8 15.5h8.4a3.3 3.3 0 0 0 .5-6.6 4.8 4.8 0 0 0-9.3-.6A3.6 3.6 0 0 0 5.8 15.5z"/><path d="M10 13V8.6M8 10.4l2-2 2 2"/></svg>
+            <h2 id="gdrive-heading" data-i18n="backup.gdrive_heading"></h2>
+            <span class="spacer"></span>
+            <span id="bk-last" class="bk-last small" role="status"></span>
+          </div>
+          <p class="bk-pitch" data-i18n="backup.gdrive_pitch"></p>
+          <div class="muted small backup-gdrive-note" data-i18n="backup.gdrive_privacy"></div>
+          <div id="gdrive-unavailable" class="hint hidden" data-i18n="backup.gdrive_unavailable"></div>
+          <div id="gdrive-out" class="backup-go hidden">
+            <button id="gdrive-sign-in" class="btn primary" type="button" aria-describedby="gdrive-wait" data-i18n="backup.gdrive_sign_in"></button>
+            <span id="gdrive-wait" class="muted small hidden" role="status" data-i18n="backup.gdrive_waiting"></span>
+            <button id="gdrive-cancel" class="link hidden" type="button" data-i18n="backup.cancel"></button>
+          </div>
+          <div id="gdrive-in" class="backup-gdrive-in hidden">
+            <div class="dir-row">
+              <span id="gdrive-account" class="dir"></span>
+              <button id="gdrive-sign-out" class="link" type="button" data-i18n="backup.gdrive_sign_out"></button>
+            </div>
+            <div class="backup-go bk-upload-row">
+              <button id="gdrive-upload" class="btn primary" type="button" aria-describedby="gdrive-why bk-parts-used" data-i18n="backup.gdrive_upload"></button>
+              <input id="gdrive-label" class="gdrive-label" type="text" maxlength="60" spellcheck="false" autocomplete="off" data-i18n-placeholder="backup.gdrive_label" data-i18n-aria-label="backup.gdrive_label">
+              <span id="gdrive-why" class="hint"></span>
+            </div>
+            <div class="muted small bk-parts-used"><span id="bk-parts-used"></span> <button id="bk-parts-goto" class="link" type="button" data-i18n="backup.parts_change"></button></div>
+            <!-- the backups in Drive, newest first: restore one or move it to the Drive trash (backup.js) -->
+            <div class="gdrive-files" role="group" aria-labelledby="gdrive-list-title">
+              <div class="gdrive-files-head">
+                <h3 id="gdrive-list-title" class="backup-sub" data-i18n="backup.gdrive_list_title"></h3>
+                <button id="gdrive-refresh" class="link" type="button" data-i18n="backup.gdrive_refresh"></button>
+              </div>
+              <div id="gdrive-status" class="muted small" role="status"></div>
+              <ul id="gdrive-list" class="rec-list backup-list gdrive-list"></ul>
+            </div>
+            <div class="bk-drive-opts">
+              <label class="check"><input id="gdrive-auto" type="checkbox" aria-describedby="gdrive-auto-hint"><span class="box" aria-hidden="true"></span><span data-i18n="backup.gdrive_auto"></span></label>
+              <div id="gdrive-auto-hint" class="muted small backup-auto-hint" data-i18n="backup.gdrive_auto_hint"></div>
+              <div class="gdrive-keep-row">
+                <label for="gdrive-keep" data-i18n="backup.gdrive_keep"></label>
+                <select id="gdrive-keep" data-cselect aria-describedby="gdrive-keep-hint">
+                  <option value="5">5</option>
+                  <option value="10">10</option>
+                  <option value="20">20</option>
+                  <option value="50">50</option>
+                  <option value="0" data-i18n="backup.gdrive_keep_all"></option>
+                </select>
+              </div>
+              <div id="gdrive-keep-hint" class="muted small backup-auto-hint" data-i18n="backup.gdrive_keep_hint"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- the zip export and import; the import dialog shows what the zip holds and lets the parts be picked (backup.js) -->
+        <section class="card backup-io" aria-labelledby="backup-heading">
+          <div class="card-head"><h2 id="backup-heading" data-i18n="backup.heading"></h2></div>
+          <p class="muted small backup-text" data-i18n="backup.text"></p>
+          <div class="backup-parts" role="group" aria-labelledby="backup-heading">
+            <label class="check"><input id="backup-settings" type="checkbox" checked><span class="box" aria-hidden="true"></span><span data-i18n="backup.part_settings"></span></label>
+            <label class="check"><input id="backup-saves" type="checkbox" checked><span class="box" aria-hidden="true"></span><span data-i18n="backup.part_saves"></span></label>
+            <button id="bk-cache-goto" class="link bk-cache-goto" type="button" data-i18n="backup.part_cache"></button>
+          </div>
+          <div class="backup-go">
+            <button id="backup-export" class="btn" type="button" aria-describedby="backup-why" data-i18n="backup.export"></button>
+            <button id="backup-import" class="btn" type="button" aria-describedby="backup-why" data-i18n="backup.import"></button>
+            <button id="backup-open" class="link" type="button" data-i18n="backup.open_backups"></button>
+            <span id="backup-why" class="hint"></span>
+          </div>
+          <p class="muted small bk-import-note" data-i18n="backup.import_note"></p>
+        </section>
+
+        <!-- the automatic backup after every run into a chosen folder (backup.js) -->
+        <section class="card backup-auto" aria-labelledby="backup-auto-heading">
+          <div class="card-head"><h2 id="backup-auto-heading" data-i18n="backup.auto_heading"></h2></div>
+          <label class="check"><input id="backup-auto-on" type="checkbox" aria-describedby="backup-auto-hint"><span class="box" aria-hidden="true"></span><span data-i18n="backup.auto"></span></label>
+          <div id="backup-auto-hint" class="muted small backup-auto-hint" data-i18n="backup.auto_hint"></div>
+          <div class="dir-row backup-auto-row">
+            <span id="backup-auto-label" class="dir-label" data-i18n="backup.auto_dir"></span>
+            <span id="backup-auto-dir" class="dir"></span>
+            <button id="backup-auto-pick" class="link" type="button" data-i18n="backup.auto_pick"></button>
+            <button id="backup-auto-open" class="link hidden" type="button" data-i18n="backup.open_folder"></button>
+          </div>
+        </section>
+
+        <!-- the optional backup of larp's shader and pipeline cache: its own zip, manual only (cachebackup.js, cachebackup.rs) -->
+        <section id="cache-bk" class="card backup-cache" aria-labelledby="cache-bk-heading">
+          <div class="card-head"><h2 id="cache-bk-heading" data-i18n="cachebk.heading"></h2></div>
+          <div class="muted small backup-gdrive-note" data-i18n="cachebk.text"></div>
+          <div class="muted small backup-gdrive-note" data-i18n="cachebk.when_not"></div>
+          <div class="cache-bk-parts" role="group" aria-labelledby="cache-bk-heading">
+            <div class="cache-bk-part">
+              <label class="check"><input id="cache-bk-pipelines" type="checkbox" checked aria-describedby="cache-bk-size-pipelines"><span class="box" aria-hidden="true"></span><span data-i18n="cachebk.part_pipelines"></span></label>
+              <span id="cache-bk-size-pipelines" class="muted small cache-bk-size"></span>
+            </div>
+            <div class="cache-bk-part">
+              <label class="check"><input id="cache-bk-shaders" type="checkbox" checked aria-describedby="cache-bk-size-shaders"><span class="box" aria-hidden="true"></span><span data-i18n="cachebk.part_shaders"></span></label>
+              <span id="cache-bk-size-shaders" class="muted small cache-bk-size"></span>
+            </div>
+            <div class="cache-bk-part">
+              <label class="check"><input id="cache-bk-dstorage" type="checkbox" aria-describedby="cache-bk-size-dstorage cache-bk-hint-dstorage"><span class="box" aria-hidden="true"></span><span data-i18n="cachebk.part_dstorage"></span></label>
+              <span id="cache-bk-size-dstorage" class="muted small cache-bk-size"></span><span id="cache-bk-hint-dstorage" class="muted small cache-bk-hint" data-i18n="cachebk.dstorage_hint"></span>
+            </div>
+            <div class="cache-bk-part">
+              <label class="check"><input id="cache-bk-images" type="checkbox" aria-describedby="cache-bk-size-images cache-bk-hint-images"><span class="box" aria-hidden="true"></span><span data-i18n="cachebk.part_images"></span></label>
+              <span id="cache-bk-size-images" class="muted small cache-bk-size"></span><span id="cache-bk-hint-images" class="muted small cache-bk-hint" data-i18n="cachebk.images_hint"></span>
+            </div>
+          </div>
+          <div id="cache-bk-total" class="muted small" role="status"></div>
+          <div class="backup-go">
+            <button id="cache-bk-save" class="btn" type="button" aria-describedby="cache-bk-why" data-i18n="cachebk.save"></button>
+            <button id="cache-bk-restore" class="btn" type="button" aria-describedby="cache-bk-why" data-i18n="cachebk.restore"></button>
+            <span id="cache-bk-why" class="hint"></span>
+          </div>
+          <div id="cache-bk-drive-box" class="cache-bk-drive hidden">
+            <label class="check"><input id="cache-bk-drive" type="checkbox" aria-describedby="cache-bk-drive-why"><span class="box" aria-hidden="true"></span><span data-i18n="cachebk.drive"></span></label>
+            <div id="cache-bk-drive-why" class="hint backup-auto-hint"></div>
+            <div class="gdrive-keep-row">
+              <label for="cache-bk-limit" data-i18n="cachebk.drive_limit"></label>
+              <select id="cache-bk-limit">
+                <option value="1024">1 GB</option>
+                <option value="2048">2 GB</option>
+                <option value="5120">5 GB</option>
+                <option value="10240">10 GB</option>
+                <option value="20480">20 GB</option>
+              </select>
+            </div>
+          </div>
+          <div id="cache-bk-progress" class="cache-bk-progress hidden" role="status">
+            <div class="progress-row">
+              <span id="cache-bk-phase" class="small"></span>
+              <div id="cache-bk-bar" class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-labelledby="cache-bk-phase">
+                <span id="cache-bk-bar-fill" class="progress-fill"></span>
+              </div>
+              <span id="cache-bk-bytes" class="muted small progress-text"></span>
+              <button id="cache-bk-cancel" class="link" type="button" data-i18n="cachebk.cancel"></button>
+            </div>
+          </div>
+          <!-- what a chosen cache backup would restore, and whether it fits this PC -->
+          <div id="cache-bk-preview" class="cache-bk-preview hidden" role="group" aria-labelledby="cache-bk-p-title">
+            <h3 id="cache-bk-p-title" class="backup-sub" data-i18n="cachebk.p_title"></h3>
+            <code id="cache-bk-p-file" class="uninst-path"></code>
+            <div id="cache-bk-p-meta" class="muted small"></div>
+            <div id="cache-bk-p-from" class="small"></div>
+            <div id="cache-bk-p-here" class="small"></div>
+            <div id="cache-bk-p-verdict" class="cache-bk-verdict"></div>
+            <ul id="cache-bk-p-diffs" class="cache-bk-diffs"></ul>
+            <div class="field-label" data-i18n="cachebk.p_parts"></div>
+            <div id="cache-bk-p-parts" class="cache-bk-parts"></div>
+            <div id="cache-bk-p-space" class="muted small"></div>
+            <div class="muted small backup-gdrive-note" data-i18n="cachebk.p_note"></div>
+            <div class="backup-go">
+              <button id="cache-bk-p-ok" class="btn primary" type="button" aria-describedby="cache-bk-p-why" data-i18n="cachebk.p_ok"></button>
+              <button id="cache-bk-p-cancel" class="btn ghost" type="button" data-i18n="cachebk.p_cancel"></button>
+              <span id="cache-bk-p-why" class="hint"></span>
+            </div>
+          </div>
+          <div class="muted small backup-gdrive-note" data-i18n="cachebk.manual_only"></div>
+          <div id="cache-bk-drive-files" class="gdrive-files hidden" role="group" aria-labelledby="cache-bk-drive-title">
+            <div class="gdrive-files-head">
+              <h3 id="cache-bk-drive-title" class="backup-sub" data-i18n="cachebk.drive_list_title"></h3>
+              <button id="cache-bk-drive-refresh" class="link" type="button" data-i18n="backup.gdrive_refresh"></button>
+            </div>
+            <div class="muted small" data-i18n="cachebk.drive_hint"></div>
+            <div id="cache-bk-drive-status" class="muted small" role="status"></div>
+            <ul id="cache-bk-drive-list" class="rec-list backup-list gdrive-list"></ul>
+          </div>
+        </section>
+
+        <p class="bk-support"><span data-i18n="support.line"></span> <button id="bk-support" class="support-pill" type="button"><span aria-hidden="true">☕</span> <span data-i18n="support.coffee"></span></button></p>
+      </div>
+    </div>
+
     <div id="page-system" class="page hidden" data-page="system">
       <header class="page-head">
         <div class="page-titles">
@@ -677,159 +874,6 @@
           <button id="pagefile-auto" class="btn ghost hidden" type="button" data-i18n="pagefile.automatic"></button>
         </div>
         <p class="sys-note" data-i18n="pagefile.privacy"></p>
-      </section>
-
-      <!-- backup and restore of the settings and saves, and the automatic backup (backup.js) -->
-      <section id="backup" class="card backup installed-only" aria-labelledby="backup-heading">
-        <div class="card-head"><h2 id="backup-heading" data-i18n="backup.heading"></h2></div>
-        <p class="muted small backup-text" data-i18n="backup.text"></p>
-        <div class="backup-parts" role="group" aria-labelledby="backup-heading">
-          <label class="check"><input id="backup-settings" type="checkbox" checked><span class="box" aria-hidden="true"></span><span data-i18n="backup.part_settings"></span></label>
-          <label class="check"><input id="backup-saves" type="checkbox" checked><span class="box" aria-hidden="true"></span><span data-i18n="backup.part_saves"></span></label>
-        </div>
-        <div class="backup-go">
-          <button id="backup-export" class="btn" type="button" aria-describedby="backup-why" data-i18n="backup.export"></button>
-          <button id="backup-import" class="btn" type="button" aria-describedby="backup-why" data-i18n="backup.import"></button>
-          <button id="backup-open" class="link" type="button" data-i18n="backup.open_backups"></button>
-          <span id="backup-why" class="hint"></span>
-        </div>
-        <div class="backup-auto">
-          <label class="check"><input id="backup-auto-on" type="checkbox" aria-describedby="backup-auto-hint"><span class="box" aria-hidden="true"></span><span data-i18n="backup.auto"></span></label>
-          <div id="backup-auto-hint" class="muted small backup-auto-hint" data-i18n="backup.auto_hint"></div>
-          <div class="dir-row backup-auto-row">
-            <span id="backup-auto-label" class="dir-label" data-i18n="backup.auto_dir"></span>
-            <span id="backup-auto-dir" class="dir"></span>
-            <button id="backup-auto-pick" class="link" type="button" data-i18n="backup.auto_pick"></button>
-            <button id="backup-auto-open" class="link hidden" type="button" data-i18n="backup.open_folder"></button>
-          </div>
-        </div>
-        <!-- the backup into the user's own Google Drive, signed in with Google (backup.js, gdrive.rs) -->
-        <div id="gdrive" class="backup-gdrive" role="group" aria-labelledby="gdrive-heading">
-          <h3 id="gdrive-heading" class="backup-sub" data-i18n="backup.gdrive_heading"></h3>
-          <div class="muted small backup-gdrive-note" data-i18n="backup.gdrive_privacy"></div>
-          <div id="gdrive-unavailable" class="hint hidden" data-i18n="backup.gdrive_unavailable"></div>
-          <div id="gdrive-out" class="backup-go hidden">
-            <button id="gdrive-sign-in" class="btn" type="button" aria-describedby="gdrive-wait" data-i18n="backup.gdrive_sign_in"></button>
-            <span id="gdrive-wait" class="muted small hidden" role="status" data-i18n="backup.gdrive_waiting"></span>
-            <button id="gdrive-cancel" class="link hidden" type="button" data-i18n="backup.cancel"></button>
-          </div>
-          <div id="gdrive-in" class="backup-gdrive-in hidden">
-            <div class="dir-row">
-              <span id="gdrive-account" class="dir"></span>
-              <button id="gdrive-sign-out" class="link" type="button" data-i18n="backup.gdrive_sign_out"></button>
-            </div>
-            <div class="backup-go">
-              <button id="gdrive-upload" class="btn" type="button" aria-describedby="gdrive-why" data-i18n="backup.gdrive_upload"></button>
-              <input id="gdrive-label" class="gdrive-label" type="text" maxlength="60" spellcheck="false" autocomplete="off" data-i18n-placeholder="backup.gdrive_label" data-i18n-aria-label="backup.gdrive_label">
-              <span id="gdrive-why" class="hint"></span>
-            </div>
-            <label class="check"><input id="gdrive-auto" type="checkbox" aria-describedby="gdrive-auto-hint"><span class="box" aria-hidden="true"></span><span data-i18n="backup.gdrive_auto"></span></label>
-            <div id="gdrive-auto-hint" class="muted small backup-auto-hint" data-i18n="backup.gdrive_auto_hint"></div>
-            <div class="gdrive-keep-row">
-              <label for="gdrive-keep" data-i18n="backup.gdrive_keep"></label>
-              <select id="gdrive-keep" data-cselect aria-describedby="gdrive-keep-hint">
-                <option value="5">5</option>
-                <option value="10">10</option>
-                <option value="20">20</option>
-                <option value="50">50</option>
-                <option value="0" data-i18n="backup.gdrive_keep_all"></option>
-              </select>
-            </div>
-            <div id="gdrive-keep-hint" class="muted small backup-auto-hint" data-i18n="backup.gdrive_keep_hint"></div>
-            <!-- the backups in Drive, newest first: restore one or move it to the Drive trash (backup.js) -->
-            <div class="gdrive-files" role="group" aria-labelledby="gdrive-list-title">
-              <div class="gdrive-files-head">
-                <h4 id="gdrive-list-title" class="backup-sub" data-i18n="backup.gdrive_list_title"></h4>
-                <button id="gdrive-refresh" class="link" type="button" data-i18n="backup.gdrive_refresh"></button>
-              </div>
-              <div id="gdrive-status" class="muted small" role="status"></div>
-              <ul id="gdrive-list" class="rec-list backup-list gdrive-list"></ul>
-            </div>
-          </div>
-        </div>
-        <!-- the optional backup of larp's shader and pipeline cache: its own zip, manual only (cachebackup.js, cachebackup.rs) -->
-        <div id="cache-bk" class="backup-cache" role="group" aria-labelledby="cache-bk-heading">
-          <h3 id="cache-bk-heading" class="backup-sub" data-i18n="cachebk.heading"></h3>
-          <div class="muted small backup-gdrive-note" data-i18n="cachebk.text"></div>
-          <div class="muted small backup-gdrive-note" data-i18n="cachebk.when_not"></div>
-          <div class="cache-bk-parts" role="group" aria-labelledby="cache-bk-heading">
-            <div class="cache-bk-part">
-              <label class="check"><input id="cache-bk-pipelines" type="checkbox" checked aria-describedby="cache-bk-size-pipelines"><span class="box" aria-hidden="true"></span><span data-i18n="cachebk.part_pipelines"></span></label>
-              <span id="cache-bk-size-pipelines" class="muted small cache-bk-size"></span>
-            </div>
-            <div class="cache-bk-part">
-              <label class="check"><input id="cache-bk-shaders" type="checkbox" checked aria-describedby="cache-bk-size-shaders"><span class="box" aria-hidden="true"></span><span data-i18n="cachebk.part_shaders"></span></label>
-              <span id="cache-bk-size-shaders" class="muted small cache-bk-size"></span>
-            </div>
-            <div class="cache-bk-part">
-              <label class="check"><input id="cache-bk-dstorage" type="checkbox" aria-describedby="cache-bk-size-dstorage cache-bk-hint-dstorage"><span class="box" aria-hidden="true"></span><span data-i18n="cachebk.part_dstorage"></span></label>
-              <span id="cache-bk-size-dstorage" class="muted small cache-bk-size"></span><span id="cache-bk-hint-dstorage" class="muted small cache-bk-hint" data-i18n="cachebk.dstorage_hint"></span>
-            </div>
-            <div class="cache-bk-part">
-              <label class="check"><input id="cache-bk-images" type="checkbox" aria-describedby="cache-bk-size-images cache-bk-hint-images"><span class="box" aria-hidden="true"></span><span data-i18n="cachebk.part_images"></span></label>
-              <span id="cache-bk-size-images" class="muted small cache-bk-size"></span><span id="cache-bk-hint-images" class="muted small cache-bk-hint" data-i18n="cachebk.images_hint"></span>
-            </div>
-          </div>
-          <div id="cache-bk-total" class="muted small" role="status"></div>
-          <div class="backup-go">
-            <button id="cache-bk-save" class="btn" type="button" aria-describedby="cache-bk-why" data-i18n="cachebk.save"></button>
-            <button id="cache-bk-restore" class="btn" type="button" aria-describedby="cache-bk-why" data-i18n="cachebk.restore"></button>
-            <span id="cache-bk-why" class="hint"></span>
-          </div>
-          <div id="cache-bk-drive-box" class="cache-bk-drive hidden">
-            <label class="check"><input id="cache-bk-drive" type="checkbox" aria-describedby="cache-bk-drive-why"><span class="box" aria-hidden="true"></span><span data-i18n="cachebk.drive"></span></label>
-            <div id="cache-bk-drive-why" class="hint backup-auto-hint"></div>
-            <div class="gdrive-keep-row">
-              <label for="cache-bk-limit" data-i18n="cachebk.drive_limit"></label>
-              <select id="cache-bk-limit">
-                <option value="1024">1 GB</option>
-                <option value="2048">2 GB</option>
-                <option value="5120">5 GB</option>
-                <option value="10240">10 GB</option>
-                <option value="20480">20 GB</option>
-              </select>
-            </div>
-          </div>
-          <div id="cache-bk-progress" class="cache-bk-progress hidden" role="status">
-            <div class="progress-row">
-              <span id="cache-bk-phase" class="small"></span>
-              <div id="cache-bk-bar" class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-labelledby="cache-bk-phase">
-                <span id="cache-bk-bar-fill" class="progress-fill"></span>
-              </div>
-              <span id="cache-bk-bytes" class="muted small progress-text"></span>
-              <button id="cache-bk-cancel" class="link" type="button" data-i18n="cachebk.cancel"></button>
-            </div>
-          </div>
-          <!-- what a chosen cache backup would restore, and whether it fits this PC -->
-          <div id="cache-bk-preview" class="cache-bk-preview hidden" role="group" aria-labelledby="cache-bk-p-title">
-            <h4 id="cache-bk-p-title" class="backup-sub" data-i18n="cachebk.p_title"></h4>
-            <code id="cache-bk-p-file" class="uninst-path"></code>
-            <div id="cache-bk-p-meta" class="muted small"></div>
-            <div id="cache-bk-p-from" class="small"></div>
-            <div id="cache-bk-p-here" class="small"></div>
-            <div id="cache-bk-p-verdict" class="cache-bk-verdict"></div>
-            <ul id="cache-bk-p-diffs" class="cache-bk-diffs"></ul>
-            <div class="field-label" data-i18n="cachebk.p_parts"></div>
-            <div id="cache-bk-p-parts" class="cache-bk-parts"></div>
-            <div id="cache-bk-p-space" class="muted small"></div>
-            <div class="muted small backup-gdrive-note" data-i18n="cachebk.p_note"></div>
-            <div class="backup-go">
-              <button id="cache-bk-p-ok" class="btn primary" type="button" aria-describedby="cache-bk-p-why" data-i18n="cachebk.p_ok"></button>
-              <button id="cache-bk-p-cancel" class="btn ghost" type="button" data-i18n="cachebk.p_cancel"></button>
-              <span id="cache-bk-p-why" class="hint"></span>
-            </div>
-          </div>
-          <div class="muted small backup-gdrive-note" data-i18n="cachebk.manual_only"></div>
-          <div id="cache-bk-drive-files" class="gdrive-files hidden" role="group" aria-labelledby="cache-bk-drive-title">
-            <div class="gdrive-files-head">
-              <h4 id="cache-bk-drive-title" class="backup-sub" data-i18n="cachebk.drive_list_title"></h4>
-              <button id="cache-bk-drive-refresh" class="link" type="button" data-i18n="backup.gdrive_refresh"></button>
-            </div>
-            <div class="muted small" data-i18n="cachebk.drive_hint"></div>
-            <div id="cache-bk-drive-status" class="muted small" role="status"></div>
-            <ul id="cache-bk-drive-list" class="rec-list backup-list gdrive-list"></ul>
-          </div>
-        </div>
       </section>
 
       <!-- local AI assistants: Claude Code, Gemini CLI, Codex CLI (aiagents.js, src/aiagents.rs) -->
@@ -1234,6 +1278,11 @@
     </div>
   </div>
 
+  <div id="bk-hint" class="bk-hint hidden" role="status">
+    <span class="bk-hint-text" data-i18n="backup.hint"></span>
+    <button id="bk-hint-go" class="btn primary small-btn" type="button" data-i18n="backup.hint_go"></button>
+    <button id="bk-hint-x" class="icon-btn" type="button" data-i18n-title="backup.hint_close" data-i18n-aria-label="backup.hint_close">✕</button>
+  </div>
   <div id="toast" class="toast"></div>
   <script src="i18n.js"></script>
   <script src="cselect.js"></script>

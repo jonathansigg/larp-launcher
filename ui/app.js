@@ -293,6 +293,8 @@ async function refreshState() {
     $("dir-view").title = st.larp_dir;
     renderRunState();
     crashRunState(st.running, ended);
+    // the one-time backup tip after a session while no backup exists (backup.js)
+    if (ended) backupSessionEnded();
     // the F10 menu writes larp's files during a session: reload them unless edits are pending
     if (ended && changedIds().length === 0 && !app.saving) loadSettings();
     if (ended && !ctlDirty() && !app.saving) loadControls();
@@ -1313,6 +1315,8 @@ function setLang(code, store) {
   renderInstalls();
   renderGameCard();
   renderDriveList(); // its dates in the language's format
+  renderBackupStatus(); // "vor 2 Stunden" in the language (backup.js)
+  renderPartsUsed();
   if (!app.installed) renderFreshBanner();
   if (recOpen()) renderRecDialog();
   renderNav(); // the items' tooltips

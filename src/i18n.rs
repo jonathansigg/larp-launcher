@@ -2722,12 +2722,81 @@ mod tests {
         assert!(at("backup.js") < at("app.js"));
     }
 
+    /// The backup status (ui/backup.js `bkAge`, `bkStale`, `bkStatus`, `bkNewest`): the age in
+    /// minutes, hours and days; green until a week, then amber; without a backup the text says
+    /// whether Google Drive is not connected yet; a Drive backup newer than the remembered one
+    /// wins. Runs under node; skipped where node is not installed.
+    #[test]
+    fn backup_status_by_age() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+        let script = r#"
+const { bkAge, bkStale, bkStatus, bkNewest, BK_STALE_SEC } = require(process.argv[1]);
+const out = [];
+out.push([5, 59, 60, 3599, 3600, 7200, 86399, 86400, 9 * 86400, -3].map((s) => bkAge(s).join("")).join(","));
+const now = 1000000000;
+const at = (ago, kind = "file") => ({ at: now - ago, kind });
+out.push([bkStale(null, now), bkStale(at(BK_STALE_SEC), now), bkStale(at(BK_STALE_SEC + 1), now)].join(","));
+const s = (n, d) => { const r = bkStatus(n, now, d); return `${r.level}:${r.key}:${r.age ? r.age.join("") : "-"}:${r.kind || "-"}`; };
+out.push(s(at(7200, "drive"), null));
+out.push(s(at(8 * 86400, "folder"), { available: true, connected: false }));
+out.push(s(null, { available: true, connected: false }));
+out.push(s(null, { available: true, connected: true }));
+out.push(s(null, { available: false, connected: false }));
+const iso = (t) => new Date(t * 1000).toISOString();
+const n1 = bkNewest({ at: now - 100, kind: "folder" }, [{ name: "x.zip", createdTime: iso(now - 50) }, { name: "y.zip", createdTime: iso(now - 500) }]);
+const n2 = bkNewest({ at: now - 10, kind: "file" }, [{ name: "x.zip", createdTime: iso(now - 50) }]);
+const n3 = bkNewest(null, [{ name: "bad.zip" }]);
+const n4 = bkNewest({ at: 0, kind: "file" }, []);
+out.push(`${n1.kind}${now - n1.at},${n2.kind}${now - n2.at},${n3},${n4}`);
+console.log(out.join("\n"));
+"#;
+        let Ok(res) = std::process::Command::new("node").arg("-e").arg(script).arg(dir.join("backup.js")).output() else {
+            eprintln!("node not found: backup_status test skipped");
+            return;
+        };
+        assert!(res.status.success(), "{}", String::from_utf8_lossy(&res.stderr));
+        let got = String::from_utf8_lossy(&res.stdout).replace("\r\n", "\n");
+        assert_eq!(
+            got.trim(),
+            "0now,0now,1minute,59minute,1hour,2hour,23hour,1day,9day,0now\n\
+             true,false,true\n\
+             ok:backup.chip_ok:2hour:drive\n\
+             warn:backup.chip_old:8day:folder\n\
+             warn:backup.chip_no_drive:-:-\n\
+             warn:backup.chip_none:-:-\n\
+             warn:backup.chip_none:-:-\n\
+             drive50,file10,null,null"
+        );
+    }
+
+    /// "☕ Unterstützen" in the sidebar and the line on the Backup page: their texts exist in all
+    /// five languages and both open the fixed page through `open_support_link` (no URL in the UI).
+    #[test]
+    fn ui_support_link() {
+        let ui = ui_keys();
+        for key in ["support.button", "support.title", "support.line", "support.coffee"] {
+            for lang in LANGS {
+                assert!(ui[lang].contains(&key.to_string()), "{lang}: {key}");
+            }
+        }
+        let html = ui_file("index.html");
+        let side = &html[html.find("<aside class=\"sidebar\">").unwrap()..html.find("</aside>").unwrap()];
+        assert!(side.contains("id=\"side-support\"") && side.contains("data-i18n=\"support.button\""));
+        let page = &html[html.find("<div id=\"page-backup\"").unwrap()..html.find("<div id=\"page-system\"").unwrap()];
+        assert!(page.contains("id=\"bk-support\"") && page.contains("data-i18n=\"support.line\""));
+        let js = ui_file("backup.js");
+        assert!(js.contains("invoke(\"open_support_link\")"));
+        for f in ["index.html", "backup.js", "app.js", "nav.js"] {
+            assert!(!ui_file(f).contains("buymeacoffee"), "{f}: the URL stays in the backend");
+        }
+    }
+
     /// The sidebar menu (ui/nav.js): one page container per menu id, every menu button opens a
     /// page that exists, the pages hold the cards they are meant to, and the menu's and pages'
     /// texts exist in all five languages.
     #[test]
     fn ui_menu_pages_exist() {
-        const PAGES: [&str; 7] = ["start", "source", "mods", "settings", "controls", "system", "logs"];
+        const PAGES: [&str; 8] = ["start", "source", "mods", "settings", "controls", "backup", "system", "logs"];
         let html = ui_file("index.html");
         let nav = ui_file("nav.js");
         let ui = ui_keys();
@@ -2777,6 +2846,10 @@ mod tests {
             ("<div id=\"display-grid\"", "settings"),
             ("<input id=\"search\"", "settings"),
             ("<section id=\"syscheck\"", "system"),
+            ("<div id=\"backup\"", "backup"),
+            ("<section id=\"gdrive\"", "backup"),
+            ("<section id=\"cache-bk\"", "backup"),
+            ("<button id=\"bk-chip\"", "start"),
         ] {
             assert_eq!(page_of(card), Some(page), "{card}");
         }
