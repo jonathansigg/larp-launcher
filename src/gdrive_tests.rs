@@ -800,7 +800,10 @@ type ChunkedRun = (Result<DriveFile, String>, Vec<(u64, u64)>, Vec<u32>);
 
 /// An upload of `len` bytes in 256 KiB chunks with `retries`, no waiting, and what it reported.
 fn chunked_upload(http: &Fake, len: usize, retries: u32, cancel: bool) -> ChunkedRun {
-    let d = tmp(&format!("chunk-{len}-{retries}-{cancel}"));
+    // a folder per call: tests with the same sizes run in parallel and must not share the file
+    static RUN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = RUN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let d = tmp(&format!("chunk-{len}-{retries}-{cancel}-{n}"));
     let zip = d.join("larp-cache-x.zip");
     let data: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
     std::fs::write(&zip, &data).unwrap();
