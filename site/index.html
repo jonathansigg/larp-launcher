@@ -307,57 +307,9 @@
           <p class="section-sub" data-i18n="rm.sub">What's done, what's being worked on, and what comes later. Plans can change – nothing here is a promise or a date.</p>
         </header>
 
-        <figure class="roadmap-figure reveal">
-          <img src="assets/roadmap.svg" data-roadmap-img width="1600" height="947" loading="lazy" decoding="async"
-               alt="Roadmap graphic: Done in 0.3.1, Now, Next and Later. The same items are listed below as text."
-               data-i18n-attr="alt:rm.img">
-        </figure>
-
-        <div class="roadmap-done reveal">
-          <h3 data-i18n="rm.done.t">Done in 0.3.1</h3>
-          <ul>
-            <li data-i18n="rm.done.1">The game's own values, with a "Game" tag</li>
-            <li data-i18n="rm.done.2">Upscaler shows the internal render size</li>
-            <li data-i18n="rm.done.3">Branch picker with search and checkboxes</li>
-            <li data-i18n="rm.done.4">VISE plugins and scripts, each with a switch</li>
-            <li data-i18n="rm.done.5">Load order for the <code>mods</code> folder</li>
-            <li data-i18n="rm.done.6">"Ask AI for help" after a failed action</li>
-            <li data-i18n="rm.done.7">Stable download link for the newest exe</li>
-          </ul>
-        </div>
-
-        <ul class="feature-grid roadmap-grid">
-          <li class="feature rm-col rm-now reveal">
-            <h3 class="rm-head"><span class="rm-name" data-i18n="rm.now.t">Now</span> <span class="rm-tag" data-i18n="rm.now.tag">0.3.x</span></h3>
-            <ul class="rm-list">
-              <li data-i18n="rm.now.1">VISE plugin load order</li>
-              <li data-i18n="rm.now.2">WorldSmith Trainer keeps its file name (never renamed by the load order) if it needs it</li>
-              <li data-i18n="rm.now.3">The unchanged VISE demo trainer is switched off once on existing installs</li>
-              <li data-i18n="rm.now.4">Consistent capitalisation of English choice words</li>
-              <li data-i18n="rm.now.5">Long values in the "Game" tag are no longer cut off</li>
-              <li data-i18n="rm.now.6">Back up and restore settings and saves (export and import as a zip)</li>
-              <li data-i18n="rm.now.7">Automatic backup into a folder of your choice (e.g. OneDrive/Google Drive)</li>
-              <li data-i18n="rm.now.8">Google Drive sign-in: back up into your own Google Drive without the Drive app (free, no own server)</li>
-            </ul>
-          </li>
-          <li class="feature rm-col rm-next reveal">
-            <h3 class="rm-head"><span class="rm-name" data-i18n="rm.next.t">Next</span> <span class="rm-tag" data-i18n="rm.next.tag">planned</span></h3>
-            <ul class="rm-list">
-              <li data-i18n="rm.next.1">A hint when Resizable BAR is off in the BIOS</li>
-              <li data-i18n="rm.next.2">More curated mods, e.g. a recommended VISE character editor</li>
-              <li data-i18n="rm.next.3">Settings profiles (e.g. "Performance" / "Quality") to save and switch</li>
-            </ul>
-          </li>
-          <li class="feature rm-col rm-later reveal">
-            <h3 class="rm-head"><span class="rm-name" data-i18n="rm.later.t">Later</span> <span class="rm-tag" data-i18n="rm.later.tag">ideas</span></h3>
-            <ul class="rm-list">
-              <li data-i18n="rm.later.1">Linux / Steam Deck support (larp runs under Proton)</li>
-              <li data-i18n="rm.later.2">A signed exe – no SmartScreen warning</li>
-              <li data-i18n="rm.later.3">A changelog page and a short demo video on this website</li>
-              <li data-i18n="rm.later.4">Optional direct OneDrive sign-in (free, no own server)</li>
-            </ul>
-          </li>
-        </ul>
+        <!-- Timeline is rendered by script.js from the ROADMAP array (EN + DE). -->
+        <ol class="rm-timeline reveal" id="rm-timeline" aria-label="Roadmap"></ol>
+        <noscript><p class="roadmap-ideas">The roadmap is listed in <a href="https://github.com/jonathansigg/larp-launcher/blob/main/ROADMAP.md">ROADMAP.md</a> on GitHub.</p></noscript>
 
         <p class="roadmap-ideas reveal" data-i18n="rm.ideas">Ideas and wishes: <a href="https://github.com/jonathansigg/larp-launcher/issues">open an issue on GitHub</a>.</p>
       </div>
@@ -374,23 +326,31 @@
         <div class="support-grid reveal">
           <a class="support-item" href="https://github.com/jonathansigg/larp-launcher" rel="noopener">
             <span class="support-ico" aria-hidden="true">★</span>
-            <span class="support-t"><span data-i18n="cta.star">Star on GitHub</span> <span class="star-count" data-star-count hidden></span></span>
-            <span class="support-d" data-i18n="sup.star.d">Helps others find it.</span>
+            <span class="support-body">
+              <span class="support-t"><span data-i18n="cta.star">Star on GitHub</span> <span class="star-count" data-star-count hidden></span></span>
+              <span class="support-d" data-i18n="sup.star.d">Helps others find it.</span>
+            </span>
           </a>
           <button class="support-item" type="button" id="share-btn">
             <span class="support-ico" aria-hidden="true">↗</span>
-            <span class="support-t" data-i18n="sup.share">Share</span>
-            <span class="support-d" data-i18n="sup.share.d">Tell a friend about it.</span>
+            <span class="support-body">
+              <span class="support-t" data-i18n="sup.share">Share</span>
+              <span class="support-d" data-i18n="sup.share.d">Tell a friend about it.</span>
+            </span>
           </button>
           <a class="support-item" href="https://github.com/jonathansigg/larp-launcher/issues" rel="noopener">
             <span class="support-ico" aria-hidden="true">!</span>
-            <span class="support-t" data-i18n="sup.bug">Report a bug</span>
-            <span class="support-d" data-i18n="sup.bug.d">Open an issue on GitHub.</span>
+            <span class="support-body">
+              <span class="support-t" data-i18n="sup.bug">Report a bug</span>
+              <span class="support-d" data-i18n="sup.bug.d">Open an issue on GitHub.</span>
+            </span>
           </a>
           <a class="support-item support-coffee" data-donate hidden href="#" target="_blank" rel="noopener">
             <span class="support-ico" aria-hidden="true">☕</span>
-            <span class="support-t" data-i18n="sup.coffee">Buy me a coffee</span>
-            <span class="support-d" data-i18n="sup.coffee.d">Optional – the launcher stays free.</span>
+            <span class="support-body">
+              <span class="support-t" data-i18n="sup.coffee">Buy me a coffee</span>
+              <span class="support-d" data-i18n="sup.coffee.d">Optional – the launcher stays free.</span>
+            </span>
           </a>
         </div>
         <p class="share-status" id="share-status" role="status" aria-live="polite"></p>

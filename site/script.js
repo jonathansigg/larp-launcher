@@ -1,5 +1,5 @@
 /* larp Launcher website – small progressive enhancements:
-   EN/DE text toggle, latest release tag from the GitHub API, screenshot and roadmap image swap,
+   EN/DE text toggle, latest release tag from the GitHub API, screenshot swap, roadmap timeline,
    scroll reveal. The page is complete in English without this file. */
 /* Donate link: set to e.g. https://buymeacoffee.com/<name> or https://ko-fi.com/<name>.
    While empty, the coffee button and every donate mention stay hidden. */
@@ -118,36 +118,6 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     "rm.kicker": "Roadmap",
     "rm.title": "Was als Nächstes kommt",
     "rm.sub": "Was fertig ist, woran gearbeitet wird und was später kommt. Pläne können sich ändern – nichts hier ist ein Versprechen oder ein Termin.",
-    "rm.img": "Roadmap-Grafik: Fertig in 0.3.1, Jetzt, Als Nächstes und Später. Dieselben Punkte stehen unten als Text.",
-    "rm.done.t": "Fertig in 0.3.1",
-    "rm.done.1": "Eigene Werte des Spiels, mit „Spiel“-Tag",
-    "rm.done.2": "Upscaler zeigt die interne Renderauflösung",
-    "rm.done.3": "Branch-Auswahl mit Suche und Checkboxen",
-    "rm.done.4": "VISE-Plugins und -Skripte, je mit Schalter",
-    "rm.done.5": "Ladereihenfolge für den <code>mods</code>-Ordner",
-    "rm.done.6": "„KI um Hilfe bitten“ nach einer fehlgeschlagenen Aktion",
-    "rm.done.7": "Fester Download-Link für die neueste exe",
-    "rm.now.t": "Jetzt",
-    "rm.now.tag": "0.3.x",
-    "rm.now.1": "Ladereihenfolge der VISE-Plugins",
-    "rm.now.2": "WorldSmith Trainer behält seinen Dateinamen (wird von der Ladereihenfolge nie umbenannt), wenn er ihn braucht",
-    "rm.now.3": "Der unveränderte VISE-Demo-Trainer wird bei bestehenden Installationen einmalig ausgeschaltet",
-    "rm.now.4": "Einheitliche Groß-/Kleinschreibung englischer Auswahlwörter",
-    "rm.now.5": "Lange Werte im „Spiel“-Tag werden nicht mehr abgeschnitten",
-    "rm.now.6": "Einstellungen und Spielstände sichern und wiederherstellen (Export und Import als Zip)",
-    "rm.now.7": "Automatische Sicherung in einen Ordner deiner Wahl (z. B. OneDrive/Google Drive)",
-    "rm.now.8": "Anmeldung bei Google Drive: direkt in dein eigenes Google Drive sichern, ohne die Drive-App (kostenlos, ohne eigenen Server)",
-    "rm.next.t": "Als Nächstes",
-    "rm.next.tag": "geplant",
-    "rm.next.1": "Ein Hinweis, wenn Resizable BAR im BIOS aus ist",
-    "rm.next.2": "Mehr kuratierte Mods, z. B. ein empfohlener VISE-Charakter-Editor",
-    "rm.next.3": "Einstellungsprofile (z. B. „Leistung“ / „Qualität“) speichern und wechseln",
-    "rm.later.t": "Später",
-    "rm.later.tag": "Ideen",
-    "rm.later.1": "Unterstützung für Linux / Steam Deck (larp läuft unter Proton)",
-    "rm.later.2": "Eine signierte exe – keine SmartScreen-Warnung",
-    "rm.later.3": "Eine Changelog-Seite und ein kurzes Demo-Video auf dieser Website",
-    "rm.later.4": "Optionale direkte Anmeldung bei OneDrive (kostenlos, ohne eigenen Server)",
     "rm.ideas": "Ideen und Wünsche: <a href=\"https://github.com/jonathansigg/larp-launcher/issues\">eröffne ein Issue auf GitHub</a>.",
     "faq.kicker": "FAQ",
     "faq.title": "Fragen &amp; Antworten",
@@ -188,6 +158,86 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     "shot.mods.img": "Mods page: curated mods, own mods, VISE and load order",
     "shot.controls.img": "Controls page: key mapping for mouse and keyboard"
   };
+
+  /* ---------- roadmap data ----------
+     Single source for the website timeline. Keep in sync with ROADMAP.md in the repo root:
+     to update the roadmap, edit this array (EN + DE per item). status: done | now | next | later.
+     Item text may contain <code>; it is our own markup, never user input. */
+  var ROADMAP = [
+    { status: "done",
+      pill: { en: "Done", de: "Fertig" },
+      title: { en: "Released in 0.3.1", de: "Erschienen in 0.3.1" },
+      items: [
+        { en: "Game settings show the game's own values, marked with a \"Game\" tag", de: "Spiel-Einstellungen zeigen die eigenen Werte des Spiels, mit „Spiel“-Tag" },
+        { en: "The upscaler mode shows the internal render size", de: "Der Upscaler-Modus zeigt die interne Renderauflösung" },
+        { en: "Branch picker: search, checkboxes, several branches at once", de: "Branch-Auswahl: Suche, Checkboxen, mehrere Branches gleichzeitig" },
+        { en: "VISE plugins and VISE scripts, each with an on/off switch", de: "VISE-Plugins und VISE-Skripte, je mit Ein/Aus-Schalter" },
+        { en: "Load order for the <code>mods</code> folder", de: "Ladereihenfolge für den <code>mods</code>-Ordner" },
+        { en: "<strong>Ask AI for help</strong> after a failed action (nothing is sent automatically)", de: "<strong>KI um Hilfe bitten</strong> nach einer fehlgeschlagenen Aktion (nichts wird automatisch gesendet)" },
+        { en: "Stable download link: <code>larp-launcher.exe</code> is always the newest version", de: "Fester Download-Link: <code>larp-launcher.exe</code> ist immer die neueste Version" }
+      ] },
+    { status: "now",
+      pill: { en: "Now", de: "Jetzt" },
+      title: { en: "In progress (0.3.x)", de: "In Arbeit (0.3.x)" },
+      items: [
+        { en: "VISE plugin load order", de: "Ladereihenfolge der VISE-Plugins" },
+        { en: "Mark WorldSmith Trainer as fixed-name (never renamed) if it needs its file name", de: "WorldSmith Trainer als Festnamen markieren (wird nie umbenannt), wenn er seinen Dateinamen braucht" },
+        { en: "Switch off the unchanged VISE demo trainer once on existing installs", de: "Den unveränderten VISE-Demo-Trainer bei bestehenden Installationen einmalig ausschalten" },
+        { en: "Consistent capitalisation of English choice words", de: "Einheitliche Groß-/Kleinschreibung englischer Auswahlwörter" },
+        { en: "Long values in the \"Game\" tag are no longer cut off", de: "Lange Werte im „Spiel“-Tag werden nicht mehr abgeschnitten" },
+        { en: "Back up and restore settings and saves (export and import as a zip)", de: "Einstellungen und Spielstände sichern und wiederherstellen (Export und Import als Zip)" },
+        { en: "Automatic backup into a folder of your choice (e.g. OneDrive/Google Drive) after every game session", de: "Automatische Sicherung in einen Ordner deiner Wahl (z. B. OneDrive/Google Drive) nach jeder Spielsitzung" },
+        { en: "Google Drive sign-in: back up into your own Google Drive without the Drive app (free, no own server)", de: "Anmeldung bei Google Drive: direkt in dein eigenes Google Drive sichern, ohne die Drive-App (kostenlos, ohne eigenen Server)" }
+      ] },
+    { status: "next",
+      pill: { en: "Next", de: "Als Nächstes" },
+      title: { en: "Planned", de: "Geplant" },
+      items: [
+        { en: "A hint when Resizable BAR is off in the BIOS", de: "Ein Hinweis, wenn Resizable BAR im BIOS aus ist" },
+        { en: "More curated mods, for example a recommended VISE character editor", de: "Mehr kuratierte Mods, zum Beispiel ein empfohlener VISE-Charakter-Editor" },
+        { en: "Settings profiles (for example \"Performance\" and \"Quality\") to save and switch between", de: "Einstellungsprofile (zum Beispiel „Leistung“ und „Qualität“) zum Speichern und Wechseln" }
+      ] },
+    { status: "later",
+      pill: { en: "Later", de: "Später" },
+      title: { en: "Ideas", de: "Ideen" },
+      items: [
+        { en: "Linux / Steam Deck support (larp runs under Proton)", de: "Unterstützung für Linux / Steam Deck (larp läuft unter Proton)" },
+        { en: "A signed exe, so Windows SmartScreen no longer warns", de: "Eine signierte exe, damit Windows SmartScreen nicht mehr warnt" },
+        { en: "A changelog page and a short demo video on the website", de: "Eine Changelog-Seite und ein kurzes Demo-Video auf der Website" },
+        { en: "Optional direct OneDrive sign-in (free, no own server)", de: "Optionale direkte Anmeldung bei OneDrive (kostenlos, ohne eigenen Server)" }
+      ] }
+  ];
+
+  function renderRoadmap() {
+    var ol = document.getElementById("rm-timeline");
+    if (!ol) return;
+    var L = lang === "de" ? "de" : "en";
+    ol.textContent = "";
+    ROADMAP.forEach(function (stage, i) {
+      var li = document.createElement("li");
+      li.className = "rm-stage rm-" + stage.status;
+      var hid = "rm-h-" + i;
+      var pill = document.createElement("span");
+      pill.className = "rm-pill";
+      pill.textContent = stage.pill[L];
+      var h = document.createElement("h3");
+      h.id = hid;
+      h.className = "rm-title";
+      h.textContent = stage.title[L];
+      var ul = document.createElement("ul");
+      ul.className = "rm-items";
+      ul.setAttribute("aria-labelledby", hid);
+      stage.items.forEach(function (it) {
+        var item = document.createElement("li");
+        item.innerHTML = it[L]; // our own markup from ROADMAP above
+        ul.appendChild(item);
+      });
+      li.appendChild(pill);
+      li.appendChild(h);
+      li.appendChild(ul);
+      ol.appendChild(li);
+    });
+  }
 
   var EN = {};
   var lang = "en";
@@ -250,11 +300,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     document.querySelectorAll("[data-shot] .win-body img[data-shot-img]").forEach(function (img) {
       img.src = shotSrc(img.getAttribute("data-shot-img"));
     });
-    /* roadmap graphic: English in assets/roadmap.svg, German in assets/roadmap-de.svg */
-    document.querySelectorAll("img[data-roadmap-img]").forEach(function (img) {
-      var src = lang === "de" ? "assets/roadmap-de.svg" : "assets/roadmap.svg";
-      if (img.getAttribute("src") !== src) img.setAttribute("src", src);
-    });
+    renderRoadmap();
     try { localStorage.setItem(LANG_KEY, lang); } catch (e) { /* storage blocked */ }
   }
 
@@ -486,6 +532,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
 
   function init() {
     collectEnglish();
+    renderRoadmap();
     var saved = null;
     try { saved = localStorage.getItem(LANG_KEY); } catch (e) { /* ignore */ }
     if (saved === "de") applyLang("de");
