@@ -318,7 +318,7 @@ function renderRunState() {
   const blocked = playBlock();
   play.disabled = app.running || app.updating || starting || !!blocked;
   play.classList.toggle("busy", app.running || starting);
-  setI18n(play, app.running ? "play.running" : starting ? "play.starting" : "play.button");
+  setI18n($("play-label"), app.running ? "play.running" : starting ? "play.starting" : "play.button");
   const rs = $("run-status");
   rs.classList.toggle("running", app.running);
   const status = app.running
@@ -409,6 +409,13 @@ function renderHero() {
   const intro = $("intro");
   intro.checked = startVal("intro") === "on";
   intro.disabled = locked;
+  renderPlaySub();
+}
+
+// The start options that are on, as a line under the Play button's text ("ohne Mods · mit Intro").
+function renderPlaySub() {
+  $("play-sub-no-mods").classList.toggle("hidden", !$("no-mods").checked);
+  $("play-sub-intro").classList.toggle("hidden", !$("intro").checked);
 }
 
 // Writes start options at once (the start card's controls); others' pending edits stay.
@@ -463,6 +470,7 @@ async function play() {
   try {
     await invoke("play", { noMods });
     $("no-mods").checked = false;
+    renderPlaySub();
     setTimeout(refreshState, 1500);
     setTimeout(() => renderRunState(), 15100);
   } catch (e) {
@@ -1362,7 +1370,11 @@ async function init() {
   inputSeg.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => pickMode(b)));
   segmentedKeys(inputSeg);
   initPads();
-  $("intro").addEventListener("change", (e) => saveNow({ intro: e.target.checked ? "on" : "off" }));
+  $("intro").addEventListener("change", (e) => {
+    renderPlaySub();
+    saveNow({ intro: e.target.checked ? "on" : "off" });
+  });
+  $("no-mods").addEventListener("change", renderPlaySub);
   $("console-info").addEventListener("click", () => togglePopover());
   document.addEventListener("mousedown", (e) => {
     if (!e.target.closest(".info-wrap")) togglePopover(false);

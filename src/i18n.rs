@@ -2729,6 +2729,29 @@ console.log(out.map(String).join("|"));
         assert!(ui_file("index.html").contains("data-i18n=\"field.game_default_note\""), "display card note");
     }
 
+    /// The start options sit under the Play button as switches, and the ones that are on show
+    /// on the button: every key exists in all five languages, and app.js keeps them in sync.
+    #[test]
+    fn play_start_options_keys_exist() {
+        let ui = ui_keys();
+        let html = ui_file("index.html");
+        for key in ["play.opts_label", "play.sub_no_mods", "play.sub_intro", "play.no_mods", "opt.intro"] {
+            for lang in LANGS {
+                assert!(ui[lang].contains(&key.to_string()), "{lang}: {key}");
+            }
+            assert!(html.contains(&format!("data-i18n=\"{key}\"")), "index.html: {key}");
+        }
+        let play = html.find("<button id=\"play\"").expect("play button");
+        let opts = html.find("class=\"start-opts\"").expect("start options");
+        assert!(play < opts && opts < html.find("id=\"run-status\"").unwrap(), "options right under Play");
+        for id in ["intro", "no-mods"] {
+            assert!(html.contains(&format!("<input id=\"{id}\" type=\"checkbox\" role=\"switch\">")), "{id} switch");
+        }
+        let app = ui_file("app.js");
+        assert!(app.contains("setI18n($(\"play-label\")"), "the label span keeps the subtitle");
+        assert!(app.matches("renderPlaySub()").count() >= 3, "subtitle follows the switches");
+    }
+
     /// index.html loads larp's texts before app.js, which reads them.
     #[test]
     fn index_loads_larp_texts_before_app() {
