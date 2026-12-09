@@ -560,6 +560,14 @@ function labelChoices(id, ctl) {
     const size = sized ? modeSizeText(o.value) : "";
     setRaw(o, size ? `${text} (${size})` : text + (resolutionId ? sizeRatioText(o.value) : ""));
     o.title = o.value === tc ? t("field.title_value_help") : "";
+    // the game's own value: the orange "Spiel" pill in the dropdown (cselect.js)
+    if (o.value === tc) {
+      o.dataset.game = "1";
+      o.dataset.gameNote = t("field.game_mark");
+    } else {
+      delete o.dataset.game;
+      delete o.dataset.gameNote;
+    }
   }
   const game = isGameDefault(id);
   const o = ctl.querySelector('option[value="default"]');
@@ -749,6 +757,7 @@ function makeControl(s, id) {
     });
     num.addEventListener("input", checkNum);
     ctl.append(sel, num);
+    cselect(sel);
   } else if (s.choices.length) {
     const sel = document.createElement("select");
     for (const c of offered) sel.append(valueOption(c, id));
@@ -760,6 +769,7 @@ function makeControl(s, id) {
       renderGameBadge(id, ctl);
     });
     ctl.append(sel);
+    cselect(sel);
   } else {
     const inp = document.createElement("input");
     inp.type = "text";

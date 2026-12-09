@@ -345,6 +345,7 @@ function ctlOptions() {
     centerField.classList.toggle("changed", ctl.view.vehicle_auto_center !== s.vehicle_auto_center);
     updateSaveState();
   });
+  cselect(center);
   grid.append(centerField);
 
   for (const key of BOOL_OPTIONS) {

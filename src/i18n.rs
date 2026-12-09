@@ -2761,6 +2761,27 @@ console.log(out.map(String).join("|"));
         assert!(larp < app);
     }
 
+    /// The custom dropdown (cselect.js) loads after i18n.js and before app.js, which enhances
+    /// the settings selects with it; the recommended mark is an orange sparkle there, so no
+    /// option text carries the "✦" text mark any more.
+    #[test]
+    fn custom_select_loaded_and_no_text_sparkle() {
+        let html = ui_file("index.html");
+        let at = |s: &str| html.find(&format!("<script src=\"{s}\"></script>")).unwrap_or_else(|| panic!("{s} loaded"));
+        assert!(at("i18n.js") < at("cselect.js") && at("cselect.js") < at("app.js"), "cselect.js between i18n.js and app.js");
+        assert!(ui_file("app.js").matches("cselect(sel)").count() >= 2, "settings selects enhanced");
+        assert!(ui_file("recommend.js").contains("o.dataset.rec = \"1\""), "recommended choice marked by data-rec");
+        for file in ["recommend.js", "app.js", "index.html", "cselect.js", "controls.js"] {
+            assert!(!ui_file(file).contains('✦'), "{file}: no ✦ text mark in option texts");
+        }
+        let ui = ui_keys();
+        for lang in LANGS {
+            for key in ["cselect.search", "cselect.no_match"] {
+                assert!(ui[lang].contains(&key.to_string()), "{lang}: {key}");
+            }
+        }
+    }
+
     /// All UI scripts share one global scope (plain <script> tags): a top-level name declared
     /// in two files makes the second file fail to load as a whole.
     #[test]

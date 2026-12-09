@@ -142,7 +142,7 @@
         <div class="game-row">
           <span id="game-found" class="game-found" aria-live="polite"></span>
           <button id="game-rescan" class="link" type="button" data-i18n="game.rescan"></button>
-          <select id="game-select" class="game-select hidden" data-i18n-aria-label="game.heading"></select>
+          <select id="game-select" data-cselect class="game-select hidden" data-i18n-aria-label="game.heading"></select>
           <span class="spacer"></span>
           <button id="game-apply" class="btn primary hidden" type="button" data-i18n="game.apply"></button>
           <button id="game-pick" class="btn" type="button" data-i18n="game.pick"></button>
@@ -173,7 +173,7 @@
             <span class="muted small" data-i18n="crash.hint"></span>
             <span class="spacer"></span>
             <label for="crash-site" class="muted small" data-i18n="crash.site"></label>
-            <select id="crash-site" class="site-select">
+            <select id="crash-site" data-cselect class="site-select">
               <option value="claude">Claude</option>
               <option value="chatgpt">ChatGPT</option>
               <option value="gemini">Gemini</option>
@@ -198,8 +198,8 @@
               </div>
             </div>
             <div id="console-seg" class="segmented" role="radiogroup" data-i18n-aria-label="console.label">
-              <button type="button" role="radio" data-console="series-x">Series X<span class="badge hidden" data-i18n="console.recommended"></span></button>
-              <button type="button" role="radio" data-console="series-s">Series S<span class="badge hidden" data-i18n="console.recommended"></span></button>
+              <button type="button" role="radio" data-console="series-x">Series X<span class="badge rec-badge hidden"><span data-i18n="console.recommended"></span></span></button>
+              <button type="button" role="radio" data-console="series-s">Series S<span class="badge rec-badge hidden"><span data-i18n="console.recommended"></span></span></button>
             </div>
             <div id="console-warn" class="soft-warn hidden"></div>
           </div>
@@ -314,7 +314,7 @@
             </label>
             <span class="spacer"></span>
             <label for="src-line" class="muted small" data-i18n="src.line"></label>
-            <select id="src-line" class="src-line"></select>
+            <select id="src-line" data-cselect class="src-line"></select>
           </div>
           <div id="src-fallback" class="later hidden" data-i18n="src.fallback"></div>
           <div id="src-rel-status" class="src-status hidden" aria-live="polite">
@@ -340,7 +340,7 @@
             <div class="src-inline src-branch-pick">
               <input id="src-branch-search" type="search" autocomplete="off" spellcheck="false"
                 data-i18n-placeholder="src.branch_search" data-i18n-aria-label="src.branch_search">
-              <select id="src-branch-sel"></select>
+              <select id="src-branch-sel" data-cselect></select>
             </div>
             <div id="src-branch-status" class="src-status hidden" aria-live="polite">
               <span id="src-branch-status-text" tabindex="-1"></span>
@@ -459,7 +459,7 @@
           <div id="mods-add-status" class="mods-add-status muted small" role="status"></div>
           <button id="mods-add-ai" class="btn small-btn hidden" type="button" data-i18n="aihelp.button"></button>
           <div id="mods-add-pick" class="mod-older hidden">
-            <select id="mods-add-sel" class="mod-older-sel" data-i18n-aria-label="mods.custom.pick_label"></select>
+            <select id="mods-add-sel" data-cselect class="mod-older-sel" data-i18n-aria-label="mods.custom.pick_label"></select>
             <button id="mods-add-install" class="btn primary" type="button" data-i18n="mods.custom.install" aria-describedby="mods-add-why"></button>
             <span id="mods-add-why" class="mod-why muted small"></span>
           </div>
@@ -593,7 +593,7 @@
             <div id="gdrive-auto-hint" class="muted small backup-auto-hint" data-i18n="backup.gdrive_auto_hint"></div>
             <div class="gdrive-keep-row">
               <label for="gdrive-keep" data-i18n="backup.gdrive_keep"></label>
-              <select id="gdrive-keep" aria-describedby="gdrive-keep-hint">
+              <select id="gdrive-keep" data-cselect aria-describedby="gdrive-keep-hint">
                 <option value="5">5</option>
                 <option value="10">10</option>
                 <option value="20">20</option>
@@ -828,7 +828,7 @@
           <button id="aihelp-copy" class="btn primary" type="button" data-i18n="crash.copy"></button>
           <span class="spacer"></span>
           <label for="aihelp-site" class="muted small" data-i18n="crash.site"></label>
-          <select id="aihelp-site" class="site-select">
+          <select id="aihelp-site" data-cselect class="site-select">
             <option value="claude">Claude</option>
             <option value="chatgpt">ChatGPT</option>
             <option value="gemini">Gemini</option>
@@ -844,6 +844,7 @@
 
   <div id="toast" class="toast"></div>
   <script src="i18n.js"></script>
+  <script src="cselect.js"></script>
   <script src="flags.js"></script>
   <script src="langpicker.js"></script>
   <script src="recommend.js"></script>

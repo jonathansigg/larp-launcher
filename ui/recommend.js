@@ -20,8 +20,9 @@ function recStar() {
   return svg;
 }
 
-// Marks the recommended choice of a field's <select> (an <option> holds no SVG): "✦ 60 –
-// empfohlen"; a recommended number outside the words on the number choice. Runs after
+// Marks the recommended choice of a field's <select> for the dropdown (cselect.js: the orange
+// sparkle and "empfohlen"; the option text stays plain): data-rec and data-rec-note; a
+// recommended number outside the words on the number choice ("empfohlen: 60"). Runs after
 // labelChoices wrote the plain texts.
 function markRecChoices(id, ctl) {
   const r = rec.values.has(id) ? rec.values.get(id) : null;
@@ -29,15 +30,26 @@ function markRecChoices(id, ctl) {
   const tc = titleChoiceOf(id);
   let found = false;
   for (const o of ctl.querySelectorAll("option[data-choice]")) {
-    if (r === null || (o.value !== r && pendingValue(o.value, tc) !== r)) continue;
-    found = true;
-    setRaw(o, `✦ ${o.textContent} – ${t("rec.mark")}`);
+    const hit = r !== null && (o.value === r || pendingValue(o.value, tc) === r);
+    if (hit) found = true;
+    recMark(o, hit ? t("rec.mark") : null);
   }
   const num = ctl.querySelector(`option[value="${NUM}"]`);
   if (!num || !s || !s.range) return;
   const [min, max] = s.range;
-  if (r !== null && !found && /^-?\d+$/.test(r)) setRaw(num, `✦ ${t("field.number", { min, max })} – ${t("rec.mark_value", { value: r })}`);
-  else setI18n(num, "field.number", { min, max });
+  setI18n(num, "field.number", { min, max });
+  recMark(num, r !== null && !found && /^-?\d+$/.test(r) ? t("rec.mark_value", { value: r }) : null);
+}
+
+// Marks an <option> as recommended with the note the dropdown shows, or unmarks it (note null).
+function recMark(o, note) {
+  if (note === null) {
+    delete o.dataset.rec;
+    delete o.dataset.recNote;
+  } else {
+    o.dataset.rec = "1";
+    o.dataset.recNote = note;
+  }
 }
 
 // The recommended value of every field for this PC (also those already set), after the
@@ -178,8 +190,8 @@ async function applyRecommend() {
 }
 
 function initRecommend() {
-  // the console's "Empfohlen" badge gets the sparkle (hidden with the badge, style.css)
-  for (const b of document.querySelectorAll("#console-seg .badge")) b.before(recStar());
+  // the console's "Empfohlen" badge gets the sparkle, inside it before the text
+  for (const b of document.querySelectorAll("#console-seg .badge")) b.prepend(recStar());
   $("rec-btn").addEventListener("click", openRecommend);
   $("rec-cancel").addEventListener("click", closeRecommend);
   $("rec-x").addEventListener("click", closeRecommend);
