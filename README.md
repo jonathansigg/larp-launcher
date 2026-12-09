@@ -12,7 +12,7 @@ The app is in German by default and also speaks English, Spanish, French and Bra
 
 ## Backup & cloud
 
-Your saves and settings, safe in your own Google Drive – free, with no server of ours in between. Back up with one click (with an optional label such as "Before the finale"), keep 5, 10, 20, 50 or all backups, and restore any of them in two clicks. After every game session a backup can go to Google Drive or into any folder (OneDrive, Dropbox, a USB drive). **Exportieren** and **Importieren** save and restore a zip with the parts you choose: settings, saves, and a backup of the shader cache. Details: [Google Drive backup](#google-drive-backup).
+Your saves and settings, safe in your own Google Drive – free, with no server of ours in between. Back up with one click (with an optional label such as "Before the finale"), keep 5, 10, 20, 50 or all backups, and restore any of them in two clicks. After every game session a backup can go to Google Drive or into any folder (OneDrive, Dropbox, a USB drive). **Export** and **Import** save and restore a zip with the parts you choose: settings, saves, and a backup of the shader cache. Details: [Google Drive backup](#google-drive-backup).
 
 ![Backup page: signed in to Google Drive, back up now with a label, the list of labelled backups](docs/images/backup.png)
 
@@ -36,7 +36,7 @@ Screenshots and the GIF are made from the real UI with demo data: `python tools/
 
 1. Download [`larp-launcher.exe`](https://github.com/jonathansigg/larp-launcher/releases/latest/download/larp-launcher.exe) (always the newest version; also on the [Releases page](https://github.com/jonathansigg/larp-launcher/releases), with a `.sha256` file next to it). The launcher updates itself afterwards.
 2. Run it. There is no installer; the exe is a single portable file.
-3. On first start, open **Quelle** (Source), pick a version and click "larp installieren". Then pick your game folder (the launcher looks for `game_scarlett_master.exe` in the usual places) and click "SPIELEN".
+3. On first start, open **Source**, pick a version and click "Install larp". Then pick your game folder (the launcher looks for `game_scarlett_master.exe` in the usual places) and click "PLAY".
 
 The first game start compiles shaders and can take 10-60 minutes. That is normal.
 
@@ -46,16 +46,16 @@ Requirements: Windows 10 or 11 (x64) with the WebView2 runtime (already on curre
 
 ## Features
 
-- **Start:** play, choose input mode, skip the intro, start once without mods ("Ohne Mods starten"). The game folder and crash help are here.
-- **Quelle (Source):** choose where larp comes from, for each larp folder.
+- **Start:** play, choose input mode, skip the intro, start once without mods ("Start without mods"). The game folder and crash help are here.
+- **Source:** choose where larp comes from, for each larp folder.
   - **Release:** a finished version from GitHub, with size, release notes and a shader-cache note. Downloads are checked against size and checksum.
   - **Branch:** build a branch on your PC with git and Rust, optionally with extra branches merged in (for example fork branches). A branch that does not merge cleanly is left out with a note. You can pick Branch from the very first install; the launcher fetches the base files from the newest release and builds on top. Branch mode builds and runs the code of the repositories you choose, so only pick ones you trust.
-  - Every install or build backs up what it replaces; "Vorherige Version wiederherstellen" puts it back. Your settings and the `data`, `cache`, `mods`, `mfg` and `logs` folders are never overwritten. Long jobs show a log and can be cancelled.
+  - Every install or build backs up what it replaces; "Restore previous version" puts it back. Your settings and the `data`, `cache`, `mods`, `mfg` and `logs` folders are never overwritten. Long jobs show a log and can be cancelled.
   - If a virus scanner removed `bin\larp.exe`, the launcher offers a repair that keeps your settings, mods and game folder.
-- **Grafik & Anzeige** and **Steuerung:** the game's settings, in your language, split into graphics/display and controls (key mapping, mouse sensitivity, profiles). Each field shows its default and can be reset. You can edit settings before the first game start; only options that cannot be known before a first run (for example the pipeline-cache folder) stay locked until then. A recommended-settings dialog suggests values for your GPU; you tick what you want and nothing is applied until you confirm. The launcher uses the same files as larp's in-game F10 menu and never writes them while the game runs.
+- **Graphics & display** and **Controls:** the game's settings, in your language, split into graphics/display and controls (key mapping, mouse sensitivity, profiles). Each field shows its default and can be reset. You can edit settings before the first game start; only options that cannot be known before a first run (for example the pipeline-cache folder) stay locked until then. A recommended-settings dialog suggests values for your GPU; you tick what you want and nothing is applied until you confirm. The launcher uses the same files as larp's in-game F10 menu and never writes them while the game runs.
 - **Mods:** see below.
 - **System:** a check of Windows, GPU, VRAM, monitor and whether the larp package is complete. The uninstaller lives here too.
-- **Updates:** one button, "Nach Updates suchen", checks larp, all installed mods and the launcher itself. The launcher can replace its own exe after you confirm; the download is checked against the `.sha256` published with the release.
+- **Updates:** one button, "Check for updates", checks larp, all installed mods and the launcher itself. The launcher can replace its own exe after you confirm; the download is checked against the `.sha256` published with the release.
 - **Crash help:** after a crash it shows the exit code and any known cause and fix. It can also build a prompt for an AI chat with your user and PC name removed. You copy it yourself; nothing is sent automatically.
 - **Languages:** German, English, Spanish, French, Brazilian Portuguese.
 
@@ -70,31 +70,31 @@ The full list is in [ROADMAP.md](ROADMAP.md).
 The **Mods** page installs, updates and deletes mods in one click each; the curated single-file mods can also step back to an older version.
 
 - **Curated mods:** [WorldSmith Trainer VI](https://github.com/worldsmithh/WorldSmithTrainerVI), [MFG Unlocker](https://github.com/dashdogy/MFG-Unlocker) (NVIDIA only, experimental under larp) and the [VISE](https://github.com/letilav0/VISE) script extender, which is installed as a bundle (its several files, next to `larp.exe`) and has its own on/off switch.
-- **Own mods:** under "Eigenen Mod hinzufügen" enter a GitHub repository (`owner/repo` or its URL). The launcher lists the newest release's `.dll`, `.asi` or `.zip` files, and you pick one. Own mods appear in the list with an "Eigener Mod" badge and are included in update checks.
-- **Updates:** "Nach Updates suchen" on the Mods page checks each installed mod and offers "Aktualisieren" per mod. Nothing is installed automatically.
+- **Own mods:** under "Add your own mod" enter a GitHub repository (`owner/repo` or its URL). The launcher lists the newest release's `.dll`, `.asi` or `.zip` files, and you pick one. Own mods appear in the list with an "Own mod" badge and are included in update checks.
+- **Updates:** "Check for updates" on the Mods page checks each installed mod and offers "Update" per mod. Nothing is installed automatically.
 
 Safety:
 
 - Mods are their authors' responsibility. Check each one yourself; the launcher does not review them.
 - A checksum (sha256) proves the file you got is the one GitHub published for that release. It does not prove the mod is safe. The launcher verifies the checksum GitHub provides and the release's `SHA256SUMS.txt` when there is one.
-- If an own mod has no checksum at all, the launcher says so and you must tick "Ich vertraue diesem Mod" before it installs.
+- If an own mod has no checksum at all, the launcher says so and you must tick "I trust this mod" before it installs.
 - The launcher never runs a mod's scripts or programs, and it deletes only files it wrote itself and that are unchanged. A file it did not write is replaced only after you confirm, and the old one is kept as `.bak`.
-- "Ohne Mods starten" skips `mods\` for one start. It does not switch off MFG Unlocker (use its F10 option) or VISE (use its switch).
+- "Start without mods" skips `mods\` for one start. It does not switch off MFG Unlocker (use its F10 option) or VISE (use its switch).
 
 ## Google Drive backup
 
-On the **Sicherung** page, the **Google Drive** card backs up straight into your own Google Drive, without the Google Drive app on your PC:
+On the **Backup** page, the **Google Drive** card backs up straight into your own Google Drive, without the Google Drive app on your PC:
 
-- **Mit Google anmelden** opens Google's sign-in page in your browser (OAuth 2.0 with PKCE; the browser returns to the launcher on `127.0.0.1`). The launcher asks only for `drive.file`, so it sees only the files it created itself, no other files in your Drive, plus your email address to show which account is connected.
-- **Jetzt in Google Drive sichern** uploads a backup (the same zip as **Exportieren**) into the folder "larp Launcher Backups", with an optional **Bezeichnung** (label). The card lists the backups in Drive (date, size, parts, automatic or manual, label); **Wiederherstellen …** imports one with the usual preview, **Löschen** moves one to the Drive trash. Optionally a backup goes to Drive after every game session too. **Behalten** (5, 10, 20, 50 or all; default 10) sets how many stay; older ones of the launcher's go to the Drive trash, never one with a label.
-- The sign-in is kept in the Windows Credential Manager (`larp-launcher/google-drive`), never in `launcher.json`. **Abmelden** revokes it at Google and deletes it.
+- **Sign in with Google** opens Google's sign-in page in your browser (OAuth 2.0 with PKCE; the browser returns to the launcher on `127.0.0.1`). The launcher asks only for `drive.file`, so it sees only the files it created itself, no other files in your Drive, plus your email address to show which account is connected.
+- **Back up to Google Drive now** uploads a backup (the same zip as **Export**) into the folder "larp Launcher Backups", with an optional **Label**. The card lists the backups in Drive (date, size, parts, automatic or manual, label); **Restore …** imports one with the usual preview, **Delete** moves one to the Drive trash. Optionally a backup goes to Drive after every game session too. **Keep** (5, 10, 20, 50 or all; default 10) sets how many stay; older ones of the launcher's go to the Drive trash, never one with a label.
+- The sign-in is kept in the Windows Credential Manager (`larp-launcher/google-drive`), never in `launcher.json`. **Sign out** revokes it at Google and deletes it.
 - No server of ours is involved and it costs nothing. Builds without an OAuth client show the feature as unavailable; maintainers: see [docs/google-oauth-setup.md](docs/google-oauth-setup.md).
 
 ## Uninstall
 
-On the **System** page, "larp deinstallieren …" lists what larp and the launcher put on this PC, each with its path and size; you can untick items. Deletion is permanent, not the Recycle Bin.
+On the **System** page, "Uninstall larp …" lists what larp and the launcher put on this PC, each with its path and size; you can untick items. Deletion is permanent, not the Recycle Bin.
 
-- Your saves are moved to `Documents\larp Spielstände\<date>` first. Untick "Spielstände behalten" only if you want them gone. If moving them fails, nothing is deleted.
+- Your saves are moved to `Documents\larp Spielstände\<date>` first. Untick "Keep saves and backups" only if you want them gone. If moving them fails, nothing is deleted.
 - The game folder is never touched, nor anything the launcher does not recognise as its own.
 - In a larp folder outside `%LOCALAPPDATA%\larp` (for example one you unpacked into Downloads), only larp's own files go; your other files, and the folder with them, stay and are listed at the end. Windows folders such as Desktop, Documents, Downloads or OneDrive are never deleted.
 - What the running launcher still uses, including its own exe, is removed by a small script after it closes.
@@ -112,10 +112,10 @@ The binary is `target/release/larp-launcher.exe`. After a larp update, regenerat
 
 ## Troubleshooting
 
-- **Play is greyed out:** larp is not installed or the game folder is not set. Use **Quelle**, then pick the game folder on **Start**.
-- **larp.exe is missing:** a virus scanner probably quarantined it. Use **larp reparieren** on **Quelle** (the banner's "Zur Quelle" leads there), and add the larp folder to your scanner's exclusions.
+- **Play is greyed out:** larp is not installed or the game folder is not set. Use **Source**, then pick the game folder on **Start**.
+- **larp.exe is missing:** a virus scanner probably quarantined it. Use **Repair larp** on **Source** (the banner's "Go to source" leads there), and add the larp folder to your scanner's exclusions.
 - **Install or build refused:** close larp, and make sure only one launcher window uses that larp folder.
-- **Branch build fails:** check the prerequisites listed on **Quelle**: git, Rust, MSVC Build Tools.
+- **Branch build fails:** check the prerequisites listed on **Source**: git, Rust, MSVC Build Tools.
 - **Game crashes:** open the crash help on **Start** for the exit code and known fixes.
 - **Window stays blank:** install the [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
