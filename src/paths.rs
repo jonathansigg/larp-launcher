@@ -304,6 +304,10 @@ pub struct LauncherState {
     /// broken entry is the default (none).
     #[serde(default, deserialize_with = "lenient_value", skip_serializing_if = "crate::aiagents::AiSettings::is_default")]
     pub ai_agents: crate::aiagents::AiSettings,
+    /// The adapted recommendations per larp folder (`source::install_key`), see `adapted`:
+    /// key → value learned from play.log or an AI answer.
+    #[serde(default, deserialize_with = "lenient_per_dir", skip_serializing_if = "BTreeMap::is_empty")]
+    pub adapted_recs: BTreeMap<String, crate::adapted::AdaptedMap>,
 }
 
 fn is_default_drive(d: &crate::gdrive::DriveState) -> bool {
@@ -341,6 +345,7 @@ impl Default for LauncherState {
             installations: Vec::new(),
             default_install: None,
             ai_agents: crate::aiagents::AiSettings::default(),
+            adapted_recs: BTreeMap::new(),
         }
     }
 }

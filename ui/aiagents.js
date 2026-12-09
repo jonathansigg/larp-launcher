@@ -6,7 +6,8 @@
 // answer goes into the job console under the job's lines), in the AI help dialog, and "Mit KI
 // vertiefen" in the crash panel and the Logs page's performance analysis (the answer under it).
 // Nothing runs unless the user clicks; the answer streams in as `ai-line` events and is shown as
-// minimal Markdown (console.js conMarkdown: escaped, no raw HTML).
+// minimal Markdown (console.js conMarkdown: escaped, no raw HTML); the settings it proposes to
+// change follow it as "Vorgeschlagene Änderungen" with "Mit KI beheben" (aifix.js).
 
 const AIA = {
   agents: [], // ai_agents_list
@@ -254,6 +255,7 @@ function aiaBlock(host, agent, inLog) {
   setI18n(copy, "aia.answer_copy");
   head.append(badge, title, state, spacer, cancel, copy);
   const body = aiaEl("div", "ai-md");
+  afxWire(body); // its "→ Zur Einstellung" buttons (aifix.js)
   const notes = aiaEl("div", "ai-notes");
   box.append(head, body, notes);
   box.setAttribute("aria-label", title.textContent);
@@ -285,7 +287,7 @@ function aiaBlock(host, agent, inLog) {
         );
       } else {
         md += `${text}\n`;
-        body.innerHTML = conMarkdown(md); // escaped by conMarkdown, its own tags only
+        afxRender(body, md); // escaped by conMarkdown, its own tags only; the larp-changes block hidden
       }
       scroll();
     },
@@ -297,6 +299,8 @@ function aiaBlock(host, agent, inLog) {
       if (ok) setI18n(state, "aia.done", { s: secs() });
       else setRaw(state, msg || t("aia.failed"));
       copy.classList.toggle("hidden", !md.trim());
+      // the setting changes it proposes: "Vorgeschlagene Änderungen", "Mit KI beheben" (aifix.js)
+      if (ok) afxFinish(box, body, md, agent).then(scroll);
       scroll();
     },
   };

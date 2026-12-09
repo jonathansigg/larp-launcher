@@ -297,6 +297,47 @@ pub fn recommended(all: &AllSettings, recs: Vec<Rec>) -> Vec<Rec> {
     recs.into_iter().filter_map(|rec| located(all, rec).map(|(rec, _, _)| rec)).collect()
 }
 
+/// A recommended value for the marks: the hardware one, or an adapted one (`adapted`) over it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RecMark {
+    #[serde(flatten)]
+    pub rec: Rec,
+    /// For an adapted value: the hardware recommendation it replaces (None: there was none).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hardware: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adapted: Option<crate::adapted::Adapted>,
+}
+
+/// The hardware recommendations `recs` with the adapted ones over them: an adapted value
+/// replaces the hardware one of its key (same store and section), or is added for a key the
+/// hardware rules leave out. Callers pass only adapted values that still hold
+/// (`adapted::current`).
+pub fn merge_adapted(recs: Vec<Rec>, adapted: &crate::adapted::AdaptedMap) -> Vec<RecMark> {
+    let same = |r: &Rec, k: &str, a: &crate::adapted::Adapted| r.key == k && r.store == a.store && (r.store != Store::Settings || r.section == a.section);
+    let mut out: Vec<RecMark> = recs
+        .into_iter()
+        .map(|rec| match adapted.iter().find(|(k, a)| same(&rec, k, a)) {
+            Some((_, a)) => RecMark {
+                hardware: Some(rec.value.clone()),
+                rec: Rec { value: a.value.clone(), ..rec },
+                adapted: Some(a.clone()),
+            },
+            None => RecMark { rec, hardware: None, adapted: None },
+        })
+        .collect();
+    for (k, a) in adapted {
+        if !out.iter().any(|m| same(&m.rec, k, a)) {
+            out.push(RecMark {
+                rec: Rec { store: a.store, section: a.section.clone(), key: k.clone(), value: a.value.clone() },
+                hardware: None,
+                adapted: Some(a.clone()),
+            });
+        }
+    }
+    out
+}
+
 /// The recommendations of `previews` the user ticked, by key. Err (in `lang`) for a key that
 /// is not one of them (the settings changed since the dialog opened, or not a recommendation
 /// at all), so nothing outside the fresh preview is ever applied.

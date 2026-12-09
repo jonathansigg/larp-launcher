@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod adapted;
 mod aiagents;
+mod aifix;
 mod aihelp;
 mod backup;
 mod cachebackup;
@@ -2855,12 +2857,17 @@ async fn preview_recommendations() -> Result<Vec<recommend::Preview>, String> {
 /// Every recommendation for this PC the files can take, also those already set, for the
 /// marks on the recommended choices.
 #[tauri::command]
-async fn recommended_values() -> Result<Vec<recommend::Rec>, String> {
+async fn recommended_values() -> Result<Vec<recommend::RecMark>, String> {
     blocking(|| {
         let (dir, lang) = current();
         let all = settings::load_all(&lang, &dir)?;
-        let recs = recommend::recommend(&hardware_cached().hw, !all.game.is_empty());
-        Ok(recommend::recommended(&all, recs))
+        let recs = recommend::recommended(&all, recommend::recommend(&hardware_cached().hw, !all.game.is_empty()));
+        // the adapted recommendations (logs, AI answers) over the hardware ones
+        let adapted = match aifix::schema(&lang, &dir) {
+            Some((full, hw)) => adapted::current(&dir, &aifix::refs(&full, &hw, &Default::default())),
+            None => Default::default(),
+        };
+        Ok(recommend::merge_adapted(recs, &adapted))
     })
     .await?
 }
@@ -4204,6 +4211,10 @@ fn main() {
             aiagents::ai_agents_set,
             aiagents::ai_perf_prompt,
             aiagents::ai_run,
+            aifix::ai_instructions,
+            aifix::ai_user_instructions_set,
+            aifix::ai_parse_answer,
+            aifix::adapted_reset,
             aiagents::ai_cancel,
             aiagents::ai_open_docs,
             quit_launcher

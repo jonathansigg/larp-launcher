@@ -175,31 +175,46 @@ function conEscape(s) {
 }
 
 // One line's inline Markdown as HTML: `code`, **bold**, *italic*, [text](link) as its text.
-function conInline(text) {
+// `links` (aifix.js afxLinks): the settings the line names become buttons to their field.
+function conInline(text, links) {
   const codes = [];
-  let s = String(text).replace(/`([^`]+)`/g, (m, c) => {
-    codes.push(c);
-    return `\u0000${codes.length - 1}\u0000`;
-  });
-  s = conEscape(s)
+  const held = [];
+  let s = String(text)
+    .replace(/[\u0000\u0001]/g, "") // the placeholders' marks
+    .replace(/`([^`]+)`/g, (m, c) => {
+      codes.push(c);
+      return `\u0000${codes.length - 1}\u0000`;
+    });
+  s = conEscape(s);
+  if (links) s = links.text(s, held);
+  s = s
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
     .replace(/__(.+?)__/g, "<strong>$1</strong>")
     .replace(/(^|[^*\w])\*(?!\s)([^*]+?)\*(?!\w)/g, "$1<em>$2</em>")
     .replace(/(^|[^\w])_(?!\s)([^_]+?)_(?!\w)/g, "$1<em>$2</em>");
-  return s.replace(/\u0000(\d+)\u0000/g, (m, i) => `<code>${conEscape(codes[Number(i)])}</code>`);
+  // in reading order, so that the first mention of a setting is the one that says so
+  return s.replace(/\u0000(\d+)\u0000|\u0001(\d+)\u0001/g, (m, i, j) => {
+    if (j !== undefined) return held[Number(j)]();
+    const c = codes[Number(i)];
+    const html = `<code>${conEscape(c)}</code>`;
+    return links ? links.code(c, html) : html;
+  });
 }
 
 // Markdown → HTML for headings, paragraphs, lists, block quotes and code blocks. Every piece of
-// the source is escaped; the only tags are the ones added here (no links, no images, no HTML).
-function conMarkdown(src) {
+// the source is escaped; the only tags are the ones added here (no links, no images, no HTML;
+// with `links`, the setting buttons of aifix.js afxLinks, escaped there).
+function conMarkdown(src, links) {
+  if (links) links.reset();
+  const inline = (s) => conInline(s, links);
   const lines = String(src ?? "").replace(/\r/g, "").split("\n");
   const html = [];
   let list = null; // "ol" | "ul"
   let para = [];
   let code = null;
   const flushPara = () => {
-    if (para.length) html.push(`<p>${para.map(conInline).join("<br>")}</p>`);
+    if (para.length) html.push(`<p>${para.map(inline).join("<br>")}</p>`);
     para = [];
   };
   const closeList = () => {
@@ -233,7 +248,7 @@ function conMarkdown(src) {
       flushPara();
       closeList();
       const tag = h[1].length <= 2 ? "h3" : "h4";
-      html.push(`<${tag}>${conInline(h[2].replace(/\s*#+$/, ""))}</${tag}>`);
+      html.push(`<${tag}>${inline(h[2].replace(/\s*#+$/, ""))}</${tag}>`);
     } else if (ol || ul) {
       flushPara();
       const want = ol ? "ol" : "ul";
@@ -242,11 +257,11 @@ function conMarkdown(src) {
         html.push(`<${want}>`);
         list = want;
       }
-      html.push(`<li>${conInline((ol || ul)[1])}</li>`);
+      html.push(`<li>${inline((ol || ul)[1])}</li>`);
     } else if (/^>\s?/.test(line)) {
       flushPara();
       closeList();
-      html.push(`<blockquote>${conInline(line.replace(/^>\s?/, ""))}</blockquote>`);
+      html.push(`<blockquote>${inline(line.replace(/^>\s?/, ""))}</blockquote>`);
     } else if (/^(-{3,}|\*{3,}|_{3,})$/.test(line)) {
       flushPara();
       closeList();

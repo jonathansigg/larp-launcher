@@ -842,7 +842,24 @@
         </div>
         <p class="muted small aia-intro" data-i18n="aia.intro"></p>
         <ul id="aia-list" class="aia-list"></ul>
+        <!-- own instructions, appended to the generated ones (aifix.js, src/aifix.rs) -->
+        <div class="aia-own">
+          <label for="aia-user" class="field-label" data-i18n="aifix.user_label"></label>
+          <textarea id="aia-user" class="prompt-box aia-user" rows="4" maxlength="4000" spellcheck="true" data-i18n-placeholder="aifix.user_placeholder"></textarea>
+          <div class="aia-own-row">
+            <span id="aia-user-count" class="muted small"></span>
+            <span class="spacer"></span>
+            <button id="aia-instr-show" class="link" type="button" data-i18n="aifix.instr_show"></button>
+            <button id="aia-user-save" class="btn small-btn" type="button" data-i18n="aifix.user_save"></button>
+          </div>
+        </div>
+        <div id="aia-adapted" class="aia-adapted hidden">
+          <span id="aia-adapted-text" class="muted small"></span>
+          <span class="spacer"></span>
+          <button id="aia-adapted-reset" class="link" type="button" data-i18n="aifix.adapted_reset_all"></button>
+        </div>
         <p class="sys-note aia-privacy" data-i18n="aia.privacy"></p>
+        <p id="aia-privacy-user" class="sys-note aia-privacy hidden" data-i18n="aifix.privacy_user"></p>
       </section>
 
       <section id="uninst" class="card uninst">
@@ -894,6 +911,43 @@
       <div class="modal-actions">
         <button id="rec-cancel" class="btn ghost" type="button" data-i18n="rec.cancel"></button>
         <button id="rec-apply" class="btn primary" type="button" data-i18n="rec.apply"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- "Mit KI beheben": the changes of an AI answer to apply (aifix.js) -->
+  <div id="afx-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="afx-title" aria-describedby="afx-intro">
+    <div class="modal-card afx-modal-card">
+      <div class="modal-head">
+        <svg class="ico accent" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5l1.9 4.6 4.6 1.9-4.6 1.9L10 14.5l-1.9-4.6L3.5 8l4.6-1.9zM16 13l.9 2.1L19 16l-2.1.9L16 19l-.9-2.1L13 16l2.1-.9z" fill="currentColor"/></svg>
+        <h2 id="afx-title" data-i18n="aifix.dialog_title"></h2>
+        <span class="spacer"></span>
+        <button id="afx-x" class="icon-btn" type="button" data-i18n-title="aifix.cancel" data-i18n-aria-label="aifix.cancel">✕</button>
+      </div>
+      <div id="afx-intro" class="muted small" data-i18n="aifix.dialog_intro"></div>
+      <ul id="afx-dlg-list" class="rec-list afx-dlg-list"></ul>
+      <div id="afx-notes" class="rec-notes"></div>
+      <div class="modal-actions">
+        <button id="afx-cancel" class="btn ghost" type="button" data-i18n="aifix.cancel"></button>
+        <button id="afx-apply" class="btn primary" type="button"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- the AI assistants' instructions as a run gets them (aifix.js) -->
+  <div id="afx-instr-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="afx-instr-title">
+    <div class="modal-card aihelp-card">
+      <div class="modal-head">
+        <svg class="ico accent" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5l1.9 4.6 4.6 1.9-4.6 1.9L10 14.5l-1.9-4.6L3.5 8l4.6-1.9zM16 13l.9 2.1L19 16l-2.1.9L16 19l-.9-2.1L13 16l2.1-.9z" fill="currentColor"/></svg>
+        <h2 id="afx-instr-title" data-i18n="aifix.instr_title"></h2>
+        <span class="spacer"></span>
+        <button id="afx-instr-x" class="icon-btn" type="button" data-i18n-title="aihelp.close" data-i18n-aria-label="aihelp.close">✕</button>
+      </div>
+      <div class="muted small" data-i18n="aifix.instr_intro"></div>
+      <pre id="afx-instr-text" class="prompt-box afx-instr-text" tabindex="0"></pre>
+      <div class="modal-actions">
+        <button id="afx-instr-copy" class="btn" type="button" data-i18n="aia.copy"></button>
+        <button id="afx-instr-close" class="btn ghost" type="button" data-i18n="aihelp.close"></button>
       </div>
     </div>
   </div>
@@ -1190,6 +1244,7 @@
   <script src="aihelp.js"></script>
   <script src="console.js"></script>
   <script src="aiagents.js"></script>
+  <script src="aifix.js"></script>
   <script src="syscheck.js"></script>
   <script src="rebar.js"></script>
   <script src="pagefile.js"></script>

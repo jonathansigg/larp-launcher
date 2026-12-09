@@ -3,6 +3,9 @@
 // "Empfohlene Einstellungen": a preview of what the backend recommends for this PC (label,
 // current → new), each row with a checkbox (ticked at first); [Übernehmen] applies the ticked
 // rows only (by key: the backend takes them from a fresh preview). Locked while larp runs.
+// The marks of the recommended choices (the orange sparkle) take the adapted recommendations
+// over the hardware ones (src/adapted.rs: learned from play.log or an AI answer): the sparkle
+// with a dot, and a hint under the field with the reason, the hardware value and "Zurücksetzen".
 
 const rec = {
   previews: [],
@@ -10,6 +13,7 @@ const rec = {
   busy: false,
   lastFocus: null,
   values: new Map(), // field id → the value recommended for this PC (recommended_values)
+  adapted: new Map(), // field id → { adapted, hardware } of an adapted recommendation
 };
 
 // The sparkle of the "Empfohlene Einstellungen" button (one SVG in index.html), aria-hidden.
@@ -29,27 +33,105 @@ function markRecChoices(id, ctl) {
   const s = app.settings.get(id);
   const tc = titleChoiceOf(id);
   let found = false;
+  const ad = rec.adapted.get(id) || null;
+  const tip = ad ? recAdaptedWhy(ad.adapted) : null;
   for (const o of ctl.querySelectorAll("option[data-choice]")) {
     const hit = r !== null && (o.value === r || pendingValue(o.value, tc) === r);
     if (hit) found = true;
-    recMark(o, hit ? t("rec.mark") : null);
+    recMark(o, hit ? t(ad ? "rec.mark_adapted" : "rec.mark") : null, tip);
   }
+  recAdaptedHint(id, ad);
   const num = ctl.querySelector(`option[value="${NUM}"]`);
   if (!num || !s || !s.range) return;
   const [min, max] = s.range;
   setI18n(num, "field.number", { min, max });
-  recMark(num, r !== null && !found && /^-?\d+$/.test(r) ? t("rec.mark_value", { value: r }) : null);
+  recMark(num, r !== null && !found && /^-?\d+$/.test(r) ? t(ad ? "rec.mark_adapted_value" : "rec.mark_value", { value: r }) : null, tip);
 }
 
-// Marks an <option> as recommended with the note the dropdown shows, or unmarks it (note null).
-function recMark(o, note) {
+// Marks an <option> as recommended with the note the dropdown shows, or unmarks it (note null);
+// `adapted`: the tooltip of an adapted recommendation's sparkle (cselect.js draws it with a dot).
+function recMark(o, note, adapted) {
   if (note === null) {
     delete o.dataset.rec;
     delete o.dataset.recNote;
+    delete o.dataset.recAdapted;
   } else {
     o.dataset.rec = "1";
     o.dataset.recNote = note;
+    if (adapted) o.dataset.recAdapted = adapted;
+    else delete o.dataset.recAdapted;
   }
+}
+
+// "09.12." in the UI language.
+function recDay(date) {
+  const d = new Date(`${date}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return date;
+  return d.toLocaleDateString(currentLang, { day: "2-digit", month: "2-digit" });
+}
+
+// "Angepasst aufgrund deiner Logs vom 09.12." / "… der KI-Analyse (Claude Code) vom 09.12."
+function recAdaptedWhy(a) {
+  return a.source === "ai"
+    ? t("rec.adapted_ai", { date: recDay(a.date), agent: a.agent || "AI" })
+    : t("rec.adapted_log", { date: recDay(a.date) });
+}
+
+// The reason of an adapted recommendation: the AI's own words, or the log finding's title.
+function recAdaptedReason(a) {
+  if (a.reason) return a.reason;
+  if (a.finding) {
+    const k = `perf.f.${a.finding}.title`;
+    const text = t(k);
+    if (text !== k) return text;
+  }
+  return "";
+}
+
+// The hint under a field with an adapted recommendation (`ad`; null removes it): why, the
+// hardware recommendation, "Zurücksetzen".
+function recAdaptedHint(id, ad) {
+  const f = app.fields.get(id);
+  if (!f) return;
+  let hint = f.querySelector(".rec-adapted-hint");
+  if (!ad) {
+    if (hint) hint.remove();
+    return;
+  }
+  if (!hint) {
+    hint = document.createElement("div");
+    hint.className = "rec-adapted-hint";
+    f.append(hint);
+  }
+  const a = ad.adapted;
+  const s = app.settings.get(id);
+  const key = s ? s.key : "";
+  const why = document.createElement("span");
+  const reason = recAdaptedReason(a);
+  why.textContent = `${recAdaptedWhy(a)}${reason ? ` – ${reason}` : ""}`;
+  const hw = document.createElement("span");
+  hw.className = "rec-adapted-hw";
+  hw.textContent = ad.hardware != null ? t("rec.adapted_hw", { value: valueText(key, ad.hardware) }) : t("rec.adapted_no_hw");
+  const reset = document.createElement("button");
+  reset.type = "button";
+  reset.className = "link small";
+  reset.textContent = t("rec.adapted_reset");
+  reset.addEventListener("click", async () => {
+    try {
+      await invoke("adapted_reset", { key });
+    } catch (e) {
+      toast(errText(e), true);
+    }
+    await loadRecommended();
+  });
+  const top = document.createElement("div");
+  top.className = "rec-adapted-why";
+  top.append(recStar(), why);
+  const row = document.createElement("div");
+  row.className = "rec-adapted-row";
+  row.append(hw, reset);
+  hint.replaceChildren(top, row);
+  hint.title = why.textContent;
 }
 
 // The recommended value of every field for this PC (also those already set), after the
@@ -61,8 +143,11 @@ async function loadRecommended() {
   } catch (e) {
     console.error(e);
   }
-  rec.values = new Map(list.map((r) => [r.store === "settings" ? `g|${r.section}|${r.key}` : `s|${r.store}|${r.key}`, r.value]));
+  const idOf = (r) => (r.store === "settings" ? `g|${r.section}|${r.key}` : `s|${r.store}|${r.key}`);
+  rec.values = new Map(list.map((r) => [idOf(r), r.value]));
+  rec.adapted = new Map(list.filter((r) => r.adapted).map((r) => [idOf(r), { adapted: r.adapted, hardware: r.hardware ?? null }]));
   for (const [id, f] of app.fields) labelChoices(id, f.querySelector(".ctl"));
+  if (typeof afxAdaptedSync === "function") afxAdaptedSync();
 }
 
 function recOpen() {

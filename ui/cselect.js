@@ -67,7 +67,16 @@ function csContent(o, inList, q) {
   const frag = document.createDocumentFragment();
   if (!o) return frag;
   const rec = o.dataset.rec === "1";
-  if (rec && typeof recStar === "function" && document.getElementById("rec-btn")) frag.append(recStar());
+  if (rec && typeof recStar === "function" && document.getElementById("rec-btn")) {
+    // an adapted recommendation (recommend.js): the sparkle with a dot, its reason as tooltip
+    if (o.dataset.recAdapted) {
+      const m = document.createElement("span");
+      m.className = "rec-adapted-mark";
+      m.title = o.dataset.recAdapted;
+      m.append(recStar());
+      frag.append(m);
+    } else frag.append(recStar());
+  }
   frag.append(csHighlight(o.textContent, q));
   if (inList && rec && o.dataset.recNote) {
     const n = document.createElement("span");
