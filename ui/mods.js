@@ -29,6 +29,7 @@ async function loadMods() {
   if (!app.installed) {
     MODS.info = null;
     renderMods();
+    loadModsExtra();
     return;
   }
   try {
@@ -39,6 +40,7 @@ async function loadMods() {
     MODS.error = errText(e);
   }
   renderMods();
+  loadModsExtra();
   for (const m of (MODS.info && MODS.info.mods) || []) {
     if (!MODS.rel[m.id] || (!MODS.rel[m.id].list && !MODS.rel[m.id].loading)) loadModReleases(m.id, false);
   }
@@ -161,6 +163,7 @@ function renderMods() {
     setI18n(o, "mods.others", { count: others.length, names });
   }
   card.classList.toggle("loading", !MODS.info && !MODS.error);
+  renderModsExtra();
   modsRunState();
   if (focusedId) {
     const again = list.querySelector(`[data-fid="${focusedId}"]`);
@@ -330,6 +333,7 @@ function modsRunState() {
     if (shown) setI18n(why, shown[0], shown[1]);
     else setRaw(why, "");
   }
+  modsExtraRunState();
 }
 
 /* ---------- jobs ---------- */
@@ -361,4 +365,570 @@ function initMods() {
   $("mods-list").addEventListener("keydown", (e) => {
     if (e.key === "Escape" && e.target.tagName === "SELECT") e.target.blur();
   });
+  initModsExtra();
+}
+
+/* ---------- VISE, own mods from GitHub, "Nach Updates suchen" ---------- */
+
+// VISE (bundle.rs) and the own mods (custom_mods.rs) live in #mods-extra-list; the add field
+// below it. "Nach Updates suchen" in the page head checks every installed mod (curated, own,
+// VISE) through check_mod_updates: once when the page is first opened per session, and on each
+// click; window.larpCheckModUpdates runs the same check for the sidebar foot (Task 14a). The
+// Mods menu item gets the update dot while any installed mod has a newer release.
+
+Object.assign(MODS, {
+  extra: null, // ModsExtra of list_mods_extra: { custom: [...], vise: {...} }
+  extraError: null,
+  upd: {}, // id -> UpdateRow of the last check
+  updChecking: null, // the running check's promise
+  updOpened: false, // the page's own first check of this session ran
+  vise: { rel: undefined, loading: false, error: null }, // vise_release
+  lookup: null, // CustomLookup of the add field
+  lookupBusy: false,
+  lookupError: null,
+  lookupPick: "",
+});
+
+const customRow = (id) => ((MODS.extra && MODS.extra.custom) || []).find((c) => c.id === id) || null;
+
+async function loadModsExtra() {
+  if (!app.installed) {
+    MODS.extra = null;
+    MODS.upd = {};
+    renderModsExtra();
+    return;
+  }
+  try {
+    MODS.extra = await invoke("list_mods_extra");
+    MODS.extraError = null;
+  } catch (e) {
+    MODS.extra = null;
+    MODS.extraError = errText(e);
+  }
+  renderModsExtra();
+  if (MODS.vise.rel === undefined && !MODS.vise.loading) loadViseRelease(false);
+}
+
+async function loadViseRelease(refresh) {
+  MODS.vise.loading = true;
+  renderModsExtra();
+  try {
+    MODS.vise.rel = await invoke("vise_release", { refresh });
+    MODS.vise.error = null;
+  } catch (e) {
+    MODS.vise.rel = null;
+    MODS.vise.error = errText(e);
+  } finally {
+    MODS.vise.loading = false;
+  }
+  renderModsExtra();
+}
+
+// The newest release of an own mod or VISE from the last check (or VISE's own release list),
+// null while unknown.
+function extraLatest(id) {
+  const u = MODS.upd[id];
+  if (u && u.latest) return u.latest;
+  if (id === "vise" && MODS.vise.rel) return MODS.vise.rel.tag;
+  return null;
+}
+
+// "none" | "current" | "update" | "unknown" for an own mod or VISE row `m`. An update is what
+// the backend's check said (a newer version, never an older fallback), while the tag it checked
+// is still the installed one (so an update just installed clears it).
+function extraStatus(m) {
+  if (!m.installed) return "none";
+  const u = MODS.upd[m.id];
+  if (u && u.latest && u.installed && m.tag) return u.update && sameTag(u.installed, m.tag) ? "update" : "current";
+  const latest = extraLatest(m.id);
+  if (!latest) return "unknown";
+  return m.tag && !sameTag(latest, m.tag) ? "update" : "current";
+}
+
+// Whether any installed mod has a newer release (the Mods menu item's dot). Compared with the
+// installed tags as they are now, so an update just installed clears it.
+function modsUpdateAvailable() {
+  if (!app.installed) return false;
+  const curated = ((MODS.info && MODS.info.mods) || []).some((m) => modStatus(m) === "update");
+  const extra = MODS.extra ? [...MODS.extra.custom, MODS.extra.vise] : [];
+  return curated || extra.some((m) => extraStatus(m) === "update");
+}
+
+/* ---------- the update check ---------- */
+
+window.larpCheckModUpdates = async () => {
+  if (MODS.updChecking) return MODS.updChecking;
+  if (!app.installed) return [];
+  MODS.updChecking = (async () => {
+    renderUpdHead();
+    modsAnnounce("mods.update.checking");
+    let rows = [];
+    try {
+      rows = await invoke("check_mod_updates");
+      MODS.upd = {};
+      for (const r of rows) MODS.upd[r.id] = r;
+      // the catalog's release lists come from the same, now fresh, cache
+      for (const r of rows) {
+        if (!modRow(r.id)) continue;
+        if (r.error) MODS.rel[r.id] = { list: (MODS.rel[r.id] && MODS.rel[r.id].list) || null, loading: false, error: r.error };
+        else await loadModReleases(r.id, false);
+      }
+      if (rows.some((r) => r.id === "vise" && !r.error)) await loadViseRelease(false);
+      if (!MODS.info) await loadMods();
+      else if (!MODS.extra) await loadModsExtra();
+      const failed = rows.filter((r) => r.error).length;
+      const updates = rows.filter((r) => r.update).length;
+      if (failed) modsAnnounce("mods.update.done_failed", { count: updates, failed });
+      else if (updates) modsAnnounce("mods.update.done_some", { count: updates });
+      else modsAnnounce("mods.update.done_none");
+    } catch (e) {
+      modsAnnounce("mods.update.failed", { e: errText(e) });
+      toast(t("mods.update.failed", { e: errText(e) }), true);
+    }
+    return rows;
+  })();
+  try {
+    return await MODS.updChecking;
+  } finally {
+    MODS.updChecking = null;
+    renderMods();
+    renderNav();
+  }
+};
+
+function renderUpdHead() {
+  const b = $("mods-check-all");
+  setI18n(b, MODS.updChecking ? "mods.update.checking" : "mods.update.check_all");
+  setBlocked(b, null, MODS.updChecking ? ["mods.update.checking"] : !app.installed ? ["nav.needs_install"] : null);
+}
+
+/* ---------- rendering ---------- */
+
+function renderModsExtra() {
+  const list = $("mods-extra-list");
+  const focusedId = list.contains(document.activeElement) ? document.activeElement.dataset.fid : null;
+  list.replaceChildren();
+  if (MODS.extraError) {
+    const li = el("li", "error", "mods.load_failed", { e: MODS.extraError });
+    li.setAttribute("role", "alert");
+    list.append(li);
+  }
+  if (MODS.extra) {
+    list.append(viseItem(MODS.extra.vise));
+    for (const c of MODS.extra.custom) list.append(customItem(c));
+  }
+  renderAddField();
+  renderUpdHead();
+  modsExtraRunState();
+  if (focusedId) {
+    const again = list.querySelector(`[data-fid="${CSS.escape(focusedId)}"]`);
+    (again || $("page-mods-title")).focus({ preventScroll: true });
+  }
+}
+
+// The status line of an own mod or VISE: dot and text.
+function extraStatusEl(m, status) {
+  const st = el("span", `mod-status ${status === "unknown" ? "current" : status}`);
+  const dot = el("span", `dot ${status === "update" ? "new" : status === "none" ? "" : "ok"}`);
+  dot.setAttribute("aria-hidden", "true");
+  const text = el("span");
+  if (status === "none") setI18n(text, "mods.status_none");
+  else if (m.id === "vise" && !m.enabled) setI18n(text, "mods.vise.status_off", { tag: m.tag || "?" });
+  else if (status === "update") setI18n(text, "mods.status_update", { tag: m.tag || "?", latest: extraLatest(m.id) });
+  else if (status === "current") setI18n(text, "mods.update.current_tag", { tag: m.tag || "?" });
+  else setI18n(text, "mods.status_installed", { tag: m.tag || "?" });
+  st.append(dot, text);
+  return st;
+}
+
+// The per-row result of the last check: an error, else nothing (the status says the rest).
+function extraCheckEl(id) {
+  const line = el("div", "mod-check muted small");
+  const u = MODS.upd[id];
+  if (u && u.error) {
+    setI18n(line, "mods.check_failed", { e: u.error });
+    line.classList.add("err");
+  }
+  return line;
+}
+
+function btn(cls, key, fid, act) {
+  const b = el("button", cls, key);
+  b.type = "button";
+  b.dataset.fid = fid;
+  if (act) b.dataset.act = act;
+  return b;
+}
+
+function viseItem(v) {
+  const li = el("li", "mod");
+  li.dataset.extra = v.id;
+  const status = extraStatus(v);
+  const head = el("div", "mod-head");
+  const name = el("span", "mod-name");
+  setRaw(name, v.name);
+  head.append(name, el("span", "spacer"), extraStatusEl(v, status));
+  li.append(head);
+  li.append(el("div", "mod-desc", "mods.vise.desc"));
+  li.append(el("div", "mod-meta muted small", "mods.vise.meta", { license: v.license }));
+  if (v.changed && v.changed.length) li.append(el("div", "mod-note warn small", "mods.vise.changed", { files: v.changed.join(", ") }));
+  if (v.proxy_foreign) li.append(el("div", "mod-note warn small", "mods.vise.proxy_note"));
+  const check = extraCheckEl(v.id);
+  if (!check.textContent && MODS.vise.error) {
+    setI18n(check, "mods.check_failed", { e: MODS.vise.error });
+    check.classList.add("err");
+  } else if (!check.textContent && MODS.vise.rel) {
+    setI18n(check, "mods.latest", { tag: MODS.vise.rel.tag, size: megabytes(MODS.vise.rel.size) });
+  }
+  li.append(check);
+
+  const actions = el("div", "mod-actions");
+  const inst = btn("btn primary", !v.installed ? "mods.install" : status === "update" ? "mods.update.update" : "mods.reinstall", "vise-install", "install");
+  const why = el("span", "mod-why muted small");
+  why.id = "mod-why-vise";
+  inst.setAttribute("aria-describedby", why.id);
+  inst.addEventListener("click", () => installVise(inst, v));
+  const gh = btn("btn ghost", "mods.github", "vise-github");
+  gh.title = v.url;
+  gh.addEventListener("click", () => invoke("open_vise_link", { which: "github" }).catch((e) => toast(errText(e), true)));
+  const cat = btn("btn ghost", "mods.vise.catalogue", "vise-catalogue");
+  cat.title = v.catalogue_url;
+  cat.addEventListener("click", () => invoke("open_vise_link", { which: "catalogue" }).catch((e) => toast(errText(e), true)));
+  const del = btn("btn ghost danger", "mods.delete", "vise-delete", "delete");
+  del.addEventListener("click", () => deleteVise(del));
+  actions.append(inst, gh, cat, del);
+  if (v.installed) {
+    // the switch: renames bin\xinput1_4.dll <-> .off ("Ohne Mods starten" does not reach it)
+    const sw = el("label", "check mod-switch");
+    sw.dataset.i18nTitle = "mods.vise.switch_help";
+    sw.title = t("mods.vise.switch_help");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = !!v.enabled;
+    box.dataset.fid = "vise-switch";
+    box.dataset.act = "switch";
+    const mark = el("span", "box");
+    mark.setAttribute("aria-hidden", "true");
+    box.addEventListener("change", () => switchVise(box));
+    sw.append(box, mark, el("span", "", "mods.vise.switch"));
+    actions.append(sw);
+  }
+  actions.append(why);
+  li.append(actions);
+  return li;
+}
+
+function customItem(c) {
+  const li = el("li", "mod");
+  li.dataset.extra = c.id;
+  const status = extraStatus(c);
+  const head = el("div", "mod-head");
+  const name = el("span", "mod-name");
+  setRaw(name, c.repo);
+  head.append(name, el("span", "badge own", "mods.custom.badge"), el("span", "spacer"), extraStatusEl(c, status));
+  li.append(head);
+  if (c.files.length) li.append(el("div", "mod-meta muted small", "mods.custom.files", { files: c.files.join(", ") }));
+  if (c.changed && c.changed.length) li.append(el("div", "mod-note warn small", "mods.changed", { files: c.changed.join(", ") }));
+  li.append(extraCheckEl(c.id));
+
+  const actions = el("div", "mod-actions");
+  const inst = btn("btn primary", !c.installed ? "mods.install" : status === "update" ? "mods.update.update" : "mods.reinstall", `${c.id}-install`, "install");
+  const why = el("span", "mod-why muted small");
+  why.id = `mod-why-${c.id.replace(/[^a-z0-9-]/g, "-")}`;
+  inst.setAttribute("aria-describedby", why.id);
+  inst.addEventListener("click", () => installCustom(inst, c));
+  const gh = btn("btn ghost", "mods.github", `${c.id}-github`);
+  gh.title = c.url;
+  gh.addEventListener("click", () => invoke("open_custom_mod_link", { repo: c.repo }).catch((e) => toast(errText(e), true)));
+  const del = btn("btn ghost danger", "mods.delete", `${c.id}-delete`, "delete");
+  del.addEventListener("click", () => deleteCustom(del, c, false));
+  const rm = btn("btn ghost danger", "mods.custom.remove", `${c.id}-remove`, "remove");
+  rm.addEventListener("click", () => deleteCustom(rm, c, true));
+  actions.append(inst, gh, del, rm, why);
+  li.append(actions);
+  return li;
+}
+
+// Why Install / Update of an own mod or VISE cannot start now: [key, params] or null.
+function extraInstallBlock(m) {
+  const run = runBlock();
+  if (run) return run;
+  if (m.id === "vise") {
+    if (m.installed && !m.enabled && !m.proxy_foreign) return ["mods.vise.reason_off"];
+    if (MODS.vise.loading) return ["mods.reason_loading"];
+    if (!MODS.vise.rel) return MODS.vise.error ? ["mods.reason_check_failed"] : ["mods.reason_no_release"];
+  }
+  return null;
+}
+
+function modsExtraRunState() {
+  const list = $("mods-extra-list");
+  for (const m of MODS.extra ? [MODS.extra.vise, ...MODS.extra.custom] : []) {
+    const li = list.querySelector(`[data-extra="${CSS.escape(m.id)}"]`);
+    if (!li) continue;
+    const block = extraInstallBlock(m);
+    setBlocked(li.querySelector('[data-act="install"]'), li.querySelector(".mod-why"), block);
+    // VISE: anything recorded may be deleted, also when its proxy or core is gone
+    const present = m.id === "vise" ? !!m.tag : m.installed;
+    const delBlock = runBlock() || (!present ? ["mods.reason_not_installed"] : null);
+    setBlocked(li.querySelector('[data-act="delete"]'), null, delBlock);
+    const rm = li.querySelector('[data-act="remove"]');
+    if (rm) setBlocked(rm, null, runBlock());
+    const sw = li.querySelector('[data-act="switch"]');
+    if (sw) sw.disabled = !!runBlock();
+  }
+  renderAddField();
+}
+
+/* ---------- actions ---------- */
+
+// Starts a job of the backend command `cmd` with `args`, in the job panel of source.js.
+async function startExtraJob(cmd, args, log) {
+  const job = { kind: "mod", cancellable: false, cancelling: false, fresh: false };
+  SRC.job = job;
+  openLog(log);
+  renderRunState();
+  try {
+    const ok = await invoke(cmd, args);
+    if (!ok && SRC.job === job) jobEnded(false, t("job.not_started"), []);
+  } catch (e) {
+    if (SRC.job === job) jobEnded(false, errText(e), []);
+  }
+}
+
+// Asks for the explicit trust tick of an asset without any checksum. Resolves true only when
+// the box was ticked and Install pressed.
+function trustDialog(params) {
+  return new Promise((resolve) => {
+    const dlg = $("mods-trust");
+    const box = $("mods-trust-check");
+    const ok = $("mods-trust-ok");
+    const last = document.activeElement;
+    setI18n($("mods-trust-text"), "mods.custom.trust_text", params);
+    box.checked = false;
+    const sync = () => setBlocked(ok, null, box.checked ? null : ["mods.custom.trust_check"]);
+    sync();
+    const close = (yes) => {
+      dlg.classList.add("hidden");
+      box.removeEventListener("change", sync);
+      ok.removeEventListener("click", onOk);
+      $("mods-trust-cancel").removeEventListener("click", onCancel);
+      dlg.removeEventListener("keydown", onKey);
+      MODS.trustOpen = false;
+      if (last && document.body.contains(last)) last.focus();
+      resolve(yes);
+    };
+    const onOk = () => {
+      if (box.checked) close(true);
+    };
+    const onCancel = () => close(false);
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        close(false);
+      } else if (e.key === "Tab") {
+        const f = [box, $("mods-trust-cancel"), ok];
+        const i = f.indexOf(document.activeElement);
+        f[(i + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus();
+        e.preventDefault();
+      }
+    };
+    box.addEventListener("change", sync);
+    ok.addEventListener("click", onOk);
+    $("mods-trust-cancel").addEventListener("click", onCancel);
+    dlg.addEventListener("keydown", onKey);
+    MODS.trustOpen = true;
+    dlg.classList.remove("hidden");
+    box.focus();
+  });
+}
+
+const dialogOpen = () => !!SRC.confirm || !!MODS.trustOpen;
+
+async function installVise(b, v) {
+  if (isBlocked(b) || dialogOpen()) return;
+  const tag = extraLatest("vise") || "";
+  let confirmProxy = false;
+  if (v.proxy_foreign) {
+    if (!(await confirmDialog("mods.vise.proxy_title", "mods.vise.proxy_text", "mods.vise.proxy_ok", {}))) return;
+    confirmProxy = true;
+  } else if (v.installed) {
+    if (!(await confirmDialog("mods.update.confirm_title", "mods.update.confirm_text", "mods.update.confirm_ok", { name: v.name, tag }))) return;
+  }
+  if (runBlock()) return;
+  startExtraJob("start_vise_install", { confirmProxy }, ["job.mod_install", { name: v.name, tag }]);
+}
+
+async function deleteVise(b) {
+  if (isBlocked(b) || dialogOpen()) return;
+  if (!(await confirmDialog("mods.delete_title", "mods.vise.delete_text", "mods.delete_ok", {}))) return;
+  if (runBlock()) return;
+  startExtraJob("start_vise_delete", {}, ["job.mod_delete", { name: "VISE" }]);
+}
+
+async function switchVise(box) {
+  const on = box.checked;
+  if (runBlock()) {
+    box.checked = !on;
+    return;
+  }
+  try {
+    await invoke("set_vise_enabled", { on });
+    modsAnnounce(on ? "mods.vise.switched_on" : "mods.vise.switched_off");
+  } catch (e) {
+    box.checked = !on;
+    toast(errText(e), true);
+  }
+  loadModsExtra();
+}
+
+async function installCustom(b, c) {
+  if (isBlocked(b) || dialogOpen()) return;
+  // whether its asset can be checked comes from the update check (run it when it has not)
+  if (!MODS.upd[c.id]) await window.larpCheckModUpdates();
+  const u = MODS.upd[c.id];
+  if (!u || !u.latest) {
+    toast(u && u.error ? t("mods.check_failed", { e: u.error }) : t("mods.reason_no_release"), true);
+    return;
+  }
+  const tag = u.latest;
+  const repair = !!(c.changed && c.changed.length);
+  if (repair) {
+    const files = c.changed.map((f) => `mods\\${f}`).join(", ");
+    if (!(await confirmDialog("mods.repair_title", "mods.repair_text", "mods.repair_ok", { name: c.repo, tag, files }))) return;
+  } else if (u.unchecked) {
+    // no checksum: the explicit tick is the confirmation
+  } else if (c.installed) {
+    if (!(await confirmDialog("mods.update.confirm_title", "mods.update.confirm_text", "mods.update.confirm_ok", { name: c.repo, tag }))) return;
+  }
+  let trust = false;
+  if (u.unchecked) {
+    if (!(await trustDialog({ name: u.asset || c.repo, repo: c.repo, tag }))) return;
+    trust = true;
+  }
+  if (runBlock()) return;
+  startExtraJob("start_custom_mod_install", { repo: c.repo, asset: null, trust, repair }, ["job.mod_install", { name: c.repo, tag }]);
+}
+
+async function deleteCustom(b, c, forget) {
+  if (isBlocked(b) || dialogOpen()) return;
+  const files = c.files.join(", ") || "–";
+  const ok = forget
+    ? await confirmDialog("mods.custom.remove_title", "mods.custom.remove_text", "mods.custom.remove_ok", { repo: c.repo, files })
+    : await confirmDialog("mods.delete_title", "mods.custom.delete_text", "mods.delete_ok", { repo: c.repo, files });
+  if (!ok || runBlock()) return;
+  startExtraJob("start_custom_mod_delete", { repo: c.repo, forget }, ["job.mod_delete", { name: c.repo }]);
+}
+
+/* ---------- the add field ---------- */
+
+async function lookupCustom() {
+  const input = $("mods-add-input").value.trim();
+  if (!input || MODS.lookupBusy || !app.installed) return;
+  MODS.lookupBusy = true;
+  MODS.lookup = null;
+  MODS.lookupError = null;
+  MODS.lookupPick = "";
+  renderAddField();
+  try {
+    MODS.lookup = await invoke("custom_mod_lookup", { input });
+    // one fitting file: chosen already
+    if (MODS.lookup.assets.length === 1) MODS.lookupPick = MODS.lookup.assets[0].name;
+  } catch (e) {
+    MODS.lookupError = errText(e);
+  } finally {
+    MODS.lookupBusy = false;
+  }
+  renderAddField();
+  if (MODS.lookup) $("mods-add-sel").focus();
+}
+
+function addBlock() {
+  const run = runBlock();
+  if (run) return run;
+  if (!MODS.lookup) return ["mods.custom.reason_empty"];
+  if (!MODS.lookupPick) return ["mods.custom.reason_pick"];
+  return null;
+}
+
+function renderAddField() {
+  const status = $("mods-add-status");
+  status.classList.toggle("err", !!MODS.lookupError);
+  if (MODS.lookupBusy) setI18n(status, "mods.custom.looking");
+  else if (MODS.lookupError) setRaw(status, MODS.lookupError);
+  else if (MODS.lookup) setI18n(status, "mods.custom.found", { repo: MODS.lookup.repo, tag: MODS.lookup.tag });
+  else setRaw(status, "");
+  setBlocked($("mods-add-btn"), null, MODS.lookupBusy ? ["mods.custom.looking"] : !app.installed ? ["nav.needs_install"] : null);
+  const pick = $("mods-add-pick");
+  pick.classList.toggle("hidden", !MODS.lookup);
+  if (!MODS.lookup) return;
+  const sel = $("mods-add-sel");
+  const want = MODS.lookup.assets.map((a) => a.name).join("\n");
+  if (sel.dataset.for !== `${MODS.lookup.repo}\n${MODS.lookup.tag}\n${want}`) {
+    sel.dataset.for = `${MODS.lookup.repo}\n${MODS.lookup.tag}\n${want}`;
+    sel.replaceChildren();
+    if (MODS.lookup.assets.length > 1) {
+      const first = el("option", "", "mods.custom.pick_label");
+      first.value = "";
+      sel.append(first);
+    }
+    for (const a of MODS.lookup.assets) {
+      const o = document.createElement("option");
+      o.value = a.name;
+      o.textContent = a.checked ? `${a.name} (${megabytes(a.size)})` : `${a.name} (${megabytes(a.size)}) · ${t("mods.custom.unchecked")}`;
+      sel.append(o);
+    }
+  }
+  sel.value = MODS.lookupPick;
+  setBlocked($("mods-add-install"), $("mods-add-why"), addBlock());
+}
+
+async function installPicked() {
+  const b = $("mods-add-install");
+  if (isBlocked(b) || dialogOpen()) return;
+  const l = MODS.lookup;
+  const a = l && l.assets.find((x) => x.name === MODS.lookupPick);
+  if (!a) return;
+  let trust = false;
+  if (!a.checked) {
+    if (!(await trustDialog({ name: a.name, repo: l.repo, tag: l.tag }))) return;
+    trust = true;
+  }
+  if (runBlock()) return;
+  MODS.lookup = null;
+  MODS.lookupPick = "";
+  $("mods-add-input").value = "";
+  renderAddField();
+  startExtraJob("start_custom_mod_install", { repo: l.repo, asset: a.name, trust, repair: false }, ["job.mod_install", { name: l.repo, tag: l.tag }]);
+}
+
+function initModsExtra() {
+  $("mods-check-all").addEventListener("click", () => {
+    if (isBlocked($("mods-check-all"))) return;
+    window.larpCheckModUpdates();
+  });
+  $("mods-add-btn").addEventListener("click", () => {
+    if (!isBlocked($("mods-add-btn"))) lookupCustom();
+  });
+  $("mods-add-input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      lookupCustom();
+    }
+  });
+  $("mods-add-sel").addEventListener("change", () => {
+    MODS.lookupPick = $("mods-add-sel").value;
+    renderAddField();
+  });
+  $("mods-add-install").addEventListener("click", installPicked);
+  // the page's own check: once per session, when the page is first opened
+  const opened = () => {
+    if (MODS.updOpened || !app.installed) return;
+    MODS.updOpened = true;
+    window.larpCheckModUpdates();
+  };
+  new MutationObserver(() => {
+    if (!$("page-mods").classList.contains("hidden")) opened();
+  }).observe($("page-mods"), { attributes: true, attributeFilter: ["class"] });
 }

@@ -389,6 +389,7 @@
           <h1 id="page-mods-title" tabindex="-1" data-i18n="page.mods.title"></h1>
           <p class="page-sub" data-i18n="page.mods.sub"></p>
         </div>
+        <button id="mods-check-all" class="btn installed-only" type="button" data-i18n="mods.update.check_all"></button>
       </header>
 
       <!-- The Mods card (mods.js): a curated installer for the catalog's mods, once larp is installed. -->
@@ -399,8 +400,24 @@
         </div>
         <div id="mods-error" class="error hidden" role="alert"></div>
         <ul id="mods-list" class="mods-list" aria-labelledby="mods-heading"></ul>
+        <!-- VISE (bundle) and the own mods from GitHub (mods.js, custom part) -->
+        <ul id="mods-extra-list" class="mods-list mods-extra" aria-labelledby="mods-heading"></ul>
         <div id="mods-live" class="sr-only" aria-live="polite"></div>
         <div id="mods-others" class="mods-others muted small hidden"></div>
+        <div id="mods-add" class="mods-add">
+          <h3 id="mods-add-title" class="mods-add-title" data-i18n="mods.custom.heading"></h3>
+          <p class="muted small" data-i18n="mods.custom.help"></p>
+          <div class="mods-add-row">
+            <input id="mods-add-input" type="text" spellcheck="false" autocomplete="off" data-i18n-aria-label="mods.custom.input_label" data-i18n-placeholder="mods.custom.placeholder">
+            <button id="mods-add-btn" class="btn" type="button" data-i18n="mods.custom.add"></button>
+          </div>
+          <div id="mods-add-status" class="mods-add-status muted small" role="status"></div>
+          <div id="mods-add-pick" class="mod-older hidden">
+            <select id="mods-add-sel" class="mod-older-sel" data-i18n-aria-label="mods.custom.pick_label"></select>
+            <button id="mods-add-install" class="btn primary" type="button" data-i18n="mods.custom.install" aria-describedby="mods-add-why"></button>
+            <span id="mods-add-why" class="mod-why muted small"></span>
+          </div>
+        </div>
         <div class="mods-warning" role="note" data-i18n="mods.warning"></div>
       </section>
     </div>
@@ -614,6 +631,23 @@
       <div class="modal-actions">
         <button id="uninst-cancel" class="btn ghost" type="button" data-i18n="uninst.cancel"></button>
         <button id="uninst-ok" class="btn danger-solid" type="button" data-i18n="uninst.ok"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- an own mod without any checksum: installed only after an explicit tick (mods.js) -->
+  <div id="mods-trust" class="modal hidden" role="alertdialog" aria-modal="true" aria-labelledby="mods-trust-title" aria-describedby="mods-trust-text">
+    <div class="modal-card confirm-card">
+      <h2 id="mods-trust-title" data-i18n="mods.custom.trust_title"></h2>
+      <div id="mods-trust-text" class="confirm-text"></div>
+      <label class="check">
+        <input id="mods-trust-check" type="checkbox">
+        <span class="box" aria-hidden="true"></span>
+        <span data-i18n="mods.custom.trust_check"></span>
+      </label>
+      <div class="modal-actions">
+        <button id="mods-trust-cancel" class="btn ghost" type="button" data-i18n="src.dialog_cancel"></button>
+        <button id="mods-trust-ok" class="btn primary" type="button" data-i18n="mods.custom.trust_ok"></button>
       </div>
     </div>
   </div>

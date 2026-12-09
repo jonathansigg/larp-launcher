@@ -2,7 +2,9 @@
 
 mod controls;
 mod build;
+mod bundle;
 mod crash;
+mod custom_mods;
 mod durable;
 mod firststart;
 mod gamedir;
@@ -1304,6 +1306,8 @@ async fn list_mods() -> Result<ModsInfo, String> {
                 }
             })
             .collect();
+        // the files of own mods are managed too (custom_mods.rs)
+        managed.extend(custom_mods::customs_of(&st, &dir).into_iter().flat_map(|c| c.files).map(|f| f.name));
         Ok(ModsInfo { mods: rows, others: mods::other_mod_files(&dir, &managed) })
     })
     .await?
@@ -1345,7 +1349,8 @@ fn mod_download(app: &AppHandle, lang: &str, dl: &Path, id: &str, asset: &releas
         return Err(trf(lang, "err.download", &[("e", &asset.name)]));
     }
     let dest = dl.join(format!("mod-{id}-{}", asset.name));
-    if dest.is_file() && install::verify_file(lang, &dest, asset.size, asset.sha256.as_deref()).is_ok() {
+    // a cached file is reused only when a sha256 can prove it is this asset (not size alone)
+    if dest.is_file() && asset.sha256.is_some() && install::verify_file(lang, &dest, asset.size, asset.sha256.as_deref()).is_ok() {
         emit_line(app, &trf(lang, "msg.install_cached", &[("name", &asset.name)]));
         return Ok(dest);
     }
@@ -1561,6 +1566,453 @@ async fn open_launcher_release(tag: String) -> Result<(), String> {
     blocking(move || {
         let lang = lang();
         let url = selfupdate::release_url(&tag).ok_or_else(|| trf(&lang, "err.unknown_link", &[("name", &tag)]))?;
+        crash::open_url(&url).map_err(|e| trf(&lang, "err.open_chat", &[("e", &e)]))
+    })
+    .await?
+}
+
+// ---------------------------------------------------------------- own mods, VISE, mod updates
+
+/// Stores (Some) or forgets (None) the own mod `repo` of `dir` in launcher.json.
+fn save_custom(lang: &str, dir: &Path, repo: &str, rec: Option<custom_mods::CustomMod>) -> Result<(), String> {
+    let _l = lock(&STATE_LOCK);
+    let mut st = paths::load_state();
+    custom_mods::set_custom(&mut st, dir, repo, rec);
+    paths::save_state(&st).map_err(|e| trf(lang, "err.save_choice", &[("e", &e.to_string())]))
+}
+
+/// Stores (Some) or forgets (None) the VISE record of `dir` in launcher.json.
+fn save_bundle(lang: &str, dir: &Path, rec: Option<bundle::BundleRecord>) -> Result<(), String> {
+    let _l = lock(&STATE_LOCK);
+    let mut st = paths::load_state();
+    bundle::set_record(&mut st, dir, rec);
+    paths::save_state(&st).map_err(|e| trf(lang, "err.save_choice", &[("e", &e.to_string())]))
+}
+
+/// An own mod as the Mods page shows it.
+#[derive(Serialize)]
+struct CustomRow {
+    id: String,
+    repo: String,
+    url: String,
+    /// The asset name pattern the update check follows.
+    asset: String,
+    /// The recorded files as the user reads them: `mods\cool.dll`.
+    files: Vec<String>,
+    #[serde(flatten)]
+    state: mods::ModState,
+}
+
+/// VISE as its card shows it.
+#[derive(Serialize)]
+struct ViseRow {
+    id: &'static str,
+    name: &'static str,
+    url: String,
+    catalogue_url: &'static str,
+    license: &'static str,
+    #[serde(flatten)]
+    state: bundle::BundleState,
+}
+
+#[derive(Serialize)]
+struct ModsExtra {
+    custom: Vec<CustomRow>,
+    vise: ViseRow,
+}
+
+/// The own mods and VISE with their state in the current larp folder. Local only.
+#[tauri::command]
+async fn list_mods_extra() -> Result<ModsExtra, String> {
+    blocking(|| {
+        let (dir, lang) = current();
+        need_larp(&lang, &dir)?;
+        let st = paths::load_state();
+        let custom = custom_mods::customs_of(&st, &dir)
+            .into_iter()
+            .map(|c| CustomRow {
+                id: c.id(),
+                url: custom_mods::repo_url(&c.repo),
+                files: c.files.iter().map(|f| custom_mods::shown(&mods::display_name(&f.name))).collect(),
+                state: custom_mods::custom_state(&dir, &c),
+                repo: c.repo,
+                asset: c.asset,
+            })
+            .collect();
+        let rec = bundle::record_of(&st, &dir);
+        let vise = ViseRow {
+            id: bundle::VISE_ID,
+            name: bundle::VISE_NAME,
+            url: bundle::url(),
+            catalogue_url: bundle::CATALOGUE_URL,
+            license: bundle::VISE_LICENSE,
+            state: bundle::bundle_state(&dir, rec.as_ref()),
+        };
+        Ok(ModsExtra { custom, vise })
+    })
+    .await?
+}
+
+/// An asset the add dialog offers.
+#[derive(Serialize)]
+struct LookupAsset {
+    name: String,
+    size: u64,
+    /// GitHub's digest or the release's checksum list can check it.
+    checked: bool,
+}
+
+/// The newest release of a repo the user wants to add.
+#[derive(Serialize)]
+struct CustomLookup {
+    repo: String,
+    url: String,
+    tag: String,
+    published: String,
+    assets: Vec<LookupAsset>,
+}
+
+/// `owner/repo` of the user's address, refused for a curated mod or one already in the list.
+fn custom_new_repo(lang: &str, dir: &Path, input: &str) -> Result<String, String> {
+    let repo = custom_mods::parse_repo_input(lang, input)?;
+    if let Some(name) = custom_mods::curated_conflict(&repo) {
+        return Err(trf(lang, "err.mod_custom_curated", &[("name", name)]));
+    }
+    if custom_mods::custom_of(&paths::load_state(), dir, &repo).is_some() {
+        return Err(trf(lang, "err.mod_custom_exists", &[("repo", &repo)]));
+    }
+    Ok(repo)
+}
+
+/// The releases of `repo` (`owner/repo`) through the release cache.
+fn custom_releases_json(lang: &str, repo: &str, refresh: bool) -> Result<String, String> {
+    let (owner, name) = repo.split_once('/').unwrap_or((repo, ""));
+    releases::fetch_repo_releases(lang, owner, name, refresh)
+}
+
+/// Reads the newest release of the repo the user typed (`https://github.com/<owner>/<repo>` or
+/// `owner/repo`) and its `.dll`, `.asi` and `.zip` assets.
+#[tauri::command]
+async fn custom_mod_lookup(input: String) -> Result<CustomLookup, String> {
+    blocking(move || {
+        let (dir, lang) = current();
+        need_larp(&lang, &dir)?;
+        let repo = custom_new_repo(&lang, &dir, &input)?;
+        let r = custom_mods::newest(&lang, &repo, &custom_releases_json(&lang, &repo, true)?)?;
+        let sums = r.sums.is_some();
+        Ok(CustomLookup {
+            url: custom_mods::repo_url(&repo),
+            repo,
+            tag: r.tag,
+            published: r.published,
+            assets: r.assets.into_iter().map(|a| LookupAsset { checked: sums || a.sha256.is_some(), name: a.name, size: a.size }).collect(),
+        })
+    })
+    .await?
+}
+
+/// The install job of an own mod: download (and the checksum list), checks, write and record.
+fn run_custom_install(
+    app: &AppHandle,
+    lang: &str,
+    dir: &Path,
+    repo: &str,
+    release: &custom_mods::CustomRelease,
+    asset: &releases::Asset,
+    repair: bool,
+) -> Result<JobOk, String> {
+    let dl = paths::cache_dir().ok_or_else(|| tr(lang, "err.state_path").to_string())?.join("dl");
+    std::fs::create_dir_all(&dl)
+        .map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
+    // GitHub owners never hold "--", so owner/repo pairs cannot collide
+    let id = format!("custom-{}", repo.replace('/', "--"));
+    let file = mod_download(app, lang, &dl, &id, asset)?;
+    let sums = match &release.sums {
+        Some(a) => {
+            let p = mod_download(app, lang, &dl, &id, a)?;
+            let text = std::fs::read_to_string(&p).map_err(|e| trf(lang, "err.download", &[("e", &e.to_string())]))?;
+            let _ = std::fs::remove_file(&p);
+            Some(text)
+        }
+        None => None,
+    };
+    if CANCEL.load(Ordering::SeqCst) {
+        return Err(tr(lang, "err.download_cancelled").into());
+    }
+    let _ = app.emit("job-cancellable", false);
+    let files = custom_mods::files_from_download(lang, &file, &asset.name, sums.as_deref())?;
+    if asset.sha256.is_none() && sums.is_none() {
+        emit_line(app, &trf(lang, "msg.mod_custom_unchecked", &[("name", &asset.name)]));
+    }
+    if procs::larp_running_strict() {
+        return Err(tr(lang, "err.running").into());
+    }
+    let old = custom_mods::custom_of(&paths::load_state(), dir, repo);
+    let pattern = old.as_ref().map(|o| o.asset.clone()).unwrap_or_else(|| custom_mods::asset_pattern_for(&asset.name, &release.tag));
+    let save = |r: Option<&custom_mods::CustomMod>| match r {
+        Some(r) => save_custom(lang, dir, repo, Some(r.clone())),
+        // put back what was there (an add that failed leaves no entry)
+        None => save_custom(lang, dir, repo, None),
+    };
+    let ci = custom_mods::CustomInstall { repo, pattern: &pattern, tag: &release.tag, old: old.as_ref(), repair, save: &save };
+    custom_mods::install_custom(lang, dir, &files, &ci, &|l| emit_line(app, l))?;
+    let _ = std::fs::remove_file(&file);
+    Ok(JobOk { msg: trf(lang, "msg.mod_installed", &[("name", repo), ("tag", &release.tag)]), warnings: Vec::new(), commit_warning: None })
+}
+
+/// Installs an own mod as a job. `asset`: the asset the user picked when adding the repo (the
+/// repo must not be in the list yet); None: the newest release's asset that fits the stored
+/// pattern (update or reinstall of a listed one). `trust`: the user ticked "Ich vertraue diesem
+/// Mod" for an asset that cannot be checked. `repair`: replace recorded files changed since.
+#[tauri::command]
+async fn start_custom_mod_install(app: AppHandle, repo: String, asset: Option<String>, trust: Option<bool>, repair: Option<bool>) -> Result<bool, String> {
+    let (trust, repair) = (trust.unwrap_or(false), repair.unwrap_or(false));
+    let (dir, lang) = blocking(current).await?;
+    let (d, l) = (dir.clone(), lang.clone());
+    let Some(guard) = blocking(move || take_slot(&l, &d)).await?? else { return Ok(false) };
+    CANCEL.store(false, Ordering::SeqCst);
+    let (d, l) = (dir.clone(), lang.clone());
+    let (repo, release, chosen) = blocking(move || {
+        job_precheck(&l, &d, false)?;
+        let (repo, release, chosen) = match asset.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
+            Some(name) => {
+                let repo = custom_new_repo(&l, &d, &repo)?;
+                let r = custom_mods::newest(&l, &repo, &custom_releases_json(&l, &repo, false)?)?;
+                let a = r
+                    .assets
+                    .iter()
+                    .find(|a| a.name == name)
+                    .cloned()
+                    .ok_or_else(|| trf(&l, "err.mod_custom_asset_gone", &[("asset", name), ("tag", &r.tag)]))?;
+                (repo, r, a)
+            }
+            None => {
+                let entry = custom_mods::custom_of(&paths::load_state(), &d, repo.trim())
+                    .ok_or_else(|| trf(&l, "err.mod_custom_unknown", &[("repo", repo.trim())]))?;
+                let list = custom_mods::parse_releases(&custom_releases_json(&l, &entry.repo, false)?);
+                let (r, a) = custom_mods::latest_matching(&list, &entry.asset)
+                    .map(|(r, a)| (r.clone(), a.clone()))
+                    .ok_or_else(|| trf(&l, "err.mod_custom_no_release", &[("repo", &entry.repo)]))?;
+                (entry.repo, r, a)
+            }
+        };
+        custom_mods::need_trust(&l, &chosen.name, chosen.sha256.is_some() || release.sums.is_some(), trust)?;
+        Ok::<_, String>((repo, release, chosen))
+    })
+    .await??;
+    let _ = app.emit("job-cancellable", true);
+    spawn_job(app, guard, lang.clone(), dir.clone(), move |app| run_custom_install(app, &lang, &dir, &repo, &release, &chosen, repair));
+    Ok(true)
+}
+
+/// Deletes an own mod's recorded files as a job (a changed one is kept and reported). `forget`:
+/// "Aus Liste entfernen", the entry goes too; else it stays without files.
+#[tauri::command]
+async fn start_custom_mod_delete(app: AppHandle, repo: String, forget: bool) -> Result<bool, String> {
+    let (dir, lang) = blocking(current).await?;
+    let (d, l) = (dir.clone(), lang.clone());
+    let Some(guard) = blocking(move || take_slot(&l, &d)).await?? else { return Ok(false) };
+    CANCEL.store(false, Ordering::SeqCst);
+    let (d, l) = (dir.clone(), lang.clone());
+    let entry = blocking(move || {
+        job_precheck(&l, &d, false)?;
+        custom_mods::custom_of(&paths::load_state(), &d, repo.trim()).ok_or_else(|| trf(&l, "err.mod_custom_unknown", &[("repo", repo.trim())]))
+    })
+    .await??;
+    let _ = app.emit("job-cancellable", false);
+    spawn_job(app, guard, lang.clone(), dir.clone(), move |app| {
+        let done = custom_mods::delete_custom(&lang, &dir, &entry, &|l| emit_line(app, l))?;
+        let mut warnings: Vec<String> =
+            done.kept.iter().map(|f| trf(&lang, "msg.mod_kept", &[("file", &custom_mods::shown(f))])).collect();
+        let rec = (!forget).then(|| custom_mods::CustomMod { tag: None, files: Vec::new(), ..entry.clone() });
+        if let Err(e) = save_custom(&lang, &dir, &entry.repo, rec) {
+            warnings.push(e);
+        }
+        Ok(JobOk { msg: trf(&lang, "msg.mod_deleted", &[("name", &entry.repo)]), warnings, commit_warning: None })
+    });
+    Ok(true)
+}
+
+/// Opens the GitHub page of the listed own mod `repo`.
+#[tauri::command]
+async fn open_custom_mod_link(repo: String) -> Result<(), String> {
+    blocking(move || {
+        let (dir, lang) = current();
+        let entry = custom_mods::custom_of(&paths::load_state(), &dir, repo.trim())
+            .ok_or_else(|| trf(&lang, "err.unknown_link", &[("name", repo.trim())]))?;
+        crash::open_url(&custom_mods::repo_url(&entry.repo)).map_err(|e| trf(&lang, "err.open_chat", &[("e", &e)]))
+    })
+    .await?
+}
+
+/// "Nach Updates suchen" on the Mods page: every installed mod (catalog, own, VISE) against its
+/// repo's newest fitting release, one request per repo (refresh, with the cache's 30 s floor),
+/// an error per row. Installs nothing.
+#[tauri::command]
+async fn check_mod_updates() -> Result<Vec<custom_mods::UpdateRow>, String> {
+    blocking(|| {
+        let (dir, lang) = current();
+        need_larp(&lang, &dir)?;
+        let st = paths::load_state();
+        let mut items = Vec::new();
+        for m in mods::CATALOG {
+            let rec = paths::mod_record(&st, &dir, m.id);
+            let state = mods::mod_state(&dir, m, rec.as_ref());
+            if state.installed {
+                items.push(custom_mods::UpdateItem { id: m.id.into(), repo: m.repo.into(), installed: state.tag, rule: custom_mods::Rule::Curated(m) });
+            }
+        }
+        // every listed own mod: one deleted or missing a file gets its newest release too, so
+        // its row can install or repair it (installed None never counts as an update)
+        items.extend(custom_mods::update_items(&dir, &custom_mods::customs_of(&st, &dir)));
+        let rec = bundle::record_of(&st, &dir);
+        let vs = bundle::bundle_state(&dir, rec.as_ref());
+        if vs.installed {
+            items.push(custom_mods::UpdateItem { id: bundle::VISE_ID.into(), repo: bundle::VISE_REPO.into(), installed: vs.tag, rule: custom_mods::Rule::Bundle });
+        }
+        Ok(custom_mods::check_updates(&items, &mut |o, r| releases::fetch_repo_releases(&lang, o, r, true)))
+    })
+    .await?
+}
+
+/// The newest VISE release, for its card.
+#[derive(Serialize)]
+struct ViseRelease {
+    tag: String,
+    published: String,
+    size: u64,
+}
+
+fn vise_releases(lang: &str, refresh: bool) -> Result<Vec<bundle::BundleRelease>, String> {
+    let (owner, repo) = bundle::VISE_REPO.split_once('/').unwrap_or((bundle::VISE_REPO, ""));
+    Ok(bundle::parse_releases(&releases::fetch_repo_releases(lang, owner, repo, refresh)?))
+}
+
+#[tauri::command]
+async fn vise_release(refresh: bool) -> Result<Option<ViseRelease>, String> {
+    blocking(move || {
+        let lang = lang();
+        Ok(vise_releases(&lang, refresh)?
+            .into_iter()
+            .next()
+            .map(|r| ViseRelease { tag: r.tag, published: r.published, size: r.asset.size }))
+    })
+    .await?
+}
+
+/// The VISE install job: download zip and SHA256SUMS.txt, check (`bundle::prepare`), write and
+/// record under `bin\`.
+fn run_vise_install(app: &AppHandle, lang: &str, dir: &Path, release: &bundle::BundleRelease, confirm_proxy: bool) -> Result<JobOk, String> {
+    let dl = paths::cache_dir().ok_or_else(|| tr(lang, "err.state_path").to_string())?.join("dl");
+    std::fs::create_dir_all(&dl)
+        .map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
+    let file = mod_download(app, lang, &dl, bundle::VISE_ID, &release.asset)?;
+    let p = mod_download(app, lang, &dl, bundle::VISE_ID, &release.sums)?;
+    let sums = std::fs::read_to_string(&p).map_err(|e| trf(lang, "err.download", &[("e", &e.to_string())]))?;
+    let _ = std::fs::remove_file(&p);
+    if CANCEL.load(Ordering::SeqCst) {
+        return Err(tr(lang, "err.download_cancelled").into());
+    }
+    let _ = app.emit("job-cancellable", false);
+    let prep = bundle::prepare(lang, &file, &release.asset.name, &sums)?;
+    emit_line(app, &trf(lang, "msg.mod_sums_ok", &[("name", &release.asset.name)]));
+    if procs::larp_running_strict() {
+        return Err(tr(lang, "err.running").into());
+    }
+    let old = bundle::record_of(&paths::load_state(), dir);
+    let save = |r: Option<&bundle::BundleRecord>| save_bundle(lang, dir, r.cloned());
+    let inst = bundle::Install { tag: &release.tag, old: old.as_ref(), confirm_proxy, save: &save };
+    let done = bundle::install_bundle(lang, dir, &prep, &inst, &|l| emit_line(app, l))?;
+    let _ = std::fs::remove_file(&file);
+    let warnings = done.kept.iter().map(|f| trf(lang, "msg.mod_kept", &[("file", &format!("{}\\{}", bundle::BIN, f.replace('/', "\\")))])).collect();
+    Ok(JobOk { msg: trf(lang, "msg.mod_installed", &[("name", bundle::VISE_NAME), ("tag", &done.record.tag)]), warnings, commit_warning: None })
+}
+
+/// Installs or updates VISE (its newest release) as a job. `confirm_proxy`: the user confirmed
+/// moving a foreign `bin\xinput1_4.dll` to `xinput1_4.dll.vise-bak`.
+#[tauri::command]
+async fn start_vise_install(app: AppHandle, confirm_proxy: Option<bool>) -> Result<bool, String> {
+    let confirm_proxy = confirm_proxy.unwrap_or(false);
+    let (dir, lang) = blocking(current).await?;
+    let (d, l) = (dir.clone(), lang.clone());
+    let Some(guard) = blocking(move || take_slot(&l, &d)).await?? else { return Ok(false) };
+    CANCEL.store(false, Ordering::SeqCst);
+    let (d, l) = (dir.clone(), lang.clone());
+    let release = blocking(move || {
+        job_precheck(&l, &d, false)?;
+        let rec = bundle::record_of(&paths::load_state(), &d);
+        let st = bundle::bundle_state(&d, rec.as_ref());
+        if st.proxy_foreign && !confirm_proxy {
+            return Err(tr(&l, "err.vise_proxy_foreign").to_string());
+        }
+        if st.installed && !st.enabled && !st.proxy_foreign {
+            return Err(tr(&l, "err.vise_off").to_string());
+        }
+        vise_releases(&l, false)?.into_iter().next().ok_or_else(|| tr(&l, "err.vise_no_release").to_string())
+    })
+    .await??;
+    let _ = app.emit("job-cancellable", true);
+    spawn_job(app, guard, lang.clone(), dir.clone(), move |app| run_vise_install(app, &lang, &dir, &release, confirm_proxy));
+    Ok(true)
+}
+
+/// Removes VISE as a job: the recorded unchanged files; changed ones stay and are named; a
+/// foreign proxy that was moved aside comes back.
+#[tauri::command]
+async fn start_vise_delete(app: AppHandle) -> Result<bool, String> {
+    let (dir, lang) = blocking(current).await?;
+    let (d, l) = (dir.clone(), lang.clone());
+    let Some(guard) = blocking(move || take_slot(&l, &d)).await?? else { return Ok(false) };
+    CANCEL.store(false, Ordering::SeqCst);
+    let (d, l) = (dir.clone(), lang.clone());
+    let rec = blocking(move || {
+        job_precheck(&l, &d, false)?;
+        bundle::record_of(&paths::load_state(), &d).ok_or_else(|| trf(&l, "err.mod_not_installed", &[("name", bundle::VISE_NAME)]))
+    })
+    .await??;
+    let _ = app.emit("job-cancellable", false);
+    spawn_job(app, guard, lang.clone(), dir.clone(), move |app| {
+        let done = bundle::remove_bundle(&lang, &dir, &rec, &|l| emit_line(app, l))?;
+        let mut warnings: Vec<String> = done
+            .kept
+            .iter()
+            .map(|f| trf(&lang, "msg.mod_kept", &[("file", &format!("{}\\{}", bundle::BIN, f.replace('/', "\\")))]))
+            .collect();
+        if let Err(e) = save_bundle(&lang, &dir, None) {
+            warnings.push(e);
+        }
+        Ok(JobOk { msg: trf(&lang, "msg.mod_deleted", &[("name", bundle::VISE_NAME)]), warnings, commit_warning: None })
+    });
+    Ok(true)
+}
+
+/// VISE's switch: renames its `bin\xinput1_4.dll` to `.off` (off) or back (on). Refused while
+/// larp runs or a job runs.
+#[tauri::command]
+async fn set_vise_enabled(on: bool) -> Result<(), String> {
+    blocking(move || {
+        let (dir, lang) = current();
+        need_larp(&lang, &dir)?;
+        let Some(_guard) = take_slot(&lang, &dir)? else { return Err(tr(&lang, "err.updating").to_string()) };
+        if procs::larp_running_strict() {
+            return Err(tr(&lang, "err.running").to_string());
+        }
+        let rec = bundle::record_of(&paths::load_state(), &dir).ok_or_else(|| trf(&lang, "err.mod_not_installed", &[("name", bundle::VISE_NAME)]))?;
+        bundle::set_enabled(&lang, &dir, &rec, on)
+    })
+    .await?
+}
+
+/// Opens VISE's GitHub page (`which` = "github") or the mod catalogue ("catalogue").
+#[tauri::command]
+async fn open_vise_link(which: String) -> Result<(), String> {
+    blocking(move || {
+        let lang = lang();
+        let url = match which.as_str() {
+            "github" => bundle::url(),
+            "catalogue" => bundle::CATALOGUE_URL.to_string(),
+            _ => return Err(trf(&lang, "err.unknown_link", &[("name", &which)])),
+        };
         crash::open_url(&url).map_err(|e| trf(&lang, "err.open_chat", &[("e", &e)]))
     })
     .await?
@@ -2107,6 +2559,17 @@ fn main() {
             check_launcher_update,
             install_launcher_update,
             open_launcher_release,
+            list_mods_extra,
+            custom_mod_lookup,
+            start_custom_mod_install,
+            start_custom_mod_delete,
+            open_custom_mod_link,
+            check_mod_updates,
+            vise_release,
+            start_vise_install,
+            start_vise_delete,
+            set_vise_enabled,
+            open_vise_link,
             play,
             load_settings,
             save_settings,
