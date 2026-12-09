@@ -32,6 +32,14 @@ fn fake(root: &Path) -> Env {
         temp: Some(local.join("Temp")),
         exe: Some(root.join("Tools").join("larp Launcher.exe")),
         system: vec![root.join("Windows"), root.join("Program Files")],
+        known: vec![
+            profile.join("Downloads"),
+            profile.join("Videos"),
+            profile.join("Saved Games"),
+            root.join("Users").join("Public").join("Documents"),
+            root.join("OneDrive - Firma"),
+            root.join("Data").join("Bilder"),
+        ],
         local: Some(local),
         appdata: Some(appdata),
         profile: Some(profile),
@@ -299,10 +307,8 @@ fn a_junction_inside_is_unlinked_and_its_target_survives() {
     let target = root.join("Elsewhere");
     put(&target.join("precious.txt"), b"precious");
     fs::create_dir_all(env.larp_dir.join("mods")).unwrap();
-    if !junction(&env.larp_dir.join("mods").join("linked"), &target) {
-        eprintln!("mklink /J not available; skipped");
-        return;
-    }
+    // a safety test must not skip itself: mklink /J needs no admin rights
+    assert!(junction(&env.larp_dir.join("mods").join("linked"), &target), "mklink /J failed");
     // sizes do not count through it
     assert_eq!(size_of("de", &env, &shown(&env.larp_dir)).unwrap().bytes, 4 + 11 + 3);
     let (r, _) = uninstall(&env, &[shown(&env.larp_dir)], true);
@@ -338,6 +344,133 @@ fn the_held_folder_lock_is_let_go_before_its_file_goes() {
     assert!(held.borrow().is_none(), "unlocked");
     assert!(out.failures.is_empty(), "{:?}", out.failures);
     assert!(!env.larp_dir.exists());
+    let _ = remove_tree(&root);
+}
+
+/// `run` with the larp folder's lock held, as `start_uninstall` does: `unlock` lets go of it.
+fn uninstall_locked(env: &Env, chosen: &[String], keep: bool) -> (Outcome, bool) {
+    let held = std::cell::RefCell::new(Some(crate::joblock::acquire(&env.larp_dir).unwrap()));
+    let out = run("de", env, chosen, keep, "s", &mut || drop(held.borrow_mut().take()), &|_| {}).unwrap();
+    let unlocked = held.borrow().is_none();
+    (out, unlocked)
+}
+
+#[test]
+fn the_held_lock_is_let_go_whatever_kind_holds_it() {
+    let root = root_dir("lockroot");
+    let mut env = fake(&root);
+    // the larp folder is %LOCALAPPDATA%\Larp holding only larp's data and cache: listed as
+    // larp's data root, and the launcher's own lock file inside it must not keep it there
+    env.larp_dir = local(&env).join("Larp");
+    put(&env.larp_dir.join("cache").join("x.bin"), b"c");
+    put(&env.larp_dir.join("data").join("7952987A").join("saves").join("a.sav"), b"a");
+    let inv = inventory("de", &env);
+    assert!(inv.items.iter().any(|i| i.kind == Kind::LarpRoot && same_path(Path::new(&i.path), &env.larp_dir)), "{inv:?}");
+    let (out, unlocked) = uninstall_locked(&env, &all_paths(&inv), true);
+    assert!(unlocked);
+    assert!(out.failures.is_empty(), "{:?}", out.failures);
+    assert!(!env.larp_dir.exists());
+    // a larp install that is larp's own root: removed whole, the lock let go first
+    env.larp_dir = local(&env).join("larp");
+    make_larp(&env.larp_dir);
+    put(&env.larp_dir.join("notes.txt"), b"n");
+    let (out, unlocked) = uninstall_locked(&env, &[shown(&env.larp_dir)], false);
+    assert!(unlocked);
+    assert!(out.failures.is_empty() && out.kept.is_empty(), "{out:?}");
+    assert!(!env.larp_dir.exists());
+    let _ = remove_tree(&root);
+}
+
+#[test]
+fn a_larp_folder_with_the_users_own_files_keeps_them_and_itself() {
+    let root = root_dir("foreign");
+    let mut env = fake(&root);
+    // larp unpacked into a folder of the user's own (a games folder, not a known one)
+    env.larp_dir = root.join("D").join("Spiele");
+    make_larp(&env.larp_dir);
+    put(&env.larp_dir.join("data").join("7952987A").join("saves").join("a.sav"), b"a");
+    put(&env.larp_dir.join("cache").join("shaders.bin"), b"c");
+    put(&env.larp_dir.join("game-dir.txt"), b"C:\\Games\\x\r\n");
+    put(&env.larp_dir.join("Update-larp.cmd"), b"@echo off");
+    put(&env.larp_dir.join("Urlaub.jpg"), b"jpg");
+    put(&env.larp_dir.join("Steuer").join("2025.pdf"), b"pdf");
+    let it = inventory("de", &env).items.into_iter().find(|i| i.kind == Kind::Larp).unwrap();
+    assert!(it.only_own && it.refused.is_none(), "{it:?}");
+    let (out, unlocked) = uninstall_locked(&env, &[shown(&env.larp_dir)], true);
+    assert!(unlocked);
+    assert!(out.failures.is_empty(), "{:?}", out.failures);
+    // larp's entries are gone, the user's own and the folder stay
+    let mut left: Vec<String> = fs::read_dir(&env.larp_dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    left.sort();
+    assert_eq!(left, ["Steuer", "Urlaub.jpg"]);
+    assert_eq!(fs::read(env.larp_dir.join("Steuer").join("2025.pdf")).unwrap(), b"pdf");
+    let mut kept: Vec<(String, String)> = out.kept.iter().map(|k| (k.path.clone(), k.reason.clone())).collect();
+    kept.sort();
+    let why = crate::i18n::tr("de", "err.uninst_foreign").to_string();
+    assert_eq!(kept, [(shown(&env.larp_dir.join("Steuer")), why.clone()), (shown(&env.larp_dir.join("Urlaub.jpg")), why)]);
+    assert!(!out.removed.iter().any(|p| same_path(p, &env.larp_dir)));
+    // the saves were moved first
+    assert!(out.saves_dir.unwrap().join("Spiele").join("data").join("7952987A").join("saves").join("a.sav").is_file());
+    let _ = remove_tree(&root);
+}
+
+#[test]
+fn the_launcher_inside_a_larp_folder_stays_unless_chosen() {
+    let root = root_dir("exeinside");
+    let mut env = fake(&root);
+    env.larp_dir = root.join("D").join("Spiele");
+    make_larp(&env.larp_dir);
+    env.exe = Some(env.larp_dir.join("larp Launcher.exe"));
+    put(env.exe.as_ref().unwrap(), b"exe");
+    let inv = inventory("de", &env);
+    let it = inv.items.iter().find(|i| i.kind == Kind::Larp).unwrap();
+    assert!(it.holds_exe && !it.after_exit, "{it:?}");
+    // the larp folder alone: the launcher stays, and so does the folder with it
+    let (out, _) = uninstall_locked(&env, &[shown(&env.larp_dir)], false);
+    assert!(out.failures.is_empty() && out.after_exit.is_empty() && out.after_exit_empty.is_empty(), "{out:?}");
+    assert!(env.exe.as_ref().unwrap().is_file() && !env.larp_dir.join("bin").exists());
+    // with the launcher: it goes after exit, then the folder if it is empty by then
+    make_larp(&env.larp_dir);
+    let exe = shown(env.exe.as_ref().unwrap());
+    let (out, _) = uninstall_locked(&env, &[shown(&env.larp_dir), exe.clone()], false);
+    assert!(out.failures.is_empty(), "{:?}", out.failures);
+    assert_eq!(out.after_exit, [PathBuf::from(&exe)]);
+    assert_eq!(out.after_exit_empty, [env.larp_dir.clone()]);
+    let _ = remove_tree(&root);
+}
+
+#[test]
+fn known_folders_and_their_parents_are_refused() {
+    let root = root_dir("known");
+    let mut env = fake(&root);
+    let profile = env.profile.clone().unwrap();
+    let protected = |p: &Path| Some(trf("de", "err.uninst_protected", &[("p", &shown(p))]));
+    for p in [
+        profile.join("Downloads"),
+        profile.join("Videos"),
+        profile.join("Saved Games"),
+        root.join("Users").join("Public"),
+        root.join("Users").join("Public").join("Documents"),
+        root.join("OneDrive - Firma"),
+        root.join("Data"),
+        root.join("Data").join("Bilder"),
+    ] {
+        assert_eq!(refusal("de", &env, None, &p), protected(&p), "{}", p.display());
+    }
+    // inside a known folder is fine (a larp folder in Downloads)
+    assert_eq!(refusal("de", &env, None, &profile.join("Downloads").join("Larp")), None);
+    // the same folder written with a `\\?\` prefix is still refused
+    let long = PathBuf::from(format!(r"\\?\{}", profile.join("Downloads").display()));
+    assert_eq!(refusal("de", &env, None, &long), protected(&long));
+    // larp unpacked straight into Downloads: listed refused, nothing is deleted
+    env.larp_dir = profile.join("Downloads");
+    make_larp(&env.larp_dir);
+    put(&env.larp_dir.join("Rechnung.pdf"), b"pdf");
+    let it = inventory("de", &env).items.into_iter().find(|i| i.kind == Kind::Larp).unwrap();
+    assert_eq!(it.refused, protected(&env.larp_dir));
+    let (out, _) = uninstall_locked(&env, &[shown(&env.larp_dir)], false);
+    assert_eq!(out.failures.len(), 1);
+    assert!(env.larp_dir.join("bin").join("larp.exe").is_file() && env.larp_dir.join("Rechnung.pdf").is_file());
     let _ = remove_tree(&root);
 }
 
@@ -403,7 +536,13 @@ fn only_chosen_items_go_and_the_launchers_own_wait_for_exit() {
     assert!(!build.exists() && !state.exists());
     // in use by the launcher: left for the script, with launcher.json (written until it closes)
     assert!(webview.exists() && env.exe.as_ref().unwrap().exists());
-    assert_eq!(out.after_exit, [state.clone(), webview.clone(), PathBuf::from(&exe), old_state.clone()]);
+    assert_eq!(out.after_exit, [state.clone(), webview.clone(), PathBuf::from(&exe)]);
+    // a launcher.json beside the exe may be anyone's: it stays, and the result says so
+    assert_eq!(fs::read(&old_state).unwrap(), b"{}");
+    assert_eq!(out.kept.len(), 1, "{:?}", out.kept);
+    let kept = (out.kept[0].path.as_str(), out.kept[0].reason.as_str());
+    assert_eq!(kept, (shown(&old_state).as_str(), crate::i18n::tr("de", "err.uninst_kept_state")));
+    assert!(out.after_exit_empty.is_empty());
     // a launcher built in the build folder waits with that folder
     let mut env2 = env.clone();
     env2.exe = Some(build.join("target").join("release").join("larp-launcher.exe"));
@@ -516,7 +655,7 @@ fn cleanup_script_names_only_the_confirmed_paths_quoted() {
         PathBuf::from(r"C:\Users\me\..\..\Windows"),
         PathBuf::from("C:\\a\r\nRemove-Item C:\\"),
     ];
-    let s = cleanup_script(4242, &paths);
+    let s = cleanup_script(4242, &paths, &[]);
     let start = s.find("$paths = @(\r\n").unwrap() + "$paths = @(\r\n".len();
     let end = start + s[start..].find("\r\n)\r\n").unwrap();
     let listed: Vec<&str> = s[start..end].split(",\r\n").collect();
@@ -553,14 +692,19 @@ fn cleanup_script_names_only_the_confirmed_paths_quoted() {
             "try { [System.IO.Directory]::Delete($p, $false) } catch {}",
             "try { $item.Attributes = 'Normal'; [System.IO.File]::Delete($p) } catch {}",
             "Remove-Tree $p",
+            "foreach ($d in $emptyDirs) { try { [System.IO.Directory]::Delete($d, $false) } catch {} }",
             "Remove-Item -LiteralPath $PSCommandPath -Force",
         ]
     );
+    // the folders removed only when empty: listed the same way, deleted non-recursively only
+    let s2 = cleanup_script(7, &[], &[PathBuf::from(r"D:\Spiele\O'Larp"), PathBuf::from(r"rel\x")]);
+    assert!(s2.contains("$emptyDirs = @(\r\n  'D:\\Spiele\\O''Larp'\r\n)\r\n"), "{s2}");
+    assert!(!s2.contains("rel\\x"));
     // Remove-Tree only gets the listed paths (and, inside it, the entries of a folder it removes)
     assert!(rest.contains("  foreach ($p in $paths) {\r\n    Remove-Tree $p\r\n"));
     assert!(s.ends_with("\r\n"));
     // nothing confirmed: an empty list
-    let empty = cleanup_script(1, &[]);
+    let empty = cleanup_script(1, &[], &[]);
     assert!(empty.contains("$paths = @(\r\n\r\n)\r\n"));
 }
 

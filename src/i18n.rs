@@ -1346,6 +1346,27 @@ static TEXTS: &[Row] = &[
         "Supprimé dès que le launcher est fermé : {p}",
         "Apagado assim que o launcher fechar: {p}",
     ]),
+    ("msg.uninst_kept", [
+        "Bleibt: {p} ({e})",
+        "Stays: {p} ({e})",
+        "Se queda: {p} ({e})",
+        "Reste : {p} ({e})",
+        "Fica: {p} ({e})",
+    ]),
+    ("err.uninst_foreign", [
+        "gehört nicht zu larp",
+        "not part of larp",
+        "no forma parte de larp",
+        "ne fait pas partie de larp",
+        "não faz parte do larp",
+    ]),
+    ("err.uninst_kept_state", [
+        "kann zu einer portablen Einrichtung oder einem anderen Programm gehören; die Einstellungen des Launchers liegen in %APPDATA%\\larp-launcher",
+        "may belong to a portable setup or another program; the launcher’s settings are in %APPDATA%\\larp-launcher",
+        "puede ser de una instalación portátil o de otro programa; los ajustes del launcher están en %APPDATA%\\larp-launcher",
+        "peut appartenir à une installation portable ou à un autre programme ; les réglages du launcher sont dans %APPDATA%\\larp-launcher",
+        "pode pertencer a uma instalação portátil ou a outro programa; as configurações do launcher ficam em %APPDATA%\\larp-launcher",
+    ]),
 ];
 
 /// The code itself if it is a supported language, else None.

@@ -85,8 +85,17 @@ function uninRow(it) {
   path.className = "uninst-path";
   path.textContent = it.path;
   li.append(check, size, path);
-  // what is special about it: refused (why), holds saves, removed after the launcher closed
-  const parts = refused ? [refused] : [it.saves && t("uninst.has_saves"), it.after_exit && t("uninst.after_exit")].filter(Boolean);
+  // what is special about it: refused (why), only larp's own files go, holds saves, holds the
+  // launcher, git working copies, removed after the launcher closed
+  const parts = refused
+    ? [refused]
+    : [
+        it.only_own && t("uninst.only_own"),
+        it.saves && t("uninst.has_saves"),
+        it.holds_exe && t("uninst.holds_exe"),
+        it.kind === "build" && t("uninst.build_note"),
+        it.after_exit && t("uninst.after_exit"),
+      ].filter(Boolean);
   const described = [path.id];
   if (parts.length) {
     const note = document.createElement("div");
@@ -263,14 +272,32 @@ async function startUninstall() {
   }
 }
 
-// uninstall-done: { ok, msg, saves_dir, failures: [{ path, reason }], after_exit }
+// A list of { path, reason } rows.
+function uninPathRows(rows, cls) {
+  return rows.map((f) => {
+    const li = document.createElement("li");
+    const path = document.createElement("code");
+    path.className = "uninst-path";
+    path.textContent = f.path;
+    const why = document.createElement("div");
+    why.className = cls;
+    why.textContent = f.reason;
+    li.append(path, why);
+    return li;
+  });
+}
+
+// uninstall-done: { ok, msg, partial, saves_dir, failures: [{ path, reason }], after_exit,
+// kept: [{ path, reason }] }
 function uninstallDone(p) {
   if (unin.phase !== "running") return;
   const status = $("uninst-status");
   if (!p.ok) {
     unin.phase = "aborted";
+    // partial: an internal error stopped it midway, some of it may already be gone
+    if (p.partial) unin.started = true;
     status.className = "uninst-status err";
-    setI18n(status, "uninst.aborted");
+    setI18n(status, p.partial ? "uninst.stopped" : "uninst.aborted");
     if (p.msg) uninLog(p.msg);
     renderUninstActions();
     $("uninst-cancel").focus();
@@ -283,26 +310,18 @@ function uninstallDone(p) {
     $("uninst-saves").classList.remove("hidden");
     $("uninst-saves-path").textContent = p.saves_dir;
   }
+  const kept = p.kept || [];
   const fail = $("uninst-fail");
   fail.classList.toggle("hidden", failures.length === 0);
-  $("uninst-fail-list").replaceChildren(
-    ...failures.map((f) => {
-      const li = document.createElement("li");
-      const path = document.createElement("code");
-      path.className = "uninst-path";
-      path.textContent = f.path;
-      const why = document.createElement("div");
-      why.className = "uninst-note err";
-      why.textContent = f.reason;
-      li.append(path, why);
-      return li;
-    }),
-  );
+  $("uninst-fail-list").replaceChildren(...uninPathRows(failures, "uninst-note err"));
+  $("uninst-kept").classList.toggle("hidden", kept.length === 0);
+  $("uninst-kept-list").replaceChildren(...uninPathRows(kept, "uninst-note"));
   renderUninstActions();
-  if (failures.length) {
-    // the user deletes these by hand; the launcher waits for "Schließen"
-    status.className = "uninst-status warn";
-    setI18n(status, "uninst.partial_title");
+  if (failures.length || kept.length) {
+    // failures: the user deletes these by hand; kept: left on purpose. Either way the launcher
+    // waits for "Schließen" so the list can be read
+    status.className = failures.length ? "uninst-status warn" : "uninst-status ok";
+    setI18n(status, failures.length ? "uninst.partial_title" : "uninst.done_kept");
     $("uninst-cancel").focus();
     return;
   }

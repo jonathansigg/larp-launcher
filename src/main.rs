@@ -1838,14 +1838,20 @@ static SAVES_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 #[derive(Clone, Serialize)]
 struct UninstallDone {
-    /// false: refused or stopped before anything was deleted (`msg` says why).
+    /// false: refused or stopped before anything was deleted (`msg` says why), or stopped by an
+    /// internal error midway (`partial`).
     ok: bool,
     msg: String,
+    /// Stopped midway by an internal error: some of it may already be gone.
+    partial: bool,
     saves_dir: Option<String>,
     /// What could not be removed, and why: the user deletes it by hand.
     failures: Vec<uninstall::Failure>,
     /// Removed once the launcher has closed.
     after_exit: Vec<String>,
+    /// Left on purpose, and why (the user's own files in a larp folder, a launcher.json beside
+    /// the exe).
+    kept: Vec<uninstall::Failure>,
 }
 
 /// Takes the job slot for the uninstall: refused while larp runs or a job runs, in this window
@@ -1858,8 +1864,9 @@ fn uninstall_slot(lang: &str, dir: &Path) -> Result<UpdatingGuard, String> {
         return Err(tr(lang, "err.updating").into());
     }
     let guard = UpdatingGuard { folder_lock: SharedLock::default(), remove_if_empty: None };
-    let real = std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink());
-    if real {
+    // as `take_slot`: only a larp folder gets the lock file (another window locks only those);
+    // `uninstall::run` lets go of it before the folder holding it goes, whatever its kind
+    if paths::is_larp_dir(dir) || paths::is_damaged_larp_dir(dir) {
         *lock(&guard.folder_lock) = Some(folder_lock(lang, dir)?);
     }
     Ok(guard)
@@ -1881,16 +1888,28 @@ async fn start_uninstall(app: AppHandle, paths: Vec<String>, keep_saves: bool) -
         let line = |l: &str| {
             let _ = app.emit("uninstall-line", JobLine { text: l, raw: false });
         };
-        let result = run_caught(&lang, || {
+        // a panic midway is not "nothing deleted": it is told apart (`partial`)
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             uninstall::run(&lang, &env, &paths, keep_saves, &stamp, &mut || drop(lock(&held).take()), &line)
-        });
+        }))
+        .map_err(|p| trf(&lang, "err.internal", &[("e", &panic_text(&*p))]));
         drop(guard);
+        let stopped = |msg: String, partial: bool| UninstallDone {
+            ok: false,
+            msg,
+            partial,
+            saves_dir: None,
+            failures: Vec::new(),
+            after_exit: Vec::new(),
+            kept: Vec::new(),
+        };
         let done = match result {
-            Err(msg) => UninstallDone { ok: false, msg, saves_dir: None, failures: Vec::new(), after_exit: Vec::new() },
-            Ok(mut out) => {
-                if !out.after_exit.is_empty() {
+            Err(msg) => stopped(msg, true),
+            Ok(Err(msg)) => stopped(msg, false),
+            Ok(Ok(mut out)) => {
+                if !out.after_exit.is_empty() || !out.after_exit_empty.is_empty() {
                     let temp = env.temp.clone().unwrap_or_else(std::env::temp_dir);
-                    if let Err(e) = uninstall::start_cleanup(&temp, &out.after_exit) {
+                    if let Err(e) = uninstall::start_cleanup(&temp, &out.after_exit, &out.after_exit_empty) {
                         let reason = trf(&lang, "err.uninst_script", &[("e", &e.to_string())]);
                         for p in out.after_exit.drain(..) {
                             out.failures.push(uninstall::Failure { path: p.display().to_string(), reason: reason.clone() });
@@ -1901,6 +1920,8 @@ async fn start_uninstall(app: AppHandle, paths: Vec<String>, keep_saves: bool) -
                 UninstallDone {
                     ok: true,
                     msg: String::new(),
+                    partial: false,
+                    kept: out.kept,
                     saves_dir: out.saves_dir.map(|p| p.display().to_string()),
                     failures: out.failures,
                     after_exit: out.after_exit.iter().map(|p| p.display().to_string()).collect(),
