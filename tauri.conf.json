@@ -1,7 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "larp Launcher",
-  "version": "0.3.0",
   "identifier": "local.larp.launcher",
   "build": {
     "frontendDist": "ui"

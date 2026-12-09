@@ -14,6 +14,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - name: Version from the tag
+        shell: pwsh
+        run: |
+          # The tag is the version: vX.Y.Z -> Cargo.toml version = "X.Y.Z" (first version line only).
+          $ver = "${{ github.ref_name }}".TrimStart("v")
+          $text = Get-Content Cargo.toml -Raw
+          $re = [regex]'(?m)^version = "[^"]*"'
+          $text = $re.Replace($text, "version = `"$ver`"", 1)
+          Set-Content Cargo.toml $text -NoNewline
+          Select-String -Path Cargo.toml -Pattern '^version' | Select-Object -First 1
       - name: Build
         run: cargo build --release
       - name: Package
