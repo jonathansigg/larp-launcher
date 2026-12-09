@@ -20,6 +20,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     "brand.aria": "larp Launcher – Startseite",
     "nav.label": "Hauptmenü",
     "nav.features": "Funktionen",
+    "nav.backup": "Sicherung",
     "nav.how": "So geht’s",
     "nav.shots": "Screenshots",
     "nav.roadmap": "Roadmap",
@@ -27,9 +28,17 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     "nav.support": "Unterstützen",
     "cta.star": "Stern auf GitHub geben",
     "hero.purpose": "<strong>Der larp Launcher ist eine kostenlose Windows-Desktop-App</strong>, die das quelloffene Projekt larp installiert, aktualisiert und konfiguriert und deine Spieleinstellungen und Spielstände sichert.",
-    "bk.kicker": "Sicherung",
-    "bk.title": "Google-Drive-Sicherung (optional)",
-    "bk.sub": "Sichere und stelle deine larp-Einstellungen und Spielstände in deinem eigenen Google Drive wieder her – manuell oder nach jeder Spielsitzung.",
+    "bk.kicker": "Sicherung &amp; Cloud",
+    "bk.title": "Deine Spielstände sicher in deinem eigenen Google Drive",
+    "bk.sub": "Sichere deine larp-Einstellungen und Spielstände in deinem eigenen Google Drive und stelle sie wieder her – mit einem Klick oder nach jeder Spielsitzung. Kostenlos und ohne Server von uns dazwischen.",
+    "bk.p1": "<strong>Kostenlos, in deinem eigenen Drive.</strong> Mit Google anmelden, und deine Sicherungen gehen direkt von deinem PC in dein Drive. Kein Konto bei uns, kein Server von uns.",
+    "bk.p2": "<strong>Mehrere Sicherungen, mit Bezeichnung.</strong> „Vor dem Finale“, „100 % Sammelobjekte“ – jede lässt sich mit zwei Klicks wiederherstellen.",
+    "bk.p3": "<strong>5, 10, 20, 50 oder alle behalten.</strong> Ältere Sicherungen wandern von selbst in den Drive-Papierkorb; solche mit Bezeichnung bleiben immer.",
+    "bk.p4": "<strong>Automatisch nach jeder Sitzung.</strong> In Google Drive oder in einen beliebigen Ordner – OneDrive, Dropbox oder ein USB-Laufwerk.",
+    "bk.p5": "<strong>Export &amp; Import als Zip.</strong> Du wählst, was hinein soll: Einstellungen, Spielstände und auch den Shader-Cache – praktisch für einen neuen PC oder eine Neuinstallation.",
+    "bk.google": "So funktioniert der Zugriff auf Google Drive",
+    "shot.backup.cap": "Sicherung: Google Drive, Bezeichnungen, Behalten, Wiederherstellen",
+    "shot.backup.img": "Seite Sicherung: bei Google Drive angemeldet, jetzt sichern mit Bezeichnung, die Liste der Sicherungen",
     "bk.1": "Nutzt Google-Anmeldung und nur die Berechtigung <code>drive.file</code>. Die App sieht und ändert nur die Sicherungsdateien, die sie selbst angelegt hat, in einem Ordner namens „larp Launcher Backups“. Deine übrigen Drive-Dateien kann sie nicht sehen.",
     "bk.2": "Deine Daten gehen direkt von deinem PC in dein eigenes Google Drive. Es gibt keinen Server von uns dazwischen, nichts wird mit anderen geteilt, und nichts wird für Werbung oder KI verwendet.",
     "bk.3": "Der Launcher erzeugt keine Bilder und nutzt keine KI auf Google-Daten.",
@@ -57,7 +66,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     "hero.eyebrow": "Kostenlos &amp; Open Source · Windows 10/11",
     "hero.title1": "larp installieren, einstellen, modden.",
     "hero.title2": "Eine kleine App.",
-    "hero.lead": "Der larp Launcher installiert, aktualisiert und baut larp – das Community-Projekt, das ein Konsolenspiel auf dem PC laufen lässt –, startet es, bearbeitet Einstellungen und Steuerung und verwaltet deine Mods. Eine einzige portable exe, nichts zu installieren.",
+    "hero.lead": "Der larp Launcher installiert, aktualisiert und baut larp – das Community-Projekt, das ein Konsolenspiel auf dem PC laufen lässt –, startet es, bearbeitet Einstellungen und Steuerung, verwaltet deine Mods und sichert deine Spielstände in deinem eigenen Google Drive. Eine einzige portable exe, nichts zu installieren.",
     "cta.download": "Für Windows herunterladen",
     "cta.github": "Auf GitHub ansehen",
     "dl.count": "{n} Downloads",
@@ -65,11 +74,14 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     "ver.latest": "{v} · aktuell",
     "meta.license": "GPL-3.0",
     "meta.portable": "Portable, eine exe",
+    "meta.backup": "Google-Drive-Sicherung",
     "meta.langs": "5 Sprachen",
     "shot.soon": "Screenshot folgt",
     "shot.start.alt": "Screenshot-Platzhalter: die Startseite des Launchers",
     "shot.start.cap": "Start: Spielen, Eingabemodus, ohne Mods starten, Absturzhilfe",
     "shot.start.img": "Startseite: Eingabemodus, Optionen und Spielen",
+    "shot.demo.img": "Ein kurzer Rundgang durch den Launcher: Startseite, Google-Drive-Sicherung, Quelle, Grafikeinstellungen, Logs mit KI-Analyse und die Seite System",
+    "shot.demo.cap": "Ein kurzer Rundgang: spielen, sichern, bauen, einstellen, analysieren",
     "disclaimer.short": "<strong>Inoffizielles Community-Tool.</strong> Nicht mit LarpCity oder dem Publisher des Spiels verbunden und nicht von ihnen unterstützt. Du brauchst eine eigene legale Kopie des Spiels; der Launcher stellt sie nicht bereit.",
     "features.kicker": "Funktionen",
     "features.title": "Alles rund um larp an einem Ort",
@@ -104,17 +116,21 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     "shots.title": "Ein genauerer Blick",
     "shots.sub": "Dunkel, ruhig und schnell – derselbe Look wie die App selbst.",
     "shot.source.alt": "Screenshot-Platzhalter: die Seite Quelle",
-    "shot.source.cap": "Quelle: Release oder Branch, Sicherungen und Wiederherstellen",
-    "shot.source.img": "Seite Quelle: larp-Ordner, Release oder Branch, Voraussetzungen",
+    "shot.source.cap": "Quelle: Release oder Branch, Erweiterungen aus jedem Fork",
+    "shot.source.img": "Seite Quelle: das offizielle Repository gesperrt, Release oder Branch, Erweiterungen nach Repository gruppiert",
     "shot.settings.alt": "Screenshot-Platzhalter: die Seite Grafik &amp; Anzeige",
-    "shot.settings.cap": "Grafik &amp; Anzeige: Spielwerte, Renderauflösung, Standardwerte",
-    "shot.settings.img": "Grafik- und Anzeigeeinstellungen mit Standardwerten und Renderauflösung",
+    "shot.settings.cap": "Grafik &amp; Anzeige: Spielwerte, empfohlene Werte, Suche",
+    "shot.settings.img": "Grafik- und Anzeigeeinstellungen: eine Auswahl mit markiertem empfohlenem Wert",
     "shot.mods.alt": "Screenshot-Platzhalter: die Seite Mods",
     "shot.mods.cap": "Mods: Katalog, eigene Mods, VISE, Ladereihenfolge",
-    "shot.mods.img": "Seite Mods: kuratierte Mods, eigene Mods, VISE und Ladereihenfolge",
+    "shot.mods.img": "Seite Mods: kuratierte Mods, VISE und seine Skripte, eigene Mods",
     "shot.controls.alt": "Screenshot-Platzhalter: die Seite Steuerung",
     "shot.controls.cap": "Steuerung: Tastenbelegung, Empfindlichkeit, Profile",
     "shot.controls.img": "Seite Steuerung: Tastenbelegung für Maus und Tastatur",
+    "shot.logs.cap": "Logs: Live-Ansicht und Leistungsanalyse mit Tipps",
+    "shot.logs.img": "Seite Logs: Leistungsanalyse von play.log mit FPS, Bildraten-Kurve und Befunden",
+    "shot.system.cap": "System: Resizable BAR, Auslagerungsdatei, KI-Assistenten",
+    "shot.system.img": "Seite System: Systemcheck, Resizable BAR aktiv, Auslagerungsdatei passt",
     "rm.kicker": "Roadmap",
     "rm.title": "Was als Nächstes kommt",
     "rm.sub": "Was fertig ist, woran gearbeitet wird und was später kommt. Pläne können sich ändern – nichts hier ist ein Versprechen oder ein Termin.",
@@ -151,12 +167,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     "share.copied": "Link copied",
     "share.failed": "Could not copy – please copy the address manually.",
     "share.title": "larp Launcher",
-    "dl.count": "{n} downloads",
-    "shot.start.img": "Start page: input mode, options and Play",
-    "shot.source.img": "Source page: larp folder, Release or Branch, prerequisites",
-    "shot.settings.img": "Graphics and display settings with defaults and render size",
-    "shot.mods.img": "Mods page: curated mods, own mods, VISE and load order",
-    "shot.controls.img": "Controls page: key mapping for mouse and keyboard"
+    "dl.count": "{n} downloads"
   };
 
   /* ---------- roadmap data ----------
@@ -490,6 +501,12 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     document.querySelectorAll("[data-shot]").forEach(function (fig) {
       var name = fig.getAttribute("data-shot");
       if (!/^[a-z0-9-]+$/.test(name)) return;
+      // a screenshot in the markup already: only its language (applyLang swaps it too)
+      var own = fig.querySelector("img[data-shot-img]");
+      if (own) {
+        own.src = shotSrc(name);
+        return;
+      }
       var probe = new Image();
       probe.onload = function () {
         var body = fig.querySelector(".win-body");
