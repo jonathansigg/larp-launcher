@@ -195,12 +195,29 @@
     return typeof tag === "string" && /^v?\d+(\.\d+){1,3}([-.+][0-9A-Za-z.-]+)?$/.test(tag) ? tag : null;
   }
 
+  /* the release's .exe asset, so "Download" fetches the file directly (else the release page) */
+  function exeUrl(data) {
+    var prefix = "https://github.com/" + REPO + "/releases/download/";
+    var assets = (data && data.assets) || [];
+    for (var i = 0; i < assets.length; i++) {
+      var u = assets[i] && assets[i].browser_download_url;
+      if (typeof u === "string" && /\.exe$/i.test(u) && u.indexOf(prefix) === 0) return u;
+    }
+    return null;
+  }
+
+  function setDownload(url) {
+    if (typeof url !== "string" || url.indexOf("https://github.com/" + REPO + "/releases/download/") !== 0) return;
+    document.querySelectorAll("a[data-download]").forEach(function (a) { a.href = url; });
+  }
+
   function loadVersion() {
     try {
       var cached = JSON.parse(localStorage.getItem(VER_KEY) || "null");
       if (cached && validTag(cached.tag) && Date.now() - cached.at < 3600 * 1000) {
         version = cached.tag;
         renderVersion();
+        setDownload(cached.exe);
         return;
       }
     } catch (e) { /* ignore */ }
@@ -217,7 +234,9 @@
         if (!tag) return;
         version = tag;
         renderVersion();
-        try { localStorage.setItem(VER_KEY, JSON.stringify({ tag: tag, at: Date.now() })); } catch (e) { /* ignore */ }
+        var exe = exeUrl(data);
+        setDownload(exe);
+        try { localStorage.setItem(VER_KEY, JSON.stringify({ tag: tag, exe: exe, at: Date.now() })); } catch (e) { /* ignore */ }
       })
       .catch(function () { /* offline or rate-limited: keep the fallback text */ })
       .then(function () { if (timer) clearTimeout(timer); });
