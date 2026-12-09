@@ -1,0 +1,16 @@
+name: Idea / feature request
+description: Suggest something the launcher could do
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What should the launcher do, and what would it help you with?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: How do you do it today?
+      description: Workarounds or other tools you use for this now (optional)

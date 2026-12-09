@@ -1,0 +1,44 @@
+name: Bug report
+description: Something in the launcher does not work as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! This is for the **launcher** only. Problems inside larp itself (crashes in the title, rendering, performance of larp) belong in the larp repository; the launcher's "Problem melden" button can prefill such a report there.
+        Tip: **System → Debug-Modus → "Debug-Paket erstellen"** collects logs, settings and system info with your user name masked; attach that zip here.
+  - type: input
+    id: version
+    attributes:
+      label: Launcher version
+      description: Shown at the bottom left of the launcher (e.g. 0.3.2)
+      placeholder: "0.3.2"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the Source page
+        2. Click …
+        3. …
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: Windows version, GPU + driver, CPU, RAM
+      placeholder: "Windows 11 24H2, RTX 4070 (driver 621.47), Ryzen 7 7800X3D, 32 GB"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / debug package
+      description: Drag the debug package zip here, or paste the relevant console lines (the launcher can copy them with your user name masked).
+      render: text

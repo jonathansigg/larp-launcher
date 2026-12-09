@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions & help
+    url: https://github.com/jonathansigg/larp-launcher/discussions
+    about: Ask how something works or share tips
+  - name: Problems inside larp itself
+    url: https://github.com/larpcity/larp/issues
+    about: Crashes, rendering or performance issues of larp (not the launcher) go to the larp repository
+  - name: Website & download
+    url: https://jonathansigg.github.io/larp-launcher/
+    about: Features, roadmap and the latest download
