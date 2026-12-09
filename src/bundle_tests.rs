@@ -147,8 +147,13 @@ const INSTALLED: [&str; 19] = [
     "vise_core.dll",
 ];
 
+/// What bin holds after a fresh install: the demo trainer waits in scripts/.disabled/.
 fn expected_bin() -> Vec<String> {
-    let mut v: Vec<String> = INSTALLED.iter().map(|s| s.to_string()).chain(["larp.exe".to_string(), PROXY.to_string()]).collect();
+    let mut v: Vec<String> = INSTALLED
+        .iter()
+        .map(|s| if *s == TRAINER { "scripts/.disabled/vise_trainer.luau".to_string() } else { s.to_string() })
+        .chain(["larp.exe".to_string(), PROXY.to_string()])
+        .collect();
     v.sort();
     v
 }
@@ -229,7 +234,7 @@ fn install_writes_the_listed_files_only_and_records_them() {
     want.sort();
     assert_eq!(paths, want);
     for f in &rec.files {
-        assert_eq!(crate::mods::sha256_file(&bin.join(&f.path)).unwrap(), f.sha256, "{}", f.path);
+        assert_eq!(crate::mods::sha256_file(&current_path(&bin, &f.path, Some(&rec))).unwrap(), f.sha256, "{}", f.path);
     }
     assert!(!rec.proxy_backup);
     let st = bundle_state(&install, Some(&rec));
@@ -431,7 +436,8 @@ fn removal_deletes_recorded_files_and_keeps_user_changes() {
     fs::write(bin.join("plugins").join("vise-mnk.ini"), b"user settings, never recorded").unwrap();
     let done = remove_bundle("en", &install, &rec, &no_line).unwrap();
     assert_eq!(done.kept, ["scripts/vise_trainer.luau"]);
-    assert_eq!(done.removed.len(), INSTALLED.len());
+    // every recorded file went, the trainer's unchanged copy in scripts\.disabled\ too
+    assert_eq!(done.removed.len(), INSTALLED.len() + 1);
     assert_eq!(tree(&bin), ["larp.exe", "plugins/vise-mnk.ini", "scripts/vise_trainer.luau"]);
     // emptied folders are gone, bin\ stays
     assert!(!bin.join("profiles").exists() && !bin.join("licenses").exists() && !bin.join("mods").exists());
@@ -591,9 +597,10 @@ fn a_release_update_keeps_every_recorded_bundle_file_under_the_same_key() {
     let other = PathBuf::from(format!("{}\\", install.display().to_string().to_uppercase().replace('\\', "/")));
     assert_eq!(crate::source::install_key(&other), crate::source::install_key(&install));
     let kept = kept_paths_in(&st.borrow(), &other);
-    assert_eq!(kept.len(), rec.files.len() + 3, "every file, plus .off, .pre-vise.bak and .vise-bak");
+    assert_eq!(kept.len(), rec.files.len() + 3 + 2, "every file, plus .off, .pre-vise.bak and .vise-bak, plus the .disabled place of both top-level scripts");
+    assert!(kept.contains("bin/scripts/.disabled/vise_trainer.luau") && kept.contains("bin/scripts/.disabled/reminder.luau"));
     // a release zip that ships every recorded name (and larp.exe) leaves all of them alone
-    let before: Vec<(String, Vec<u8>)> = rec.files.iter().map(|f| (f.path.clone(), fs::read(bin.join(&f.path)).unwrap())).collect();
+    let before: Vec<(String, Vec<u8>)> = rec.files.iter().map(|f| (f.path.clone(), fs::read(current_path(&bin, &f.path, Some(&rec))).unwrap())).collect();
     let mut entries: Vec<(String, Vec<u8>)> = rec.files.iter().map(|f| (format!("Larp/bin/{}", f.path), b"larp's".to_vec())).collect();
     entries.push(("Larp/bin/larp.exe".into(), b"new exe".to_vec()));
     let rel_zip = root.join("larp-full.zip");
@@ -604,7 +611,7 @@ fn a_release_update_keeps_every_recorded_bundle_file_under_the_same_key() {
     r.unwrap();
     assert_eq!(fs::read(bin.join("larp.exe")).unwrap(), b"new exe");
     for (path, bytes) in before {
-        assert_eq!(fs::read(bin.join(&path)).unwrap(), bytes, "{path}");
+        assert_eq!(fs::read(current_path(&bin, &path, Some(&rec))).unwrap(), bytes, "{path}");
     }
 }
 
@@ -677,4 +684,111 @@ fn third_party_plugins_survive_a_vise_update_and_removal() {
     let rec2 = inst(&install, &prepare("en", &zip2, &asset_name("0.3.2"), &outer2).unwrap(), "v0.3.2", Some(&rec), false).unwrap().record;
     remove_bundle("en", &install, &rec2, &no_line).unwrap();
     assert_eq!(tree(&bin), ["larp.exe", "plugins/.disabled/other.asi", "plugins/modmee.asi", "plugins/modmee_core/modmee_core.dll"]);
+}
+
+// ---------------------------------------------------------------- scripts in scripts\.disabled\
+
+/// A fresh install of 0.3.1 into a new larp folder under `root`: (install, bin, record).
+fn fresh(root: &Path) -> (PathBuf, PathBuf, BundleRecord) {
+    let install = larp(root);
+    let (zip, outer) = good_zip(root, "0.3.1");
+    let rec = inst(&install, &prepare("en", &zip, &asset_name("0.3.1"), &outer).unwrap(), "v0.3.1", None, false).unwrap().record;
+    let bin = install.join("bin");
+    (install, bin, rec)
+}
+
+fn prep_of(root: &Path, ver: &str) -> Prepared {
+    let (zip, outer) = good_zip(root, ver);
+    prepare("en", &zip, &asset_name(ver), &outer).unwrap()
+}
+
+#[test]
+fn script_off_paths_are_only_for_top_level_scripts() {
+    assert_eq!(script_off_rel("scripts/vise_trainer.luau").as_deref(), Some("scripts/.disabled/vise_trainer.luau"));
+    assert_eq!(script_off_rel("Scripts/A.LUAU").as_deref(), Some("Scripts/.disabled/A.LUAU"));
+    for rel in ["scripts/lib/util.luau", "scripts/examples/hello.luau", "scripts/readme.txt", "scripts/.disabled/x.luau", "mods/x.luau", "vise.ini"] {
+        assert_eq!(script_off_rel(rel), None, "{rel}");
+    }
+}
+
+#[test]
+fn a_fresh_install_puts_the_demo_trainer_off() {
+    let root = tmp("trainer-fresh");
+    let (install, bin, rec) = fresh(&root);
+    assert!(!bin.join("scripts").join("vise_trainer.luau").exists());
+    assert_eq!(fs::read_to_string(bin.join("scripts").join(".disabled").join("vise_trainer.luau")).unwrap(), "scripts/vise_trainer.luau 0.3.1");
+    // recorded under its own path, unchanged, and listed as off
+    assert!(rec.files.iter().any(|f| f.path == TRAINER));
+    assert!(bundle_state(&install, Some(&rec)).changed.is_empty());
+    let scripts = crate::vise_scripts::list_scripts(&install, &[]);
+    let names: Vec<_> = scripts.iter().map(|s| (s.name.as_str(), s.enabled)).collect();
+    assert_eq!(names, [("reminder.luau", true), ("vise_trainer.luau", false)]);
+    // a trainer the user already has (recorded by an earlier install, switched on) stays on
+    crate::vise_scripts::set_script_enabled("en", &install, "vise_trainer.luau", true).unwrap();
+    let done = inst(&install, &prep_of(&root, "0.3.2"), "v0.3.2", Some(&rec), false).unwrap();
+    assert_eq!(fs::read_to_string(bin.join("scripts").join("vise_trainer.luau")).unwrap(), "scripts/vise_trainer.luau 0.3.2");
+    assert!(!bin.join("scripts").join(".disabled").exists());
+    assert!(done.kept.is_empty());
+}
+
+#[test]
+fn an_update_keeps_switched_off_scripts_off() {
+    let root = tmp("trainer-update");
+    let (install, bin, rec) = fresh(&root);
+    let scripts = bin.join("scripts");
+    crate::vise_scripts::set_script_enabled("en", &install, "reminder.luau", false).unwrap();
+    let done = inst(&install, &prep_of(&root, "0.3.2"), "v0.3.2", Some(&rec), false).unwrap();
+    // the new versions go into .disabled\, no active copy comes back
+    assert!(!scripts.join("vise_trainer.luau").exists() && !scripts.join("reminder.luau").exists());
+    assert_eq!(fs::read_to_string(scripts.join(".disabled").join("vise_trainer.luau")).unwrap(), "scripts/vise_trainer.luau 0.3.2");
+    assert_eq!(fs::read_to_string(scripts.join(".disabled").join("reminder.luau")).unwrap(), "scripts/reminder.luau 0.3.2");
+    assert!(done.kept.is_empty());
+    let st = bundle_state(&install, Some(&done.record));
+    assert!(st.installed && st.changed.is_empty());
+    assert!(!tree(&bin).iter().any(|p| p.ends_with(".vise-new") || p.ends_with(".vise-old")));
+}
+
+#[test]
+fn a_changed_switched_off_script_stays_on_update_and_removal() {
+    let root = tmp("trainer-changed");
+    let (install, bin, rec) = fresh(&root);
+    let off = bin.join("scripts").join(".disabled").join("vise_trainer.luau");
+    fs::write(&off, b"my trainer").unwrap();
+    assert_eq!(bundle_state(&install, Some(&rec)).changed, [TRAINER]);
+    let done = inst(&install, &prep_of(&root, "0.3.2"), "v0.3.2", Some(&rec), false).unwrap();
+    assert_eq!(done.kept, [TRAINER]);
+    assert_eq!(fs::read(&off).unwrap(), b"my trainer");
+    assert!(!bin.join("scripts").join("vise_trainer.luau").exists());
+    // removal: the changed copy stays, the rest of VISE goes
+    let removed = remove_bundle("en", &install, &done.record, &no_line).unwrap();
+    assert_eq!(removed.kept, [TRAINER]);
+    assert_eq!(tree(&bin), ["larp.exe", "scripts/.disabled/vise_trainer.luau"]);
+}
+
+#[test]
+fn removal_finds_unchanged_scripts_in_either_place() {
+    let root = tmp("trainer-remove");
+    let (install, bin, rec) = fresh(&root);
+    crate::vise_scripts::set_script_enabled("en", &install, "reminder.luau", false).unwrap();
+    let removed = remove_bundle("en", &install, &rec, &no_line).unwrap();
+    assert!(removed.kept.is_empty());
+    assert!(removed.removed.contains(&TRAINER.to_string()) && removed.removed.contains(&"scripts/reminder.luau".to_string()));
+    assert_eq!(tree(&bin), ["larp.exe"]);
+    // a user's own script in .disabled\ is never touched
+    let (install2, bin2, rec2) = fresh(&root.join("own"));
+    fs::write(bin2.join("scripts").join(".disabled").join("mine.luau"), b"m").unwrap();
+    remove_bundle("en", &install2, &rec2, &no_line).unwrap();
+    assert_eq!(tree(&bin2), ["larp.exe", "scripts/.disabled/mine.luau"]);
+}
+
+#[test]
+fn a_switched_off_script_dropped_by_the_new_version_goes_unless_changed() {
+    let root = tmp("trainer-dropped");
+    let (install, bin, rec) = fresh(&root);
+    let files: Vec<(String, Vec<u8>)> = bundle_files("0.3.2").into_iter().filter(|(n, _)| n != TRAINER).collect();
+    let (zip2, outer2) = build_zip(&root, "0.3.2", &files, &sums_of(&files, false));
+    let done = inst(&install, &prepare("en", &zip2, &asset_name("0.3.2"), &outer2).unwrap(), "v0.3.2", Some(&rec), false).unwrap();
+    assert!(done.kept.is_empty());
+    assert!(!bin.join("scripts").join(".disabled").exists());
+    assert!(!done.record.files.iter().any(|f| f.path == TRAINER));
 }

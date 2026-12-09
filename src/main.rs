@@ -29,6 +29,7 @@ mod stores;
 mod titlevalues;
 mod uninstall;
 mod update;
+mod vise_scripts;
 
 use serde::Serialize;
 use i18n::{tr, trf};
@@ -1714,8 +1715,20 @@ struct ViseRow {
     license: &'static str,
     /// Own VISE plugins with recorded files: they stay when VISE is deleted.
     plugins: usize,
+    /// The scripts of `bin\scripts\` and its `.disabled\` (vise_scripts.rs).
+    scripts: Vec<vise_scripts::ScriptInfo>,
     #[serde(flatten)]
     state: bundle::BundleState,
+}
+
+/// The keys of the PC mapping (controls.ini) with their action, for the scripts' conflicts;
+/// none when the file cannot be read.
+fn bound_keys(lang: &str, dir: &Path) -> Vec<(String, String)> {
+    let Ok((view, _)) = controls::load_file(lang, dir) else { return Vec::new() };
+    view.bindings
+        .iter()
+        .flat_map(|b| b.keys.iter().map(move |k| (controls::normalize_key(k).unwrap_or_else(|| k.clone()), b.action.to_string())))
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -1753,6 +1766,7 @@ async fn list_mods_extra() -> Result<ModsExtra, String> {
             url: bundle::url(),
             license: bundle::VISE_LICENSE,
             plugins,
+            scripts: vise_scripts::list_scripts(&dir, &bound_keys(&lang, &dir)),
             state: bundle::bundle_state(&dir, rec.as_ref()),
         };
         Ok(ModsExtra { custom, vise })
@@ -2154,6 +2168,22 @@ async fn set_vise_enabled(on: bool) -> Result<(), String> {
         }
         let rec = bundle::record_of(&paths::load_state(), &dir).ok_or_else(|| trf(&lang, "err.mod_not_installed", &[("name", bundle::VISE_NAME)]))?;
         bundle::set_enabled(&lang, &dir, &rec, on)
+    })
+    .await?
+}
+
+/// A VISE script's switch: moves `bin\scripts\<name>` to `scripts\.disabled\` (off) or back
+/// (on), never over an existing file. Refused while larp runs or a job runs.
+#[tauri::command]
+async fn set_vise_script_enabled(name: String, on: bool) -> Result<(), String> {
+    blocking(move || {
+        let (dir, lang) = current();
+        need_larp(&lang, &dir)?;
+        let Some(_guard) = take_slot(&lang, &dir)? else { return Err(tr(&lang, "err.updating").to_string()) };
+        if procs::larp_running_strict() {
+            return Err(tr(&lang, "err.running").to_string());
+        }
+        vise_scripts::set_script_enabled(&lang, &dir, &name, on)
     })
     .await?
 }
@@ -2812,6 +2842,7 @@ fn main() {
             start_vise_install,
             start_vise_delete,
             set_vise_enabled,
+            set_vise_script_enabled,
             set_custom_plugin_enabled,
             open_vise_link,
 

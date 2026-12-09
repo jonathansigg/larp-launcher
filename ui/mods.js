@@ -384,7 +384,7 @@ Object.assign(MODS, {
   upd: {}, // id -> UpdateRow of the last check
   updChecking: null, // the running check's promise
   updOpened: false, // the page's own first check of this session ran
-  vise: { rel: undefined, loading: false, error: null }, // vise_release
+  vise: { rel: undefined, loading: false, error: null, scriptsOpen: false, hotkeysOpen: new Set() }, // vise_release; the Skripte section's open state
   lookup: null, // CustomLookup of the add field
   lookupBusy: false,
   lookupError: null,
@@ -577,6 +577,7 @@ function viseItem(v) {
   li.append(el("div", "mod-meta muted small", "mods.vise.meta", { license: v.license }));
   if (v.changed && v.changed.length) li.append(el("div", "mod-note warn small", "mods.vise.changed", { files: v.changed.join(", ") }));
   if (v.proxy_foreign && !v.disabled) li.append(el("div", "mod-note warn small", "mods.vise.proxy_note"));
+  if (v.installed) li.append(viseScriptsEl(v.scripts || []));
   const check = extraCheckEl(v.id);
   if (!check.textContent && MODS.vise.error) {
     setI18n(check, "mods.check_failed", { e: MODS.vise.error });
@@ -617,6 +618,69 @@ function viseItem(v) {
   actions.append(why);
   li.append(actions);
   return li;
+}
+
+// VISE's scripts (vise_scripts.rs): bin\scripts\*.luau (on) and bin\scripts\.disabled\ (off),
+// each with a switch, its comment's first line, its hotkey lines (expandable) and a badge for
+// keys larp uses itself (F10 is larp's menu; keys of the PC mapping).
+function viseScriptsEl(scripts) {
+  const box = el("details", "vise-scripts");
+  box.open = MODS.vise.scriptsOpen;
+  box.addEventListener("toggle", () => (MODS.vise.scriptsOpen = box.open));
+  const sum = el("summary", "", "mods.vise.scripts", { n: scripts.length, on: scripts.filter((s) => s.enabled).length });
+  sum.dataset.fid = "vise-scripts";
+  box.append(sum, el("p", "muted small", "mods.vise.scripts_note"));
+  if (!scripts.length) {
+    box.append(el("p", "muted small", "mods.vise.scripts_none"));
+    return box;
+  }
+  const list = el("ul", "vise-script-list");
+  for (const s of scripts) {
+    const row = el("li", "vise-script");
+    const head = el("div", "vise-script-head");
+    const sw = el("label", "check");
+    sw.dataset.i18nTitle = "mods.vise.script_switch_help";
+    sw.title = t("mods.vise.script_switch_help");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = !!s.enabled;
+    cb.dataset.fid = `vise-script-${s.enabled ? "on" : "off"}-${s.name}`;
+    cb.dataset.act = "switch";
+    const mark = el("span", "box");
+    mark.setAttribute("aria-hidden", "true");
+    const name = el("span", "vise-script-name");
+    setRaw(name, s.name);
+    cb.addEventListener("change", () => switchViseScript(cb, s));
+    sw.append(cb, mark, name);
+    head.append(sw);
+    for (const c of s.conflicts || []) {
+      const badge = c.action ? el("span", "badge conflict", "mods.vise.script_conflict_controls", { key: c.key }) : el("span", "badge conflict", "mods.vise.script_conflict_menu", { key: c.key });
+      badge.dataset.i18nTitle = "mods.vise.script_conflict_help";
+      badge.title = t("mods.vise.script_conflict_help");
+      head.append(badge);
+    }
+    row.append(head);
+    if (s.summary) {
+      const d = el("div", "mod-desc small");
+      setRaw(d, s.summary);
+      row.append(d);
+    }
+    if (s.hotkeys && s.hotkeys.length) {
+      const keys = el("details", "vise-script-keys small");
+      const id = `${s.enabled ? "on" : "off"}/${s.name}`;
+      keys.open = MODS.vise.hotkeysOpen.has(id);
+      keys.addEventListener("toggle", () => (keys.open ? MODS.vise.hotkeysOpen.add(id) : MODS.vise.hotkeysOpen.delete(id)));
+      const ks = el("summary", "muted", "mods.vise.script_hotkeys", { n: s.hotkeys.length });
+      ks.dataset.fid = `vise-script-keys-${id}`;
+      const text = el("div", "vise-script-keytext");
+      setRaw(text, s.hotkeys.join("\n"));
+      keys.append(ks, text);
+      row.append(keys);
+    }
+    list.append(row);
+  }
+  box.append(list);
+  return box;
 }
 
 function customItem(c) {
@@ -699,8 +763,7 @@ function modsExtraRunState() {
     setBlocked(li.querySelector('[data-act="delete"]'), null, delBlock);
     const rm = li.querySelector('[data-act="remove"]');
     if (rm) setBlocked(rm, null, runBlock());
-    const sw = li.querySelector('[data-act="switch"]');
-    if (sw) sw.disabled = !!runBlock();
+    for (const sw of li.querySelectorAll('[data-act="switch"]')) sw.disabled = !!runBlock();
   }
   renderAddField();
 }
@@ -809,6 +872,22 @@ async function switchVise(box) {
   } catch (e) {
     box.checked = !on;
     toast(errText(e), true, aiCmdAction("set_vise_enabled", { on }));
+  }
+  loadModsExtra();
+}
+
+async function switchViseScript(box, s) {
+  const on = box.checked;
+  if (runBlock()) {
+    box.checked = !on;
+    return;
+  }
+  try {
+    await invoke("set_vise_script_enabled", { name: s.name, on });
+    modsAnnounce(on ? "mods.vise.script_on" : "mods.vise.script_off", { name: s.name });
+  } catch (e) {
+    box.checked = !on;
+    toast(errText(e), true);
   }
   loadModsExtra();
 }

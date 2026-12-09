@@ -1136,6 +1136,17 @@ body.fresh .installed-only { display: none !important; }
 .mods-extra:not(:empty) { margin-top: 10px; }
 .badge.own { background: rgba(120, 160, 255, 0.14); color: #b9c8ff; border-color: rgba(120, 160, 255, 0.4); }
 .mod-switch { margin-left: 4px; }
+/* VISE's scripts (mods.js viseScriptsEl) */
+.vise-scripts { margin-top: 4px; border: 1px solid var(--line-2); border-radius: 10px; padding: 6px 10px; }
+.vise-scripts > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text); }
+.vise-scripts > p { margin: 6px 0 0; max-width: 75ch; line-height: 1.45; }
+.vise-script-list { list-style: none; margin: 8px 0 2px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.vise-script { display: flex; flex-direction: column; gap: 3px; padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.03); }
+.vise-script-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.vise-script-name { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.vise-script-keys > summary { cursor: pointer; }
+.vise-script-keytext { white-space: pre-line; font-family: var(--mono); font-size: 11.5px; color: var(--text-2); margin-top: 3px; }
+.badge.conflict { background: rgba(255, 181, 71, 0.14); color: var(--warn); border-color: rgba(255, 181, 71, 0.38); cursor: help; }
 .mods-add { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
 .mods-add-title { margin: 0; font-size: 14px; font-weight: 650; color: var(--text); }
 .mods-add p { margin: 0; }
