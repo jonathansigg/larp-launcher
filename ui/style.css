@@ -1244,8 +1244,8 @@ body.fresh .installed-only { display: none !important; }
     padding: 0;
   }
   .side-foot #side-check::before, .side-foot #launcher-update-btn::before { font-size: 16px; line-height: 1; }
-  .side-foot #side-check::before { content: "BB"; }
-  .side-foot #launcher-update-btn::before { content: "91"; }
+  .side-foot #side-check::before { content: "\21BB"; }
+  .side-foot #launcher-update-btn::before { content: "\2191"; }
   .side-foot .lang-btn { min-width: 0; padding: 0 9px; }
   .side-foot .lang-current, .side-foot .lang-btn .caret { display: none; }
   .side-foot .lang-menu { left: 0; transform: none; }
