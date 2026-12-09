@@ -75,12 +75,16 @@ function defaultMeaning(key) {
 }
 
 // A choice word as the user reads it (the stored value stays the word): the launcher's own text,
-// a proper name, larp's menu text in this language, else the word itself.
+// a proper name, larp's menu text in this language, else the word itself. In English larp's
+// menu words ("low", "ultra performance") start with a capital like the launcher's own choices
+// ("Off", "Automatic", "Borderless").
 function choiceText(value) {
   if (hasOwn(VALUE_KEYS, value)) return t(VALUE_KEYS[value]);
   if (hasOwn(PROPER_NAMES, value)) return PROPER_NAMES[value];
   const own = LARP_CHOICE[currentLang] || {};
-  return hasOwn(own, value) ? own[value] : value;
+  if (!hasOwn(own, value)) return value;
+  const text = own[value];
+  return currentLang === "en" ? text.charAt(0).toUpperCase() + text.slice(1) : text;
 }
 
 // A number in a text with the language's decimal separator ("0.0 EV" → "0,0 EV" in German).

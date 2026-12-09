@@ -3050,6 +3050,30 @@ console.log(sizes.map(([w,h]) => aspectLabel(w,h)).join(" "));
         );
     }
 
+    /// English choice words start with a capital, like most of the launcher's own choices
+    /// ("Default", "Borderless", "Off", "Automatic"); larp's lower-case menu words get one in
+    /// choiceText (the generated file stays as larp has it).
+    #[test]
+    fn english_choice_words_start_with_a_capital() {
+        let text = ui_file("i18n.js");
+        let en = &text[text.find("\n  en: {").unwrap()..text.find("\n  es: {").unwrap()];
+        let value = |key: &str| -> String {
+            let line = en.lines().find(|l| l.trim_start().starts_with(&format!("\"{key}\":"))).unwrap_or_else(|| panic!("{key}"));
+            line.split_once(": \"").unwrap().1.to_string()
+        };
+        let keys = [
+            "val.default", "val.off", "val.on", "val.auto", "val.borderless", "val.windowed", "val.centered", "val.screen_edges", "val.pad", "val.mnk",
+            "val.keys", "ctl.center.on", "ctl.center.auto", "ctl.center.off", "input.auto", "src.line_auto", "backup.gdrive_keep_all",
+        ];
+        for key in keys {
+            assert!(value(key).starts_with(|c: char| c.is_ascii_uppercase()), "{key}: {}", value(key));
+        }
+        let app = ui_file("app.js");
+        let f = &app[app.find("function choiceText(").unwrap()..];
+        let f = &f[..f.find("\n}\n").unwrap()];
+        assert!(f.contains("currentLang === \"en\"") && f.contains("toUpperCase()"), "{f}");
+    }
+
     /// The texts of the title's own values (the "Spiel" pill) exist in every language: the note
     /// follows the pill ("Spiel = Wert des Spiels, …"), the "Standard (Wert des Spiels)" note
     /// names the pill's word, the out-of-list texts take the value, and the old ◆ mark is gone.
