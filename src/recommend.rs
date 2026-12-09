@@ -644,7 +644,7 @@ mod tests {
         let on_top = "; Values: default (off), off, on.\nkeep_graphics_pipelines = on\n";
         let none = "[picture]\n; Values: default, 30, 40, 60.\nframe_rate = 60\n";
         let rec = |t: &str| {
-            let all = AllSettings { start: Vec::new(), game: ini::parse(t), game_available: true, game_defaults: false, first_start_only: Vec::new(), migrated: Vec::new(), migration_error: None };
+            let all = AllSettings { start: Vec::new(), game: ini::parse(t), game_available: true, game_defaults: false, first_start_only: Vec::new(), migrated: Vec::new(), migration_error: None, title_values: Default::default() };
             preview(&all, vec![r(Store::Settings, "layer", "keep_graphics_pipelines", "on")])
                 .into_iter()
                 .map(|p| (p.rec.section, p.current))

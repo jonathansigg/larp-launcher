@@ -36,6 +36,9 @@ pub struct AllSettings {
     /// Why the last options.ini migration failed (English, from `stores::migrate_options`);
     /// None after a run that did not fail. It is retried at every load and start.
     pub migration_error: Option<String>,
+    /// The title's own values of its settings (key → larp's value word) from larp's last run
+    /// (`titlevalues`); empty while none are known.
+    pub title_values: std::collections::BTreeMap<String, String>,
 }
 
 fn no_newline(lang: &str, key: &str, value: &str) -> Result<(), String> {
@@ -208,6 +211,7 @@ pub fn load_all(lang: &str, install: &Path) -> Result<AllSettings, String> {
         game,
         migrated: Vec::new(),
         migration_error: None,
+        title_values: Default::default(),
     })
 }
 

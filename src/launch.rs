@@ -114,12 +114,14 @@ pub fn unix_now() -> u64 {
 
 /// Starts `<install>\bin\larp.exe` without waiting. stdout and stderr go to `logs\play.log`
 /// (written anew), both drained on threads; the last 20 stderr lines feed the failure message.
-/// A thread waits for the game (the whole session) and, on a non-zero exit, calls `on_failure`
-/// once play.log is complete, with `procs::play_failure_message`'s text in `lang`, the exit
-/// code and the start time. Err (in `lang`) when the game folder is not set or wrong, or larp
-/// cannot start; nothing is spawned then.
-pub fn start<F>(lang: &str, install: &Path, no_mods: bool, on_failure: F) -> Result<(), String>
+/// A thread waits for the game (the whole session); once play.log is complete it calls `on_end`
+/// (every exit, before `on_failure`) and, on a non-zero exit, `on_failure` with
+/// `procs::play_failure_message`'s text in `lang`, the exit code and the start time. Err (in
+/// `lang`) when the game folder is not set or wrong, or larp cannot start; nothing is spawned
+/// then.
+pub fn start<E, F>(lang: &str, install: &Path, no_mods: bool, on_end: E, on_failure: F) -> Result<(), String>
 where
+    E: FnOnce() + Send + 'static,
     F: FnOnce(Failure) + Send + 'static,
 {
     let exe = game_exe(lang, install)?;
@@ -175,6 +177,7 @@ where
         let tail = err.and_then(|e| e.join().ok()).unwrap_or_default();
         // every line is in play.log now; its handle goes before the callback reads the file
         drop(log);
+        on_end();
         match status {
             Ok(s) if s.success() => {}
             Ok(s) => on_failure(Failure {
@@ -341,8 +344,11 @@ mod tests {
         let d = fake_install("start-fail");
         let (tx, rx) = std::sync::mpsc::channel();
         let before = unix_now();
-        start("en", &d, false, move |f| tx.send(f).unwrap()).unwrap();
+        let (end_tx, end_rx) = std::sync::mpsc::channel();
+        start("en", &d, false, move || end_tx.send(()).unwrap(), move |f| tx.send(f).unwrap()).unwrap();
         let f = rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
+        // the end callback came first, also on a failed run
+        end_rx.try_recv().expect("on_end before on_failure");
         // the exit code and the start time come along for the crash help
         assert_eq!(f.code, Some(1));
         assert!(f.started_unix >= before && f.started_unix <= unix_now());
@@ -365,7 +371,7 @@ mod tests {
     fn start_without_game_does_not_spawn() {
         let d = fake_install("start-nogame");
         fs::write(d.join("game-dir.txt"), d.join("nope").to_string_lossy().as_bytes()).unwrap();
-        let r = start("de", &d, false, |_| panic!("no failure callback without a spawn"));
+        let r = start("de", &d, false, || panic!("no end callback without a spawn"), |_| panic!("no failure callback without a spawn"));
         let e = r.unwrap_err();
         assert!(e.contains("game_scarlett_master.exe"), "{e}");
         assert!(!d.join("logs").exists(), "nothing created before the check");

@@ -24,6 +24,7 @@ mod selfupdate;
 mod settings;
 mod source;
 mod stores;
+mod titlevalues;
 mod uninstall;
 mod update;
 
@@ -2046,7 +2047,9 @@ async fn play(app: AppHandle, no_mods: Option<bool>) -> Result<(), String> {
         migrate(&dir);
         let run = RUN.fetch_add(1, Ordering::SeqCst) + 1;
         let install = dir.clone();
-        launch::start(&lang, &dir, no_mods.unwrap_or(false), move |f: launch::Failure| {
+        let ended = dir.clone();
+        let on_end = move || store_title_values(&ended);
+        launch::start(&lang, &dir, no_mods.unwrap_or(false), on_end, move |f: launch::Failure| {
             let ctx = crash::capture(&install, &hardware_cached().hw, f.code, f.started_unix);
             *LAST_CRASH.lock().unwrap_or_else(|e| e.into_inner()) = Some((run, ctx));
             let _ = app.emit("play-failed", f.message);
@@ -2063,6 +2066,29 @@ async fn play(app: AppHandle, no_mods: Option<bool>) -> Result<(), String> {
         Ok(())
     })
     .await?
+}
+
+/// After a run of larp: the title's own values from its play.log replace the stored ones of
+/// `dir` (a run without the line, e.g. an older larp or a failed start, keeps them).
+fn store_title_values(dir: &Path) {
+    let Some(values) = titlevalues::from_play_log(dir) else { return };
+    let _l = lock(&STATE_LOCK);
+    let mut st = paths::load_state();
+    if titlevalues::stored(&st, dir).as_ref() == Some(&values) {
+        return;
+    }
+    titlevalues::set_stored(&mut st, dir, values);
+    if let Err(e) = paths::save_state(&st) {
+        eprintln!("title values not saved: {e}");
+    }
+}
+
+/// The stored title values of `dir`, after taking over those of its play.log (`store_title_values`):
+/// a play.log an earlier run left before any were stored, and the run that just ended even when
+/// the UI reloads before `play`'s end callback has stored them.
+fn title_values_of(dir: &Path) -> std::collections::BTreeMap<String, String> {
+    store_title_values(dir);
+    titlevalues::stored(&paths::load_state(), dir).unwrap_or_default()
 }
 
 /// The known cause in the UI language.
@@ -2146,6 +2172,7 @@ async fn load_settings() -> Result<AllSettings, String> {
         }
         all.migrated = MIGRATED.lock().unwrap_or_else(|e| e.into_inner()).clone();
         all.migration_error = MIGRATION_ERROR.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        all.title_values = title_values_of(&dir);
         Ok(all)
     })
     .await?

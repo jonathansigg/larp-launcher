@@ -277,6 +277,10 @@ pub struct LauncherState {
     /// Bundle mods (VISE) per larp folder, then per id: the files written under `bin\`.
     #[serde(default, deserialize_with = "lenient_per_dir", skip_serializing_if = "BTreeMap::is_empty")]
     pub bundles: BTreeMap<String, BTreeMap<String, BundleRecord>>,
+    /// The title's own setting values per larp folder (`source::install_key`), as larp reported
+    /// them in play.log on its last run (`titlevalues`): key → larp's value word.
+    #[serde(default, deserialize_with = "lenient_per_dir", skip_serializing_if = "BTreeMap::is_empty")]
+    pub title_values: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl Default for LauncherState {
@@ -289,6 +293,7 @@ impl Default for LauncherState {
             mods: BTreeMap::new(),
             custom_mods: BTreeMap::new(),
             bundles: BTreeMap::new(),
+            title_values: BTreeMap::new(),
         }
     }
 }
