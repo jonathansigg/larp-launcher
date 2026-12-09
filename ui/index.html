@@ -56,6 +56,7 @@
       <div class="side-build installed-only" data-i18n-title="build.title">
         <span class="muted" data-i18n="build.label"></span>
         <span id="build">…</span>
+        <span id="build-stale" class="build-stale hidden" role="img" data-i18n-title="src.rebuild_note" data-i18n-aria-label="src.rebuild_note">●</span>
       </div>
       <div id="launcher-version" class="side-version">larp Launcher</div>
       <div id="launcher-update" class="side-update hidden">
@@ -109,6 +110,14 @@
         <pre id="log" class="log" tabindex="0" data-i18n-aria-label="job.log_label"></pre>
       </div>
     </section>
+
+    <div id="rebuild-note" class="card rebuild-note hidden" role="status">
+      <span class="dot new" aria-hidden="true"></span>
+      <span data-i18n="src.rebuild_note"></span>
+      <span class="spacer"></span>
+      <span id="rebuild-why" class="muted small"></span>
+      <button id="rebuild-now" class="btn primary small-btn" type="button" aria-describedby="rebuild-why" data-i18n="src.rebuild_now"></button>
+    </div>
 
     <div id="notes" class="notes"></div>
 
@@ -338,21 +347,39 @@
             <div class="label" id="src-extras-label" data-i18n="src.extras"></div>
             <div class="muted small" data-i18n="src.extras_help"></div>
             <ul id="src-extras" class="src-extras" aria-labelledby="src-extras-label"></ul>
-            <div class="src-inline src-extra-add">
-              <input id="src-extra-repo" type="text" spellcheck="false" autocomplete="off" data-i18n-aria-label="src.extra_repo" data-i18n-placeholder="src.extra_repo">
-              <input id="src-extra-branch" type="text" spellcheck="false" autocomplete="off" data-i18n-aria-label="src.extra_branch" data-i18n-placeholder="src.extra_branch">
-              <button id="src-extra-add" class="btn" type="button" data-i18n="src.extra_add"></button>
+            <div class="src-extra-add">
+              <div class="src-inline">
+                <input id="src-extra-repo" type="text" list="src-extra-repos" spellcheck="false" autocomplete="off" data-i18n-aria-label="src.extra_repo" aria-describedby="src-extra-repo-help">
+                <datalist id="src-extra-repos"></datalist>
+                <button id="src-extra-load" class="btn" type="button" data-i18n="src.extra_load"></button>
+              </div>
+              <div id="src-extra-repo-help" class="muted small" data-i18n="src.extra_repo_help"></div>
+              <div id="src-extra-status" class="src-status hidden" aria-live="polite">
+                <span id="src-extra-status-text" tabindex="-1"></span>
+                <button id="src-extra-retry" class="link hidden" type="button" data-i18n="src.retry"></button>
+              </div>
+              <input id="src-extra-search" type="search" autocomplete="off" spellcheck="false" aria-controls="src-extra-picks"
+                data-i18n-placeholder="src.extra_search" data-i18n-aria-label="src.extra_search">
+              <ul id="src-extra-picks" class="src-extra-picks" role="group" data-i18n-aria-label="src.extra_picks"></ul>
+              <div id="src-extra-more" class="muted small hidden"></div>
+              <div class="src-inline">
+                <button id="src-extra-add" class="btn" type="button" disabled data-i18n="src.extra_add"></button>
+                <button id="src-extra-typed" class="btn ghost hidden" type="button"></button>
+              </div>
             </div>
           </div>
 
           <div class="src-block">
             <div class="label" data-i18n="src.build_dir"></div>
             <div class="src-inline src-dir">
+              <span id="src-dir-kind" class="muted small hidden" data-i18n="src.build_dir_managed_label"></span>
               <span id="src-dir-text" class="src-dir-text"></span>
               <span class="spacer"></span>
+              <button id="src-dir-open" class="btn ghost hidden" type="button" data-i18n="src.build_dir_open"></button>
               <button id="src-dir-pick" class="btn" type="button" data-i18n="src.build_dir_pick"></button>
               <button id="src-dir-managed" class="btn ghost hidden" type="button" data-i18n="src.build_dir_use_managed"></button>
             </div>
+            <div id="src-dir-new" class="muted small hidden" data-i18n="src.build_dir_not_yet"></div>
             <div id="src-dir-hint" class="muted small hidden" data-i18n="src.build_dir_no_picker"></div>
             <div id="src-dir-edit" class="src-inline hidden">
               <input id="src-dir-input" type="text" spellcheck="false" autocomplete="off" data-i18n-aria-label="src.build_dir_path" data-i18n-placeholder="src.build_dir_path" aria-describedby="src-dir-hint">

@@ -164,6 +164,131 @@ pub fn github_owner_repo(url: &str) -> Option<(String, String)> {
     github_parts(&host, &path)
 }
 
+/// A repo as the user typed it, normalized: the repo URL and the branch a GitHub
+/// `/tree/<branch>` URL names.
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+pub struct RepoInput {
+    pub repo: String,
+    pub branch: Option<String>,
+}
+
+/// Parses a GitHub repo as typed: `owner/repo`, `github.com/owner/repo` or
+/// `https://github.com/owner/repo`, each with an optional `.git`, trailing `/` or
+/// `/tree/<branch>` (the branch may contain `/`). Returns `https://github.com/owner/repo`, or
+/// the error key: `err.repo_github` for another host, `err.repo_scheme` for another scheme,
+/// `err.repo_invalid` otherwise. The branch is not checked here (`build::branch_ok`).
+pub fn parse_github_input(input: &str) -> Result<RepoInput, &'static str> {
+    let input = input.trim();
+    if input.is_empty() || input.chars().any(|c| c.is_whitespace() || c.is_control() || "?#\\".contains(c)) {
+        return Err("err.repo_invalid");
+    }
+    let lower = input.to_ascii_lowercase();
+    // the git forms GitHub shows (SSH, `git@github.com:owner/repo.git`) and http:// are read as
+    // the https:// repo; only `git@` may carry an `@`
+    let (has_scheme, rest): (bool, String) = if lower.starts_with("git@github.com:") {
+        (true, input["git@".len()..].replacen(':', "/", 1))
+    } else if let Some(i) = lower.find("://") {
+        let scheme = &lower[..i];
+        let after = &input[i + 3..];
+        let after = if scheme == "ssh" && after.to_ascii_lowercase().starts_with("git@") { &after[4..] } else { after };
+        let host = after.split('/').next().unwrap_or("").to_ascii_lowercase();
+        let github = host == "github.com" || host == "www.github.com";
+        if !github && scheme != "https" {
+            return Err("err.repo_scheme");
+        }
+        if github && !["https", "http", "ssh", "git"].contains(&scheme) {
+            return Err("err.repo_scheme");
+        }
+        (true, after.to_string())
+    } else {
+        (false, input.to_string())
+    };
+    if rest.contains('@') {
+        return Err("err.repo_invalid");
+    }
+    let rest = rest.trim_end_matches('/');
+    let first = rest.split('/').next().unwrap_or("");
+    let first_lc = first.to_ascii_lowercase();
+    // `owner/repo` has no host; a first part with a dot or a port is one
+    let path = if has_scheme || first.contains('.') || first.contains(':') {
+        if first_lc != "github.com" && first_lc != "www.github.com" {
+            return Err("err.repo_github");
+        }
+        rest[first.len()..].trim_start_matches('/')
+    } else {
+        rest
+    };
+    let segs: Vec<&str> = path.split('/').collect();
+    if segs.len() < 2 || segs.iter().any(|s| s.is_empty()) {
+        return Err("err.repo_invalid");
+    }
+    let owner = segs[0];
+    let repo = segs[1].strip_suffix(".git").unwrap_or(segs[1]);
+    let owner_ok = owner.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    let repo_ok = !repo.is_empty()
+        && repo != "."
+        && repo != ".."
+        && repo.chars().all(|c| c.is_ascii_alphanumeric() || "-._".contains(c));
+    if !owner_ok || !repo_ok {
+        return Err("err.repo_invalid");
+    }
+    let branch = match &segs[2..] {
+        [] => None,
+        ["tree", b @ ..] if !b.is_empty() => Some(b.join("/")),
+        _ => return Err("err.repo_invalid"),
+    };
+    Ok(RepoInput { repo: format!("https://github.com/{owner}/{repo}"), branch })
+}
+
+/// A repo field's text for `mode`: a GitHub repo in any form `parse_github_input` reads, or
+/// (Branch mode) any other `https://` repo URL as `validate_repo` takes it.
+pub fn normalize_repo(lang: &str, input: &str, mode: Mode) -> Result<RepoInput, String> {
+    match parse_github_input(input) {
+        Ok(r) => Ok(r),
+        Err("err.repo_github") => validate_repo(lang, input, mode).map(|repo| RepoInput { repo, branch: None }),
+        Err(k) => Err(tr(lang, k).to_string()),
+    }
+}
+
+/// `extras` without repeats: an extra with the same repo (case ignored, as GitHub does) and
+/// branch as an earlier one is dropped, so adding a listed branch again changes nothing.
+pub fn dedup_extras(extras: Vec<Extra>) -> Vec<Extra> {
+    let mut out: Vec<Extra> = Vec::with_capacity(extras.len());
+    for x in extras {
+        if !out.iter().any(|y| y.repo.eq_ignore_ascii_case(&x.repo) && y.branch == x.branch) {
+            out.push(x);
+        }
+    }
+    out
+}
+
+/// The stored branch source differs from what the installed local build was built from (repo,
+/// branch, or the extra branches asked for), so a new build is needed for it to take effect.
+/// False in Release mode, without a local build, and for parts an older BUILD-LOCAL.txt does
+/// not record.
+pub fn needs_rebuild(src: &Source, local: Option<&LocalBuild>) -> bool {
+    let Some(local) = local else { return false };
+    if src.mode != Mode::Branch {
+        return false;
+    }
+    let same_repo = |a: &str, b: &str| {
+        let n = |u: &str| normalize_repo("en", u, Mode::Branch).map(|r| r.repo).unwrap_or_else(|_| u.trim().to_string());
+        n(a).eq_ignore_ascii_case(&n(b))
+    };
+    if local.repo.as_deref().is_some_and(|r| !same_repo(r, &src.repo)) {
+        return true;
+    }
+    if local.branch.as_deref().is_some_and(|b| b != src.branch) {
+        return true;
+    }
+    let Some(wanted) = &local.wanted else { return false };
+    let covers = |a: &[(String, String)], b: &[(String, String)]| {
+        a.iter().all(|(r, br)| b.iter().any(|(r2, br2)| br == br2 && same_repo(r, r2)))
+    };
+    let now: Vec<(String, String)> = src.extras.iter().map(|x| (x.repo.clone(), x.branch.clone())).collect();
+    !(covers(&now, wanted) && covers(wanted, &now))
+}
+
 /// `<base>\<first 12 hex of sha256(normalized repo url, lowercased)>`.
 pub fn managed_build_dir_in(base: &Path, repo: &str) -> PathBuf {
     let normalized = match split_https(repo) {
@@ -228,6 +353,9 @@ pub struct LocalBuild {
     pub base: Option<String>,
     /// (repo, branch, tip) of every extra branch actually merged.
     pub extras: Vec<(String, String, String)>,
+    /// (repo, branch) of every extra branch the build was asked to merge (also those already
+    /// in the branch or skipped); None in a BUILD-LOCAL.txt from before it was recorded.
+    pub wanted: Option<Vec<(String, String)>>,
     /// Extra branches `prepare` built without because their fetch or merge failed. Only a
     /// result of the build at hand: never written to BUILD-LOCAL.txt or sent to the UI.
     #[serde(skip)]
@@ -251,6 +379,16 @@ pub fn parse_build_local(text: &str) -> Option<LocalBuild> {
             Some((p.next()?.to_string(), p.next()?.to_string(), p.next()?.to_string()))
         })
         .collect();
+    let wanted_lines: Vec<&str> = text.lines().filter_map(|l| l.strip_prefix("Wanted:")).map(str::trim).collect();
+    let wanted = (!wanted_lines.is_empty()).then(|| {
+        wanted_lines
+            .iter()
+            .filter_map(|l| {
+                let mut p = l.split_whitespace();
+                Some((p.next()?.to_string(), p.next()?.to_string()))
+            })
+            .collect()
+    });
     Some(LocalBuild {
         short: short.to_string(),
         subject: subject.to_string(),
@@ -259,6 +397,7 @@ pub fn parse_build_local(text: &str) -> Option<LocalBuild> {
         branch: value("Branch:"),
         base: value("Base:"),
         extras,
+        wanted,
         skipped: Vec::new(),
     })
 }
@@ -276,6 +415,15 @@ pub fn format_build_local(b: &LocalBuild, built_at: &str) -> String {
     }
     for (repo, branch, tip) in &b.extras {
         lines.push(format!("Extra: {repo} {branch} {tip}"));
+    }
+    if let Some(wanted) = &b.wanted {
+        // `Wanted: -` records that no extra branch was asked for
+        if wanted.is_empty() {
+            lines.push("Wanted: -".to_string());
+        }
+        for (repo, branch) in wanted {
+            lines.push(format!("Wanted: {repo} {branch}"));
+        }
     }
     lines.push(format!("Am: {built_at}"));
     let mut out = String::from('\u{feff}');
@@ -641,6 +789,156 @@ mod tests {
     }
 
     #[test]
+    fn github_input_forms() {
+        let ok = |s: &str| parse_github_input(s).unwrap();
+        let plain = RepoInput { repo: "https://github.com/larpcity/larp".into(), branch: None };
+        for s in [
+            "larpcity/larp",
+            " larpcity/larp/ ",
+            "larpcity/larp.git",
+            "github.com/larpcity/larp",
+            "www.GitHub.com/larpcity/larp",
+            "https://github.com/larpcity/larp",
+            "HTTPS://github.com/larpcity/larp/",
+            "https://github.com/larpcity/larp.git",
+            "https://github.com/larpcity/larp.git/",
+            "http://github.com/larpcity/larp",
+            "http://www.github.com/larpcity/larp.git",
+            "git@github.com:larpcity/larp.git",
+            "GIT@GitHub.com:larpcity/larp",
+            "ssh://git@github.com/larpcity/larp.git",
+            "git://github.com/larpcity/larp",
+        ] {
+            assert_eq!(ok(s), plain, "{s}");
+        }
+        let tree = |b: &str| RepoInput { repo: "https://github.com/a-b/my.repo_1".into(), branch: Some(b.into()) };
+        assert_eq!(ok("https://github.com/a-b/my.repo_1/tree/main"), tree("main"));
+        assert_eq!(ok("https://github.com/a-b/my.repo_1/tree/feat/x/y/"), tree("feat/x/y"));
+        assert_eq!(ok("github.com/a-b/my.repo_1.git/tree/fix-1.2"), tree("fix-1.2"));
+        assert_eq!(ok("a-b/my.repo_1/tree/feat/z"), tree("feat/z"));
+        // other hosts, schemes and shapes
+        for (bad, key) in [
+            ("https://gitlab.com/a/b", "err.repo_github"),
+            ("gitlab.com/a/b", "err.repo_github"),
+            ("https://github.com.evil.com/a/b", "err.repo_github"),
+            ("https://github.com:8443/a/b", "err.repo_github"),
+            ("http://gitlab.com/a/b", "err.repo_scheme"),
+            ("ssh://git@gitlab.com/a/b", "err.repo_scheme"),
+            ("ftp://github.com/a/b", "err.repo_scheme"),
+            ("file:///C:/repo", "err.repo_scheme"),
+            ("git@gitlab.com:a/b.git", "err.repo_invalid"),
+            ("me@github.com:a/b.git", "err.repo_invalid"),
+            ("https://user:pw@github.com/a/b", "err.repo_invalid"),
+            ("https://github.com/a/b?tab=x", "err.repo_invalid"),
+            ("https://github.com/a/b#readme", "err.repo_invalid"),
+            ("https://github.com/a", "err.repo_invalid"),
+            ("https://github.com/a/b/tree", "err.repo_invalid"),
+            ("https://github.com/a/b/tree/", "err.repo_invalid"),
+            ("https://github.com/a/b/commits/main", "err.repo_invalid"),
+            ("https://github.com/a//b", "err.repo_invalid"),
+            ("a/..", "err.repo_invalid"),
+            ("a_b/c", "err.repo_invalid"),
+            ("a/b c", "err.repo_invalid"),
+            ("larp", "err.repo_invalid"),
+            ("", "err.repo_invalid"),
+        ] {
+            assert_eq!(parse_github_input(bad), Err(key), "{bad}");
+        }
+    }
+
+    #[test]
+    fn normalize_repo_per_mode() {
+        let n = |s: &str, m| normalize_repo("en", s, m);
+        assert_eq!(n("larpcity/larp", Mode::Release).unwrap().repo, "https://github.com/larpcity/larp");
+        let t = n("https://github.com/a/b/tree/x/y", Mode::Branch).unwrap();
+        assert_eq!((t.repo.as_str(), t.branch.as_deref()), ("https://github.com/a/b", Some("x/y")));
+        // other https hosts stay possible for a branch, as before, but not for releases
+        assert_eq!(n("https://GitLab.com/a/b.git", Mode::Branch).unwrap().repo, "https://gitlab.com/a/b");
+        assert!(n("https://gitlab.com/a/b", Mode::Release).is_err());
+        assert!(n("http://gitlab.com/a/b", Mode::Branch).is_err());
+        assert_eq!(n("git@github.com:a/b.git", Mode::Release).unwrap().repo, "https://github.com/a/b");
+        assert_ne!(n("larp", Mode::Branch).unwrap_err(), normalize_repo("de", "larp", Mode::Branch).unwrap_err());
+    }
+
+    #[test]
+    fn extras_added_twice_are_kept_once() {
+        let x = |r: &str, b: &str| Extra { repo: r.into(), branch: b.into() };
+        let listed = vec![x("https://github.com/a/b", "one"), x("https://github.com/a/b", "two")];
+        // adding a listed branch again, also spelled with other case in the repo, and the same
+        // new branch twice in one go
+        let mut added = listed.clone();
+        added.extend([
+            x("https://github.com/a/b", "one"),
+            x("https://github.com/A/B", "two"),
+            x("https://github.com/a/b", "three"),
+            x("https://github.com/a/b", "three"),
+            x("https://github.com/c/d", "one"),
+            x("https://github.com/a/b", "One"),
+        ]);
+        assert_eq!(
+            dedup_extras(added),
+            vec![
+                x("https://github.com/a/b", "one"),
+                x("https://github.com/a/b", "two"),
+                x("https://github.com/a/b", "three"),
+                x("https://github.com/c/d", "one"),
+                x("https://github.com/a/b", "One"),
+            ]
+        );
+        assert_eq!(dedup_extras(listed.clone()), listed);
+    }
+
+    #[test]
+    fn needs_rebuild_compares_with_the_installed_build() {
+        let x = |r: &str, b: &str| Extra { repo: r.into(), branch: b.into() };
+        let pair = |r: &str, b: &str| (r.to_string(), b.to_string());
+        let src = Source {
+            mode: Mode::Branch,
+            repo: "https://github.com/larpcity/larp".into(),
+            branch: "main".into(),
+            extras: vec![x("https://github.com/a/b", "fix"), x("https://github.com/c/d", "feat/x")],
+            ..Source::default()
+        };
+        let built = LocalBuild {
+            short: "abc1234".into(),
+            repo: Some("https://github.com/larpcity/larp".into()),
+            branch: Some("main".into()),
+            // the other order, another spelling of the repo
+            wanted: Some(vec![pair("https://github.com/C/D.git", "feat/x"), pair("https://github.com/a/b", "fix")]),
+            ..LocalBuild::default()
+        };
+        assert!(!needs_rebuild(&src, Some(&built)));
+        // nothing installed from a build, or a release source: no rebuild note
+        assert!(!needs_rebuild(&src, None));
+        assert!(!needs_rebuild(&Source { mode: Mode::Release, branch: "dev".into(), ..src.clone() }, Some(&built)));
+        // an extra added, removed or changed
+        let mut more = src.clone();
+        more.extras.push(x("https://github.com/a/b", "other"));
+        assert!(needs_rebuild(&more, Some(&built)));
+        let mut fewer = src.clone();
+        fewer.extras.pop();
+        assert!(needs_rebuild(&fewer, Some(&built)));
+        let mut none = src.clone();
+        none.extras.clear();
+        assert!(needs_rebuild(&none, Some(&built)));
+        // main branch or repo changed
+        assert!(needs_rebuild(&Source { branch: "dev".into(), ..src.clone() }, Some(&built)));
+        assert!(needs_rebuild(&Source { repo: "https://github.com/me/larp".into(), ..src.clone() }, Some(&built)));
+        // a build that asked for no extra branches
+        let plain = LocalBuild { wanted: Some(Vec::new()), ..built.clone() };
+        assert!(!needs_rebuild(&none, Some(&plain)));
+        assert!(needs_rebuild(&src, Some(&plain)));
+        // the record round-trips through BUILD-LOCAL.txt, also with no extras asked for
+        for b in [&built, &plain] {
+            assert_eq!(parse_build_local(&format_build_local(b, "now")).unwrap().wanted, b.wanted);
+        }
+        // an older record without the asked-for extras or branch only compares what it has
+        let old = LocalBuild { wanted: None, branch: None, repo: None, ..built.clone() };
+        assert!(!needs_rebuild(&more, Some(&old)));
+        assert!(!needs_rebuild(&Source { branch: "dev".into(), ..src.clone() }, Some(&old)));
+    }
+
+    #[test]
     fn managed_build_dir_hashes_the_normalized_url() {
         let base = Path::new(r"C:\base");
         let a = managed_build_dir_in(base, "https://github.com/larpcity/larp");
@@ -689,6 +987,7 @@ mod tests {
                 ("https://github.com/jonathansigg/larp".into(), FIX.into(), "e".repeat(40)),
                 ("https://gitlab.com/a/b".into(), "feat/x".into(), "f".repeat(40)),
             ],
+            wanted: Some(vec![("https://github.com/jonathansigg/larp".into(), FIX.into())]),
             skipped: Vec::new(),
         };
         let text = format_build_local(&full, "2026-12-08 10:00");
