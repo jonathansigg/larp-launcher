@@ -13,26 +13,20 @@ T = {
         "title": "Roadmap",
         "sub": "What's done, what's being worked on, and what comes later",
         "cols": [
-            ("done", "Done", "0.3.2", [
-                "Google Drive backup, export/import, auto backup",
-                "Shader cache backup",
-                "Several installations side by side",
-                "Official repo locked, extensions grouped",
-                "Git/Rust/MSVC via winget in one click",
-                "Controller status, start options as switches",
-                "Recommended values marked, aspect ratios",
-                "Resizable BAR check, page file tip",
-                "Logs page with performance analysis",
-                "Debug mode and prefilled bug report",
-                "Local AI: analysis and “Fix with AI”",
+            ("done", "Done", "0.3.3", [
+                "Copy the shader cache into a new installation",
+                "Recommended settings use values adapted to your logs",
+                "VISE plugin load order",
+                "Unchanged VISE demo trainer switched off once",
+                "Consistent capitalisation of English choice words",
+                "Long values in the “Game” tag no longer cut off",
             ]),
             ("now", "Now", "0.3.x", [
-                "Copy the shader cache into a new installation",
-                "Recommended settings dialog uses adapted values",
+                "Settings profiles (“Performance” / “Quality”)",
+                "Copy the shader cache into an existing installation",
             ]),
             ("next", "Next", "planned", [
                 "More curated mods, e.g. a recommended VISE character editor",
-                "Settings profiles (“Performance” / “Quality”) to save and switch",
             ]),
             ("later", "Later", "ideas", [
                 "Linux / Steam Deck support (larp runs under Proton)",
@@ -49,26 +43,20 @@ T = {
         "title": "Roadmap",
         "sub": "Was fertig ist, woran gearbeitet wird und was später kommt",
         "cols": [
-            ("done", "Fertig", "0.3.2", [
-                "Google-Drive-Sicherung, Export/Import, Auto-Sicherung",
-                "Sicherung des Shader-Caches",
-                "Mehrere Installationen nebeneinander",
-                "Offizielles Repo gesperrt, Erweiterungen gruppiert",
-                "Git/Rust/MSVC per winget mit einem Klick",
-                "Controller-Status, Startoptionen als Schalter",
-                "Empfohlene Werte markiert, Seitenverhältnisse",
-                "Resizable-BAR-Prüfung, Auslagerungsdatei-Tipp",
-                "Logs-Seite mit Leistungsanalyse",
-                "Debug-Modus und vorausgefüllter Bug-Report",
-                "Lokale KI: Analyse und „Mit KI beheben“",
+            ("done", "Fertig", "0.3.3", [
+                "Shader-Cache in neue Installation mitkopieren",
+                "Empfehlungen nutzen an deine Logs angepasste Werte",
+                "Ladereihenfolge der VISE-Plugins",
+                "Unveränderter VISE-Demo-Trainer einmalig aus",
+                "Einheitliche Groß-/Kleinschreibung englischer Auswahlwörter",
+                "Lange Werte im „Spiel“-Tag nicht mehr abgeschnitten",
             ]),
             ("now", "Jetzt", "0.3.x", [
-                "Shader-Cache in neue Installation mitkopieren",
-                "Empfehlungs-Dialog nutzt angepasste Werte",
+                "Einstellungsprofile („Leistung“ / „Qualität“)",
+                "Shader-Cache in bestehende Installation kopieren",
             ]),
             ("next", "Als Nächstes", "geplant", [
                 "Mehr kuratierte Mods, z. B. ein empfohlener VISE-Charakter-Editor",
-                "Einstellungsprofile („Leistung“ / „Qualität“) speichern und wechseln",
             ]),
             ("later", "Später", "Ideen", [
                 "Linux / Steam Deck (larp läuft unter Proton)",

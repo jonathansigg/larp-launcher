@@ -177,34 +177,27 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
   var ROADMAP = [
     { status: "done",
       pill: { en: "Done", de: "Fertig" },
-      title: { en: "Released in 0.3.2", de: "Erschienen in 0.3.2" },
+      title: { en: "Released in 0.3.3", de: "Erschienen in 0.3.3" },
       items: [
-        { en: "<strong>Backup page</strong>: saves &amp; settings into <strong>your own Google Drive</strong> (several labelled backups), export/import as zip, automatic backup after every session", de: "<strong>Sicherungsseite</strong>: Spielstände &amp; Einstellungen in <strong>dein eigenes Google Drive</strong> (mehrere benannte Sicherungen), Export/Import als Zip, automatische Sicherung nach jeder Runde" },
-        { en: "Optional shader/pipeline cache backup (same PC &amp; driver)", de: "Optionale Sicherung des Shader-/Pipeline-Caches (gleicher PC &amp; Treiber)" },
-        { en: "Several larp installations side by side, switchable on the Start page", de: "Mehrere larp-Installationen nebeneinander, auf der Startseite umschaltbar" },
-        { en: "Source page: official repository locked behind a warning, extensions grouped by repository", de: "Quelle-Seite: offizielles Repository mit Warnung gesperrt, Erweiterungen nach Repository gruppiert" },
-        { en: "Git, Rust and MSVC installed with one click (winget)", de: "Git, Rust und MSVC mit einem Klick installieren (winget)" },
-        { en: "Controller status (Xbox, DualSense) on the Start page; start options as switches under PLAY", de: "Controller-Status (Xbox, DualSense) auf der Startseite; Startoptionen als Schalter unter PLAY" },
-        { en: "Recommended values marked with a sparkle, aspect ratios next to resolutions, searchable dropdowns", de: "Empfohlene Werte mit Stern markiert, Seitenverhältnisse bei Auflösungen, durchsuchbare Auswahllisten" },
-        { en: "Resizable BAR check with a guide for your mainboard; page file recommendation", de: "Resizable-BAR-Prüfung mit Anleitung für dein Mainboard; Empfehlung für die Auslagerungsdatei" },
-        { en: "<strong>Logs page</strong>: live play.log and performance analysis with suggestions", de: "<strong>Logs-Seite</strong>: play.log live und Leistungsanalyse mit Vorschlägen" },
-        { en: "Debug mode: debug package for bug reports, prefilled larp issue (you submit it)", de: "Debug-Modus: Debug-Paket für Bug-Reports, vorausgefülltes larp-Issue (du schickst es ab)" },
-        { en: "<strong>Local AI assistants</strong> (Claude Code, Gemini CLI, Codex): deeper analysis, <strong>Fix with AI</strong> after you confirm, recommendations adapted to your logs", de: "<strong>Lokale KI-Assistenten</strong> (Claude Code, Gemini CLI, Codex): tiefere Analysen, <strong>Mit KI beheben</strong> nach deiner Bestätigung, Empfehlungen passend zu deinen Logs" },
-        { en: "Colourful job console", de: "Farbige Konsole" }
+        { en: "<strong>Copy the shader &amp; pipeline cache</strong> into a new installation (no long first compile; only when GPU driver and larp version fit)", de: "<strong>Shader- &amp; Pipeline-Cache</strong> in eine neue Installation mitkopieren (kein langes erstes Kompilieren; nur wenn Treiber und larp-Version passen)" },
+        { en: "<strong>Recommended settings</strong> use the values adapted to your logs and AI answers, marked with their source", de: "<strong>Empfohlene Einstellungen</strong> nutzen die an deine Logs und KI-Antworten angepassten Werte, mit Quelle markiert" },
+        { en: "VISE plugin load order", de: "Ladereihenfolge der VISE-Plugins" },
+        { en: "Unchanged VISE demo trainer switched off once on existing installs", de: "Unveränderter VISE-Demo-Trainer bei bestehenden Installationen einmalig ausgeschaltet" },
+        { en: "Consistent capitalisation of English choice words", de: "Einheitliche Groß-/Kleinschreibung englischer Auswahlwörter" },
+        { en: "Long values in the \"Game\" tag are no longer cut off", de: "Lange Werte im „Spiel“-Tag werden nicht mehr abgeschnitten" }
       ] },
     { status: "now",
       pill: { en: "Now", de: "Jetzt" },
       title: { en: "In progress (0.3.x)", de: "In Arbeit (0.3.x)" },
       items: [
-        { en: "Copy the shader cache into a new installation (no long first compile)", de: "Shader-Cache in eine neue Installation mitkopieren (kein langes erstes Kompilieren)" },
-        { en: "\"Apply recommended settings\" also uses the recommendations adapted to your logs", de: "„Empfohlene Einstellungen übernehmen“ nutzt auch die an deine Logs angepassten Empfehlungen" }
+        { en: "Settings profiles (for example \"Performance\" and \"Quality\") to save and switch between", de: "Einstellungsprofile (zum Beispiel „Leistung“ und „Qualität“) zum Speichern und Wechseln" },
+        { en: "Copy the shader cache into an existing installation too", de: "Shader-Cache auch in eine bestehende Installation kopieren" }
       ] },
     { status: "next",
       pill: { en: "Next", de: "Als Nächstes" },
       title: { en: "Planned", de: "Geplant" },
       items: [
-        { en: "More curated mods, for example a recommended VISE character editor", de: "Mehr kuratierte Mods, zum Beispiel ein empfohlener VISE-Charakter-Editor" },
-        { en: "Settings profiles (for example \"Performance\" and \"Quality\") to save and switch between", de: "Einstellungsprofile (zum Beispiel „Leistung“ und „Qualität“) zum Speichern und Wechseln" }
+        { en: "More curated mods, for example a recommended VISE character editor", de: "Mehr kuratierte Mods, zum Beispiel ein empfohlener VISE-Charakter-Editor" }
       ] },
     { status: "later",
       pill: { en: "Later", de: "Später" },
