@@ -6,10 +6,16 @@ on:
 
 jobs:
   test:
-    runs-on: windows-latest
+    # Own pushes run on the maintainer's PC (self-hosted runner labelled "larp-pc") when the repo
+    # variable LOCAL_RUNNER is "true"; everything else (pull requests, forks, other people, the
+    # variable unset because the PC is off) runs on GitHub's windows-latest. Pull requests never
+    # use the local runner, so code from others never runs on that PC.
+    runs-on: ${{ (github.event_name == 'push' && github.actor == github.repository_owner && vars.LOCAL_RUNNER == 'true') && fromJSON('["self-hosted", "Windows", "larp-pc"]') || 'windows-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # caches the dependency build on GitHub's runners (the local runner keeps its target folder)
+      - uses: Swatinem/rust-cache@v2
       - name: Test
         run: cargo test
       - name: Build
