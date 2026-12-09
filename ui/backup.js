@@ -20,7 +20,7 @@ const BK = {
   lastFocus: null,
 };
 
-const GD = {
+const DRV = {
   info: null, // main.rs DriveInfo
   files: [], // gdrive.rs DriveFile, newest first
   lastFocus: null,
@@ -323,8 +323,8 @@ function openBackupFolder(which) {
 
 function renderDrive() {
   if (!$("gdrive")) return;
-  const g = GD.info || { available: false, connected: false, email: null, auto: false, signing_in: false };
-  $("gdrive-unavailable").classList.toggle("hidden", !!g.available || !GD.info);
+  const g = DRV.info || { available: false, connected: false, email: null, auto: false, signing_in: false };
+  $("gdrive-unavailable").classList.toggle("hidden", !!g.available || !DRV.info);
   $("gdrive-out").classList.toggle("hidden", !g.available || g.connected);
   $("gdrive-in").classList.toggle("hidden", !g.connected);
   $("gdrive-wait").classList.toggle("hidden", !g.signing_in);
@@ -347,7 +347,7 @@ function renderDriveButtons() {
 
 async function loadDrive() {
   try {
-    GD.info = await invoke("gdrive_info");
+    DRV.info = await invoke("gdrive_info");
   } catch (e) {
     console.error(e);
     return;
@@ -356,15 +356,15 @@ async function loadDrive() {
 }
 
 async function driveSignIn() {
-  if (!GD.info || GD.info.signing_in) return;
-  GD.info.signing_in = true;
+  if (!DRV.info || DRV.info.signing_in) return;
+  DRV.info.signing_in = true;
   renderDrive();
   toast(t("backup.gdrive_browser"));
   try {
-    GD.info = await invoke("gdrive_sign_in");
-    toast(t("backup.gdrive_signed_in", { email: GD.info.email || "" }));
+    DRV.info = await invoke("gdrive_sign_in");
+    toast(t("backup.gdrive_signed_in", { email: DRV.info.email || "" }));
   } catch (e) {
-    GD.info.signing_in = false;
+    DRV.info.signing_in = false;
     toast(errText(e), true, aiCmdAction("gdrive_sign_in"));
   }
   renderDrive();
@@ -377,7 +377,7 @@ function driveCancel() {
 async function driveSignOut() {
   if (BK.busy) return;
   try {
-    GD.info = await invoke("gdrive_sign_out");
+    DRV.info = await invoke("gdrive_sign_out");
     toast(t("backup.gdrive_signed_out"));
   } catch (e) {
     toast(errText(e), true, aiCmdAction("gdrive_sign_out"));
@@ -389,7 +389,7 @@ async function driveSetAuto(quiet = false) {
   const p = bkParts();
   const on = $("gdrive-auto").checked;
   try {
-    GD.info = await invoke("gdrive_set_auto", { on, settings: p.settings, saves: p.saves });
+    DRV.info = await invoke("gdrive_set_auto", { on, settings: p.settings, saves: p.saves });
     if (!quiet) toast(t(on ? "backup.gdrive_auto_on" : "backup.gdrive_auto_off"));
   } catch (e) {
     toast(errText(e), true);
@@ -425,7 +425,7 @@ function driveDate(f) {
 function renderDriveList() {
   const list = $("gdrive-m-list");
   list.replaceChildren(
-    ...GD.files.map((f) => {
+    ...DRV.files.map((f) => {
       const li = document.createElement("li");
       li.className = "gdrive-item";
       const name = document.createElement("span");
@@ -444,13 +444,13 @@ function renderDriveList() {
       return li;
     }),
   );
-  list.classList.toggle("hidden", !GD.files.length);
+  list.classList.toggle("hidden", !DRV.files.length);
 }
 
 async function driveRestore() {
   if (isBlocked($("gdrive-restore")) || BK.phase !== "closed") return;
-  GD.lastFocus = document.activeElement;
-  GD.files = [];
+  DRV.lastFocus = document.activeElement;
+  DRV.files = [];
   renderDriveList();
   const status = $("gdrive-m-status");
   status.classList.remove("err");
@@ -460,8 +460,8 @@ async function driveRestore() {
   BK.busy = true;
   renderBackupButtons();
   try {
-    GD.files = await invoke("gdrive_list");
-    setI18n(status, GD.files.length ? "backup.gdrive_m_text" : "backup.gdrive_empty");
+    DRV.files = await invoke("gdrive_list");
+    setI18n(status, DRV.files.length ? "backup.gdrive_m_text" : "backup.gdrive_empty");
     renderDriveList();
   } catch (e) {
     status.classList.add("err");
@@ -477,7 +477,7 @@ async function driveRestore() {
 function closeDriveModal() {
   if ($("gdrive-modal").classList.contains("hidden")) return;
   $("gdrive-modal").classList.add("hidden");
-  const last = GD.lastFocus;
+  const last = DRV.lastFocus;
   if (last && document.body.contains(last)) last.focus();
   else focusPage();
 }
@@ -587,5 +587,5 @@ function onPartsChange() {
   const p = bkParts();
   const a = BK.info && BK.info.auto;
   if (a && a.enabled && a.dir && (p.settings || p.saves)) saveAuto(true, a.dir, true);
-  if (GD.info && GD.info.auto && (p.settings || p.saves)) driveSetAuto(true);
+  if (DRV.info && DRV.info.auto && (p.settings || p.saves)) driveSetAuto(true);
 }

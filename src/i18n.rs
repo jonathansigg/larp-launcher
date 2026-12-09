@@ -2717,4 +2717,32 @@ console.log(out.map(String).join("|"));
         let app = html.find("<script src=\"app.js\"></script>").expect("app.js loaded");
         assert!(larp < app);
     }
+
+    /// All UI scripts share one global scope (plain <script> tags): a top-level name declared
+    /// in two files makes the second file fail to load as a whole.
+    #[test]
+    fn ui_scripts_declare_each_global_once() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+        let mut seen: std::collections::BTreeMap<String, String> = Default::default();
+        let mut files: Vec<_> = std::fs::read_dir(&root)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|f| f.ends_with(".js"))
+            .collect();
+        files.sort();
+        for file in files {
+            let src = std::fs::read_to_string(root.join(&file)).unwrap();
+            for line in src.lines() {
+                let l = line.strip_prefix("async ").unwrap_or(line);
+                let Some(rest) = ["const ", "let ", "var ", "function ", "class "].iter().find_map(|k| l.strip_prefix(k)) else { continue };
+                let name: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$').collect();
+                if name.is_empty() {
+                    continue;
+                }
+                if let Some(first) = seen.insert(name.clone(), file.clone()) {
+                    panic!("global `{name}` declared in {first} and {file}");
+                }
+            }
+        }
+    }
 }
