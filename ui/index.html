@@ -216,23 +216,26 @@
             <div id="pads-status" class="pads"></div>
             <div id="pads-live" class="sr-only" aria-live="polite"></div>
           </div>
-
-          <div class="start-checks">
-            <label class="check" data-i18n-title="opt.intro.help">
-              <input id="intro" type="checkbox">
-              <span class="box" aria-hidden="true"></span>
-              <span data-i18n="opt.intro"></span>
-            </label>
-            <label class="check installed-only" data-i18n-title="play.no_mods_help">
-              <input id="no-mods" type="checkbox">
-              <span class="box" aria-hidden="true"></span>
-              <span data-i18n="play.no_mods"></span>
-            </label>
-          </div>
         </div>
 
         <div class="hero-play">
-          <button id="play" class="play" type="button" data-i18n="play.button"></button>
+          <button id="play" class="play" type="button">
+            <span id="play-label" data-i18n="play.button"></span>
+            <span class="play-sub"><span id="play-sub-no-mods" class="hidden" data-i18n="play.sub_no_mods"></span><span id="play-sub-intro" class="hidden" data-i18n="play.sub_intro"></span></span>
+          </button>
+          <div class="start-opts" role="group" aria-labelledby="start-opts-label">
+            <span id="start-opts-label" class="label" data-i18n="play.opts_label"></span>
+            <label class="opt-switch installed-only" data-i18n-title="play.no_mods_help">
+              <span data-i18n="play.no_mods"></span>
+              <input id="no-mods" type="checkbox" role="switch">
+              <span class="knob" aria-hidden="true"></span>
+            </label>
+            <label class="opt-switch" data-i18n-title="opt.intro.help">
+              <span data-i18n="opt.intro"></span>
+              <input id="intro" type="checkbox" role="switch">
+              <span class="knob" aria-hidden="true"></span>
+            </label>
+          </div>
           <div id="run-status" class="run-status"></div>
           <div id="first-start" class="first-start hidden" data-i18n="sys.shader_note"></div>
         </div>
