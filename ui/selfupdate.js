@@ -50,7 +50,7 @@ async function launcherCheckNow(manual) {
     const r = await invoke("check_launcher_update", { refresh: manual });
     SELF.offer = r.offer || null;
     if (SELF.offer) setCheckStatus(null);
-    else if (r.note) setRaw($("side-check-status"), r.note);
+    else if (r.note && manual) setRaw($("side-check-status"), r.note);
     else if (manual) setCheckStatus("selfupdate.current");
     else setCheckStatus(null);
   } catch (e) {

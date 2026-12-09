@@ -1125,9 +1125,9 @@ function initSource() {
       e.stopPropagation();
       closeConfirmDialog(false);
     } else if (e.key === "Tab") {
-      const f = [$("src-confirm-cancel"), $("src-confirm-ok")];
+      const f = [$("src-confirm-link"), $("src-confirm-cancel"), $("src-confirm-ok")].filter((b) => !b.classList.contains("hidden"));
       const i = f.indexOf(document.activeElement);
-      f[(i + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus();
+      f[(i < 0 ? 0 : i + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus();
       e.preventDefault();
     }
   });

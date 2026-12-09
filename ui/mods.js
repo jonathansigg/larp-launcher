@@ -459,8 +459,8 @@ function modsUpdateAvailable() {
 window.larpCheckModUpdates = async () => {
   if (MODS.updChecking) return MODS.updChecking;
   if (!app.installed) return [];
+  MODS.updOpened = true; // the page's first-visit check would only repeat this one
   MODS.updChecking = (async () => {
-    renderUpdHead();
     modsAnnounce("mods.update.checking");
     let rows = [];
     try {
@@ -487,6 +487,8 @@ window.larpCheckModUpdates = async () => {
     }
     return rows;
   })();
+  // the busy state is set before this render: the button shows it and blocks at once
+  renderUpdHead();
   try {
     return await MODS.updChecking;
   } finally {

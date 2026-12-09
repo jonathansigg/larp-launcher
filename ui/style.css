@@ -1225,6 +1225,27 @@ body.fresh .installed-only { display: none !important; }
     white-space: nowrap;
   }
   .nav-dot { position: absolute; top: 8px; right: 9px; }
+  /* the update controls become icon buttons (the text stays the accessible name); the texts
+     are kept for screen readers only */
+  .side-foot .side-update, .side-foot .side-status { align-items: center; }
+  .side-foot .side-update > span, .side-foot .side-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .side-foot #side-check, .side-foot #launcher-update-btn {
+    font-size: 0;
+    min-width: 40px;
+    min-height: 32px;
+    padding: 0;
+  }
+  .side-foot #side-check::before, .side-foot #launcher-update-btn::before { font-size: 16px; line-height: 1; }
+  .side-foot #side-check::before { content: "BB"; }
+  .side-foot #launcher-update-btn::before { content: "91"; }
   .side-foot .lang-btn { min-width: 0; padding: 0 9px; }
   .side-foot .lang-current, .side-foot .lang-btn .caret { display: none; }
   .side-foot .lang-menu { left: 0; transform: none; }

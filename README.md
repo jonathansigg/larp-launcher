@@ -26,13 +26,13 @@ Requirements: Windows 10 or 11 (x64) with the WebView2 runtime (already on curre
 
 ## Features
 
-- **Start:** play, choose input mode, skip the intro, start once without mods ("Ohne Mods starten"). Game folder and first install are handled here.
+- **Start:** play, choose input mode, skip the intro, start once without mods ("Ohne Mods starten"). The game folder and crash help are here.
 - **Quelle (Source):** choose where larp comes from, for each larp folder.
   - **Release:** a finished version from GitHub, with size, release notes and a shader-cache note. Downloads are checked against size and checksum.
   - **Branch:** build a branch on your PC with git and Rust, optionally with extra branches merged in (for example fork branches). A branch that does not merge cleanly is left out with a note. You can pick Branch from the very first install; the launcher fetches the base files from the newest release and builds on top. Branch mode builds and runs the code of the repositories you choose, so only pick ones you trust.
   - Every install or build backs up what it replaces; "Vorherige Version wiederherstellen" puts it back. Your settings and the `data`, `cache`, `mods`, `mfg` and `logs` folders are never overwritten. Long jobs show a log and can be cancelled.
   - If a virus scanner removed `bin\larp.exe`, the launcher offers a repair that keeps your settings, mods and game folder.
-- **Grafik & Anzeige** and **Steuerung:** the game's settings, in your language, split into graphics/display and controls (key mapping, mouse sensitivity, profiles). Each field shows its default and can be reset. You can edit settings before the first game start; only options that depend on a first run (for example the resolution list) stay locked until then. A recommended-settings dialog suggests values for your GPU; you tick what you want and nothing is applied until you confirm. The launcher uses the same files as larp's in-game F10 menu and never writes them while the game runs.
+- **Grafik & Anzeige** and **Steuerung:** the game's settings, in your language, split into graphics/display and controls (key mapping, mouse sensitivity, profiles). Each field shows its default and can be reset. You can edit settings before the first game start; only options that cannot be known before a first run (for example the pipeline-cache folder) stay locked until then. A recommended-settings dialog suggests values for your GPU; you tick what you want and nothing is applied until you confirm. The launcher uses the same files as larp's in-game F10 menu and never writes them while the game runs.
 - **Mods:** see below.
 - **System:** a check of Windows, GPU, VRAM, monitor and whether the larp package is complete. The uninstaller lives here too.
 - **Updates:** one button, "Nach Updates suchen", checks larp, all installed mods and the launcher itself. The launcher can replace its own exe after you confirm; the download is checked against the `.sha256` published with the release.
@@ -41,7 +41,7 @@ Requirements: Windows 10 or 11 (x64) with the WebView2 runtime (already on curre
 
 ## Mods
 
-The **Mods** page installs, updates, steps back and deletes mods in one click each.
+The **Mods** page installs, updates and deletes mods in one click each; the curated single-file mods can also step back to an older version.
 
 - **Curated mods:** [WorldSmith Trainer VI](https://github.com/worldsmithh/WorldSmithTrainerVI), [MFG Unlocker](https://github.com/dashdogy/MFG-Unlocker) (NVIDIA only, experimental under larp) and the [VISE](https://github.com/letilav0/VISE) script extender, which is installed as a bundle (its several files, next to `larp.exe`) and has its own on/off switch.
 - **Own mods:** under "Eigenen Mod hinzufügen" enter a GitHub repository (`owner/repo` or its URL). The launcher lists the newest release's `.dll`, `.asi` or `.zip` files, and you pick one. Own mods appear in the list with an "Eigener Mod" badge and are included in update checks.
@@ -78,7 +78,7 @@ The binary is `target/release/larp-launcher.exe`. After a larp update, regenerat
 ## Troubleshooting
 
 - **Play is greyed out:** larp is not installed or the game folder is not set. Use **Quelle**, then pick the game folder on **Start**.
-- **larp.exe is missing:** a virus scanner probably quarantined it. Use the repair offered on **Start**, and add the larp folder to your scanner's exclusions.
+- **larp.exe is missing:** a virus scanner probably quarantined it. Use **larp reparieren** on **Quelle** (the banner's "Zur Quelle" leads there), and add the larp folder to your scanner's exclusions.
 - **Install or build refused:** close larp, and make sure only one launcher window uses that larp folder.
 - **Branch build fails:** check the prerequisites listed on **Quelle**: git, Rust, MSVC Build Tools.
 - **Game crashes:** open the crash help on **Start** for the exit code and known fixes.
