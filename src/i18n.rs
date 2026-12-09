@@ -1878,6 +1878,105 @@ static TEXTS: &[Row] = &[
         "Non connecté – tu peux fermer cette fenêtre.",
         "Login não feito – você pode fechar esta janela.",
     ]),
+    // ---- installations (installs.rs)
+    ("inst.name_release", [
+        "Release {tag}",
+        "larp {tag}",
+        "larp {tag}",
+        "larp {tag}",
+        "larp {tag}",
+    ]),
+    ("inst.name_release_any", [
+        "Neuestes Release",
+        "Latest release",
+        "Última versión",
+        "Dernière version",
+        "Versão mais recente",
+    ]),
+    ("inst.name_extra_one", [
+        " + 1 Erweiterung",
+        " + 1 extension",
+        " + 1 extensión",
+        " + 1 extension",
+        " + 1 extensão",
+    ]),
+    ("inst.name_extras", [
+        " + {n} Erweiterungen",
+        " + {n} extensions",
+        " + {n} extensiones",
+        " + {n} extensions",
+        " + {n} extensões",
+    ]),
+    ("err.inst_unknown", [
+        "Diese Installation gibt es nicht mehr ({id}) – lade die Seite neu",
+        "This installation no longer exists ({id}) – reload the page",
+        "Esta instalación ya no existe ({id}) – recarga la página",
+        "Cette installation n’existe plus ({id}) – rechargez la page",
+        "Esta instalação não existe mais ({id}) – recarregue a página",
+    ]),
+    ("err.inst_name_empty", [
+        "Gib der Installation einen Namen",
+        "Give the installation a name",
+        "Ponle un nombre a la instalación",
+        "Donnez un nom à l’installation",
+        "Dê um nome à instalação",
+    ]),
+    ("err.inst_name_long", [
+        "Der Name darf höchstens {n} Zeichen lang sein",
+        "The name may be at most {n} characters long",
+        "El nombre puede tener como máximo {n} caracteres",
+        "Le nom ne peut pas dépasser {n} caractères",
+        "O nome pode ter no máximo {n} caracteres",
+    ]),
+    ("err.inst_name_control", [
+        "Der Name darf keine Steuerzeichen enthalten",
+        "The name must not contain control characters",
+        "El nombre no puede contener caracteres de control",
+        "Le nom ne doit pas contenir de caractères de contrôle",
+        "O nome não pode conter caracteres de controle",
+    ]),
+    ("err.inst_dup_dir", [
+        "Dieser Ordner gehört schon zur Installation „{name}“: {p}",
+        "This folder already belongs to the installation “{name}”: {p}",
+        "Esta carpeta ya pertenece a la instalación «{name}»: {p}",
+        "Ce dossier appartient déjà à l’installation « {name} » : {p}",
+        "Esta pasta já pertence à instalação “{name}”: {p}",
+    ]),
+    ("err.inst_last", [
+        "Die letzte Installation kann nicht entfernt werden – zum Entfernen von larp dient „Deinstallieren“ auf der System-Seite",
+        "The last installation cannot be removed – to remove larp, use “Uninstall” on the System page",
+        "La última instalación no se puede quitar – para quitar larp usa «Desinstalar» en la página Sistema",
+        "La dernière installation ne peut pas être retirée – pour supprimer larp, utilisez « Désinstaller » sur la page Système",
+        "A última instalação não pode ser removida – para remover o larp, use “Desinstalar” na página Sistema",
+    ]),
+    ("err.inst_override", [
+        "LARP_LAUNCHER_DIR legt den larp-Ordner fest – Installationen können so nicht gewechselt oder geändert werden",
+        "LARP_LAUNCHER_DIR sets the larp folder – installations cannot be switched or changed while it is set",
+        "LARP_LAUNCHER_DIR fija la carpeta de larp – mientras esté definida no se pueden cambiar las instalaciones",
+        "LARP_LAUNCHER_DIR impose le dossier larp – tant qu’elle est définie, les installations ne peuvent pas être changées",
+        "LARP_LAUNCHER_DIR define a pasta do larp – enquanto estiver definida, as instalações não podem ser trocadas",
+    ]),
+    ("err.inst_not_larp", [
+        "{p} wird nicht als larp-Ordner erkannt und deshalb nicht gelöscht – entferne die Installation nur aus der Liste",
+        "{p} is not recognised as a larp folder, so it is not deleted – remove the installation from the list only",
+        "{p} no se reconoce como carpeta de larp, así que no se borra – quita la instalación solo de la lista",
+        "{p} n’est pas reconnu comme dossier larp, il n’est donc pas supprimé – retirez l’installation de la liste seulement",
+        "{p} não é reconhecida como pasta do larp, por isso não é apagada – remova a instalação só da lista",
+    ]),
+    ("msg.inst_copied", [
+        "{n} Dateien mit Einstellungen und Spielständen übernommen aus {p}",
+        "Took over {n} files of settings and saves from {p}",
+        "Se copiaron {n} archivos de ajustes y partidas desde {p}",
+        "{n} fichiers de paramètres et de sauvegardes repris de {p}",
+        "{n} arquivos de configurações e jogos salvos copiados de {p}",
+    ]),
+    ("err.inst_copy", [
+        "Einstellungen und Spielstände aus {p} konnten nicht übernommen werden: {e}",
+        "Settings and saves from {p} could not be taken over: {e}",
+        "No se pudieron copiar los ajustes y partidas de {p}: {e}",
+        "Impossible de reprendre les paramètres et sauvegardes de {p} : {e}",
+        "Não foi possível copiar as configurações e jogos salvos de {p}: {e}",
+    ]),
 ];
 
 /// The code itself if it is a supported language, else None.
@@ -2256,6 +2355,42 @@ mod tests {
         let html = ui_file("index.html");
         let at = |s: &str| html.find(&format!("<script src=\"{s}\"></script>")).unwrap_or_else(|| panic!("{s} not loaded"));
         assert!(at("source.js") < at("mods.js") && at("mods.js") < at("app.js"));
+    }
+
+    /// The installations list, its dialogs and the Start page's selector (ui/installs.js,
+    /// index.html): every `inst.` key they use exists in all five languages, no key is built
+    /// from a template, and installs.js loads after source.js and before app.js.
+    #[test]
+    fn ui_installs_keys_exist() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+        let ui = ui_keys();
+        let mut used = BTreeSet::new();
+        for file in ["installs.js", "index.html"] {
+            let src = std::fs::read_to_string(root.join(file)).unwrap();
+            for (pos, _) in src.match_indices('"') {
+                let rest = &src[pos + 1..];
+                let Some(end) = rest.find('"') else { continue };
+                let lit = &rest[..end];
+                if lit.starts_with("inst.") && lit.len() > 5 && lit.bytes().all(|b| b.is_ascii_lowercase() || b == b'.' || b == b'_') {
+                    used.insert(lit.to_string());
+                }
+            }
+            if file == "installs.js" {
+                for (i, _) in src.match_indices("t(`").chain(src.match_indices("setI18n(")) {
+                    let call = &src[i..src[i..].find(')').map_or(src.len(), |e| i + e)];
+                    assert!(!call.contains('`'), "installs.js builds a key from a template: {call}");
+                }
+            }
+        }
+        assert!(used.len() > 40, "only {} keys found", used.len());
+        for key in &used {
+            for lang in LANGS {
+                assert!(ui[lang].contains(key), "{lang}: unknown key {key}");
+            }
+        }
+        let html = ui_file("index.html");
+        let at = |s: &str| html.find(&format!("<script src=\"{s}\"></script>")).unwrap_or_else(|| panic!("{s} not loaded"));
+        assert!(at("source.js") < at("installs.js") && at("installs.js") < at("app.js"));
     }
 
     /// The backup card and its import dialog (ui/backup.js, index.html): every `backup.` key

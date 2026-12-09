@@ -293,6 +293,13 @@ pub struct LauncherState {
     /// the "after every run" choice; never a token (that is in the Credential Manager).
     #[serde(default, deserialize_with = "lenient_value", skip_serializing_if = "is_default_drive")]
     pub google_drive: crate::gdrive::DriveState,
+    /// The larp installations side by side (`installs`); `larp_dir` is the current one's
+    /// folder. Empty in a launcher.json from before: `installs::ensure` fills it.
+    #[serde(default, deserialize_with = "crate::installs::lenient_list", skip_serializing_if = "Vec::is_empty")]
+    pub installations: Vec<crate::installs::Installation>,
+    /// The id of the default installation (★), preselected on the Start page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_install: Option<String>,
 }
 
 fn is_default_drive(d: &crate::gdrive::DriveState) -> bool {
@@ -327,6 +334,8 @@ impl Default for LauncherState {
             load_order: BTreeMap::new(),
             auto_backup: crate::backup::AutoBackup::default(),
             google_drive: crate::gdrive::DriveState::default(),
+            installations: Vec::new(),
+            default_install: None,
         }
     }
 }

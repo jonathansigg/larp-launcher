@@ -185,6 +185,16 @@
 
       <section class="card hero">
         <div class="hero-main">
+          <div id="inst-pick-block" class="block inst-pick hidden">
+            <div class="label-row">
+              <label id="inst-pick-label" class="label" for="inst-select" data-i18n="inst.pick_label"></label>
+              <span class="spacer"></span>
+              <button id="inst-manage" class="link" type="button" data-i18n="inst.manage"></button>
+            </div>
+            <select id="inst-select" aria-describedby="inst-pick-why"></select>
+            <div id="inst-pick-why" class="muted small inst-pick-why"></div>
+          </div>
+
           <div class="block">
             <div class="label-row">
               <span class="label" data-i18n="console.label"></span>
@@ -249,6 +259,20 @@
           <p class="page-sub" data-i18n="page.source.sub"></p>
         </div>
       </header>
+
+      <section id="inst-card" class="card inst-card" aria-labelledby="inst-heading">
+        <div class="card-head">
+          <h2 id="inst-heading" tabindex="-1" data-i18n="inst.heading"></h2>
+          <span class="spacer"></span>
+          <button id="inst-new" class="btn small-btn" type="button" aria-describedby="inst-why">
+            <span aria-hidden="true">+</span> <span data-i18n="inst.new"></span>
+          </button>
+        </div>
+        <p class="muted small inst-intro" data-i18n="inst.intro"></p>
+        <div id="inst-why" class="muted small inst-why"></div>
+        <div id="inst-error" class="error hidden"></div>
+        <ul id="inst-list" class="inst-list" data-i18n-aria-label="inst.heading"></ul>
+      </section>
 
       <section id="source-card" class="card source" aria-labelledby="src-heading">
         <div class="card-head">
@@ -697,6 +721,76 @@
     </div>
   </div>
 
+  <div id="inst-new-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="inst-new-title">
+    <div class="modal-card inst-modal">
+      <div class="modal-head">
+        <h2 id="inst-new-title" data-i18n="inst.new_title"></h2>
+        <span class="spacer"></span>
+        <button id="inst-new-x" class="icon-btn" type="button" data-i18n-title="inst.cancel" data-i18n-aria-label="inst.cancel">✕</button>
+      </div>
+      <div class="inst-field">
+        <label for="inst-new-name" class="label" data-i18n="inst.name"></label>
+        <input id="inst-new-name" type="text" maxlength="40" spellcheck="false" autocomplete="off">
+      </div>
+      <div class="inst-field">
+        <span id="inst-src-label" class="label" data-i18n="inst.source"></span>
+        <div id="inst-new-mode" class="segmented wide" role="radiogroup" aria-labelledby="inst-src-label">
+          <button type="button" role="radio" data-mode="copy" data-i18n="inst.src_copy"></button>
+          <button type="button" role="radio" data-mode="release" data-i18n="src.mode_release"></button>
+          <button type="button" role="radio" data-mode="branch" data-i18n="src.mode_branch"></button>
+        </div>
+        <div id="inst-new-copy" class="muted small inst-src-pane"></div>
+        <div id="inst-new-release" class="inst-src-pane hidden">
+          <select id="inst-new-tag" aria-labelledby="inst-src-label"></select>
+          <div id="inst-new-tag-note" class="muted small"></div>
+        </div>
+        <div id="inst-new-branch" class="inst-src-pane hidden">
+          <input id="inst-new-branch-name" type="text" spellcheck="false" autocomplete="off" data-i18n-aria-label="inst.branch">
+          <div class="muted small" data-i18n="inst.branch_note"></div>
+        </div>
+      </div>
+      <div class="inst-field">
+        <label for="inst-new-dir" class="label" data-i18n="inst.folder"></label>
+        <div class="src-inline">
+          <input id="inst-new-dir" type="text" spellcheck="false" autocomplete="off" aria-describedby="inst-new-dir-note">
+          <button id="inst-new-pick" class="btn ghost" type="button" data-i18n="dir.pick"></button>
+        </div>
+        <div id="inst-new-dir-note" class="muted small" data-i18n="inst.folder_note"></div>
+      </div>
+      <div class="inst-field">
+        <label class="check"><input id="inst-new-copy-data" type="checkbox"><span class="box" aria-hidden="true"></span><span id="inst-new-copy-label"></span></label>
+        <div class="muted small inst-sub" data-i18n="inst.cache_note"></div>
+      </div>
+      <div id="inst-new-error" class="error hidden" role="alert"></div>
+      <div class="modal-actions">
+        <button id="inst-new-cancel" class="btn ghost" type="button" data-i18n="inst.cancel"></button>
+        <button id="inst-new-ok" class="btn primary" type="button" data-i18n="inst.create"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="inst-rm-modal" class="modal hidden" role="alertdialog" aria-modal="true" aria-labelledby="inst-rm-title" aria-describedby="inst-rm-text">
+    <div class="modal-card inst-modal">
+      <h2 id="inst-rm-title"></h2>
+      <div id="inst-rm-text" class="confirm-text" data-i18n="inst.rm_text"></div>
+      <div id="inst-rm-mode" class="segmented wide" role="radiogroup" data-i18n-aria-label="inst.rm_title_plain">
+        <button type="button" role="radio" data-mode="list" data-i18n="inst.rm_list"></button>
+        <button type="button" role="radio" data-mode="delete" data-i18n="inst.rm_delete"></button>
+      </div>
+      <div id="inst-rm-list-note" class="muted small" data-i18n="inst.rm_list_note"></div>
+      <div id="inst-rm-delete-opts" class="inst-field hidden">
+        <div id="inst-rm-dir" class="dir inst-rm-dir"></div>
+        <div class="muted small" data-i18n="inst.rm_delete_note"></div>
+        <label class="check"><input id="inst-rm-keep" type="checkbox" checked><span class="box" aria-hidden="true"></span><span data-i18n="inst.rm_keep"></span></label>
+      </div>
+      <div id="inst-rm-error" class="error hidden" role="alert"></div>
+      <div class="modal-actions">
+        <button id="inst-rm-cancel" class="btn ghost" type="button" data-i18n="inst.cancel"></button>
+        <button id="inst-rm-ok" class="btn primary" type="button" data-i18n="inst.rm_ok"></button>
+      </div>
+    </div>
+  </div>
+
   <div id="uninst-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="uninst-title" aria-describedby="uninst-warn">
     <div class="modal-card uninst-card">
       <div class="modal-head">
@@ -854,6 +948,7 @@
   <script src="controls.js"></script>
   <script src="gamepads.js"></script>
   <script src="source.js"></script>
+  <script src="installs.js"></script>
   <script src="mods.js"></script>
   <script src="loadorder.js"></script>
   <script src="uninstall.js"></script>

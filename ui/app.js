@@ -333,6 +333,7 @@ function renderRunState() {
   $("first-start").classList.toggle("hidden", !app.loaded || app.gameAvailable || app.running);
   renderHero();
   sourceRunState();
+  instRunState();
   modsRunState();
   renderRecButton();
   renderUninstButton();
@@ -1202,6 +1203,7 @@ function reloadAll() {
   checkUpdates();
   refreshSysCheck();
   loadMods();
+  instLoad();
 }
 
 async function saveDir() {
@@ -1308,6 +1310,7 @@ function setLang(code, store) {
   renderCrash();
   renderSource();
   renderMods();
+  renderInstalls();
   renderGameCard();
   renderDriveList(); // its dates in the language's format
   if (!app.installed) renderFreshBanner();
@@ -1369,6 +1372,7 @@ async function init() {
   initSysCheck();
   initControls();
   initSource();
+  initInstalls();
   initMods();
   initUninstall();
   initBackup();
@@ -1437,6 +1441,7 @@ async function init() {
   loadHardware();
   refreshSysCheck();
   loadSource();
+  instLoad();
   checkUpdates();
   launcherCheck(false);
   loadMods();
