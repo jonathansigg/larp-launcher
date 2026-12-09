@@ -23,6 +23,7 @@ mod mods;
 mod options;
 mod paths;
 mod procs;
+mod rebar;
 mod recommend;
 mod releases;
 mod selfupdate;
@@ -2476,6 +2477,41 @@ async fn hardware_info() -> Result<HardwareInfo, String> {
     blocking(|| hardware_cached().clone()).await
 }
 
+/// The last Resizable BAR check (rebar.rs); `rebar_check` runs it once, again on "Erneut prüfen".
+static REBAR: Mutex<Option<rebar::Report>> = Mutex::new(None);
+
+/// Whether Resizable BAR is on, whether it can be turned on and how. Read locally (nvidia-smi
+/// or D3D12, the registry); nothing is sent. `refresh` reads again.
+#[tauri::command]
+async fn rebar_check(refresh: bool) -> Result<rebar::Report, String> {
+    blocking(move || {
+        let mut last = REBAR.lock().unwrap_or_else(|e| e.into_inner());
+        if refresh || last.is_none() {
+            let hw = &hardware_cached().hw;
+            *last = Some(rebar::report(&hw.gpu_name, hw.vendor));
+        }
+        last.clone().expect("set above")
+    })
+    .await
+}
+
+/// Opens the board maker's support search (or a Google search) for the detected board. The URL
+/// is built here from the registry's board name, never taken from the UI.
+#[tauri::command]
+async fn open_rebar_link() -> Result<(), String> {
+    blocking(|| {
+        let lang = lang();
+        let board = {
+            let last = REBAR.lock().unwrap_or_else(|e| e.into_inner());
+            last.as_ref().map(|r| r.detected.board.clone())
+        };
+        let board = board.unwrap_or_else(|| rebar::detect(&hardware_cached().hw.gpu_name, hardware_cached().hw.vendor).board);
+        let url = rebar::support_link(&board).ok_or_else(|| trf(&lang, "err.open_chat", &[("e", "no board")]))?;
+        crash::open_url(&url).map_err(|e| trf(&lang, "err.open_chat", &[("e", &e)]))
+    })
+    .await?
+}
+
 /// The recommendations for this PC that would change a value, with the current values.
 /// Before larp's first start the settings.ini values are offered for the keys of larp's key table.
 #[tauri::command]
@@ -3428,6 +3464,8 @@ fn main() {
             load_settings,
             save_settings,
             hardware_info,
+            rebar_check,
+            open_rebar_link,
             package_check,
             game_check,
             detect_game_dirs,

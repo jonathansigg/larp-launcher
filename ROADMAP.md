@@ -26,10 +26,10 @@ Details in the [changelog](CHANGELOG.md).
 - [ ] Back up and restore settings and saves (export and import as a zip)
 - [ ] Automatic backup into a folder of your choice (e.g. OneDrive/Google Drive) after every game session
 - [ ] Google Drive sign-in: back up into your own Google Drive without the Drive app (free, no own server)
+- [ ] A hint when Resizable BAR is off in the BIOS
 
 ## Next
 
-- [ ] A hint when Resizable BAR is off in the BIOS
 - [ ] More curated mods, for example a recommended VISE character editor
 - [ ] Settings profiles (for example "Performance" and "Quality") to save and switch between
 
