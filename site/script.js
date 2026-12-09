@@ -1,6 +1,10 @@
 /* larp Launcher website – small progressive enhancements:
    EN/DE text toggle, latest release tag from the GitHub API, screenshot and roadmap image swap,
    scroll reveal. The page is complete in English without this file. */
+/* Donate link: set to e.g. https://buymeacoffee.com/<name> or https://ko-fi.com/<name>.
+   While empty, the coffee button and every donate mention stay hidden. */
+const DONATE_URL = "";
+
 (function () {
   "use strict";
 
@@ -20,6 +24,34 @@
     "nav.shots": "Screenshots",
     "nav.roadmap": "Roadmap",
     "nav.faq": "FAQ",
+    "nav.support": "Unterstützen",
+    "cta.star": "Stern auf GitHub geben",
+    "hero.purpose": "<strong>Der larp Launcher ist eine kostenlose Windows-Desktop-App</strong>, die das quelloffene Projekt larp installiert, aktualisiert und konfiguriert und deine Spieleinstellungen und Spielstände sichert.",
+    "bk.kicker": "Sicherung",
+    "bk.title": "Google-Drive-Sicherung (optional)",
+    "bk.sub": "Sichere und stelle deine larp-Einstellungen und Spielstände in deinem eigenen Google Drive wieder her – manuell oder nach jeder Spielsitzung.",
+    "bk.1": "Nutzt Google-Anmeldung und nur die Berechtigung <code>drive.file</code>. Die App sieht und ändert nur die Sicherungsdateien, die sie selbst angelegt hat, in einem Ordner namens „larp Launcher Backups“. Deine übrigen Drive-Dateien kann sie nicht sehen.",
+    "bk.2": "Deine Daten gehen direkt von deinem PC in dein eigenes Google Drive. Es gibt keinen Server von uns dazwischen, nichts wird mit anderen geteilt, und nichts wird für Werbung oder KI verwendet.",
+    "bk.3": "Der Launcher erzeugt keine Bilder und nutzt keine KI auf Google-Daten.",
+    "bk.4": "Das Abmelden im Launcher widerruft seinen Zugriff. Die Funktion ist aus, bis du sie einschaltest.",
+    "bk.policy": "Die Nutzung von Informationen, die von Google-APIs stammen, durch den larp Launcher entspricht der <a href=\"https://developers.google.com/terms/api-services-user-data-policy\" rel=\"noopener\">Google API Services User Data Policy</a>, einschließlich der Limited-Use-Anforderungen.",
+    "bk.privacy": "Datenschutzerklärung",
+    "bk.terms": "Nutzungsbedingungen",
+    "sup.kicker": "Unterstützen",
+    "sup.title": "Gefällt dir der Launcher?",
+    "sup.text": "Der larp Launcher ist kostenlos und quelloffen und bleibt es auch. Wenn du helfen möchtest, gib dem Projekt auf GitHub einen Stern, teile es oder melde Fehler.",
+    "sup.donate": "Du kannst mir auch einen Kaffee spendieren – ganz freiwillig.",
+    "sup.star.d": "Hilft anderen, es zu finden.",
+    "sup.share": "Teilen",
+    "sup.share.d": "Erzähl Freunden davon.",
+    "sup.bug": "Fehler melden",
+    "sup.bug.d": "Eröffne ein Issue auf GitHub.",
+    "sup.coffee": "Spendier mir einen Kaffee",
+    "sup.coffee.d": "Freiwillig – der Launcher bleibt kostenlos.",
+    "footer.coffee": "☕ Spendier mir einen Kaffee",
+    "share.copied": "Link kopiert",
+    "share.failed": "Kopieren nicht möglich – bitte die Adresse manuell kopieren.",
+    "share.title": "larp Launcher",
     "lang.label": "Sprache",
     "gh.aria": "Quellcode auf GitHub",
     "hero.eyebrow": "Kostenlos &amp; Open Source · Windows 10/11",
@@ -146,6 +178,9 @@
   /* English strings that are not in the DOM. */
   var EN_EXTRA = {
     "ver.latest": "{v} · latest",
+    "share.copied": "Link copied",
+    "share.failed": "Could not copy – please copy the address manually.",
+    "share.title": "larp Launcher",
     "dl.count": "{n} downloads",
     "shot.start.img": "Start page: input mode, options and Play",
     "shot.source.img": "Source page: larp folder, Release or Branch, prerequisites",
@@ -211,6 +246,7 @@
     });
     renderVersion();
     renderDownloads();
+    renderStars();
     document.querySelectorAll("[data-shot] .win-body img[data-shot-img]").forEach(function (img) {
       img.src = shotSrc(img.getAttribute("data-shot-img"));
     });
@@ -289,6 +325,81 @@
         try { localStorage.setItem(DL_KEY, JSON.stringify({ n: n, at: Date.now() })); } catch (e) { /* ignore */ }
       })
       .catch(function () { /* offline or rate-limited: no count */ });
+  }
+
+  /* GitHub star count: cached value shown at once, always refreshed; hidden when unknown or 0 */
+  var STAR_KEY = "larp-site-stars";
+  var stars = null;
+  function renderStars() {
+    var show = typeof stars === "number" && stars > 0;
+    var txt = show ? "★ " + stars.toLocaleString(lang === "de" ? "de-DE" : "en-US") : "";
+    document.querySelectorAll("[data-star-count]").forEach(function (el) {
+      el.textContent = txt;
+      el.hidden = !show;
+    });
+  }
+  function loadStars() {
+    try {
+      var c = JSON.parse(localStorage.getItem(STAR_KEY) || "null");
+      if (c && typeof c.n === "number") { stars = c.n; renderStars(); }
+    } catch (e) { /* ignore */ }
+    if (!window.fetch) return;
+    fetch("https://api.github.com/repos/" + REPO, { headers: { Accept: "application/vnd.github+json" } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d || typeof d.stargazers_count !== "number") return;
+        stars = d.stargazers_count;
+        renderStars();
+        try { localStorage.setItem(STAR_KEY, JSON.stringify({ n: stars, at: Date.now() })); } catch (e) { /* ignore */ }
+      })
+      .catch(function () { /* offline or rate-limited: no count */ });
+  }
+
+  /* donate link: elements with data-donate stay hidden until DONATE_URL is set */
+  function setupDonate() {
+    var url = typeof DONATE_URL === "string" && /^https:\/\//.test(DONATE_URL) ? DONATE_URL : "";
+    document.querySelectorAll("[data-donate]").forEach(function (el) {
+      if (!url) { el.hidden = true; return; }
+      if (el.tagName === "A") el.setAttribute("href", url);
+      el.hidden = false;
+    });
+  }
+
+  /* share: native share sheet when available, else copy the site URL */
+  var shareTimer = null;
+  function shareNote(key) {
+    var el = document.getElementById("share-status");
+    if (!el) return;
+    el.textContent = plain(t(key));
+    clearTimeout(shareTimer);
+    shareTimer = setTimeout(function () { el.textContent = ""; }, 3500);
+  }
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text);
+    return new Promise(function (resolve, reject) {
+      var ta = document.createElement("textarea");
+      ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { /* ignore */ }
+      document.body.removeChild(ta);
+      ok ? resolve() : reject(new Error("copy failed"));
+    });
+  }
+  function setupShare() {
+    var btn = document.getElementById("share-btn");
+    if (!btn) return;
+    btn.addEventListener("click", function () {
+      var url = location.origin + location.pathname;
+      if (navigator.share) {
+        navigator.share({ title: plain(t("share.title")), url: url }).catch(function (e) {
+          if (e && e.name === "AbortError") return;
+          copyText(url).then(function () { shareNote("share.copied"); }, function () { shareNote("share.failed"); });
+        });
+        return;
+      }
+      copyText(url).then(function () { shareNote("share.copied"); }, function () { shareNote("share.failed"); });
+    });
   }
 
   function loadVersion() {
@@ -384,6 +495,9 @@
     reveal();
     loadVersion();
     loadDownloads();
+    loadStars();
+    setupDonate();
+    setupShare();
     loadShots();
   }
 

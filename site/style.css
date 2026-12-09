@@ -703,3 +703,25 @@ main:focus { outline: none; }
 /* download count next to the version badge */
 .dl-count { display: inline-flex; align-items: center; margin-left: .5rem; padding: .3rem .7rem; border-radius: 999px; font-size: .85rem; color: var(--text-2, #c4c8d2); background: rgba(255, 138, 61, .1); border: 1px solid rgba(255, 138, 61, .35); }
 .dl-count.hidden { display: none; }
+
+/* star button, purpose line, support + backup sections */
+[hidden] { display: none !important; }
+.star-glyph { color: var(--accent-b); font-size: 1.15em; line-height: 1; }
+.star-count { display: inline-flex; align-items: center; padding: 1px 9px; border-radius: 999px; font-size: .85em; font-weight: 600; color: var(--text-2, #c4c8d2); background: rgba(255, 138, 61, .12); border: 1px solid rgba(255, 138, 61, .35); }
+.purpose { margin: 14px 0 0; max-width: 40em; color: var(--text); font-size: 1.05rem; }
+.purpose strong { color: var(--text); }
+.support-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 16px; }
+.support-item { display: flex; flex-direction: column; gap: 6px; padding: 22px; text-align: left; font: inherit; color: var(--text); text-decoration: none; cursor: pointer; border-radius: var(--radius); background: linear-gradient(180deg, var(--card), rgba(23, 26, 33, .6)); border: 1px solid var(--line); transition: border-color .2s, transform .2s, background .2s; }
+.support-item:hover { color: var(--text); border-color: rgba(255, 138, 61, .55); transform: translateY(-2px); }
+.support-ico { font-size: 1.6rem; line-height: 1; color: var(--accent-b); }
+.support-t { font-weight: 700; font-size: 1.05rem; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.support-d { color: var(--muted); font-size: .92rem; }
+.support-coffee { background: #ffdd00; border-color: #ffdd00; color: #1a1a1a; }
+.support-coffee:hover { color: #1a1a1a; background: #ffe433; border-color: #ffe433; }
+.support-coffee .support-ico, .support-coffee .support-d { color: #3a3200; }
+.share-status { min-height: 1.6em; margin: 14px 0 0; text-align: center; color: var(--ok); font-weight: 600; }
+.support-card { padding: 28px; border-radius: var(--radius); background: linear-gradient(180deg, var(--card), rgba(23, 26, 33, .6)); border: 1px solid var(--line); }
+.bk-list { margin: 0; padding-left: 1.2em; display: grid; gap: 12px; color: var(--text-2, #c4c8d2); }
+.bk-policy, .bk-links { margin: 18px 0 0; color: var(--muted); }
+.bk-policy a, .bk-links a { text-decoration: underline; }
+.footer-links a[data-donate] { color: #ffdd00; }
