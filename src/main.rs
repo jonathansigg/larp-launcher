@@ -16,6 +16,7 @@ mod gdrive;
 mod hardware;
 mod i18n;
 mod install;
+mod installs;
 mod ini;
 mod joblock;
 mod launch;
@@ -57,15 +58,11 @@ static MIGRATED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// Why the last options.ini migration failed; None after one that did not fail.
 static MIGRATION_ERROR: Mutex<Option<String>> = Mutex::new(None);
 
-/// The larp folder: `LARP_LAUNCHER_DIR` if set, else launcher.json's, else the default.
+/// The larp folder: `LARP_LAUNCHER_DIR` if set, else the current installation's
+/// (`installs::effective_dir`: launcher.json's, else the default). Everything that acts on "the
+/// larp folder" goes through here.
 fn larp_dir(state: &paths::LauncherState) -> PathBuf {
-    paths::larp_dir_override().unwrap_or_else(|| {
-        state
-            .larp_dir
-            .as_deref()
-            .map(PathBuf::from)
-            .unwrap_or_else(paths::default_larp_dir)
-    })
+    paths::larp_dir_override().unwrap_or_else(|| installs::effective_dir(state, paths::default_larp_dir))
 }
 
 /// The larp folder and the language for messages, from launcher.json.
@@ -179,7 +176,11 @@ fn set_larp_dir(p: String) -> Result<(), String> {
     let _l = lock(&STATE_LOCK);
     let mut st = paths::load_state();
     let lang = st.lang().to_string();
+    let old = larp_dir(&st);
     st.larp_dir = checked_larp_dir(&lang, &p)?;
+    // the current installation moves along (installs::retarget)
+    let new = larp_dir(&st);
+    installs::retarget(&mut st, &old, &new);
     paths::save_state(&st).map_err(|e| trf(&lang, "err.save_dir", &[("e", &e.to_string())]))
 }
 
@@ -777,6 +778,14 @@ fn spawn_job(
     tauri::async_runtime::spawn_blocking(move || {
         // a panic ends the job like an error, so the UI always gets its job-done
         let result = run_caught(&lang, || job(&app));
+        // a new installation takes over the settings and saves it was created with
+        let result = result.map(|mut ok| {
+            // the job panel lists it with the job's remarks
+            if let Some(line) = installs::pending_copy(&lang, &dir) {
+                ok.warnings.push(line);
+            }
+            ok
+        });
         if install::restore_pending(&dir) {
             match &result {
                 Ok(ok) => {
@@ -2283,6 +2292,7 @@ async fn play(app: AppHandle, no_mods: Option<bool>) -> Result<(), String> {
         if let Err(e) = stores::record_larp_start(&dir) {
             eprintln!("larp start record: {e}");
         }
+        installs::note_start(&dir);
         // started: an older run's crash is no longer the last one
         let mut last = LAST_CRASH.lock().unwrap_or_else(|e| e.into_inner());
         if last.as_ref().is_some_and(|(r, _)| *r != run) {
@@ -3768,6 +3778,8 @@ fn fit_window(w: &tauri::WebviewWindow) {
 }
 
 fn main() {
+    // the default installation (★) is the current one at the start
+    installs::startup();
     // leftover trash of an earlier backup swap, before any job can start
     std::thread::spawn(|| tidy(&current().0));
     // the .old of the launcher that just updated to this one
@@ -3789,6 +3801,15 @@ fn main() {
             set_lang,
             set_larp_dir,
             suggest_target,
+            installs::list_installations,
+            installs::installation_size,
+            installs::rename_installation,
+            installs::set_default_installation,
+            installs::use_installation,
+            installs::suggest_installation,
+            installs::create_installation,
+            installs::remove_installation,
+            installs::open_installation_folder,
             get_source,
             set_source,
             list_releases,

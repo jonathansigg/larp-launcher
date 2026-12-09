@@ -28,6 +28,7 @@ Details in the [changelog](CHANGELOG.md).
 - [ ] Google Drive sign-in: back up into your own Google Drive without the Drive app (free, no own server)
 - [ ] A hint when Resizable BAR is off in the BIOS
 - [ ] Optional shader/pipeline cache backup (same PC & driver)
+- [ ] Several larp installations side by side (different versions), switchable on the Start page
 
 ## Next
 
