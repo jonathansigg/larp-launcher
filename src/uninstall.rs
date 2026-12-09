@@ -248,9 +248,10 @@ fn recognised_larp(p: &Path) -> bool {
 /// (install.rs: the zip's `bin`, the user-data folders, the staging folder).
 const LARP_DIRS: [&str; 7] = ["bin", "data", "cache", "mods", "mfg", "logs", crate::install::STAGING];
 /// Its top-level files: the release zips' and the launcher's (BUILD files, settings, game-dir.txt,
-/// the lock file, the migration backup), larp's README/LICENSE; plus any `*.cmd` (larp's
-/// `Update-larp.cmd`, configure helpers).
-const LARP_FILES: [&str; 15] = [
+/// the lock file, the migration backup), larp's README/LICENSE, and larp's own `.cmd` files
+/// (`Update-larp.cmd`, the `series-x`/`series-s` starters, `configure.cmd`). Any other `.cmd`
+/// is the user's and stays.
+const LARP_FILES: [&str; 19] = [
     "BUILD.txt",
     "BUILD-LOCAL.txt",
     "game-dir.txt",
@@ -265,6 +266,10 @@ const LARP_FILES: [&str; 15] = [
     "LICENSE",
     "LICENSE.txt",
     "THIRD-PARTY-NOTICES.txt",
+    "Update-larp.cmd",
+    "series-x.cmd",
+    "series-s.cmd",
+    "configure.cmd",
     crate::joblock::LOCK_FILE,
 ];
 
@@ -273,7 +278,7 @@ fn larp_entry(name: &str, is_dir: bool) -> bool {
     if is_dir {
         LARP_DIRS.iter().any(|d| d.eq_ignore_ascii_case(name))
     } else {
-        LARP_FILES.iter().any(|f| f.eq_ignore_ascii_case(name)) || name.to_ascii_lowercase().ends_with(".cmd")
+        LARP_FILES.iter().any(|f| f.eq_ignore_ascii_case(name))
     }
 }
 
@@ -558,7 +563,8 @@ fn clear_larp(p: &Path, exe: Option<&Path>, unlock: &mut dyn FnMut()) -> (io::Re
             for e in entries.flatten() {
                 let path = e.path();
                 let name = e.file_name().to_string_lossy().into_owned();
-                // a link counts by its name too: it is removed itself, never followed
+                // a junction or symlink is never a folder here (`symlink_metadata`), so one
+                // named like larp's folders (`mods`, `data`) does not match: it stays, listed
                 let is_dir = fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir());
                 if same_path(&path, &lock) || exe.is_some_and(|x| same_path(x, &path)) {
                     continue;
@@ -802,6 +808,8 @@ pub fn run(
     }
     let lock = env.larp_dir.join(crate::joblock::LOCK_FILE);
     let exe_chosen = todo.iter().any(|i| i.kind == Kind::Exe);
+    // folders that go whole (after exit, if the exe is in one): what is in them goes too
+    let whole: Vec<PathBuf> = todo.iter().filter(|i| i.is_dir && !i.only_own).map(|i| PathBuf::from(&i.path)).collect();
     for it in todo {
         let p = Path::new(&it.path);
         if it.after_exit {
@@ -811,7 +819,8 @@ pub fn run(
                 // a `launcher.json` beside the exe may be anyone's (a portable setup, another
                 // program): it stays; the launcher's own is in %APPDATA%\larp-launcher
                 let beside = p.with_file_name(OLD_STATE_FILE);
-                if beside.is_file() && !out.kept.iter().any(|k| same_path(Path::new(&k.path), &beside)) {
+                let goes = whole.iter().any(|w| within(&beside, w));
+                if beside.is_file() && !goes && !out.kept.iter().any(|k| same_path(Path::new(&k.path), &beside)) {
                     let shown = beside.display().to_string();
                     let why = tr(lang, "err.uninst_kept_state").to_string();
                     on_line(&trf(lang, "msg.uninst_kept", &[("p", &shown), ("e", &why)]));

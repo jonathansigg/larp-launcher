@@ -392,6 +392,9 @@ fn a_larp_folder_with_the_users_own_files_keeps_them_and_itself() {
     put(&env.larp_dir.join("cache").join("shaders.bin"), b"c");
     put(&env.larp_dir.join("game-dir.txt"), b"C:\\Games\\x\r\n");
     put(&env.larp_dir.join("Update-larp.cmd"), b"@echo off");
+    put(&env.larp_dir.join("series-x.cmd"), b"@echo off");
+    // a script of the user's own: only larp's known .cmd names go
+    put(&env.larp_dir.join("backup-fotos.cmd"), b"@echo off");
     put(&env.larp_dir.join("Urlaub.jpg"), b"jpg");
     put(&env.larp_dir.join("Steuer").join("2025.pdf"), b"pdf");
     let it = inventory("de", &env).items.into_iter().find(|i| i.kind == Kind::Larp).unwrap();
@@ -402,12 +405,14 @@ fn a_larp_folder_with_the_users_own_files_keeps_them_and_itself() {
     // larp's entries are gone, the user's own and the folder stay
     let mut left: Vec<String> = fs::read_dir(&env.larp_dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     left.sort();
-    assert_eq!(left, ["Steuer", "Urlaub.jpg"]);
+    assert_eq!(left, ["Steuer", "Urlaub.jpg", "backup-fotos.cmd"]);
     assert_eq!(fs::read(env.larp_dir.join("Steuer").join("2025.pdf")).unwrap(), b"pdf");
     let mut kept: Vec<(String, String)> = out.kept.iter().map(|k| (k.path.clone(), k.reason.clone())).collect();
     kept.sort();
     let why = crate::i18n::tr("de", "err.uninst_foreign").to_string();
-    assert_eq!(kept, [(shown(&env.larp_dir.join("Steuer")), why.clone()), (shown(&env.larp_dir.join("Urlaub.jpg")), why)]);
+    let expect: Vec<(String, String)> =
+        ["Steuer", "Urlaub.jpg", "backup-fotos.cmd"].iter().map(|n| (shown(&env.larp_dir.join(n)), why.clone())).collect();
+    assert_eq!(kept, expect);
     assert!(!out.removed.iter().any(|p| same_path(p, &env.larp_dir)));
     // the saves were moved first
     assert!(out.saves_dir.unwrap().join("Spiele").join("data").join("7952987A").join("saves").join("a.sav").is_file());
@@ -549,6 +554,12 @@ fn only_chosen_items_go_and_the_launchers_own_wait_for_exit() {
     put(env2.exe.as_ref().unwrap(), b"exe");
     let it = inventory("de", &env2).items.into_iter().find(|i| i.kind == Kind::Build).unwrap();
     assert!(it.after_exit);
+    // a launcher.json beside that exe goes with the folder: no "stays" note
+    put(&env2.exe.as_ref().unwrap().with_file_name("launcher.json"), b"{}");
+    let (r, _) = uninstall(&env2, &[shown(&build), shown(env2.exe.as_ref().unwrap())], false);
+    let out = r.unwrap();
+    assert!(out.kept.is_empty(), "{:?}", out.kept);
+    assert!(out.after_exit.contains(&build));
     let _ = remove_tree(&root);
 }
 
