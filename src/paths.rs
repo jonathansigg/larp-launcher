@@ -315,6 +315,10 @@ pub struct LauncherState {
     /// key → value learned from play.log or an AI answer.
     #[serde(default, deserialize_with = "lenient_per_dir", skip_serializing_if = "BTreeMap::is_empty")]
     pub adapted_recs: BTreeMap<String, crate::adapted::AdaptedMap>,
+    /// "Record frame times with PresentMon" (Start page): PLAY starts PresentMon elevated
+    /// beside larp (`presentmon`). Off by default.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub presentmon: bool,
 }
 
 fn is_default_drive(d: &crate::gdrive::DriveState) -> bool {
@@ -355,6 +359,7 @@ impl Default for LauncherState {
             default_install: None,
             ai_agents: crate::aiagents::AiSettings::default(),
             adapted_recs: BTreeMap::new(),
+            presentmon: false,
         }
     }
 }

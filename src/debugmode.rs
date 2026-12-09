@@ -722,8 +722,16 @@ pub fn bundle_entries(install: &Path, session: &Session, end: u64, frame_csv: Op
         file(format!("settings/{}", s.file_name()), store_path(install, s), &mut out);
     }
     file(format!("settings/{STATE_FILE}"), state_path(install), &mut out);
+    out.extend(shot_entries(shots, masked_name));
+    out
+}
+
+/// The screenshots as `screenshots/<name>` entries (copied as they are), each name masked by
+/// `masked_name`, made a valid file name and unique.
+pub fn shot_entries(shots: &[Shot], masked_name: &dyn Fn(&str) -> String) -> Vec<Entry> {
     // a masked name ("<user>") must still be a valid file name once unpacked
     let safe = |name: &str| masked_name(name).chars().map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { '_' } else { c }).collect::<String>();
+    let mut out = Vec::new();
     let mut used: Vec<String> = Vec::new();
     for s in shots {
         let mut name = safe(&s.name);

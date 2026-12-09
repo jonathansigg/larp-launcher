@@ -105,6 +105,37 @@ pub struct Failure {
     pub started_unix: u64,
 }
 
+/// What a start brought besides larp running.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Started {
+    pub started_unix: u64,
+    /// The frame-time recording (`presentmon`).
+    pub frames: crate::presentmon::Start,
+}
+
+/// Starts the PresentMon recording for a run of `install` (`frames`: None = off, Err = on but
+/// PresentMon is not usable). The CSV folder is made by us (so its files stay the user's) and
+/// keeps the newest `presentmon::KEEP` recordings, this one included.
+fn start_recording(install: &Path, frames: Option<Result<PathBuf, String>>) -> (crate::presentmon::Start, Option<crate::presentmon::Running>) {
+    use crate::presentmon::{self as pm, Start};
+    let exe = match frames {
+        None => return (Start::Off, None),
+        Some(Err(why)) => return (Start::Failed(why), None),
+        Some(Ok(exe)) => exe,
+    };
+    let dir = pm::frametimes_dir(install);
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        return (Start::Failed(e.to_string()), None);
+    }
+    pm::prune(&dir, pm::KEEP - 1);
+    let (_, stamp, _) = crate::backup::now_stamps();
+    let name = pm::csv_name(&stamp);
+    match pm::start_elevated(&exe, &pm::args(&dir.join(&name)), std::time::Duration::from_millis(1500)) {
+        (Start::Recording(_), r) => (Start::Recording(name), r),
+        (other, r) => (other, r),
+    }
+}
+
 /// Seconds since 1970 (0 if the clock is before it).
 pub fn unix_now() -> u64 {
     std::time::SystemTime::now()
@@ -118,10 +149,13 @@ pub fn unix_now() -> u64 {
 /// (every exit, before `on_failure`) and, on a non-zero exit, `on_failure` with
 /// `procs::play_failure_message`'s text in `lang`, the exit code and the start time. Err (in
 /// `lang`) when the game folder is not set or wrong, or larp cannot start; nothing is spawned
-/// then.
-pub fn start<E, F>(lang: &str, install: &Path, no_mods: bool, on_end: E, on_failure: F) -> Result<(), String>
+/// then. `frames`: the PresentMon recording (`start_recording`), started right before larp so
+/// its UAC prompt comes before the game's window; declined or failed, larp starts all the same.
+/// The run is noted in `logs\launcher-last-run.json` (`diag`), its end with the exit code
+/// before `on_end`, which gets the exit code too.
+pub fn start<E, F>(lang: &str, install: &Path, no_mods: bool, frames: Option<Result<PathBuf, String>>, on_end: E, on_failure: F) -> Result<Started, String>
 where
-    E: FnOnce() + Send + 'static,
+    E: FnOnce(Option<i32>) + Send + 'static,
     F: FnOnce(Failure) + Send + 'static,
 {
     let exe = game_exe(lang, install)?;
@@ -150,8 +184,23 @@ where
         .stderr(Stdio::piped());
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
+    let (frames, recorder) = start_recording(install, frames);
     let started_unix = unix_now();
-    let mut child = cmd.spawn().map_err(start_err)?;
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            if let Some(r) = &recorder {
+                r.stop();
+            }
+            return Err(start_err(e));
+        }
+    };
+    drop(recorder);
+    let csv = match &frames {
+        crate::presentmon::Start::Recording(name) => Some(name.clone()),
+        _ => None,
+    };
+    crate::diag::note_start(install, started_unix, csv);
 
     let to_log = |log: Arc<Mutex<File>>| {
         move |line: &str| {
@@ -169,6 +218,7 @@ where
         thread::spawn(move || procs::tail_lines(e, PLAY_TAIL_LINES, &sink))
     });
     let lang = lang.to_string();
+    let ended = install.to_path_buf();
     thread::spawn(move || {
         let status = child.wait();
         // the pipes close with the game; a stray grandchild holding them would delay this
@@ -178,7 +228,9 @@ where
         let tail = err.and_then(|e| e.join().ok()).unwrap_or_default();
         // every line is in play.log now; its handle goes before the callback reads the file
         drop(log);
-        on_end();
+        let code = status.as_ref().ok().and_then(|s| s.code());
+        crate::diag::note_end(&ended, code, unix_now());
+        on_end(code);
         match status {
             Ok(s) if s.success() => {}
             Ok(s) => on_failure(Failure {
@@ -193,7 +245,7 @@ where
             }),
         }
     });
-    Ok(())
+    Ok(Started { started_unix, frames })
 }
 
 #[cfg(test)]
@@ -346,10 +398,17 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         let before = unix_now();
         let (end_tx, end_rx) = std::sync::mpsc::channel();
-        start("en", &d, false, move || end_tx.send(()).unwrap(), move |f| tx.send(f).unwrap()).unwrap();
+        let started = start("en", &d, false, None, move |code| end_tx.send(code).unwrap(), move |f| tx.send(f).unwrap()).unwrap();
+        assert_eq!(started.frames, crate::presentmon::Start::Off);
         let f = rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
         // the end callback came first, also on a failed run
-        end_rx.try_recv().expect("on_end before on_failure");
+        assert_eq!(end_rx.try_recv().expect("on_end before on_failure"), Some(1));
+        // the run is noted with its end and exit code
+        let run = crate::diag::load_last_run(&d).expect("run record");
+        assert_eq!(run.started_unix, started.started_unix);
+        assert_eq!(run.exit_code, Some(1));
+        assert!(run.ended_unix.is_some_and(|e| e >= run.started_unix));
+        assert_eq!(run.frametimes, None);
         // the exit code and the start time come along for the crash help
         assert_eq!(f.code, Some(1));
         assert!(f.started_unix >= before && f.started_unix <= unix_now());
@@ -372,7 +431,7 @@ mod tests {
     fn start_without_game_does_not_spawn() {
         let d = fake_install("start-nogame");
         fs::write(d.join("game-dir.txt"), d.join("nope").to_string_lossy().as_bytes()).unwrap();
-        let r = start("de", &d, false, || panic!("no end callback without a spawn"), |_| panic!("no failure callback without a spawn"));
+        let r = start("de", &d, false, None, |_| panic!("no end callback without a spawn"), |_| panic!("no failure callback without a spawn"));
         let e = r.unwrap_err();
         assert!(e.contains("game_scarlett_master.exe"), "{e}");
         assert!(!d.join("logs").exists(), "nothing created before the check");

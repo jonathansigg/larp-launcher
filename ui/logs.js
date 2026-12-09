@@ -15,6 +15,8 @@
 //   summary with a sparkline and the findings, each with its evidence and suggestions;
 //   "Anwenden" writes the setting through save_settings after a confirmation, "Zur Einstellung"
 //   shows the field on the settings page.
+//   "Export diagnostics" (diag.js) writes the zip for community test reports and shows the
+//   "Report values" card above the summary.
 // After every game session the backend analyses play.log ("perf-analysis" event): a toast
 // links here and the menu item gets a dot until the analysis has been looked at.
 
@@ -142,8 +144,11 @@ function logsBuild() {
         <span id="lg-perf-meta" class="muted small"></span>
         <span class="spacer"></span>
         <button id="lg-perf-run" class="btn small-btn" type="button" data-i18n="logs.perf_run"></button>
+        <button id="diag-export" class="btn primary small-btn" type="button" data-i18n="diag.export" data-i18n-title="diag.export_help"></button>
       </div>
+      <section id="diag-card" class="diag-card hidden" aria-labelledby="diag-title" aria-live="polite"></section>
       <div id="lg-summary" class="lg-summary hidden"></div>
+      <div id="lg-frametimes" class="muted small lg-frametimes hidden"></div>
       <div id="lg-findings" class="lg-findings" aria-live="polite"></div>
       <div id="lg-perf-ai" class="ai-run-row hidden"></div>
       <div id="lg-perf-ai-out" class="ai-out hidden"></div>
@@ -211,6 +216,7 @@ function logsBuild() {
     }
   });
   $("lg-perf-run").addEventListener("click", perfRun);
+  $("diag-export").addEventListener("click", diagExport);
 }
 
 function logsTab(tab) {
@@ -748,6 +754,7 @@ function perfRender() {
   const list = $("lg-findings");
   list.replaceChildren();
   sumEl.classList.add("hidden");
+  perfFrametimes(r);
   if (!r) {
     setI18n(meta, "logs.perf_none");
     return;
@@ -787,6 +794,16 @@ function perfRender() {
     return;
   }
   for (const f of r.findings) list.append(perfFinding(f));
+}
+
+// The PresentMon recording of the analysed run (src/presentmon.rs), one row per frame.
+function perfFrametimes(r) {
+  const el = $("lg-frametimes");
+  const f = r && r.frametimes;
+  el.classList.toggle("hidden", !f);
+  if (!f) return;
+  const num = (v, d = 1) => v.toLocaleString(currentLang, { maximumFractionDigits: d, minimumFractionDigits: d });
+  setI18n(el, "logs.frametimes", { n: f.frames.toLocaleString(currentLang), avg: num(f.avg_fps), low: num(f.low1_fps), file: f.file });
 }
 
 // A value as the settings page shows it ("default" → "Standard", "dlss" → "DLSS").

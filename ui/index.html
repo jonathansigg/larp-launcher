@@ -277,6 +277,12 @@
               <input id="dbg-switch" type="checkbox" role="switch">
               <span class="knob" aria-hidden="true"></span>
             </label>
+            <!-- frame times with PresentMon (diag.js): downloaded once after a consent dialog, started elevated at PLAY -->
+            <label class="opt-switch installed-only" data-i18n-title="pm.switch_help">
+              <span data-i18n="pm.switch"></span>
+              <input id="pm-switch" type="checkbox" role="switch">
+              <span class="knob" aria-hidden="true"></span>
+            </label>
           </div>
           <div id="run-status" class="run-status"></div>
           <div id="first-start" class="first-start hidden" data-i18n="sys.shader_note"></div>
@@ -1322,6 +1328,7 @@
   <script src="cachebackup.js"></script>
   <script src="selfupdate.js"></script>
   <script src="logs.js"></script>
+  <script src="diag.js"></script>
   <script src="nav.js"></script>
   <script src="larp-settings-i18n.js"></script>
   <script src="setting-texts-extra.js"></script>

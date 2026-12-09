@@ -891,6 +891,53 @@
     logs_follow: () => 7,
     logs_unfollow: () => null,
     perf_analyze: PERF,
+    presentmon_state: () => ({
+      enabled: false,
+      installed: false,
+      version: "2.6.1",
+      license: "MIT",
+      project: "https://github.com/GameTechDev/PresentMon",
+      url: "https://github.com/GameTechDev/PresentMon/releases/download/v2.6.1/PresentMon-2.6.1-x64.exe",
+      size: 980320,
+      dir: `${USER}\\AppData\\Roaming\\larp-launcher\\tools\\presentmon`,
+    }),
+    diag_default_path: () => `${USER}\\Documents\\larp-diagnostics-2026-12-09.zip`,
+    // the "Report values" card (src/diag.rs report_values), for a picture of it
+    diag_export: (a) => {
+      const v = (id, value, note) => ({ id, value, flag: null, word: null, note: note || null });
+      const flag = (id, on, note) => ({ id, value: null, flag: on, word: null, note });
+      return {
+        path: a.path,
+        files: 6,
+        frametimes: "frametimes/2026-12-09_102100.csv",
+        screenshots: 2,
+        values: [
+          v("build", "v1.3.0 (Release) · v1.3.0 (8c41f0e123)"),
+          v("launcher", "0.3.4"),
+          v("pc", "NVIDIA GeForce RTX 4080 SUPER (driver 32.0.15.6636 (NVIDIA 566.36)), AMD Ryzen 7 7800X3D 8-Core Processor, 32 GB RAM, Windows 11 Pro 26100 (64-bit)"),
+          v("resolution", "2560x1440", "settings_log"),
+          v("upscaler", "dlss · quality", "settings_log"),
+          v("frame_generation", "off", "settings_log"),
+          v("frame_rate", "60", "settings_log"),
+          flag("ray_tracing", true, "ray_tracing"),
+          { id: "stage", value: null, flag: null, word: "input", note: "stage" },
+          v("minutes", "42", "minutes_launcher"),
+          v("crashes", "0", "crashes"),
+          v("exit_code", "0"),
+          v("fps_avg", "58.9", "fps_windows"),
+          v("fps_low", "41.0", "fps_low"),
+          v("fps_low1", "44.2", "fps_low1"),
+          v("fps_high", "60.1", "fps_high"),
+          v("vram", "11.2", "vram"),
+          v("ram", "9.8", "ram"),
+          flag("vram_full", false, "vram_full"),
+          flag("ram_full", false, "ram_full"),
+          v("hitches", "2 / 48", "hitches"),
+          v("frametimes", "frametimes/2026-12-09_102100.csv", "frametimes"),
+          v("screenshots", "2", "screenshots"),
+        ],
+      };
+    },
     start_build: () => {
       runBuild();
       return true;
@@ -916,7 +963,7 @@
     "move_load_order", "move_vise_load_order", "open_backup_folder", "open_branch_page", "open_build_folder", "open_chat",
     "open_custom_mod_link", "open_install_folder", "open_installation_folder", "open_issue",
     "open_launcher_release", "open_mod_link", "open_prereq_link", "open_rebar_link", "open_saves_folder",
-    "open_vise_link", "pagefile_apply", "pagefile_restart", "play", "plugin:dialog|open", "plugin:dialog|save",
+    "open_vise_link", "pagefile_apply", "pagefile_restart", "play", "presentmon_disable", "presentmon_enable", "plugin:dialog|open", "plugin:dialog|save",
     "quit_launcher", "remove_installation", "rename_installation", "save_controls", "set_auto_backup",
     "set_custom_plugin_enabled", "set_debug_mode", "set_default_installation", "set_game_dir", "set_larp_dir",
     "set_vise_enabled", "set_vise_script_enabled", "start_mod_delete", "start_mod_install", "start_uninstall",

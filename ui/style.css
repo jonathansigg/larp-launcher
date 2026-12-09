@@ -1727,6 +1727,19 @@ body.fresh .installed-only { display: none !important; }
 .lg-spark circle { fill: var(--accent-b); }
 .lg-spark .lg-spark-target { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; }
 .lg-findings { display: flex; flex-direction: column; gap: 10px; }
+/* "Export diagnostics": the report values for community test sites (diag.js) */
+.diag-card { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--card-2); }
+.diag-card .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.diag-card h3 { margin: 0; font-size: 15px; }
+.diag-card p { margin: 0; }
+.diag-rows { display: flex; flex-direction: column; }
+.diag-row { display: grid; grid-template-columns: minmax(150px, 34%) 1fr auto; align-items: center; column-gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+.diag-row:first-child { border-top: none; }
+.diag-label { color: var(--text-2); font-size: 13px; }
+.diag-value { font-weight: 600; overflow-wrap: anywhere; user-select: text; }
+.diag-note { grid-column: 1 / -1; margin-top: 2px; }
+.diag-csv { color: var(--text-2); }
+.lg-frametimes { margin: -2px 2px 0; }
 .lg-finding { padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--muted); border-radius: 12px; background: var(--card-2); display: flex; flex-direction: column; gap: 8px; }
 .lg-finding.sev-warn { border-left-color: var(--warn); }
 .lg-finding.sev-error { border-left-color: var(--err); }

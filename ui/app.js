@@ -475,7 +475,8 @@ async function play() {
   renderRunState();
   const noMods = $("no-mods").checked;
   try {
-    await invoke("play", { noMods });
+    const started = await invoke("play", { noMods });
+    pmAfterPlay(started);
     $("no-mods").checked = false;
     renderPlaySub();
     setTimeout(refreshState, 1500);
@@ -1387,6 +1388,7 @@ async function init() {
   initUninstall();
   initBackup();
   initDebugMode();
+  initDiag();
   initAiAgents();
   initAiFix();
 

@@ -12,6 +12,7 @@ mod bundle;
 mod crash;
 mod custom_mods;
 mod debugmode;
+mod diag;
 mod durable;
 mod firststart;
 mod gamepads;
@@ -30,6 +31,7 @@ mod logs;
 mod mods;
 mod options;
 mod pagefile;
+mod presentmon;
 mod paths;
 mod perf;
 mod procs;
@@ -2324,9 +2326,10 @@ static LAST_CRASH: Mutex<Option<(u64, crash::CrashContext)>> = Mutex::new(None);
 /// first.
 /// `no_mods`: this start only, with `LARP_NO_MODS=1` (the start card's "start without mods").
 #[tauri::command]
-async fn play(app: AppHandle, no_mods: Option<bool>) -> Result<(), String> {
+async fn play(app: AppHandle, no_mods: Option<bool>) -> Result<presentmon::Start, String> {
     blocking(move || {
-        let (dir, lang) = current();
+        let st = paths::load_state();
+        let (dir, lang) = (larp_dir(&st), st.lang().to_string());
         if UPDATING.load(Ordering::SeqCst) {
             return Err(tr(&lang, "err.updating").into());
         }
@@ -2342,13 +2345,13 @@ async fn play(app: AppHandle, no_mods: Option<bool>) -> Result<(), String> {
         let install = dir.clone();
         let ended = dir.clone();
         let ended_app = app.clone();
-        let on_end = move || {
+        let on_end = move |_code: Option<i32>| {
             debugmode::end(&ended);
             store_title_values(&ended);
             auto_backup_after_run(&ended_app, &ended);
             logs::after_run(&ended_app, &ended);
         };
-        launch::start(&lang, &dir, no_mods.unwrap_or(false), on_end, move |f: launch::Failure| {
+        let started = launch::start(&lang, &dir, no_mods.unwrap_or(false), frame_recorder(&st), on_end, move |f: launch::Failure| {
             let ctx = crash::capture(&install, &hardware_cached().hw, f.code, f.started_unix);
             *LAST_CRASH.lock().unwrap_or_else(|e| e.into_inner()) = Some((run, ctx));
             let _ = app.emit("play-failed", f.message);
@@ -2363,7 +2366,188 @@ async fn play(app: AppHandle, no_mods: Option<bool>) -> Result<(), String> {
         if last.as_ref().is_some_and(|(r, _)| *r != run) {
             *last = None;
         }
-        Ok(())
+        Ok(started.frames)
+    })
+    .await?
+}
+
+/// The PresentMon exe for PLAY's recording: None while the switch is off, Err (English, for
+/// the toast) when it is on but the checked exe is missing.
+fn frame_recorder(st: &paths::LauncherState) -> Option<Result<PathBuf, String>> {
+    if !st.presentmon {
+        return None;
+    }
+    Some(
+        presentmon::tools_dir()
+            .and_then(|d| presentmon::checked_exe(&d))
+            .ok_or_else(|| tr(st.lang(), "err.pm_missing").to_string()),
+    )
+}
+
+// ---------------------------------------------------------------- PresentMon and the export
+
+/// What the PresentMon switch shows.
+#[derive(Serialize)]
+struct PresentMonState {
+    enabled: bool,
+    /// The checked exe is in the tools folder.
+    installed: bool,
+    version: &'static str,
+    license: &'static str,
+    project: &'static str,
+    url: &'static str,
+    size: u64,
+    dir: String,
+}
+
+fn presentmon_view(st: &paths::LauncherState) -> PresentMonState {
+    let dir = presentmon::tools_dir();
+    PresentMonState {
+        enabled: st.presentmon,
+        installed: dir.as_deref().and_then(presentmon::checked_exe).is_some(),
+        version: presentmon::VERSION,
+        license: presentmon::LICENSE,
+        project: presentmon::PROJECT,
+        url: presentmon::URL,
+        size: presentmon::SIZE,
+        dir: dir.map(|d| d.display().to_string()).unwrap_or_default(),
+    }
+}
+
+#[tauri::command]
+async fn presentmon_state() -> Result<PresentMonState, String> {
+    blocking(|| presentmon_view(&paths::load_state())).await
+}
+
+/// Switches the frame-time recording on: downloads the pinned PresentMon once (checked by its
+/// SHA-256, refused on a mismatch), then stores the switch. Never runs the file.
+#[tauri::command]
+async fn presentmon_enable() -> Result<PresentMonState, String> {
+    blocking(|| {
+        let lang = lang();
+        let dir = presentmon::tools_dir().ok_or_else(|| tr(&lang, "err.state_path").to_string())?;
+        presentmon::download(&dir).map_err(|e| match e {
+            presentmon::GetError::Hash => tr(&lang, "err.pm_hash").to_string(),
+            presentmon::GetError::Download(e) => trf(&lang, "err.pm_download", &[("e", &e)]),
+            presentmon::GetError::Write(e) => trf(&lang, "err.pm_download", &[("e", &e)]),
+        })?;
+        let _l = lock(&STATE_LOCK);
+        let mut st = paths::load_state();
+        st.presentmon = true;
+        paths::save_state(&st).map_err(|e| e.to_string())?;
+        Ok(presentmon_view(&st))
+    })
+    .await?
+}
+
+/// Switches the frame-time recording off (PresentMon stays in the tools folder).
+#[tauri::command]
+async fn presentmon_disable() -> Result<PresentMonState, String> {
+    blocking(|| {
+        let _l = lock(&STATE_LOCK);
+        let mut st = paths::load_state();
+        st.presentmon = false;
+        paths::save_state(&st).map_err(|e| e.to_string())?;
+        Ok(presentmon_view(&st))
+    })
+    .await?
+}
+
+/// The export's save-dialog default: `<Documents>\larp-diagnostics-<date>.zip`.
+#[tauri::command]
+async fn diag_default_path() -> Result<String, String> {
+    blocking(|| {
+        let (dir, _) = current();
+        let (date, _, _) = backup::now_stamps();
+        let name = diag::default_name(&date);
+        uninstall::Env::real(dir).documents.map(|d| d.join(&name)).unwrap_or_else(|| PathBuf::from(&name)).display().to_string()
+    })
+    .await
+}
+
+#[derive(Serialize)]
+struct DiagDone {
+    path: String,
+    files: usize,
+    values: Vec<diag::ReportValue>,
+    /// The frame-time CSV's name in the zip, when there is one.
+    frametimes: Option<String>,
+    screenshots: usize,
+}
+
+/// The current settings.ini values the report takes when play.log has no settings line.
+fn current_report_settings(lang: &str, dir: &Path) -> BTreeMap<String, String> {
+    settings::load_all(lang, dir)
+        .map(|a| a.game.into_iter().filter(|s| diag::SETTING_KEYS.contains(&s.key.as_str()) || s.key == "ray_tracing").map(|s| (s.key, s.value)).collect())
+        .unwrap_or_default()
+}
+
+/// The PresentMon CSV of the session: the run record's, if it is still there.
+fn session_csv(dir: &Path, session: Option<&diag::Session>) -> Option<PathBuf> {
+    let name = session?.frametimes.as_deref()?;
+    let p = presentmon::frametimes_dir(dir).join(name);
+    p.is_file().then_some(p)
+}
+
+/// Writes the diagnostics zip of the last session to `path` (`diag`): summary.md and .json,
+/// play.log, the session's screenshots and its frame-time CSV; names masked. Returns the
+/// report values for the card.
+#[tauri::command]
+async fn diag_export(path: String) -> Result<DiagDone, String> {
+    blocking(move || {
+        let st = paths::load_state();
+        let (dir, lang) = (larp_dir(&st), st.lang().to_string());
+        need_larp(&lang, &dir)?;
+        let play = logs::resolve(&dir, "logs/play.log").filter(|e| e.exists).ok_or_else(|| tr(&lang, "err.diag_no_log").to_string())?;
+        let play_path = PathBuf::from(&play.path);
+        let log = read_log(&play_path);
+        let figures = perf::figures(&log);
+        let now = launch::unix_now();
+        let last = diag::load_last_run(&dir);
+        let session = diag::session(last.as_ref(), &figures, play.modified, now);
+        if session.as_ref().is_some_and(|s| s.open) && procs::larp_running() {
+            return Err(tr(&lang, "err.running").to_string());
+        }
+        let shots = session
+            .as_ref()
+            .map(|s| debugmode::find_screenshots(&debugmode::screenshot_dirs(&dir), s.start_unix, s.end_unix))
+            .unwrap_or_default();
+        let csv = session_csv(&dir, session.as_ref());
+        let crashes_log = read_log(&stores::store_path(&dir, stores::Store::Settings).with_file_name("crashes.log"));
+        let crash_entries = session.as_ref().map_or(0, |s| diag::crashes_in(&crashes_log, s.start_unix, s.end_unix));
+        let base = debug_inputs(&st, &dir, None, &log);
+        let mut inputs = diag::Inputs {
+            versions: base.versions,
+            sys: base.sys,
+            settings: diag::report_settings(&figures, &current_report_settings(&lang, &dir)),
+            figures,
+            session,
+            crash_entries,
+            frametimes: csv.as_deref().and_then(presentmon::read_csv),
+            screenshots: Vec::new(),
+            files: Vec::new(),
+        };
+        let rest = diag::entries(&play_path, &shots, csv.as_deref(), &mask_personal);
+        let all = diag::all_entries(&mut inputs, rest);
+        let mut target = PathBuf::from(&path);
+        if !target.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
+            target.set_extension("zip");
+        }
+        let files = debugmode::write_bundle(&target, &all, &mask_personal).map_err(|e| trf(&lang, "err.diag_export", &[("e", &e)]))?;
+        let values = diag::report_values(&inputs)
+            .into_iter()
+            .map(|mut v| {
+                v.value = v.value.map(|t| mask_personal(&t));
+                v
+            })
+            .collect();
+        Ok(DiagDone {
+            path: target.display().to_string(),
+            files,
+            values,
+            frametimes: inputs.frametimes.as_ref().map(|f| format!("frametimes/{}", f.file)),
+            screenshots: inputs.screenshots.len(),
+        })
     })
     .await?
 }
@@ -4344,6 +4528,11 @@ fn main() {
             set_debug_mode,
             debug_report,
             debug_bundle,
+            diag_default_path,
+            diag_export,
+            presentmon_state,
+            presentmon_enable,
+            presentmon_disable,
             issue_draft,
             open_issue,
             uninstall_inventory,

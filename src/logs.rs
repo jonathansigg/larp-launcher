@@ -356,7 +356,11 @@ pub fn analyze(lang: &str, install: &Path, mask_names: bool) -> Option<PerfRepor
             }
         }
     }
-    Some(PerfReport { analysis, modified: e.modified, partial: chunk.start > 0 })
+    let frametimes = crate::diag::load_last_run(install)
+        .filter(|r| r.started_unix > 0 && e.modified + 2 >= r.started_unix)
+        .and_then(|r| r.frametimes)
+        .and_then(|name| crate::presentmon::read_csv(&crate::presentmon::frametimes_dir(install).join(name)));
+    Some(PerfReport { analysis, modified: e.modified, partial: chunk.start > 0, frametimes })
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -367,6 +371,8 @@ pub struct PerfReport {
     pub modified: u64,
     /// Only play.log's end was read (it is larger than `ANALYZE_BYTES`).
     pub partial: bool,
+    /// The PresentMon recording of the run play.log is from, when there is one.
+    pub frametimes: Option<crate::presentmon::FrameTimes>,
 }
 
 /// After a run of larp (main.rs `play`'s end callback): the analysis, and an event for the UI

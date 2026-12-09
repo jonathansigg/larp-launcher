@@ -160,6 +160,28 @@ fn parse_line(line: &str) -> Parsed<'_> {
     Parsed { time: None, text: line }
 }
 
+/// Days from 1970-01-01 to the civil date (Howard Hinnant's `days_from_civil`).
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// A tracing line's timestamp (`2026-12-09T10:21:00.211960Z …`) as seconds since 1970.
+fn line_unix(line: &str) -> Option<u64> {
+    let b = line.as_bytes();
+    if b.len() < 20 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' {
+        return None;
+    }
+    let num = |r: std::ops::Range<usize>| line.get(r)?.parse::<i64>().ok();
+    let days = days_from_civil(num(0..4)?, num(5..7)?, num(8..10)?);
+    let secs = days * 86_400 + num(11..13)? * 3600 + num(14..16)? * 60 + num(17..19)?;
+    u64::try_from(secs).ok()
+}
+
 /// The number at the start of `s` (digits, one dot, a leading minus).
 fn lead_num(s: &str) -> Option<(f64, &str)> {
     let end = s
@@ -301,6 +323,19 @@ struct Scan {
     nvidia: bool,
     ram_gib: Option<f64>,
     fg_available: bool,
+    /// larp_gpu::shadow "memory: process N MB private and resident": (line, MB).
+    proc_mem: Vec<(usize, f64)>,
+    /// The first and the last timestamp, seconds since 1970 (UTC, as tracing writes them).
+    first_unix: Option<u64>,
+    last_unix: Option<u64>,
+    /// larp's plain `build` line ("Xbox Series master (<hash>)").
+    build: Option<String>,
+    /// larp_gpu::host "larp build dev build=…": the build= field.
+    larp_build: Option<String>,
+    /// "host ray tracing: on" / "… off".
+    ray_tracing: Option<bool>,
+    /// "host device: selected … adapter=<name> vendor=…".
+    adapter: Option<String>,
 }
 
 fn scan(lines: &[&str]) -> Scan {
@@ -309,6 +344,10 @@ fn scan(lines: &[&str]) -> Scan {
     for (i, raw) in lines.iter().enumerate() {
         let n = i + 1;
         let text = parse_line(raw).text;
+        if let Some(t) = line_unix(raw) {
+            s.first_unix.get_or_insert(t);
+            s.last_unix = Some(t);
+        }
         if let Some(mut w) = parse_presents(text) {
             w.line = n;
             if let Some(p) = pending.take() {
@@ -378,6 +417,21 @@ fn scan(lines: &[&str]) -> Scan {
             s.log_settings = m;
         } else if text.contains("host device: selected") {
             s.nvidia = field(text, "vendor") == Some("0x10de");
+            s.adapter = text
+                .find(" adapter=")
+                .map(|at| &text[at + " adapter=".len()..])
+                .map(|r| r.find(" vendor=").map_or(r, |e| &r[..e]).trim().to_string())
+                .filter(|a| !a.is_empty());
+        } else if let Some(mb) = text.find("memory: process ").and_then(|at| lead_num(&text[at + "memory: process ".len()..]).map(|(n, _)| n)) {
+            s.proc_mem.push((n, mb));
+        } else if text.contains("host ray tracing: on") {
+            s.ray_tracing = Some(true);
+        } else if text.contains("host ray tracing: off") {
+            s.ray_tracing = Some(false);
+        } else if text.contains(": larp build ") && text.contains(" build=") {
+            s.larp_build = field(text, "build").map(str::to_string).filter(|b| !b.is_empty());
+        } else if let Some(rest) = text.strip_prefix("build ").filter(|_| parse_line(raw).time.is_none()) {
+            s.build = Some(rest.trim().to_string()).filter(|b| !b.is_empty());
         } else if text.contains("host pipeline workers: started") {
             s.ram_gib = field(text, "ram_gib")
                 .and_then(|v| v.strip_prefix("Some(").map(|v| v.trim_end_matches(')')))
@@ -485,6 +539,128 @@ fn smaller_mode(current: Option<&str>, wide: bool) -> Option<&'static str> {
     Some(next)
 }
 
+/// The windows in play: after the title got its input, else those not building pipelines
+/// (fewer than 500 pipelines being made).
+fn in_play_windows(s: &Scan) -> Vec<&Window> {
+    match s.input_line {
+        Some(at) => s.windows.iter().filter(|w| w.line > at).collect(),
+        None => s.windows.iter().filter(|w| w.making <= 500.0).collect(),
+    }
+}
+
+/// A window's frames per second: its frame line's, else 1000 / its median.
+fn window_fps(w: &Window) -> f64 {
+    w.fps.unwrap_or(if w.median > 0.0 { 1000.0 / w.median } else { 0.0 })
+}
+
+/// The frame-time summary of `in_play`; None without windows.
+fn summarize(in_play: &[&Window], target: Option<f64>) -> Option<Summary> {
+    if in_play.is_empty() {
+        return None;
+    }
+    let frames: f64 = in_play.iter().map(|w| w.frames.max(1.0)).sum();
+    let secs: f64 = in_play.iter().map(|w| w.frames.max(1.0) * w.ms.unwrap_or(w.median) / 1000.0).sum();
+    let p99: f64 = in_play.iter().map(|w| w.frames.max(1.0) * w.p99).sum::<f64>() / frames;
+    let mut medians: Vec<f64> = in_play.iter().map(|w| w.median).collect();
+    medians.sort_by(f64::total_cmp);
+    Some(Summary {
+        windows: in_play.len(),
+        avg_fps: if secs > 0.0 { frames / secs } else { 0.0 },
+        low1_fps: if p99 > 0.0 { 1000.0 / p99 } else { 0.0 },
+        median_ms: medians[medians.len() / 2],
+        hitches: in_play.iter().filter(|w| is_hitch(w)).count(),
+        target_fps: target,
+        series: in_play.iter().map(|w| window_fps(w)).collect(),
+    })
+}
+
+/// What a test report asks for, read from play.log (`figures`). Every frame figure comes from
+/// larp's 5-second report windows in play (`in_play_windows`), never from single frames.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Figures {
+    /// Report windows in play.
+    pub windows: usize,
+    /// Frame-weighted average of the windows in play.
+    pub avg_fps: Option<f64>,
+    /// The slowest window's frames per second.
+    pub low_window_fps: Option<f64>,
+    /// About the 1% low (`Summary::low1_fps`).
+    pub low1_fps: Option<f64>,
+    /// The fastest window's frames per second.
+    pub high_window_fps: Option<f64>,
+    /// Windows with a hitch.
+    pub hitches: usize,
+    pub target_fps: Option<f64>,
+    /// The highest "the card's own in use" of the whole log, and its budget then (MB).
+    pub vram_peak_mb: Option<f64>,
+    pub vram_budget_mb: Option<f64>,
+    /// A card-memory line with at least `NEAR_BUDGET` of the budget in use.
+    pub vram_near_budget: bool,
+    /// Refusals of streamed memory for the title's budget.
+    pub stream_refusals: usize,
+    /// The highest "memory: process N MB private and resident" (MB).
+    pub process_ram_peak_mb: Option<f64>,
+    /// Windows' commit memory ran short ("Windows commit headroom is low / fell below").
+    pub commit_low: bool,
+    /// At least one report of presents: the game showed frames.
+    pub first_frame: bool,
+    /// larp logged that the title gets its input.
+    pub input_reached: bool,
+    /// Seconds from the log's first to its last timestamp.
+    pub log_seconds: Option<u64>,
+    pub log_first_unix: Option<u64>,
+    pub log_last_unix: Option<u64>,
+    /// larp's build line and the build= of its version line.
+    pub build: Option<String>,
+    pub larp_build: Option<String>,
+    /// The options larp read from settings.ini ("… options set: …").
+    pub settings: BTreeMap<String, String>,
+    /// "host ray tracing: on/off".
+    pub ray_tracing: Option<bool>,
+    /// The adapter larp picked.
+    pub adapter: Option<String>,
+}
+
+/// The share of the card's budget in use that counts as "near the budget".
+pub const NEAR_BUDGET: f64 = 0.9;
+
+/// The figures of play.log's text `text` (ANSI codes allowed).
+pub fn figures(text: &str) -> Figures {
+    let clean: Vec<String> = text.lines().map(crate::logs::strip_ansi).collect();
+    let lines: Vec<&str> = clean.iter().map(String::as_str).collect();
+    let s = scan(&lines);
+    let in_play = in_play_windows(&s);
+    let target = s.interval_ms.map(|ms| 1000.0 / ms);
+    let sum = summarize(&in_play, target);
+    let fps: Vec<f64> = in_play.iter().map(|w| window_fps(w)).filter(|f| *f > 0.0).collect();
+    let peak = s.mems.iter().max_by(|a, b| a.own_used.total_cmp(&b.own_used));
+    Figures {
+        windows: in_play.len(),
+        avg_fps: sum.as_ref().map(|x| x.avg_fps),
+        low_window_fps: fps.iter().copied().reduce(f64::min),
+        low1_fps: sum.as_ref().map(|x| x.low1_fps).filter(|v| *v > 0.0),
+        high_window_fps: fps.iter().copied().reduce(f64::max),
+        hitches: sum.as_ref().map_or(0, |x| x.hitches),
+        target_fps: target,
+        vram_peak_mb: peak.map(|m| m.own_used),
+        vram_budget_mb: peak.map(|m| m.own_budget).filter(|b| *b > 0.0),
+        vram_near_budget: s.mems.iter().any(|m| m.own_budget > 0.0 && m.own_used >= NEAR_BUDGET * m.own_budget),
+        stream_refusals: s.refusals.len(),
+        process_ram_peak_mb: s.proc_mem.iter().map(|x| x.1).reduce(f64::max),
+        commit_low: !s.commit_low.is_empty(),
+        first_frame: !s.windows.is_empty(),
+        input_reached: s.input_line.is_some(),
+        log_seconds: s.first_unix.zip(s.last_unix).map(|(a, b)| b.saturating_sub(a)),
+        log_first_unix: s.first_unix,
+        log_last_unix: s.last_unix,
+        build: s.build,
+        larp_build: s.larp_build,
+        settings: s.log_settings,
+        ray_tracing: s.ray_tracing,
+        adapter: s.adapter,
+    }
+}
+
 /// Analyses play.log's text with the settings in `ctx`.
 pub fn analyze(text: &str, ctx: &Context) -> Analysis {
     let clean: Vec<String> = text.lines().map(crate::logs::strip_ansi).collect();
@@ -495,11 +671,7 @@ pub fn analyze(text: &str, ctx: &Context) -> Analysis {
     let ram = ctx.ram_gib.or(s.ram_gib);
     let has_reports = !s.windows.is_empty();
 
-    // the windows in play: after the title got its input, else those not building pipelines
-    let in_play: Vec<&Window> = match s.input_line {
-        Some(at) => s.windows.iter().filter(|w| w.line > at).collect(),
-        None => s.windows.iter().filter(|w| w.making <= 500.0).collect(),
-    };
+    let in_play = in_play_windows(&s);
     let building: Vec<&Window> = s.windows.iter().filter(|w| w.making > 500.0 && s.input_line.is_none_or(|at| w.line < at)).collect();
     if in_play.is_empty() && building.len() >= 2 {
         let first = building[0];
@@ -514,22 +686,7 @@ pub fn analyze(text: &str, ctx: &Context) -> Analysis {
     }
 
     let target = s.interval_ms.map(|ms| 1000.0 / ms);
-    let summary = (!in_play.is_empty()).then(|| {
-        let frames: f64 = in_play.iter().map(|w| w.frames.max(1.0)).sum();
-        let secs: f64 = in_play.iter().map(|w| w.frames.max(1.0) * w.ms.unwrap_or(w.median) / 1000.0).sum();
-        let p99: f64 = in_play.iter().map(|w| w.frames.max(1.0) * w.p99).sum::<f64>() / frames;
-        let mut medians: Vec<f64> = in_play.iter().map(|w| w.median).collect();
-        medians.sort_by(f64::total_cmp);
-        Summary {
-            windows: in_play.len(),
-            avg_fps: if secs > 0.0 { frames / secs } else { 0.0 },
-            low1_fps: if p99 > 0.0 { 1000.0 / p99 } else { 0.0 },
-            median_ms: medians[medians.len() / 2],
-            hitches: in_play.iter().filter(|w| is_hitch(w)).count(),
-            target_fps: target,
-            series: in_play.iter().map(|w| w.fps.unwrap_or(if w.median > 0.0 { 1000.0 / w.median } else { 0.0 })).collect(),
-        }
-    });
+    let summary = summarize(&in_play, target);
 
     let width = value_of(ctx, &s, "resolution").and_then(|r| r.split('x').next()).and_then(|w| w.parse::<u32>().ok());
     let wide = width.is_some_and(|w| w >= 5120);
