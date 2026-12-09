@@ -29,6 +29,7 @@ Details in the [changelog](CHANGELOG.md).
 - [ ] A hint when Resizable BAR is off in the BIOS
 - [ ] Optional shader/pipeline cache backup (same PC & driver)
 - [ ] Several larp installations side by side (different versions), switchable on the Start page
+- [ ] Logs page with live view and performance tips
 
 ## Next
 

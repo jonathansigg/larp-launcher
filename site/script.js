@@ -191,6 +191,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
         { en: "A hint when Resizable BAR is off in the BIOS", de: "Ein Hinweis, wenn Resizable BAR im BIOS aus ist" },
         { en: "Optional shader/pipeline cache backup (same PC &amp; driver)", de: "Optionale Sicherung des Shader-/Pipeline-Caches (gleicher PC &amp; Treiber)" },
         { en: "Several larp installations side by side (different versions), switchable on the Start page", de: "Mehrere larp-Installationen nebeneinander (verschiedene Versionen), auf der Startseite umschaltbar" },
+        { en: "Logs page with live view and performance tips", de: "Logs-Seite mit Live-Ansicht und Optimierungsvorschlägen" }
       ] },
     { status: "next",
       pill: { en: "Next", de: "Als Nächstes" },

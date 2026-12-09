@@ -50,6 +50,12 @@
         <span class="nav-dot hidden" aria-hidden="true"></span>
         <span class="nav-dot-text sr-only"></span>
       </button>
+      <button type="button" class="nav-item" data-page="logs">
+        <svg class="nav-ico" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2.5h7l3.5 3.5v11.5h-10.5z"/><path d="M12 2.5V6h3.5M7.5 10h5M7.5 13h5M7.5 7h2"/></svg>
+        <span class="nav-label" data-i18n="nav.logs"></span>
+        <span class="nav-dot hidden" aria-hidden="true"></span>
+        <span class="nav-dot-text sr-only"></span>
+      </button>
     </nav>
     <span id="nav-needs-install" class="sr-only" data-i18n="nav.needs_install"></span>
     <div class="side-foot">
@@ -808,6 +814,17 @@
         </div>
       </section>
     </div>
+
+    <!-- log files, the live play.log and its performance analysis (logs.js) -->
+    <div id="page-logs" class="page hidden" data-page="logs">
+      <header class="page-head">
+        <div class="page-titles">
+          <h1 id="page-logs-title" tabindex="-1" data-i18n="page.logs.title"></h1>
+          <p class="page-sub" data-i18n="page.logs.sub"></p>
+        </div>
+      </header>
+      <section id="logs-card" class="card logs-card" aria-labelledby="page-logs-title"></section>
+    </div>
   </main>
 
   <div id="savebar" class="savebar" aria-live="polite">
@@ -1140,6 +1157,7 @@
   <script src="backup.js"></script>
   <script src="cachebackup.js"></script>
   <script src="selfupdate.js"></script>
+  <script src="logs.js"></script>
   <script src="nav.js"></script>
   <script src="larp-settings-i18n.js"></script>
   <script src="setting-texts-extra.js"></script>
