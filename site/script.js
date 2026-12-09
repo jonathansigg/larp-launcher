@@ -61,7 +61,7 @@
     "how.kicker": "So geht’s",
     "how.title": "In drei Schritten vom Download zum Spielen",
     "how.1.t": "Herunterladen &amp; starten",
-    "how.1.d": "Lade <code>larp-launcher-vX.Y.Z.exe</code> von der Releases-Seite und starte sie. Kein Installer – es ist eine einzige portable Datei. Daneben liegt eine <code>.sha256</code>-Datei.",
+    "how.1.d": "Lade <code>larp-launcher.exe</code> herunter und starte sie. Kein Installer – es ist eine einzige portable Datei, und sie aktualisiert sich selbst. Auf der Releases-Seite liegt daneben eine <code>.sha256</code>-Datei.",
     "how.2.t": "larp installieren",
     "how.2.d": "Öffne <strong>Quelle</strong>, wähle eine Version (oder einen Branch zum Bauen) und klicke auf Installieren. Der Launcher lädt herunter, prüft und richtet alles ein.",
     "how.3.t": "Spielordner wählen &amp; spielen",
@@ -199,6 +199,10 @@
   function exeUrl(data) {
     var prefix = "https://github.com/" + REPO + "/releases/download/";
     var assets = (data && data.assets) || [];
+    var stable = prefix + (data && data.tag_name) + "/larp-launcher.exe";
+    for (var j = 0; j < assets.length; j++) {
+      if (assets[j] && assets[j].browser_download_url === stable) return stable;
+    }
     for (var i = 0; i < assets.length; i++) {
       var u = assets[i] && assets[i].browser_download_url;
       if (typeof u === "string" && /\.exe$/i.test(u) && u.indexOf(prefix) === 0) return u;

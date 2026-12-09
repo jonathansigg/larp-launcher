@@ -23,6 +23,10 @@ jobs:
           Copy-Item target/release/larp-launcher.exe $name
           $hash = (Get-FileHash $name -Algorithm SHA256).Hash.ToLower()
           "$hash  $name" | Out-File -FilePath "$name.sha256" -Encoding ascii
+          # The same file under a name without the version, so
+          # releases/latest/download/larp-launcher.exe always fetches the newest one.
+          Copy-Item $name larp-launcher.exe
+          "$hash  larp-launcher.exe" | Out-File -FilePath "larp-launcher.exe.sha256" -Encoding ascii
       - name: Create release
         shell: pwsh
         env:
@@ -34,7 +38,7 @@ jobs:
           $ver = $tag.TrimStart("v")
           $lines = Get-Content CHANGELOG.md
           $start = [array]::IndexOf($lines, "## $ver")
-          $ghArgs = @($tag, $name, "$name.sha256", "--title", $tag)
+          $ghArgs = @($tag, $name, "$name.sha256", "larp-launcher.exe", "larp-launcher.exe.sha256", "--title", $tag)
           if ($start -ge 0) {
             $rest = $lines[($start + 1)..($lines.Count - 1)]
             $end = 0..($rest.Count - 1) | Where-Object { $rest[$_] -like "## *" } | Select-Object -First 1

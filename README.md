@@ -14,7 +14,7 @@ The app is in German by default and also speaks English, Spanish, French and Bra
 
 ## Download and install
 
-1. Download the latest `larp-launcher-vX.Y.Z.exe` from the [Releases page](https://github.com/jonathansigg/larp-launcher/releases). A `.sha256` file sits next to it.
+1. Download [`larp-launcher.exe`](https://github.com/jonathansigg/larp-launcher/releases/latest/download/larp-launcher.exe) (always the newest version; also on the [Releases page](https://github.com/jonathansigg/larp-launcher/releases), with a `.sha256` file next to it). The launcher updates itself afterwards.
 2. Run it. There is no installer; the exe is a single portable file.
 3. On first start, open **Quelle** (Source), pick a version and click "larp installieren". Then pick your game folder (the launcher looks for `game_scarlett_master.exe` in the usual places) and click "SPIELEN".
 
