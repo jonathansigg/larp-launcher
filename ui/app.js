@@ -88,6 +88,19 @@ const defaultValueText = (v) =>
 // True for a settings.ini field of the game's own whose reset word is "default".
 const isGameDefault = (id) => id.startsWith("g|") && fieldDefault(id) === "default" && !!defaultMeaning(app.settings.get(id).key).game;
 
+// The title's own value of a game field (larp reports it in play.log; the last run's are kept),
+// or null: only for fields whose default is the game's own value.
+function titleValueOf(id) {
+  if (!isGameDefault(id)) return null;
+  const key = app.settings.get(id).key;
+  const vals = app.titleValues || {};
+  if (hasOwn(vals, key)) return vals[key];
+  return hasOwn(vals, larpKey(key)) ? vals[larpKey(key)] : null;
+}
+
+// The choice that stands for a game field's default (the title's own value), or null.
+const titleChoiceOf = (id) => (app.settings.has(id) ? titleChoice(app.settings.get(id).choices, titleValueOf(id)) : null);
+
 // The text of a field's "default" choice: "Standard (an)", "Standard (Wert des Spiels)",
 // "Standard (150)" or plain "Standard" (unknown keys).
 function defaultText(id) {
@@ -99,7 +112,11 @@ function defaultText(id) {
     return t("val.default_is", { value: kind === "key" ? t(v) : v });
   }
   const m = defaultMeaning(s.key);
-  if (m.game) return t("val.default_game");
+  if (m.game) {
+    // the title's own value from larp's last run, when it is no choice of the field: "Standard (16)"
+    const tv = titleInDefault(s.choices, titleValueOf(id));
+    return tv === null ? t("val.default_game") : t("val.default_is", { value: defaultValueText(tv) });
+  }
   if (m.known) return t("val.default_is", { value: defaultValueText(m.known) });
   return t("val.default");
 }
@@ -186,6 +203,7 @@ const app = {
   hw: null, // hardware_info()
   migrated: [],
   migrationError: null,
+  titleValues: {}, // key -> the title's own value, from larp's last run (load_settings)
   migrationNoteShown: false, // the moved-keys note is shown once per app run
   migrationErrorDismissed: null, // the error text the user closed
   orig: new Map(), // id -> value as loaded
@@ -509,17 +527,47 @@ function valueOption(value, id) {
 function labelChoices(id, ctl) {
   if (!ctl) return;
   const sized = id === pictureId("upscaler_mode");
+  const tc = titleChoiceOf(id);
   for (const o of ctl.querySelectorAll("option[data-choice]")) {
-    const text = o.value === "default" ? defaultText(id) : choiceText(o.value);
+    let text = o.value === "default" ? defaultText(id) : choiceText(o.value);
+    // the game's own value (it stands for "default"): "◆ Hoch"
+    if (o.value === tc) text = `${GAME_MARK} ${text}`;
     // the upscaler mode's choices add the render size they give: "Leistung (2560x720)"
     const size = sized ? modeSizeText(o.value) : "";
     setRaw(o, size ? `${text} (${size})` : text);
+    o.title = o.value === tc ? t("field.title_value_help") : "";
   }
   const game = isGameDefault(id);
   const o = ctl.querySelector('option[value="default"]');
   if (o) o.title = game ? t("field.game_default_help") : "";
+  renderGameBadge(id, ctl);
+}
+
+// The badge beside a game field's control while it shows the game's own value (the field is at
+// default and larp reported the value), and the select's tooltip.
+function renderGameBadge(id, ctl) {
+  if (!ctl) return;
+  const pending = app.cur.has(id) ? app.cur.get(id) : null;
+  const tc = titleChoiceOf(id);
+  const tv = titleValueOf(id);
+  const text = ctl.querySelector('input[type="text"]');
+  // a free-text field shows the value in the badge: "◆ 16"
+  const show = text ? tv !== null && pending === "default" : showsGameValue(pending, tc);
+  let b = ctl.querySelector(".game-badge");
+  if (show && !b) {
+    b = document.createElement("span");
+    b.className = "game-badge";
+    b.setAttribute("role", "img");
+    ctl.append(b);
+  }
+  if (b) {
+    b.classList.toggle("hidden", !show);
+    b.textContent = text && tv !== null ? `${GAME_MARK} ${tv}` : GAME_MARK;
+    b.title = t("field.title_value_help");
+    b.setAttribute("aria-label", t("field.title_value_help"));
+  }
   const sel = ctl.querySelector("select");
-  if (sel) sel.title = game ? t("field.game_default_help") : "";
+  if (sel) sel.title = show ? t("field.title_value_help") : isGameDefault(id) ? t("field.game_default_help") : "";
 }
 
 /* ---------- upscaler mode: internal render size ---------- */
@@ -527,11 +575,17 @@ function labelChoices(id, ctl) {
 const RENDER_SIZE_IDS = ["resolution", "upscaler", "upscaler_mode"];
 const pictureId = (key) => `g|${PICTURE}|${key}`;
 
-// The pending output size [w, h] from the resolution setting, null while unknown (default or
-// an unknown word, or no such setting).
+// The pending output size [w, h] from the resolution setting, null while unknown (an unknown
+// word, or no such setting). At default it is the title's own resolution when larp reported it.
 function outputSize() {
   const id = pictureId("resolution");
-  return app.cur.has(id) ? parseResolution(app.cur.get(id)) : null;
+  if (!app.cur.has(id)) return null;
+  const v = app.cur.get(id);
+  if (v === "default") {
+    const tv = titleValueOf(id);
+    return tv === null ? null : parseResolution(tv);
+  }
+  return parseResolution(v);
 }
 
 // The scale of an upscaler_mode choice ("default" = larp's own default of the mode), or null.
@@ -586,6 +640,9 @@ function textOption(value, key, params) {
 // choices: a ranged key has its words (as "default") in choices plus a number range.
 function makeControl(s, id) {
   const value = app.cur.has(id) ? app.cur.get(id) : s.value;
+  // the game's own value as a choice: it is selected for "default", which it replaces
+  const tc = titleChoiceOf(id);
+  const offered = offeredChoices(s.choices, tc);
   const ctl = document.createElement("div");
   ctl.className = "ctl";
   const set = (v, valid = true) => {
@@ -598,7 +655,7 @@ function makeControl(s, id) {
   if (s.range) {
     const [min, max] = s.range;
     const sel = document.createElement("select");
-    for (const c of s.choices) sel.append(valueOption(c, id));
+    for (const c of offered) sel.append(valueOption(c, id));
     sel.append(textOption(NUM, "field.number", { min, max }));
     const num = document.createElement("input");
     num.type = "number";
@@ -606,8 +663,9 @@ function makeControl(s, id) {
     num.max = String(max);
     num.step = "1";
     num.placeholder = `${min}–${max}`;
-    const isWord = s.choices.includes(value);
-    sel.value = isWord ? value : NUM;
+    const shown = selectValue(value, tc);
+    const isWord = offered.includes(shown);
+    sel.value = isWord ? shown : NUM;
     num.value = isWord ? "" : value;
     num.classList.toggle("hidden", isWord);
     const checkNum = () => {
@@ -626,17 +684,22 @@ function makeControl(s, id) {
       } else {
         num.classList.add("hidden");
         num.classList.remove("bad");
-        set(sel.value);
+        set(pendingValue(sel.value, tc));
       }
+      renderGameBadge(id, ctl);
     });
     num.addEventListener("input", checkNum);
     ctl.append(sel, num);
   } else if (s.choices.length) {
     const sel = document.createElement("select");
-    for (const c of s.choices) sel.append(valueOption(c, id));
+    for (const c of offered) sel.append(valueOption(c, id));
     if (!s.choices.includes(value)) sel.append(textOption(value, "field.invalid", { value }));
-    sel.value = value;
-    sel.addEventListener("change", () => set(sel.value));
+    sel.value = selectValue(value, tc);
+    sel.addEventListener("change", () => {
+      // the game's own value keeps the field at "default": nothing is written
+      set(pendingValue(sel.value, tc));
+      renderGameBadge(id, ctl);
+    });
     ctl.append(sel);
   } else {
     const inp = document.createElement("input");
@@ -647,6 +710,7 @@ function makeControl(s, id) {
       const ok = inp.value.trim() !== "" && !/[\r\n]/.test(inp.value);
       inp.classList.toggle("bad", !ok);
       set(inp.value.trim(), ok);
+      renderGameBadge(id, ctl);
     });
     ctl.append(inp);
   }
@@ -697,9 +761,13 @@ function renderReset(id) {
 function gameNote() {
   const n = document.createElement("div");
   n.className = "game-note";
-  setI18n(n, "field.game_default_note");
+  setI18n(n, gameNoteKey());
   return n;
 }
+
+// The game note's text: what ◆ means once larp reported the title's own values, else what
+// "Standard (Wert des Spiels)" means.
+const gameNoteKey = () => (Object.keys(app.titleValues || {}).length ? "field.game_value_note" : "field.game_default_note");
 
 // "All to default" links name their card for screen readers.
 function labelResetAll() {
@@ -875,6 +943,7 @@ function renderSettings() {
       display.append(makeField(s, gameId(s), GAME_LABELS[key], false));
     }
   }
+  setI18n($("display-game-note"), gameNoteKey());
   $("display-game-note").classList.toggle("hidden", !DISPLAY_FIELDS.some(([k, key]) => k === "g" && gameSetting(key) && isGameDefault(gameId(gameSetting(key)))));
 
   const quick = $("quick");
@@ -956,11 +1025,13 @@ async function loadSettings() {
     app.firstOnly = new Set(all.first_start_only || []);
     app.migrated = all.migrated || [];
     app.migrationError = all.migration_error || null;
+    app.titleValues = all.title_values || {};
     app.loaded = true;
     $("settings-error").classList.add("hidden");
   } catch (e) {
     app.start = [];
     app.game = [];
+    app.titleValues = {};
     app.gameAvailable = true;
     app.firstOnly = new Set();
     app.loaded = false;

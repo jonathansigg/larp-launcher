@@ -2119,6 +2119,70 @@ console.log(out.join(" "));
         );
     }
 
+    /// The texts of the title's own values (◆) exist in every language, carry the mark where they
+    /// explain it, and the "Standard (Wert des Spiels)" note says when the values appear.
+    #[test]
+    fn title_value_keys_exist() {
+        let ui = ui_keys();
+        for key in ["field.title_value_help", "field.game_value_note"] {
+            for lang in LANGS {
+                assert!(ui[lang].iter().any(|k| k == key), "{lang}: {key}");
+            }
+        }
+        let text = ui_file("i18n.js");
+        let lines = |key: &str| -> Vec<&str> { text.lines().filter(|l| l.trim_start().starts_with(&format!("\"{key}\":"))).collect() };
+        for key in ["field.game_value_note", "field.game_default_note"] {
+            assert_eq!(lines(key).len(), LANGS.len(), "{key}");
+            assert!(lines(key).iter().all(|l| l.contains('◆')), "{key}");
+        }
+        assert!(ui_file("titlevalue.js").contains("const GAME_MARK = \"◆\";"));
+        let html = ui_file("index.html");
+        let tv = html.find("<script src=\"titlevalue.js\"></script>").expect("titlevalue.js loaded");
+        assert!(tv < html.find("<script src=\"app.js\"></script>").unwrap());
+    }
+
+    /// ui/titlevalue.js: which choice a game field at default shows (the title's own value, marked
+    /// as the game's), what the selection writes, and when the value goes into the default
+    /// choice's text instead. Runs the file under node; skipped where node is not installed.
+    #[test]
+    fn title_value_logic() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+        let script = r#"
+const T = require(process.argv[1]);
+const q = ["default", "low", "medium", "high", "ultra"];
+const out = [];
+const tc = T.titleChoice(q, "high");
+out.push(tc, T.titleChoice(q, "HIGH"), T.titleChoice(q, "16"), T.titleChoice(q, null), T.titleChoice(q, "default"));
+// no "default" choice: nothing stands for it
+out.push(T.titleChoice(["low", "high"], "high"));
+out.push(T.offeredChoices(q, tc).join("/"), T.offeredChoices(q, null).join("/"));
+// at default the game's value is selected and badged; picking it again keeps default
+out.push(T.selectValue("default", tc), T.showsGameValue("default", tc), T.pendingValue("high", tc));
+// another choice is written as it is, and is not the game's value
+out.push(T.pendingValue("ultra", tc), T.showsGameValue("ultra", tc), T.selectValue("ultra", tc));
+// without a title value everything is as before
+out.push(T.selectValue("default", null), T.pendingValue("default", null), T.showsGameValue("default", null));
+// a value that is no choice goes into the default text; a choice does not
+out.push(T.titleInDefault(["default", "0", "1", "2"], "1"), T.titleInDefault(q, "16"), T.titleInDefault([], " 0.5 "), T.titleInDefault(q, null));
+out.push(T.titleChoice(["default", "off", "quality", "ultra performance"], "ultra performance"));
+console.log(out.map(String).join("|"));
+"#;
+        let Ok(res) = std::process::Command::new("node")
+            .arg("-e")
+            .arg(script)
+            .arg(dir.join("titlevalue.js"))
+            .output()
+        else {
+            eprintln!("node not found: title_value test skipped");
+            return;
+        };
+        assert!(res.status.success(), "{}", String::from_utf8_lossy(&res.stderr));
+        assert_eq!(
+            String::from_utf8_lossy(&res.stdout).trim(),
+            "high|high|null|null|null|null|low/medium/high/ultra|default/low/medium/high/ultra|high|true|default|ultra|false|ultra|default|default|false|null|16|0.5|null|ultra performance"
+        );
+    }
+
     /// The reset, "all to default", "Standard (…)" and log-note keys exist in every language,
     /// and every default text of larp's own options that is a word has a translation in app.js.
     #[test]

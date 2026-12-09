@@ -3,6 +3,7 @@
 ## 0.3.1
 
 - The upscaler mode setting shows the internal render size each mode gives at the chosen resolution, in its choices and in a line below ("Internal resolution: 2560x720 at 5120x1440"). It follows the resolution, upscaler and mode as you change them. With the upscaler off it says the mode has no effect and the game renders at 2/3 of the output.
+- Game settings left at default show the game's own value instead of "Default (game's value)": larp reports the title's values in play.log at each start, the launcher keeps the last run's values per larp folder and preselects that choice, marked ◆ ("Game's value, read at larp's last start"). Picking it keeps the setting at default; a value that is no choice shows as "Default (16)". The render-size hint uses the game's resolution when the resolution is at default. Needs a larp that prints the values; they appear after the next game start.
 - Uninstaller: shortcut check also matches short 8.3 path names.
 
 ## 0.3.0
