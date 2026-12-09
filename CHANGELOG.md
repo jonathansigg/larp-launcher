@@ -6,6 +6,7 @@
 - Game settings left at default show the game's own value instead of "Default (game's value)": larp reports the title's values in play.log at each start, the launcher keeps the last run's values per larp folder and preselects that choice, marked ◆ ("Game's value, read at larp's last start"). Picking it keeps the setting at default; a value that is no choice shows as "Default (16)". The render-size hint uses the game's resolution when the resolution is at default. Needs a larp that prints the values; they appear after the next game start.
 - Uninstaller: shortcut check also matches short 8.3 path names.
 - When an install, build, restore, mod action or uninstall fails, **Ask AI for help** builds a prompt with the action, the error, the log and your system (user and PC names removed) to copy into Claude, ChatGPT or Gemini. Nothing is sent automatically.
+- Game settings: the "layer" section, the pipeline cache folder and the keep-pipelines-in-RAM setting (and the volumetrics quality) show in the chosen language instead of English; a test now checks that every setting of the default settings.ini has a text in all five languages. The texts come from larp 931b7a1.
 
 ## 0.3.0
 

@@ -2054,6 +2054,44 @@ mod tests {
         assert_ne!(texts["de"]["reflex"]["about"], texts["en"]["reflex"]["about"]);
     }
 
+    /// Every key of the default settings.ini has a label and a line in every UI language, from
+    /// larp's table (by its current or renamed key) or from the launcher's supplement
+    /// (ui/setting-texts-extra.js); larp's own text is never the one missing.
+    #[test]
+    fn every_setting_has_text_in_every_language() {
+        let ini = include_str!("../tests/fixtures/settings-v1.2.3-default.ini");
+        let parsed = crate::ini::parse(ini);
+        let texts = larp_value("LARP_SETTING_TEXT");
+        let renamed = larp_value("LARP_RENAMED_KEYS");
+        let extra_src = ui_file("setting-texts-extra.js");
+        let start = "window.LARP_EXTRA_TEXT = ";
+        let at = extra_src.find(start).expect("LARP_EXTRA_TEXT") + start.len();
+        let extra: serde_json::Value =
+            serde_json::Deserializer::from_str(&extra_src[at..]).into_iter().next().unwrap().unwrap();
+        let text = |v: &serde_json::Value, part: &str| v[part].as_str().unwrap_or("").trim().to_string();
+        let mut seen = std::collections::BTreeSet::new();
+        for s in &parsed {
+            if !seen.insert(s.key.clone()) {
+                continue;
+            }
+            let k = renamed.get(&s.key).and_then(|v| v.as_str()).unwrap_or(&s.key).to_string();
+            for lang in LANGS {
+                for part in ["label", "about"] {
+                    let larp = text(&texts[lang][&k], part);
+                    let own = text(&extra[lang][&s.key], part);
+                    assert!(!larp.is_empty() || !own.is_empty(), "{lang}: {} has no {part}", s.key);
+                }
+            }
+        }
+        // the supplement fills gaps only: no key of it is one larp already has
+        for key in extra["en"].as_object().unwrap().keys() {
+            let k = renamed.get(key).and_then(|v| v.as_str()).unwrap_or(key);
+            assert!(texts["en"].get(k).is_none(), "{key} is in larp's table, drop it from the supplement");
+        }
+        // German supplement is German
+        assert_ne!(extra["de"]["pipeline_cache_dir"]["about"], extra["en"]["pipeline_cache_dir"]["about"]);
+    }
+
     #[test]
     fn larp_setting_texts_header_names_commit() {
         let text = ui_file(LARP_TEXTS_FILE);
