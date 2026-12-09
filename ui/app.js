@@ -626,9 +626,11 @@ function renderGameBadge(id, ctl) {
     const l = b.querySelector(".game-pill-text");
     if (text && tv !== null) setI18n(l, "field.game_mark_is", { value: String(tv).trim() });
     else setI18n(l, "field.game_mark");
-    // the label says the value too: "Spiel: 16 – Wert des Spiels (…)"
+    // the label and the tooltip say the whole value too: "Spiel: 16 – Wert des Spiels (…)"
     delete b.dataset.i18nAriaLabel;
+    delete b.dataset.i18nTitle;
     b.setAttribute("aria-label", `${l.textContent} – ${t("field.title_value_help")}`);
+    b.title = b.getAttribute("aria-label");
   }
   const sel = ctl.querySelector("select");
   if (sel) sel.title = show ? t("field.title_value_help") : isGameDefault(id) ? t("field.game_default_help") : "";

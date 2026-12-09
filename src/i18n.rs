@@ -3050,6 +3050,25 @@ console.log(sizes.map(([w,h]) => aspectLabel(w,h)).join(" "));
         );
     }
 
+    /// A long game value in the "Spiel" pill ("Game: 3840x2160 …") wraps inside the pill instead
+    /// of being cut off with an ellipsis, and its tooltip says it whole.
+    #[test]
+    fn long_game_values_are_never_cut_off() {
+        let css = ui_file("style.css");
+        let rule = |sel: &str| -> String {
+            let at = css.find(&format!("\n{sel} {{")).unwrap_or_else(|| panic!("{sel}"));
+            css[at..at + css[at..].find('}').unwrap()].to_string()
+        };
+        let text = rule(".game-pill-text");
+        assert!(!text.contains("ellipsis") && !text.contains("overflow: hidden") && text.contains("white-space: normal"), "{text}");
+        let pill = rule(".game-pill");
+        assert!(pill.contains("min-height: 22px") && !pill.contains("text-overflow"), "{pill}");
+        let app = ui_file("app.js");
+        let f = &app[app.find("function renderGameBadge(").unwrap()..];
+        let f = &f[..f.find("\n}\n").unwrap()];
+        assert!(f.contains("b.title = "), "the pill's tooltip names the whole value");
+    }
+
     /// English choice words start with a capital, like most of the launcher's own choices
     /// ("Default", "Borderless", "Off", "Automatic"); larp's lower-case menu words get one in
     /// choiceText (the generated file stays as larp has it).
