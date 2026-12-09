@@ -681,6 +681,7 @@ fn sample_build() -> LocalBuild {
         branch: Some("main".into()),
         base: Some("b".repeat(40)),
         extras: vec![("https://github.com/a/b".into(), "fix".into(), "e".repeat(40))],
+        wanted: None,
         skipped: Vec::new(),
     }
 }

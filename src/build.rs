@@ -369,6 +369,7 @@ pub fn prepare_cancellable(
 
     let mut merged = Vec::new();
     let mut skipped = Vec::new();
+    let wanted = extras.clone();
     for (xrepo, xbranch) in extras {
         if cancelled() {
             return Err(cancelled_err());
@@ -431,6 +432,7 @@ pub fn prepare_cancellable(
         branch: Some(plan.branch.clone()),
         base: Some(base),
         extras: merged,
+        wanted: Some(wanted),
         skipped,
     })
 }

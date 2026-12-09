@@ -407,14 +407,22 @@ struct SourceInfo {
     /// An install, build copy or restore stopped half-way: offer restore or discard.
     interrupted: bool,
     restore_error: Option<String>,
+    /// The launcher-managed clone of the repo (used when no build folder is picked).
+    managed_build_dir: String,
+    /// The build folder in use (picked or managed) exists, so it can be opened.
+    build_dir_exists: bool,
+    /// The branch source changed since the installed build (`source::needs_rebuild`).
+    needs_rebuild: bool,
 }
 
 fn source_info(lang: &str, dir: &Path, refresh_prereqs: bool) -> SourceInfo {
     tidy(dir);
     let (src, migrated) = source_of(lang, dir);
+    let local_build = local_build_of(dir);
     SourceInfo {
         installed_tag: installed_release(dir, &src),
-        local_build: local_build_of(dir),
+        needs_rebuild: source::needs_rebuild(&src, local_build.as_ref()),
+        local_build,
         prereqs: build::check_prereqs(refresh_prereqs),
         has_previous: install::has_previous(dir),
         line: releases::effective_line(&src, vendor()),
@@ -424,6 +432,8 @@ fn source_info(lang: &str, dir: &Path, refresh_prereqs: bool) -> SourceInfo {
             _ => None,
         },
         migrated,
+        managed_build_dir: source::managed_build_dir(&src.repo).display().to_string(),
+        build_dir_exists: build::plan(&src).dir.is_dir(),
         source: src,
     }
 }
@@ -448,19 +458,29 @@ async fn set_source(source: Source) -> Result<SourceInfo, String> {
     blocking(move || {
         let (dir, lang) = current();
         let mut s = source;
-        s.repo = source::validate_repo(&lang, &s.repo, s.mode)?;
+        // owner/repo and GitHub URLs (also with /tree/<branch>, which picks that branch)
+        let typed = source::normalize_repo(&lang, &s.repo, s.mode)?;
+        s.repo = typed.repo;
+        if let (source::Mode::Branch, Some(b)) = (s.mode, typed.branch) {
+            s.branch = b;
+        }
         let branch_err = |b: &str| trf(&lang, "err.branch_invalid", &[("branch", b)]);
         s.branch = s.branch.trim().to_string();
         if !build::branch_ok(&s.branch) {
             return Err(branch_err(&s.branch));
         }
         for x in &mut s.extras {
-            x.repo = source::validate_repo(&lang, &x.repo, source::Mode::Branch)?;
+            let typed = source::normalize_repo(&lang, &x.repo, source::Mode::Branch)?;
+            x.repo = typed.repo;
             x.branch = x.branch.trim().to_string();
+            if x.branch.is_empty() {
+                x.branch = typed.branch.unwrap_or_default();
+            }
             if !build::branch_ok(&x.branch) {
                 return Err(branch_err(&x.branch));
             }
         }
+        s.extras = source::dedup_extras(std::mem::take(&mut s.extras));
         s.build_dir = s.build_dir.map(|d| d.trim().trim_matches('"').trim().to_string()).filter(|d| !d.is_empty());
         if let Some(d) = &s.build_dir {
             let p = Path::new(d);
@@ -558,6 +578,27 @@ async fn list_branches(repo: String) -> Result<Vec<String>, String> {
     blocking(move || {
         let l = lang();
         build::list_branches(&l, &UiGit(&l), &repo)
+    })
+    .await?
+}
+
+/// A typed extra repo (owner/repo or a repo URL) normalized, with the branch a GitHub
+/// `/tree/<branch>` URL names.
+#[tauri::command]
+fn parse_repo(input: String) -> Result<source::RepoInput, String> {
+    source::normalize_repo(&lang(), &input, source::Mode::Branch)
+}
+
+/// Opens the build folder in use (the picked one or the managed clone) when it exists.
+#[tauri::command]
+async fn open_build_folder() -> Result<(), String> {
+    blocking(|| {
+        let (dir, lang) = current();
+        let build_dir = build::plan(&source_of(&lang, &dir).0).dir;
+        if !build_dir.is_dir() {
+            return Err(trf(&lang, "err.dir_not_found", &[("p", &build_dir.display().to_string())]));
+        }
+        crash::open_url(&build_dir.to_string_lossy()).map_err(|e| trf(&lang, "err.open_folder", &[("e", &e)]))
     })
     .await?
 }
@@ -2741,6 +2782,8 @@ fn main() {
             set_source,
             list_releases,
             list_branches,
+            parse_repo,
+            open_build_folder,
             start_install,
             start_build,
             cancel_job,

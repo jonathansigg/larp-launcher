@@ -90,6 +90,7 @@ function loadModeData() {
   if (!s) return;
   if (s.mode === "release" && SRC.releasesFor !== releaseKey(s)) loadReleases(false);
   if (s.mode === "branch" && SRC.branchesFor !== s.repo) loadBranches();
+  if (s.mode === "branch" && !$("src-extra-repo").value.trim() && !XP.timer && XP.repo !== s.repo) resolveExtraRepo();
 }
 
 // The source fields a release list depends on.
@@ -118,6 +119,22 @@ async function loadReleases(refresh) {
   renderReleases();
 }
 
+// Branch lists per repo (list_branches), shared by the branch picker and the extras picker. A
+// list is kept for BRANCH_TTL; a failed load is not kept, so Retry asks again.
+const BRANCH_TTL = 5 * 60 * 1000;
+const branchCache = new Map(); // lowercased repo -> { at, promise }
+function fetchBranches(repo, fresh = false) {
+  const key = repo.toLowerCase();
+  const hit = branchCache.get(key);
+  if (hit && !fresh && Date.now() - hit.at < BRANCH_TTL) return hit.promise;
+  const promise = invoke("list_branches", { repo });
+  branchCache.set(key, { at: Date.now(), promise });
+  promise.catch(() => {
+    if (branchCache.get(key) && branchCache.get(key).promise === promise) branchCache.delete(key);
+  });
+  return promise;
+}
+
 async function loadBranches() {
   const s = srcInfo();
   if (!s) return;
@@ -127,7 +144,7 @@ async function loadBranches() {
   SRC.branchesError = null;
   renderBranches();
   try {
-    const list = await invoke("list_branches", { repo });
+    const list = await fetchBranches(repo);
     if (SRC.branchesFor !== repo) return;
     SRC.branches = list;
   } catch (e) {
@@ -177,7 +194,10 @@ function saveRepoNow() {
   const s = srcInfo();
   const v = $("src-repo").value.trim();
   if (!s || (v === s.repo && !SRC.repoError)) return;
-  saveSource({ repo: v });
+  // owner/repo or another GitHub form is stored normalized; the field then shows that form
+  saveSource({ repo: v }).then((ok) => {
+    if (ok && $("src-repo").value.trim() === v && srcInfo()) $("src-repo").value = srcInfo().repo;
+  });
 }
 
 /* ---------- rendering ---------- */
@@ -403,26 +423,10 @@ function renderReleaseDetail() {
 function renderBranches() {
   const s = srcInfo();
   if (!s) return;
-  const status = $("src-branch-status");
-  const text = $("src-branch-status-text");
-  const retry = $("src-branch-retry");
   const q = $("src-branch-search").value.trim().toLowerCase();
   const all = SRC.branches || [];
   const shown = all.filter((b) => !q || b.toLowerCase().includes(q));
-  if (SRC.branchesLoading) {
-    status.classList.remove("hidden");
-    setI18n(text, "src.branches_loading");
-    showKeepFocus(retry, false, text);
-  } else if (SRC.branchesError) {
-    status.classList.remove("hidden");
-    setI18n(text, "src.branches_failed", { e: SRC.branchesError });
-    retry.classList.remove("hidden");
-  } else if (q && !shown.length) {
-    status.classList.remove("hidden");
-    setI18n(text, "src.branches_nomatch");
-    showKeepFocus(retry, false, text);
-  } else status.classList.add("hidden");
-  status.classList.toggle("err", !!SRC.branchesError && !SRC.branchesLoading);
+  showBranchStatus("src-branch", { loading: SRC.branchesLoading, error: SRC.branchesError, nomatch: q && !shown.length });
 
   // the stored branch is always an option, so the select shows it while the search filters
   const sel = $("src-branch-sel");
@@ -462,19 +466,241 @@ function renderBranches() {
   if (focusedIdx >= 0) {
     const btns = ul.querySelectorAll("button");
     if (btns.length) btns[Math.min(focusedIdx, btns.length - 1)].focus();
-    else $("src-extra-branch").focus();
+    else $("src-extra-search").focus();
   }
   $("src-extra-repo").placeholder = s.repo;
+  // quick choices: the main repo and the repos already used by extras
+  const repos = [...new Set([s.repo, ...s.extras.map((x) => x.repo)])];
+  $("src-extra-repos").replaceChildren(...repos.map((r) => rawOption(r, repoShort(r))));
+  renderExtraPicker();
+}
+
+// The state line of a branch list (`<prefix>-status`, its text and Retry): a refused repo
+// (`raw`, a backend text), loading, failed with Retry, no match for the search, or empty.
+function showBranchStatus(prefix, { raw, loading, error, nomatch, empty }) {
+  const status = $(`${prefix}-status`);
+  const text = $(`${prefix}-status-text`);
+  const retry = $(`${prefix}-retry`);
+  const failed = !raw && !loading && !!error;
+  if (raw) setRaw(text, raw);
+  else if (loading) setI18n(text, "src.branches_loading");
+  else if (error) setI18n(text, "src.branches_failed", { e: error });
+  else if (nomatch) setI18n(text, "src.branches_nomatch");
+  else if (empty) setI18n(text, "src.extra_no_branches");
+  status.classList.toggle("hidden", !(raw || loading || error || nomatch || empty));
+  if (failed) retry.classList.remove("hidden");
+  else showKeepFocus(retry, false, text);
+  status.classList.toggle("err", !!raw || failed);
+}
+
+/* ---------- extras picker ---------- */
+
+// The repo field (empty: the main repo; owner/repo or a GitHub URL, a /tree/<branch> one checks
+// that branch) loads the repo's branches into a searchable list of checkboxes; Add appends the
+// checked ones. Listed extras show checked and disabled, the main branch is left out. A name not
+// in the list (list failed, rate limit) can still be added as typed.
+const MAX_PICKS = 200; // rows shown at once; the search narrows the rest
+const XP = {
+  repo: "", // normalized repo the list is for ("" until known)
+  branches: null,
+  error: null,
+  loading: false,
+  repoError: null, // the typed repo was refused
+  checked: new Set(),
+  focus: "", // the list row that takes Tab (roving focus)
+  timer: 0,
+};
+const sameRepo = (a, b) => a.toLowerCase() === b.toLowerCase();
+const isAddedExtra = (repo, branch) => !!srcInfo() && srcInfo().extras.some((x) => sameExtra(x, { repo, branch }));
+const isMainBranch = (repo, branch) => !!srcInfo() && sameRepo(repo, srcInfo().repo) && branch === srcInfo().branch;
+
+async function loadExtraBranches(repo, fresh = false) {
+  XP.repo = repo;
+  XP.loading = true;
+  XP.error = null;
+  XP.branches = null;
+  renderExtraPicker();
+  try {
+    const list = await fetchBranches(repo, fresh);
+    if (XP.repo !== repo) return;
+    XP.branches = list;
+  } catch (e) {
+    if (XP.repo !== repo) return;
+    XP.error = errText(e);
+  }
+  XP.loading = false;
+  renderExtraPicker();
+}
+
+// Reads the repo field (normalized by the backend, which also refuses non-https and odd
+// input) and loads that repo's branches; `fresh` asks GitHub again.
+async function resolveExtraRepo(fresh = false) {
+  clearTimeout(XP.timer);
+  XP.timer = 0;
+  const s = srcInfo();
+  if (!s) return;
+  const field = $("src-extra-repo");
+  const typed = field.value.trim();
+  let repo = s.repo;
+  let branch = null;
+  if (typed) {
+    try {
+      ({ repo, branch } = await invoke("parse_repo", { input: typed }));
+    } catch (e) {
+      if (field.value.trim() !== typed) return;
+      Object.assign(XP, { repo: "", branches: null, error: null, loading: false, repoError: errText(e) });
+      XP.checked.clear();
+      renderExtraPicker();
+      return;
+    }
+    if (field.value.trim() !== typed) return; // typed on meanwhile
+    field.value = repo;
+  }
+  XP.repoError = null;
+  if (repo !== XP.repo || fresh || (!XP.branches && !XP.loading)) {
+    if (repo !== XP.repo) XP.checked.clear();
+    loadExtraBranches(repo, fresh);
+  }
+  if (branch && !isAddedExtra(repo, branch) && !isMainBranch(repo, branch)) {
+    XP.checked.add(branch);
+    XP.focus = branch;
+  }
+  renderExtraPicker();
+}
+
+function renderExtraPicker() {
+  const s = srcInfo();
+  if (!s) return;
+  const q = $("src-extra-search").value.trim();
+  const ql = q.toLowerCase();
+  const names = [...(XP.branches || [])];
+  for (const n of XP.checked) if (!names.includes(n)) names.push(n);
+  const pool = names.filter((n) => !isMainBranch(XP.repo, n));
+  const shown = pool.filter((n) => !ql || n.toLowerCase().includes(ql));
+  showBranchStatus("src-extra", {
+    raw: XP.repoError,
+    loading: XP.loading,
+    error: XP.error,
+    nomatch: !!ql && !shown.length,
+    empty: !ql && !!XP.branches && !pool.length,
+  });
+
+  const ul = $("src-extra-picks");
+  const hadFocus = ul.contains(document.activeElement);
+  const rows = XP.repoError ? [] : shown.slice(0, MAX_PICKS);
+  const free = rows.filter((n) => !isAddedExtra(XP.repo, n));
+  if (!free.includes(XP.focus)) XP.focus = free[0] || "";
+  ul.replaceChildren(
+    ...rows.map((n) => {
+      const added = isAddedExtra(XP.repo, n);
+      const li = document.createElement("li");
+      const label = document.createElement("label");
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.dataset.branch = n;
+      cb.checked = added || XP.checked.has(n);
+      cb.disabled = added;
+      cb.tabIndex = n === XP.focus ? 0 : -1;
+      cb.addEventListener("change", () => {
+        if (cb.checked) XP.checked.add(n);
+        else XP.checked.delete(n);
+        renderExtraActions();
+      });
+      cb.addEventListener("focus", () => setPickFocus(n, false));
+      const name = document.createElement("span");
+      name.className = "src-extra-branch";
+      name.textContent = n;
+      label.append(cb, name);
+      if (added) {
+        const note = document.createElement("span");
+        note.className = "muted small";
+        setI18n(note, "src.extra_added");
+        label.append(note);
+      }
+      li.append(label);
+      return li;
+    }),
+  );
+  ul.classList.toggle("hidden", !rows.length);
+  if (hadFocus && !ul.contains(document.activeElement)) {
+    if (XP.focus) setPickFocus(XP.focus, true);
+    else $("src-extra-search").focus();
+  }
+  const more = $("src-extra-more");
+  const rest = XP.repoError ? 0 : shown.length - rows.length;
+  more.classList.toggle("hidden", rest <= 0);
+  if (rest > 0) setI18n(more, "src.extra_more", { n: rest });
+  renderExtraActions();
+}
+
+// Makes `name` the list row Tab reaches, and focuses it when `move`.
+function setPickFocus(name, move) {
+  XP.focus = name;
+  for (const cb of $("src-extra-picks").querySelectorAll("input")) {
+    cb.tabIndex = cb.dataset.branch === name ? 0 : -1;
+    if (move && cb.dataset.branch === name) cb.focus();
+  }
+}
+
+// The checked names not yet listed.
+const pendingPicks = () => [...XP.checked].filter((b) => !isAddedExtra(XP.repo, b) && !isMainBranch(XP.repo, b));
+
+function renderExtraActions() {
+  const n = pendingPicks().length;
+  const add = $("src-extra-add");
+  add.disabled = !n || !XP.repo;
+  if (n > 1) setI18n(add, "src.extra_add_n", { n });
+  else setI18n(add, "src.extra_add");
+  const q = $("src-extra-search").value.trim();
+  const typed = $("src-extra-typed");
+  const offer = !!q && !!XP.repo && !XP.loading && !(XP.branches || []).includes(q) && !XP.checked.has(q)
+    && !isAddedExtra(XP.repo, q) && !isMainBranch(XP.repo, q);
+  showKeepFocus(typed, offer, $("src-extra-search"));
+  if (offer) setI18n(typed, "src.extra_add_typed", { branch: q });
+}
+
+// Appends `names` of the picker's repo to the extras as stored when the queued save runs;
+// listed ones and the main branch are skipped (the backend drops repeats as well).
+async function addExtras(names) {
+  const repo = XP.repo;
+  if (!repo || !names.length) return false;
+  const ok = await saveSource((cur) => {
+    const add = names
+      .map((branch) => ({ repo, branch }))
+      .filter((x) => !cur.extras.some((y) => sameExtra(x, y)) && !(sameRepo(x.repo, cur.repo) && x.branch === cur.branch));
+    return add.length ? { extras: [...cur.extras, ...add] } : null;
+  });
+  if (ok) for (const n of names) XP.checked.delete(n);
+  renderExtraPicker();
+  return ok;
+}
+
+function addCheckedExtras() {
+  return addExtras(pendingPicks());
+}
+
+async function addTypedExtra() {
+  const search = $("src-extra-search");
+  const q = search.value.trim();
+  if (!q) return;
+  if (await addExtras([q])) {
+    search.value = "";
+    renderExtraPicker();
+    search.focus();
+  }
 }
 
 function renderBuildSide() {
   const info = SRC.info;
   const s = info.source;
   const dirText = $("src-dir-text");
-  if (s.build_dir) setRaw(dirText, s.build_dir);
-  else setI18n(dirText, "src.build_dir_managed");
-  dirText.title = s.build_dir || "";
-  dirText.classList.toggle("muted", !s.build_dir);
+  // the folder in use: the picked one, or the managed clone with its real path
+  const dirShown = s.build_dir || info.managed_build_dir || "";
+  setRaw(dirText, dirShown);
+  dirText.title = dirShown;
+  $("src-dir-kind").classList.toggle("hidden", !!s.build_dir);
+  showKeepFocus($("src-dir-open"), !!info.build_dir_exists, $("src-dir-pick"));
+  $("src-dir-new").classList.toggle("hidden", !!s.build_dir || !!info.build_dir_exists);
   $("src-dir-managed").classList.toggle("hidden", !s.build_dir);
 
   const ul = $("src-prereqs");
@@ -575,7 +801,18 @@ function sourceRunState() {
   setBlocked($("src-restore"), $("src-restore-why"), restoreBlock);
   setBlocked($("src-int-restore"), $("src-int-why"), restoreBlock);
   setBlocked($("src-int-discard"), null, restoreBlock);
+  renderRebuild();
   renderBannerAction();
+}
+
+// "Source changed, build again": the stored branch source differs from the installed build
+// (SourceInfo.needs_rebuild). Shown above every page and as a mark at the build pill.
+function renderRebuild() {
+  const info = SRC.info;
+  const show = !!(info && info.needs_rebuild && app.installed && !SRC.job);
+  $("rebuild-note").classList.toggle("hidden", !show);
+  $("build-stale").classList.toggle("hidden", !show);
+  if (show) setBlocked($("rebuild-now"), $("rebuild-why"), jobBlock("build"));
 }
 
 /* ---------- jobs ---------- */
@@ -791,32 +1028,10 @@ const discardPrevious = (btn) =>
 
 // An extra is identified by repo and branch, not by its row, and removed from the source as
 // stored when the queued save runs.
-const sameExtra = (a, b) => a.repo === b.repo && a.branch === b.branch;
+const sameExtra = (a, b) => a.repo.toLowerCase() === b.repo.toLowerCase() && a.branch === b.branch;
 
 function removeExtra(x) {
   return saveSource((cur) => ({ extras: cur.extras.filter((y) => !sameExtra(x, y)) }));
-}
-
-async function addExtra() {
-  const branch = $("src-extra-branch").value.trim();
-  if (!srcInfo() || !branch) {
-    $("src-extra-branch").focus();
-    return;
-  }
-  const typedRepo = $("src-extra-repo").value.trim();
-  $("src-extra-branch").value = "";
-  $("src-extra-repo").value = "";
-  // appended to the source as stored when the queued save runs; an extra already listed is
-  // not added twice
-  const ok = await saveSource((cur) => {
-    const x = { repo: typedRepo || cur.repo, branch };
-    return cur.extras.some((y) => sameExtra(x, y)) ? null : { extras: [...cur.extras, x] };
-  });
-  if (!ok && !$("src-extra-branch").value) {
-    // refused or already listed: the typed values come back for a correction
-    $("src-extra-branch").value = branch;
-    $("src-extra-repo").value = typedRepo;
-  }
 }
 
 async function pickBuildDir() {
@@ -1089,9 +1304,74 @@ function initSource() {
   });
   $("src-branch-sel").addEventListener("change", (e) => saveSource({ branch: e.target.value }));
   $("src-branch-retry").addEventListener("click", loadBranches);
-  $("src-extra-add").addEventListener("click", addExtra);
-  $("src-extra-branch").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") addExtra();
+  const extraRepo = $("src-extra-repo");
+  extraRepo.addEventListener("input", () => {
+    clearTimeout(XP.timer);
+    XP.timer = setTimeout(() => resolveExtraRepo(), REPO_DELAY);
+  });
+  extraRepo.addEventListener("blur", () => {
+    if (XP.timer) resolveExtraRepo();
+  });
+  extraRepo.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") resolveExtraRepo();
+  });
+  $("src-extra-load").addEventListener("click", () => resolveExtraRepo(true));
+  $("src-extra-retry").addEventListener("click", () => {
+    if (XP.repo) loadExtraBranches(XP.repo, true);
+    else resolveExtraRepo(true);
+  });
+  const extraSearch = $("src-extra-search");
+  extraSearch.addEventListener("input", renderExtraPicker);
+  extraSearch.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" && XP.focus) {
+      e.preventDefault();
+      setPickFocus(XP.focus, true);
+    } else if (e.key === "Enter") {
+      // Enter checks the first free match, so names can be typed one after the other;
+      // without a match it adds the typed name
+      const q = extraSearch.value.trim().toLowerCase();
+      if (!q) return;
+      const hit = [...$("src-extra-picks").querySelectorAll("input")].find(
+        (cb) => !cb.disabled && cb.dataset.branch.toLowerCase().includes(q),
+      );
+      if (hit) {
+        XP.checked.add(hit.dataset.branch);
+        extraSearch.value = "";
+        renderExtraPicker();
+      } else if (!$("src-extra-typed").classList.contains("hidden")) addTypedExtra();
+    }
+  });
+  // the list is one Tab stop: arrows, Home and End move, Space checks, Enter adds the checked
+  $("src-extra-picks").addEventListener("keydown", (e) => {
+    const boxes = [...$("src-extra-picks").querySelectorAll("input")].filter((cb) => !cb.disabled);
+    const i = boxes.indexOf(document.activeElement);
+    if (i < 0) return;
+    let next = null;
+    if (e.key === "ArrowDown") next = boxes[Math.min(i + 1, boxes.length - 1)];
+    else if (e.key === "ArrowUp") {
+      if (i === 0) {
+        e.preventDefault();
+        extraSearch.focus();
+        return;
+      }
+      next = boxes[i - 1];
+    } else if (e.key === "Home") next = boxes[0];
+    else if (e.key === "End") next = boxes[boxes.length - 1];
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      addCheckedExtras();
+      return;
+    }
+    if (next) {
+      e.preventDefault();
+      setPickFocus(next.dataset.branch, true);
+    }
+  });
+  $("src-extra-add").addEventListener("click", addCheckedExtras);
+  $("src-extra-typed").addEventListener("click", addTypedExtra);
+  $("src-dir-open").addEventListener("click", () => invoke("open_build_folder").catch((e) => toast(errText(e), true)));
+  $("rebuild-now").addEventListener("click", (e) => {
+    if (!isBlocked(e.currentTarget)) startJob("build");
   });
   $("src-dir-pick").addEventListener("click", pickBuildDir);
   $("src-dir-managed").addEventListener("click", () =>
