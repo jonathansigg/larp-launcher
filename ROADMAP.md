@@ -27,6 +27,7 @@ Details in the [changelog](CHANGELOG.md).
 - [ ] Automatic backup into a folder of your choice (e.g. OneDrive/Google Drive) after every game session
 - [ ] Google Drive sign-in: back up into your own Google Drive without the Drive app (free, no own server)
 - [ ] A hint when Resizable BAR is off in the BIOS
+- [ ] Optional shader/pipeline cache backup (same PC & driver)
 
 ## Next
 

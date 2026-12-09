@@ -188,7 +188,8 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
         { en: "Back up and restore settings and saves (export and import as a zip)", de: "Einstellungen und Spielstände sichern und wiederherstellen (Export und Import als Zip)" },
         { en: "Automatic backup into a folder of your choice (e.g. OneDrive/Google Drive) after every game session", de: "Automatische Sicherung in einen Ordner deiner Wahl (z. B. OneDrive/Google Drive) nach jeder Spielsitzung" },
         { en: "Google Drive sign-in: back up into your own Google Drive without the Drive app (free, no own server)", de: "Anmeldung bei Google Drive: direkt in dein eigenes Google Drive sichern, ohne die Drive-App (kostenlos, ohne eigenen Server)" },
-        { en: "A hint when Resizable BAR is off in the BIOS", de: "Ein Hinweis, wenn Resizable BAR im BIOS aus ist" }
+        { en: "A hint when Resizable BAR is off in the BIOS", de: "Ein Hinweis, wenn Resizable BAR im BIOS aus ist" },
+        { en: "Optional shader/pipeline cache backup (same PC &amp; driver)", de: "Optionale Sicherung des Shader-/Pipeline-Caches (gleicher PC &amp; Treiber)" }
       ] },
     { status: "next",
       pill: { en: "Next", de: "Als Nächstes" },

@@ -97,11 +97,20 @@ pub struct DriveState {
     pub parts: crate::backup::Parts,
     /// How many backups without a label stay in Drive ("Behalten"); 0: all.
     pub keep: u32,
+    /// The largest cache backup offered for Drive, in MiB (`cache_limit_or_default`).
+    pub cache_limit_mb: u64,
 }
 
 impl Default for DriveState {
     fn default() -> Self {
-        DriveState { email: None, folder_id: None, auto: false, parts: crate::backup::Parts { settings: true, saves: true }, keep: DEFAULT_KEEP }
+        DriveState {
+            email: None,
+            folder_id: None,
+            auto: false,
+            parts: crate::backup::Parts { settings: true, saves: true },
+            keep: DEFAULT_KEEP,
+            cache_limit_mb: DEFAULT_CACHE_LIMIT_MB,
+        }
     }
 }
 
@@ -491,6 +500,8 @@ pub struct Resp {
     pub status: u16,
     pub body: Vec<u8>,
     pub location: Option<String>,
+    /// The `Range` header (a resumable upload's `bytes=0-N` with status 308).
+    pub range: Option<String>,
 }
 
 impl Resp {
@@ -514,6 +525,11 @@ pub trait Http {
             std::fs::write(dest, &r.body).map_err(|e| e.to_string())?;
         }
         Ok(r.status)
+    }
+
+    /// `download` of at most `max` bytes (a cache backup may be larger than a settings backup).
+    fn download_max(&self, req: Req, dest: &Path, _max: u64) -> Result<u16, String> {
+        self.download(req, dest)
     }
 }
 
@@ -572,20 +588,25 @@ impl Http for Ureq {
         let resp = Self::call(req)?;
         let status = resp.status();
         let location = resp.header("Location").map(String::from);
+        let range = resp.header("Range").map(String::from);
         let mut body = Vec::new();
         resp.into_reader().take(MAX_BODY).read_to_end(&mut body).map_err(|e| e.to_string())?;
-        Ok(Resp { status, body, location })
+        Ok(Resp { status, body, location, range })
     }
 
     fn download(&self, req: Req, dest: &Path) -> Result<u16, String> {
+        self.download_max(req, dest, MAX_DOWNLOAD)
+    }
+
+    fn download_max(&self, req: Req, dest: &Path, max: u64) -> Result<u16, String> {
         let resp = Self::call(req)?;
         let status = resp.status();
         if !(200..300).contains(&status) {
             return Ok(status);
         }
         let mut f = std::fs::File::create(dest).map_err(|e| e.to_string())?;
-        let n = std::io::copy(&mut resp.into_reader().take(MAX_DOWNLOAD + 1), &mut f).map_err(|e| e.to_string())?;
-        if n > MAX_DOWNLOAD {
+        let n = std::io::copy(&mut resp.into_reader().take(max + 1), &mut f).map_err(|e| e.to_string())?;
+        if n > max {
             drop(f);
             let _ = std::fs::remove_file(dest);
             return Err("download too large".into());
@@ -1184,6 +1205,327 @@ pub fn delete(lang: &str, http: &dyn Http, token: &str, folder: &str, id: &str) 
         return Err(tr(lang, "err.gdrive_not_found").to_string());
     }
     trash_file(lang, http, token, id)
+}
+
+// ---------------------------------------------------------------- cache backups
+
+/// The cache backup's largest size offered for Drive, in MiB: the choices and the default.
+pub const CACHE_LIMIT_CHOICES_MB: [u64; 5] = [1024, 2048, 5120, 10240, 20480];
+pub const DEFAULT_CACHE_LIMIT_MB: u64 = 2048;
+/// The PUT chunk of a cache upload: 32 MiB (Drive wants multiples of 256 KiB).
+pub const CACHE_CHUNK: u64 = 32 * 1024 * 1024;
+/// The `kind` app property of a cache backup (`cachebackup`).
+pub const KIND_CACHE: &str = "cache";
+const PROP_GPU: &str = "gpu";
+const PROP_DRIVER: &str = "driver";
+const PROP_LARP: &str = "larp";
+
+/// `mb` when it is one of the choices, else the default.
+pub fn cache_limit_or_default(mb: u64) -> u64 {
+    if CACHE_LIMIT_CHOICES_MB.contains(&mb) {
+        mb
+    } else {
+        DEFAULT_CACHE_LIMIT_MB
+    }
+}
+
+/// Drive's storage quota (`about.get`): the limit (None: unlimited) and what is used.
+#[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Quota {
+    pub limit: Option<u64>,
+    pub usage: u64,
+}
+
+/// `about?fields=storageQuota`'s answer; None when it does not parse.
+pub fn parse_quota(body: &str) -> Option<Quota> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let q = v.get("storageQuota")?;
+    let num = |k: &str| -> Option<u64> {
+        match q.get(k)? {
+            serde_json::Value::String(s) => s.parse().ok(),
+            serde_json::Value::Number(n) => n.as_u64(),
+            _ => None,
+        }
+    };
+    Some(Quota { limit: num("limit"), usage: num("usage").unwrap_or(0) })
+}
+
+/// The Drive's quota, or None when Drive does not tell it (an error, a scope that does not
+/// allow `about.get`): then only the size limit applies.
+pub fn quota(http: &dyn Http, token: &str) -> Option<Quota> {
+    let r = http.send(Req::new("GET", format!("{DRIVE_API}/about?fields=storageQuota")).auth(token)).ok()?;
+    if !r.ok() {
+        return None;
+    }
+    parse_quota(&r.text())
+}
+
+/// Whether a cache backup of `size` bytes may go to Drive: at most `limit` bytes, and room in
+/// the Drive when its `quota` is known. `reason`: `too_big` or `no_space`.
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+pub struct CacheGate {
+    pub ok: bool,
+    pub reason: Option<&'static str>,
+    pub size: u64,
+    pub limit: u64,
+    /// Free and total bytes of the Drive, when known (and limited).
+    pub free: Option<u64>,
+    pub total: Option<u64>,
+}
+
+pub fn cache_gate(size: u64, limit: u64, quota: Option<&Quota>) -> CacheGate {
+    let total = quota.and_then(|q| q.limit);
+    let free = quota.and_then(|q| q.limit.map(|l| l.saturating_sub(q.usage)));
+    let reason = if size > limit {
+        Some("too_big")
+    } else if free.is_some_and(|f| f < size) {
+        Some("no_space")
+    } else {
+        None
+    };
+    CacheGate { ok: reason.is_none(), reason, size, limit, free, total }
+}
+
+/// What a cache backup is, stored as app properties at the upload (shown in the list).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CacheProps {
+    pub gpu: String,
+    pub driver: String,
+    pub larp: String,
+}
+
+/// `v` cut to what fits an app property with `key` (124 bytes for both), on a char boundary.
+fn prop_value(key: &str, v: &str) -> String {
+    let max = 124 - key.len();
+    let mut out = String::new();
+    for c in v.chars().filter(|c| !c.is_control()) {
+        if out.len() + c.len_utf8() > max {
+            break;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// A cache backup's metadata: name, parent folder, type, our app property, `kind=cache` and
+/// `props`.
+pub fn cache_metadata(name: &str, folder: &str, props: &CacheProps) -> serde_json::Value {
+    let mut app = serde_json::Map::new();
+    app.insert(APP_KEY.into(), APP_FILE.into());
+    app.insert(PROP_KIND.into(), KIND_CACHE.into());
+    for (k, v) in [(PROP_GPU, &props.gpu), (PROP_DRIVER, &props.driver), (PROP_LARP, &props.larp)] {
+        let v = prop_value(k, v);
+        if !v.is_empty() {
+            app.insert(k.into(), v.into());
+        }
+    }
+    serde_json::json!({
+        "name": name,
+        "parents": [folder],
+        "mimeType": "application/zip",
+        "appProperties": app,
+    })
+}
+
+/// Whether `f` is a cache backup of ours: the cache name pattern, our app property with
+/// `kind=cache`, not trashed. These are never among `our_backups`, so "Behalten" never prunes
+/// them.
+fn is_cache(f: &DriveFile) -> bool {
+    !f.trashed
+        && crate::cachebackup::is_cache_name(&f.name)
+        && f.app_properties.get(APP_KEY).map(String::as_str) == Some(APP_FILE)
+        && f.app_properties.get(PROP_KIND).map(String::as_str) == Some(KIND_CACHE)
+}
+
+/// Our cache backups among `files`, newest first.
+pub fn cache_backups(files: &[DriveFile]) -> Vec<DriveFile> {
+    let mut out: Vec<DriveFile> = files.iter().filter(|f| is_cache(f)).cloned().collect();
+    out.sort_by(|a, b| b.created_time.cmp(&a.created_time).then_with(|| b.name.cmp(&a.name)));
+    out
+}
+
+/// A cache backup as the card's list shows it.
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheItem {
+    pub id: String,
+    pub name: String,
+    pub size: u64,
+    pub created_time: String,
+    pub gpu: Option<String>,
+    pub driver: Option<String>,
+    pub larp: Option<String>,
+}
+
+pub fn cache_item_of(f: &DriveFile) -> CacheItem {
+    let get = |k: &str| f.app_properties.get(k).map(|v| prop_value(k, v)).filter(|v| !v.is_empty());
+    CacheItem {
+        id: f.id.clone(),
+        name: f.name.clone(),
+        size: f.size,
+        created_time: f.created_time.clone(),
+        gpu: get(PROP_GPU),
+        driver: get(PROP_DRIVER),
+        larp: get(PROP_LARP),
+    }
+}
+
+/// Our cache backups in `folder`, newest first.
+pub fn list_cache(lang: &str, http: &dyn Http, token: &str, folder: &str) -> Result<Vec<DriveFile>, String> {
+    id_checked(lang, folder)?;
+    Ok(cache_backups(&list_query(lang, http, token, &files_query(folder))?))
+}
+
+/// Downloads the cache backup `id` (at most `max` bytes) to `dest`.
+pub fn download_cache(lang: &str, http: &dyn Http, token: &str, id: &str, dest: &Path, max: u64) -> Result<(), String> {
+    id_checked(lang, id)?;
+    let req = Req::new("GET", format!("{DRIVE_API}/files/{id}?alt=media")).auth(token);
+    match http.download_max(req, dest, max).map_err(|e| gerr(lang, &e))? {
+        s if (200..300).contains(&s) => Ok(()),
+        s => Err(gerr(lang, &format!("HTTP {s}"))),
+    }
+}
+
+/// Moves our cache backup `id` in `folder` to the Drive trash, after Drive confirms it is one.
+pub fn delete_cache(lang: &str, http: &dyn Http, token: &str, folder: &str, id: &str) -> Result<(), String> {
+    id_checked(lang, folder)?;
+    id_checked(lang, id)?;
+    let url = format!("{DRIVE_API}/files/{id}?fields={}", pct("id,name,parents,trashed,appProperties"));
+    let r = http.send(Req::new("GET", url).auth(token)).map_err(|e| gerr(lang, &e))?;
+    if r.status == 404 {
+        return Err(tr(lang, "err.gdrive_not_found").to_string());
+    }
+    let meta = parse_file(lang, &checked(lang, Ok(r))?)?;
+    if !(meta.id == id && is_cache(&meta) && meta.parents.iter().any(|p| p == folder)) {
+        return Err(tr(lang, "err.gdrive_not_found").to_string());
+    }
+    trash_file(lang, http, token, id)
+}
+
+/// How a chunked upload reports, stops and waits.
+pub struct Chunked<'a> {
+    /// Bytes per PUT; a multiple of 256 KiB.
+    pub chunk: u64,
+    /// Transient failures in a row before it gives up.
+    pub retries: u32,
+    /// (bytes Drive has, bytes in all).
+    pub progress: &'a dyn Fn(u64, u64),
+    pub cancel: &'a AtomicBool,
+    /// Waits before the `n`th retry (1, 2, …).
+    pub pause: &'a dyn Fn(u32),
+}
+
+/// The waits between retries of a chunked upload: 2, 4, 8, … seconds, at most a minute.
+pub fn backoff(n: u32) {
+    std::thread::sleep(Duration::from_secs((1u64 << n.min(5)).min(60)));
+}
+
+/// `Content-Range` of the chunk `start`..`start+len` of `total` bytes; `bytes */total` for
+/// none (the status query).
+pub fn content_range(start: u64, len: u64, total: u64) -> String {
+    if len == 0 {
+        format!("bytes */{total}")
+    } else {
+        format!("bytes {}-{}/{}", start, start + len - 1, total)
+    }
+}
+
+/// The next byte Drive wants after a 308: the end of its `Range: bytes=0-N` plus one; 0 without
+/// a Range (it has nothing yet); None when it does not parse.
+pub fn next_offset(range: Option<&str>) -> Option<u64> {
+    let Some(r) = range else { return Some(0) };
+    let (_, end) = r.trim().strip_prefix("bytes=")?.split_once('-')?;
+    end.trim().parse::<u64>().ok().map(|n| n + 1)
+}
+
+/// A status worth a retry: a timeout, too many requests, a server error.
+fn transient(status: u16) -> bool {
+    matches!(status, 408 | 429) || (500..600).contains(&status)
+}
+
+/// Uploads the file `path` with the metadata `meta` as a resumable upload in PUT chunks of
+/// `o.chunk` bytes (`Content-Range`). A dropped connection or a server error asks Drive how far
+/// it got (`bytes */total`) and goes on from there, up to `o.retries` times in a row; a cancel
+/// ends the session at Drive.
+pub fn upload_chunked(lang: &str, http: &dyn Http, token: &str, meta: &serde_json::Value, path: &Path, o: &Chunked) -> Result<DriveFile, String> {
+    use std::io::Seek;
+    if o.chunk == 0 || !o.chunk.is_multiple_of(256 * 1024) {
+        return Err(gerr(lang, "chunk size"));
+    }
+    let size = std::fs::metadata(path).map_err(|e| gerr(lang, &e.to_string()))?.len();
+    let url = format!("{UPLOAD_API}/files?uploadType=resumable&fields={}", pct(FILE_FIELDS));
+    let req = Req::new("POST", url)
+        .auth(token)
+        .header("X-Upload-Content-Type", "application/zip")
+        .header("X-Upload-Content-Length", size.to_string())
+        .body(Body::Json(meta.to_string()));
+    let r = checked(lang, http.send(req))?;
+    let session = r.location.filter(|l| api_url_ok(l)).ok_or_else(|| gerr(lang, "no upload session"))?;
+    let mut file = std::fs::File::open(path).map_err(|e| gerr(lang, &e.to_string()))?;
+    let put = |range: String, data: Vec<u8>| {
+        Req::new("PUT", session.clone())
+            .auth(token)
+            .header("Content-Range", range)
+            .body(Body::Bytes { content_type: "application/zip".into(), data })
+    };
+    let mut offset = 0u64;
+    let mut fails = 0u32;
+    (o.progress)(0, size);
+    loop {
+        if o.cancel.load(Ordering::SeqCst) {
+            let _ = http.send(Req::new("DELETE", session.clone()).auth(token));
+            return Err(tr(lang, "err.cache_cancelled").to_string());
+        }
+        let len = o.chunk.min(size - offset);
+        let mut data = vec![0u8; len as usize];
+        file.seek(std::io::SeekFrom::Start(offset)).and_then(|_| file.read_exact(&mut data)).map_err(|e| gerr(lang, &e.to_string()))?;
+        let last_err = match http.send(put(content_range(offset, len, size), data)) {
+            Ok(r) if r.status == 200 || r.status == 201 => {
+                (o.progress)(size, size);
+                return parse_file(lang, &r);
+            }
+            Ok(r) if r.status == 308 => {
+                let next = next_offset(r.range.as_deref()).ok_or_else(|| gerr(lang, "bad Range"))?.min(size);
+                if next > offset {
+                    offset = next;
+                    fails = 0;
+                    (o.progress)(offset, size);
+                    continue;
+                }
+                // Drive took nothing of it: counts as a failure
+                offset = next;
+                "no progress".to_string()
+            }
+            Ok(r) if transient(r.status) => http_error(&r),
+            Ok(r) => return Err(gerr(lang, &http_error(&r))),
+            Err(e) => e,
+        };
+        fails += 1;
+        if fails > o.retries {
+            return Err(gerr(lang, &last_err));
+        }
+        (o.pause)(fails);
+        // how far did Drive get?
+        match http.send(put(content_range(0, 0, size), Vec::new())) {
+            Ok(r) if r.status == 200 || r.status == 201 => {
+                (o.progress)(size, size);
+                return parse_file(lang, &r);
+            }
+            Ok(r) if r.status == 308 => {
+                if let Some(n) = next_offset(r.range.as_deref()) {
+                    // Drive got further: the failures in a row start again
+                    if n.min(size) > offset {
+                        fails = 0;
+                    }
+                    offset = n.min(size);
+                    (o.progress)(offset, size);
+                }
+            }
+            Ok(r) if r.status == 404 || r.status == 410 => return Err(gerr(lang, &http_error(&r))),
+            // try the same chunk again
+            _ => {}
+        }
+    }
 }
 
 #[cfg(test)]
