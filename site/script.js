@@ -27,6 +27,7 @@
     "hero.lead": "Der larp Launcher installiert, aktualisiert und baut larp – das Community-Projekt, das ein Konsolenspiel auf dem PC laufen lässt –, startet es, bearbeitet Einstellungen und Steuerung und verwaltet deine Mods. Eine einzige portable exe, nichts zu installieren.",
     "cta.download": "Für Windows herunterladen",
     "cta.github": "Auf GitHub ansehen",
+    "dl.count": "{n} Downloads",
     "ver.fallback": "Neueste Version auf GitHub",
     "ver.latest": "{v} · aktuell",
     "meta.license": "GPL-3.0",
@@ -110,6 +111,7 @@
   /* English strings that are not in the DOM. */
   var EN_EXTRA = {
     "ver.latest": "{v} · latest",
+    "dl.count": "{n} downloads",
     "shot.start.img": "Start page: input mode, options and Play",
     "shot.source.img": "Source page: larp folder, Release or Branch, prerequisites",
     "shot.settings.img": "Graphics and display settings with defaults and render size",
@@ -173,6 +175,7 @@
       b.setAttribute("aria-pressed", String(b.getAttribute("data-lang") === lang));
     });
     renderVersion();
+    renderDownloads();
     document.querySelectorAll("[data-shot] .win-body img[data-shot-img]").forEach(function (img) {
       img.src = shotSrc(img.getAttribute("data-shot-img"));
     });
@@ -213,6 +216,39 @@
   function setDownload(url) {
     if (typeof url !== "string" || url.indexOf("https://github.com/" + REPO + "/releases/download/") !== 0) return;
     document.querySelectorAll("a[data-download]").forEach(function (a) { a.href = url; });
+  }
+
+  /* total downloads of every release's exe (GitHub counts them per asset), cached 1 h */
+  var DL_KEY = "larp-site-downloads";
+  var downloads = null;
+  function renderDownloads() {
+    var el = document.getElementById("dl-count");
+    if (!el || downloads == null) return;
+    var n = downloads.toLocaleString(lang === "de" ? "de-DE" : "en-US");
+    el.textContent = t("dl.count").replace("{n}", n);
+    el.classList.remove("hidden");
+  }
+  function loadDownloads() {
+    try {
+      var c = JSON.parse(localStorage.getItem(DL_KEY) || "null");
+      if (c && typeof c.n === "number" && Date.now() - c.at < 3600 * 1000) { downloads = c.n; renderDownloads(); return; }
+    } catch (e) { /* ignore */ }
+    if (!window.fetch) return;
+    fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=100", { headers: { Accept: "application/vnd.github+json" } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (list) {
+        if (!Array.isArray(list)) return;
+        var n = 0;
+        list.forEach(function (rel) {
+          ((rel && rel.assets) || []).forEach(function (a) {
+            if (a && /\.exe$/i.test(a.name || "") && typeof a.download_count === "number") n += a.download_count;
+          });
+        });
+        downloads = n;
+        renderDownloads();
+        try { localStorage.setItem(DL_KEY, JSON.stringify({ n: n, at: Date.now() })); } catch (e) { /* ignore */ }
+      })
+      .catch(function () { /* offline or rate-limited: no count */ });
   }
 
   function loadVersion() {
@@ -307,6 +343,7 @@
     });
     reveal();
     loadVersion();
+    loadDownloads();
     loadShots();
   }
 

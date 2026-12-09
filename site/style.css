@@ -639,3 +639,7 @@ main:focus { outline: none; }
   .logo, .grad-text { color: CanvasText; background: none; }
   .btn-primary { border: 2px solid ButtonText; }
 }
+
+/* download count next to the version badge */
+.dl-count { display: inline-flex; align-items: center; margin-left: .5rem; padding: .3rem .7rem; border-radius: 999px; font-size: .85rem; color: var(--text-2, #c4c8d2); background: rgba(255, 138, 61, .1); border: 1px solid rgba(255, 138, 61, .35); }
+.dl-count.hidden { display: none; }
