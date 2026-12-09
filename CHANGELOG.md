@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- The upscaler mode setting shows the internal render size each mode gives at the chosen resolution, in its choices and in a line below ("Internal resolution: 2560x720 at 5120x1440"). It follows the resolution, upscaler and mode as you change them. With the upscaler off it says the mode has no effect and the game renders at 2/3 of the output.
+- Uninstaller: shortcut check also matches short 8.3 path names.
+
 ## 0.3.0
 
 - New **Source** card: choose where larp comes from.

@@ -2071,6 +2071,54 @@ mod tests {
         assert!(d["resolution"].is_null() && d["water_lighting_quality"].is_null());
     }
 
+    /// The upscaler mode's render-size hint texts exist in every language and keep their
+    /// placeholders.
+    #[test]
+    fn render_size_keys_exist() {
+        let ui = ui_keys();
+        for key in ["render.hint", "render.hint_off"] {
+            for lang in LANGS {
+                assert!(ui[lang].iter().any(|k| k == key), "{lang}: {key}");
+            }
+        }
+        let text = ui_file("i18n.js");
+        let lines = |key: &str| -> Vec<&str> { text.lines().filter(|l| l.trim_start().starts_with(&format!("\"{key}\":"))).collect() };
+        assert_eq!(lines("render.hint").len(), LANGS.len());
+        assert!(lines("render.hint").iter().all(|l| l.contains("{size}") && l.contains("{out}")));
+        assert!(lines("render.hint_off").iter().all(|l| l.contains("{size}")));
+    }
+
+    /// `renderSize` of ui/rendersize.js (each side to the nearest multiple of 16) gives larp's
+    /// sizes. Runs the file under node; skipped where node is not installed.
+    #[test]
+    fn render_size_matches_larp() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+        let script = r#"
+const { UPSCALER_SCALE: S, OWN_UPSCALER_SCALE, renderSize, parseResolution } = require(process.argv[1]);
+const out = [];
+const sz = (w, h, m) => renderSize(w, h, S[m]).join("x");
+out.push(sz(5120, 1440, "quality"), sz(5120, 1440, "balanced"), sz(5120, 1440, "performance"));
+out.push(sz(5120, 1440, "ultra performance"), sz(5120, 1440, "native"), sz(3840, 2160, "quality"));
+out.push(renderSize(5120, 1440, OWN_UPSCALER_SCALE).join("x"));
+out.push(String(parseResolution("default")), String(parseResolution("5120x1440")), String(parseResolution("")));
+console.log(out.join(" "));
+"#;
+        let Ok(res) = std::process::Command::new("node")
+            .arg("-e")
+            .arg(script)
+            .arg(dir.join("rendersize.js"))
+            .output()
+        else {
+            eprintln!("node not found: render_size test skipped");
+            return;
+        };
+        assert!(res.status.success(), "{}", String::from_utf8_lossy(&res.stderr));
+        assert_eq!(
+            String::from_utf8_lossy(&res.stdout).trim(),
+            "3408x960 2976x832 2560x720 1712x480 5120x1440 2560x1440 3408x960 null 5120,1440 null"
+        );
+    }
+
     /// The reset, "all to default", "Standard (…)" and log-note keys exist in every language,
     /// and every default text of larp's own options that is a word has a translation in app.js.
     #[test]

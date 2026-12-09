@@ -508,14 +508,70 @@ function valueOption(value, id) {
 // in the tooltip of that choice and of the select.
 function labelChoices(id, ctl) {
   if (!ctl) return;
+  const sized = id === pictureId("upscaler_mode");
   for (const o of ctl.querySelectorAll("option[data-choice]")) {
-    setRaw(o, o.value === "default" ? defaultText(id) : choiceText(o.value));
+    const text = o.value === "default" ? defaultText(id) : choiceText(o.value);
+    // the upscaler mode's choices add the render size they give: "Leistung (2560x720)"
+    const size = sized ? modeSizeText(o.value) : "";
+    setRaw(o, size ? `${text} (${size})` : text);
   }
   const game = isGameDefault(id);
   const o = ctl.querySelector('option[value="default"]');
   if (o) o.title = game ? t("field.game_default_help") : "";
   const sel = ctl.querySelector("select");
   if (sel) sel.title = game ? t("field.game_default_help") : "";
+}
+
+/* ---------- upscaler mode: internal render size ---------- */
+
+const RENDER_SIZE_IDS = ["resolution", "upscaler", "upscaler_mode"];
+const pictureId = (key) => `g|${PICTURE}|${key}`;
+
+// The pending output size [w, h] from the resolution setting, null while unknown (default or
+// an unknown word, or no such setting).
+function outputSize() {
+  const id = pictureId("resolution");
+  return app.cur.has(id) ? parseResolution(app.cur.get(id)) : null;
+}
+
+// The scale of an upscaler_mode choice ("default" = larp's own default of the mode), or null.
+function modeScale(word) {
+  const w = word === "default" ? defaultMeaning("upscaler_mode").known : word;
+  return hasOwn(UPSCALER_SCALE, w) ? UPSCALER_SCALE[w] : null;
+}
+
+// "2560x720" for an upscaler_mode choice at the pending resolution, "" when unknown.
+function modeSizeText(word) {
+  const out = outputSize();
+  const scale = modeScale(word);
+  if (!out || scale === null) return "";
+  return renderSize(out[0], out[1], scale).join("x");
+}
+
+// The line under the upscaler mode, and its choices' sizes again, after the resolution, the
+// upscaler or the mode changed (before saving) or the language did.
+function renderSizeHint() {
+  const modeId = pictureId("upscaler_mode");
+  const f = app.fields.get(modeId);
+  if (!f || !app.cur.has(modeId)) return;
+  labelChoices(modeId, f.querySelector(".ctl"));
+  let h = f.querySelector(".render-hint");
+  if (!h) {
+    h = document.createElement("div");
+    h.className = "render-hint";
+    f.append(h);
+  }
+  const out = outputSize();
+  const upId = pictureId("upscaler");
+  if (!out) {
+    setRaw(h, "");
+  } else if (app.cur.get(upId) === "off") {
+    const size = renderSize(out[0], out[1], OWN_UPSCALER_SCALE).join("x");
+    setI18n(h, "render.hint_off", { size });
+  } else {
+    setI18n(h, "render.hint", { size: modeSizeText(app.cur.get(modeId)), out: out.join("x") });
+  }
+  h.classList.toggle("hidden", !h.textContent);
 }
 
 // An <option> with a translated text.
@@ -721,6 +777,7 @@ function markChanged(id) {
   const f = app.fields.get(id);
   if (f) f.classList.toggle("changed", app.cur.get(id) !== app.orig.get(id));
   renderReset(id);
+  if (RENDER_SIZE_IDS.some((k) => id === pictureId(k))) renderSizeHint();
   if (id === launcherId("hdr")) {
     // hidden fields keep no edits: back to the loaded value, so nothing hidden is saved
     if (app.cur.get(id) !== "on") HDR_ONLY.forEach((k) => resetField(launcherId(k)));
@@ -832,6 +889,7 @@ function renderSettings() {
   for (const s of app.start) {
     if (QUICK_START.includes(s.key) || !shown.has(s.key)) quick.append(makeField(s, startId(s), null, false));
   }
+  renderSizeHint();
   applyHdrVisibility();
 
   const groups = $("groups");
