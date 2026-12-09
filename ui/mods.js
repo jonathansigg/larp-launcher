@@ -403,6 +403,8 @@ async function loadModsExtra() {
   try {
     MODS.extra = await invoke("list_mods_extra");
     MODS.extraError = null;
+    // an older install's unchanged demo trainer was switched off, once (bundle::trainer_off_once)
+    if (MODS.extra && MODS.extra.vise && MODS.extra.vise.trainer_switched_off) toast(t("mods.vise.trainer_off_once"));
   } catch (e) {
     MODS.extra = null;
     MODS.extraError = errText(e);

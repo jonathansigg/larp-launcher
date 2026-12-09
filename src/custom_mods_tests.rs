@@ -592,6 +592,7 @@ fn a_vise_plugin_never_overwrites_vise_files_or_foreign_files() {
         files: vec![crate::bundle::BundleFile { path: "plugins/extra.asi".into(), sha256: "ab".repeat(32) }],
         preserved: vec!["plugins/vise-mnk.ini".into()],
         proxy_backup: false,
+        trainer_checked: false,
     };
     let protected = vise_protected(Some(&vrec));
     for name in ["extra.asi", "VISE-MNK.ini"] {

@@ -18,7 +18,9 @@
 //!
 //! A top-level script `scripts\<name>.luau` may wait in `scripts\.disabled\` (VISE ignores that
 //! folder; vise_scripts.rs switches it): it keeps its recorded path, and update, state and removal
-//! find it there. A fresh install puts the demo trainer (`TRAINER`) there right away.
+//! find it there. A fresh install puts the demo trainer (`TRAINER`) there right away; on a VISE
+//! installed by an older launcher, `trainer_off_once` switches the demo trainer off once while
+//! it is unchanged (launcher.json remembers it, so turned on again it stays on).
 
 use crate::i18n::{tr, trf};
 use crate::mods::{free_backup, parse_sums, sha256_file, sha256_hex, write_err};
@@ -272,11 +274,48 @@ pub struct BundleRecord {
     /// A foreign `xinput1_4.dll` was moved to `xinput1_4.dll.pre-vise.bak` (launcher 0.3.0: `.vise-bak`); removal puts it back.
     #[serde(default)]
     pub proxy_backup: bool,
+    /// The demo trainer was looked at once (`trainer_off_once`): never switched off again. Set
+    /// by every install of this launcher (a fresh one puts the trainer off itself); missing in
+    /// records of launcher 0.3.2 and older.
+    #[serde(default)]
+    pub trainer_checked: bool,
 }
 
 /// The VISE record of `install`.
 pub fn record_of(st: &crate::paths::LauncherState, install: &Path) -> Option<BundleRecord> {
     st.bundles.get(&crate::source::install_key(install)).and_then(|m| m.get(VISE_ID)).cloned()
+}
+
+/// Once per VISE record of an older launcher (`trainer_checked` not set): switches the demo
+/// trainer (`TRAINER`) off (into `scripts\.disabled\`) when it is on and byte-identical to the
+/// shipped one (its recorded sha256), then marks the record checked and saves it with `save`; a
+/// changed, already switched-off or missing trainer is only marked. A failed save switches it
+/// back on. Ok(true): it was switched off now.
+pub fn trainer_off_once(
+    lang: &str,
+    install: &Path,
+    st: &mut crate::paths::LauncherState,
+    save: &dyn Fn(&crate::paths::LauncherState) -> Result<(), String>,
+) -> Result<bool, String> {
+    let Some(mut rec) = record_of(st, install).filter(|r| !r.trainer_checked) else { return Ok(false) };
+    let name = TRAINER.rsplit('/').next().unwrap_or(TRAINER);
+    let on_path = join_rel(&bin_of(install), TRAINER);
+    let shipped = rec.files.iter().find(|f| f.path.eq_ignore_ascii_case(TRAINER)).map(|f| f.sha256.clone());
+    let unchanged = is_file(&on_path) && shipped.is_some_and(|h| sha256_file(&on_path).ok().as_deref() == Some(h.as_str()));
+    if unchanged {
+        crate::vise_scripts::set_script_enabled(lang, install, name, false)?;
+    }
+    rec.trainer_checked = true;
+    let mut next = st.clone();
+    set_record(&mut next, install, Some(rec));
+    if let Err(e) = save(&next) {
+        if unchanged {
+            let _ = crate::vise_scripts::set_script_enabled(lang, install, name, true);
+        }
+        return Err(e);
+    }
+    *st = next;
+    Ok(unchanged)
 }
 
 /// Stores (Some) or forgets (None) the VISE record of `install`.
@@ -644,6 +683,8 @@ pub fn install_bundle(lang: &str, install: &Path, prep: &Prepared, i: &Install, 
         files,
         preserved: preserved.clone(),
         proxy_backup: proxy_moved || i.old.is_some_and(|o| o.proxy_backup),
+        // an update of an older launcher's install leaves the once-only check to trainer_off_once
+        trainer_checked: i.old.is_none_or(|o| o.trainer_checked),
     };
     if let Err(e) = (i.save)(Some(&record)) {
         cleanup(&made_dirs);

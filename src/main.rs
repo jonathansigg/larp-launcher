@@ -1805,6 +1805,8 @@ struct ViseRow {
     plugins: usize,
     /// The scripts of `bin\scripts\` and its `.disabled\` (vise_scripts.rs).
     scripts: Vec<vise_scripts::ScriptInfo>,
+    /// The unchanged demo trainer was switched off just now, once (`bundle::trainer_off_once`).
+    trainer_switched_off: bool,
     #[serde(flatten)]
     state: bundle::BundleState,
 }
@@ -1819,6 +1821,18 @@ fn bound_keys(lang: &str, dir: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
+/// `bundle::trainer_off_once` while nothing else runs (no job, larp not running): otherwise, and
+/// on an error, it waits for the next list. Ok(true): switched off now.
+fn trainer_off_once_now(lang: &str, dir: &Path) -> bool {
+    if !bundle::record_of(&paths::load_state(), dir).is_some_and(|r| !r.trainer_checked) || procs::larp_running_strict() {
+        return false;
+    }
+    let Ok(Some(_guard)) = take_slot(lang, dir) else { return false };
+    let _l = lock(&STATE_LOCK);
+    let mut st = paths::load_state();
+    bundle::trainer_off_once(lang, dir, &mut st, &|s| save_state_locked(lang, s)).unwrap_or(false)
+}
+
 #[derive(Serialize)]
 struct ModsExtra {
     custom: Vec<CustomRow>,
@@ -1831,6 +1845,7 @@ async fn list_mods_extra() -> Result<ModsExtra, String> {
     blocking(|| {
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
+        let trainer_switched_off = trainer_off_once_now(&lang, &dir);
         let st = paths::load_state();
         let customs = custom_mods::customs_of(&st, &dir);
         let plugins = customs.iter().filter(|c| c.kind == custom_mods::ModKind::VisePlugin && !c.files.is_empty()).count();
@@ -1855,6 +1870,7 @@ async fn list_mods_extra() -> Result<ModsExtra, String> {
             license: bundle::VISE_LICENSE,
             plugins,
             scripts: vise_scripts::list_scripts(&dir, &bound_keys(&lang, &dir)),
+            trainer_switched_off,
             state: bundle::bundle_state(&dir, rec.as_ref()),
         };
         Ok(ModsExtra { custom, vise })
