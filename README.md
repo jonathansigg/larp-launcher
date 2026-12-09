@@ -8,11 +8,29 @@ A Windows app that installs, updates and starts [larp](https://github.com/larpci
 
 The app is in German by default and also speaks English, Spanish, French and Brazilian Portuguese. Button names below are quoted as they appear in German.
 
-![Start page: console, input mode and Play](docs/images/start.png)
+![A short tour: Start page, Google Drive backup, Source, graphics settings, Logs with the AI analysis, System](docs/images/demo.gif)
 
-![Source page: larp folder, Release or Branch, extensions and prerequisites](docs/images/source.png)
+## Backup & cloud
+
+Your saves and settings, safe in your own Google Drive – free, with no server of ours in between. Back up with one click (with an optional label such as "Before the finale"), keep 5, 10, 20, 50 or all backups, and restore any of them in two clicks. After every game session a backup can go to Google Drive or into any folder (OneDrive, Dropbox, a USB drive). **Exportieren** and **Importieren** save and restore a zip with the parts you choose: settings, saves, and a backup of the shader cache. Details: [Google Drive backup](#google-drive-backup).
+
+![Backup page: signed in to Google Drive, back up now with a label, the list of labelled backups](docs/images/backup.png)
+
+## Screenshots
+
+![Start page: console, input mode, Play and the last backup](docs/images/start.png)
+
+![Source page: the official repository, Release or Branch, extensions grouped by repository and prerequisites](docs/images/source.png)
 
 ![Controls page: key mapping for mouse and keyboard](docs/images/controls.png)
+
+![Logs page: performance analysis of play.log with FPS, a frame-rate curve and findings](docs/images/logs.png)
+
+![System page: system check, Resizable BAR active, page file fine](docs/images/system.png)
+
+![Mods page: VISE with its scripts, one switched off and one hotkey that clashes with larp's menu](docs/images/vise.png)
+
+Screenshots and the GIF are made from the real UI with demo data: `python tools/shots/make_shots.py` (see [tools/shots/README.md](tools/shots/README.md)).
 
 ## Download and install
 
@@ -65,7 +83,7 @@ Safety:
 
 ## Google Drive backup
 
-On the **System** page, **Sichern & Wiederherstellen** can also back up straight into your own Google Drive, without the Google Drive app on your PC:
+On the **Sicherung** page, the **Google Drive** card backs up straight into your own Google Drive, without the Google Drive app on your PC:
 
 - **Mit Google anmelden** opens Google's sign-in page in your browser (OAuth 2.0 with PKCE; the browser returns to the launcher on `127.0.0.1`). The launcher asks only for `drive.file`, so it sees only the files it created itself, no other files in your Drive, plus your email address to show which account is connected.
 - **Jetzt in Google Drive sichern** uploads a backup (the same zip as **Exportieren**) into the folder "larp Launcher Backups", with an optional **Bezeichnung** (label). The card lists the backups in Drive (date, size, parts, automatic or manual, label); **Wiederherstellen …** imports one with the usual preview, **Löschen** moves one to the Drive trash. Optionally a backup goes to Drive after every game session too. **Behalten** (5, 10, 20, 50 or all; default 10) sets how many stay; older ones of the launcher's go to the Drive trash, never one with a label.

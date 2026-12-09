@@ -26,6 +26,7 @@
       </a>
       <nav class="main-nav" aria-label="Main" data-i18n-attr="aria-label:nav.label">
         <a href="#features" data-i18n="nav.features">Features</a>
+        <a href="#backup" data-i18n="nav.backup">Backup</a>
         <a href="#how" data-i18n="nav.how">How it works</a>
         <a href="#screenshots" data-i18n="nav.shots">Screenshots</a>
         <a href="#roadmap" data-i18n="nav.roadmap">Roadmap</a>
@@ -62,7 +63,7 @@
             <span data-i18n="hero.title1">Install, tune and mod larp.</span>
             <span class="grad-text" data-i18n="hero.title2">One small app.</span>
           </h1>
-          <p class="lead" data-i18n="hero.lead">larp Launcher installs, updates and builds larp – the community project that runs a console game on PC – then starts it, edits its settings and controls, and manages your mods. A single portable exe, nothing to install.</p>
+          <p class="lead" data-i18n="hero.lead">larp Launcher installs, updates and builds larp – the community project that runs a console game on PC – then starts it, edits its settings and controls, manages your mods and backs up your saves to your own Google Drive. A single portable exe, nothing to install.</p>
           <p class="purpose" data-i18n="hero.purpose"><strong>larp Launcher is a free Windows desktop app</strong> that installs, updates and configures the open-source larp project and backs up your game settings and saves.</p>
           <div class="cta-row">
             <a class="btn btn-primary btn-lg" data-download href="https://github.com/jonathansigg/larp-launcher/releases/latest/download/larp-launcher.exe">
@@ -84,29 +85,23 @@
             <ul class="meta-list">
               <li data-i18n="meta.license">GPL-3.0</li>
               <li data-i18n="meta.portable">Portable single exe</li>
+              <li data-i18n="meta.backup">Google Drive backup</li>
               <li data-i18n="meta.langs">5 languages</li>
             </ul>
           </div>
         </div>
 
-        <figure class="shot shot-hero" data-shot="start">
-          <div class="win" role="img" aria-label="Screenshot placeholder: the launcher's Start page" data-i18n-attr="aria-label:shot.start.alt">
-            <div class="win-bar">
-              <span class="win-title">larp Launcher</span>
-              <span class="win-ctrl" aria-hidden="true"><i></i><i></i><i></i></span>
-            </div>
+        <figure class="shot shot-hero has-img">
+          <div class="win">
+            <div class="win-bar"><span class="win-title">larp Launcher</span><span class="win-ctrl" aria-hidden="true"><i></i><i></i><i></i></span></div>
             <div class="win-body">
-              <!-- Screenshot: add assets/shots/start-en.png – script.js swaps it in automatically.
-                   Without JS, replace this placeholder with:
-                   <img src="assets/shots/start-en.png" alt="Start page: input mode, options and Play" width="1440" height="900"> -->
-              <div class="mock" aria-hidden="true">
-                <div class="mock-side"><b class="logo">larp</b><i class="on"></i><i></i><i></i><i></i><i></i><i></i></div>
-                <div class="mock-main"><i class="h"></i><i class="card"></i><i class="card short"></i><i class="play"></i></div>
-              </div>
-              <span class="shot-tag" data-i18n="shot.soon">Screenshot coming soon</span>
+              <picture>
+                <source media="(prefers-reduced-motion: reduce)" srcset="assets/demo-poster.png">
+                <img src="assets/demo.gif" alt="A short tour of the launcher: start page, Google Drive backup, source, graphics settings, logs with AI analysis and the system page" data-i18n-attr="alt:shot.demo.img" width="1200" height="750" decoding="async" fetchpriority="high">
+              </picture>
             </div>
           </div>
-          <figcaption data-i18n="shot.start.cap">Start: play, input mode, start without mods, crash help</figcaption>
+          <figcaption data-i18n="shot.demo.cap">A quick tour: play, back up, build, tune, analyse</figcaption>
         </figure>
       </div>
     </section>
@@ -117,6 +112,46 @@
         <span data-i18n="disclaimer.short"><strong>Unofficial community tool.</strong> Not affiliated with or endorsed by LarpCity or the game's publisher. You need your own legal copy of the game; the launcher does not provide it.</span>
       </p>
     </div>
+
+    <!-- ================= GOOGLE DRIVE BACKUP ================= -->
+    <section class="section section-alt" id="backup" aria-labelledby="backup-title">
+      <div class="wrap">
+        <header class="section-head reveal">
+          <p class="kicker" data-i18n="bk.kicker">Backup &amp; cloud</p>
+          <h2 id="backup-title" data-i18n="bk.title">Your saves, safe in your own Google Drive</h2>
+          <p class="section-sub" data-i18n="bk.sub">Back up and restore your larp settings and saves to your own Google Drive – with one click or after every game session. Free, and no server of ours in between.</p>
+        </header>
+        <div class="bk-feature">
+          <ul class="bk-points reveal">
+            <li data-i18n="bk.p1"><strong>Free, in your own Drive.</strong> Sign in with Google and your backups go straight from your PC into your Drive. No account with us, no server of ours.</li>
+            <li data-i18n="bk.p2"><strong>Several backups, with labels.</strong> “Before the finale”, “100% collectibles” – restore any of them in two clicks.</li>
+            <li data-i18n="bk.p3"><strong>Keep 5, 10, 20, 50 or all.</strong> Older backups move to the Drive trash on their own; labelled ones always stay.</li>
+            <li data-i18n="bk.p4"><strong>Automatic after every session.</strong> Into Google Drive, or into any folder – OneDrive, Dropbox or a USB drive.</li>
+            <li data-i18n="bk.p5"><strong>Export &amp; import as zip.</strong> Choose what goes in: settings, saves, and the shader cache too – handy for a new PC or a reinstall.</li>
+          </ul>
+          <figure class="shot reveal bk-shot has-img" data-shot="backup">
+            <div class="win">
+              <div class="win-bar"><span class="win-title">larp Launcher</span><span class="win-ctrl" aria-hidden="true"><i></i><i></i><i></i></span></div>
+              <div class="win-body">
+                <img src="assets/shots/backup-en.png" data-shot-img="backup" alt="Backup page: signed in to Google Drive, back up now with a label, the list of labelled backups" data-i18n-attr="alt:shot.backup.img" width="1440" height="900" loading="lazy" decoding="async">
+              </div>
+            </div>
+            <figcaption data-i18n="shot.backup.cap">Backup: Google Drive, labels, keep, restore</figcaption>
+          </figure>
+        </div>
+        <div class="support-card reveal bk-google">
+          <h3 class="bk-google-title" data-i18n="bk.google">How the Google Drive access works</h3>
+          <ul class="bk-list">
+            <li data-i18n="bk.1">Uses Google Sign-In and only the <code>drive.file</code> permission. The app can only see and change the backup files it created itself, in a folder named “larp Launcher Backups”. It cannot see any of your other Drive files.</li>
+            <li data-i18n="bk.2">Your data goes straight from your PC to your own Google Drive. There is no server of ours in between, nothing is shared with anyone, and it is not used for ads or AI.</li>
+            <li data-i18n="bk.3">The launcher does not generate images and does not use AI on Google data.</li>
+            <li data-i18n="bk.4">Signing out in the launcher revokes its access. The feature is off until you turn it on.</li>
+          </ul>
+          <p class="bk-policy" data-i18n="bk.policy">larp Launcher’s use of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+          <p class="bk-links"><a href="privacy.html" data-i18n="bk.privacy">Privacy policy</a> · <a href="terms.html" data-i18n="bk.terms">Terms of service</a></p>
+        </div>
+      </div>
+    </section>
 
     <!-- ================= FEATURES ================= -->
     <section class="section" id="features" aria-labelledby="features-title">
@@ -177,27 +212,6 @@
       </div>
     </section>
 
-    <!-- ================= GOOGLE DRIVE BACKUP ================= -->
-    <section class="section" id="backup" aria-labelledby="backup-title">
-      <div class="wrap wrap-narrow">
-        <header class="section-head reveal">
-          <p class="kicker" data-i18n="bk.kicker">Backup</p>
-          <h2 id="backup-title" data-i18n="bk.title">Google Drive backup (optional)</h2>
-          <p class="section-sub" data-i18n="bk.sub">Back up and restore your larp settings and saves to your own Google Drive, manually or after each game session.</p>
-        </header>
-        <div class="support-card reveal">
-          <ul class="bk-list">
-            <li data-i18n="bk.1">Uses Google Sign-In and only the <code>drive.file</code> permission. The app can only see and change the backup files it created itself, in a folder named “larp Launcher Backups”. It cannot see any of your other Drive files.</li>
-            <li data-i18n="bk.2">Your data goes straight from your PC to your own Google Drive. There is no server of ours in between, nothing is shared with anyone, and it is not used for ads or AI.</li>
-            <li data-i18n="bk.3">The launcher does not generate images and does not use AI on Google data.</li>
-            <li data-i18n="bk.4">Signing out in the launcher revokes its access. The feature is off until you turn it on.</li>
-          </ul>
-          <p class="bk-policy" data-i18n="bk.policy">larp Launcher’s use of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
-          <p class="bk-links"><a href="privacy.html" data-i18n="bk.privacy">Privacy policy</a> · <a href="terms.html" data-i18n="bk.terms">Terms of service</a></p>
-        </div>
-      </div>
-    </section>
-
     <!-- ================= HOW IT WORKS ================= -->
     <section class="section section-alt" id="how" aria-labelledby="how-title">
       <div class="wrap">
@@ -235,64 +249,64 @@
         </header>
 
         <div class="gallery">
-          <figure class="shot reveal" data-shot="source">
-            <div class="win" role="img" aria-label="Screenshot placeholder: the Source page" data-i18n-attr="aria-label:shot.source.alt">
+          <figure class="shot reveal has-img" data-shot="source">
+            <div class="win">
               <div class="win-bar"><span class="win-title">larp Launcher</span><span class="win-ctrl" aria-hidden="true"><i></i><i></i><i></i></span></div>
               <div class="win-body">
-                <!-- <img src="assets/shots/source-en.png" alt="Source page: larp folder, Release or Branch, prerequisites" width="1440" height="900"> -->
-                <div class="mock" aria-hidden="true">
-                  <div class="mock-side"><b class="logo">larp</b><i></i><i class="on"></i><i></i><i></i><i></i><i></i></div>
-                  <div class="mock-main"><i class="h"></i><i class="seg"></i><i class="card"></i><i class="card short"></i></div>
-                </div>
-                <span class="shot-tag" data-i18n="shot.soon">Screenshot coming soon</span>
+                <img src="assets/shots/source-en.png" data-shot-img="source" alt="Source page: the official repository locked, Release or Branch, extensions grouped by repository" data-i18n-attr="alt:shot.source.img" width="1440" height="900" loading="lazy" decoding="async">
               </div>
             </div>
-            <figcaption data-i18n="shot.source.cap">Source: release or branch, backups and restore</figcaption>
+            <figcaption data-i18n="shot.source.cap">Source: release or branch, extensions from any fork</figcaption>
           </figure>
 
-          <figure class="shot reveal" data-shot="settings">
-            <div class="win" role="img" aria-label="Screenshot placeholder: the Graphics &amp; display page" data-i18n-attr="aria-label:shot.settings.alt">
+          <figure class="shot reveal has-img" data-shot="settings">
+            <div class="win">
               <div class="win-bar"><span class="win-title">larp Launcher</span><span class="win-ctrl" aria-hidden="true"><i></i><i></i><i></i></span></div>
               <div class="win-body">
-                <!-- <img src="assets/shots/settings-en.png" alt="Graphics and display settings with defaults and render size" width="1440" height="900"> -->
-                <div class="mock" aria-hidden="true">
-                  <div class="mock-side"><b class="logo">larp</b><i></i><i></i><i></i><i class="on"></i><i></i><i></i></div>
-                  <div class="mock-main"><i class="h"></i><i class="row"></i><i class="row"></i><i class="row"></i><i class="row"></i></div>
-                </div>
-                <span class="shot-tag" data-i18n="shot.soon">Screenshot coming soon</span>
+                <img src="assets/shots/settings-en.png" data-shot-img="settings" alt="Graphics and display settings: a dropdown with the recommended value marked" data-i18n-attr="alt:shot.settings.img" width="1440" height="900" loading="lazy" decoding="async">
               </div>
             </div>
-            <figcaption data-i18n="shot.settings.cap">Graphics &amp; display: game values, render size, defaults</figcaption>
+            <figcaption data-i18n="shot.settings.cap">Graphics &amp; display: game values, recommended values, search</figcaption>
           </figure>
 
-          <figure class="shot reveal" data-shot="mods">
-            <div class="win" role="img" aria-label="Screenshot placeholder: the Mods page" data-i18n-attr="aria-label:shot.mods.alt">
+          <figure class="shot reveal has-img" data-shot="mods">
+            <div class="win">
               <div class="win-bar"><span class="win-title">larp Launcher</span><span class="win-ctrl" aria-hidden="true"><i></i><i></i><i></i></span></div>
               <div class="win-body">
-                <!-- <img src="assets/shots/mods-en.png" alt="Mods page: curated mods, own mods, VISE and load order" width="1440" height="900"> -->
-                <div class="mock" aria-hidden="true">
-                  <div class="mock-side"><b class="logo">larp</b><i></i><i></i><i class="on"></i><i></i><i></i><i></i></div>
-                  <div class="mock-main"><i class="h"></i><i class="tiles"></i><i class="card short"></i></div>
-                </div>
-                <span class="shot-tag" data-i18n="shot.soon">Screenshot coming soon</span>
+                <img src="assets/shots/mods-en.png" data-shot-img="mods" alt="Mods page: curated mods, VISE and its scripts, own mods" data-i18n-attr="alt:shot.mods.img" width="1440" height="900" loading="lazy" decoding="async">
               </div>
             </div>
             <figcaption data-i18n="shot.mods.cap">Mods: catalogue, own mods, VISE, load order</figcaption>
           </figure>
 
-          <figure class="shot reveal" data-shot="controls">
-            <div class="win" role="img" aria-label="Screenshot placeholder: the Controls page" data-i18n-attr="aria-label:shot.controls.alt">
+          <figure class="shot reveal has-img" data-shot="controls">
+            <div class="win">
               <div class="win-bar"><span class="win-title">larp Launcher</span><span class="win-ctrl" aria-hidden="true"><i></i><i></i><i></i></span></div>
               <div class="win-body">
-                <!-- <img src="assets/shots/controls-en.png" alt="Controls page: key mapping for mouse and keyboard" width="1440" height="900"> -->
-                <div class="mock" aria-hidden="true">
-                  <div class="mock-side"><b class="logo">larp</b><i></i><i></i><i></i><i></i><i class="on"></i><i></i></div>
-                  <div class="mock-main"><i class="h"></i><i class="keys"></i><i class="row"></i><i class="row"></i></div>
-                </div>
-                <span class="shot-tag" data-i18n="shot.soon">Screenshot coming soon</span>
+                <img src="assets/shots/controls-en.png" data-shot-img="controls" alt="Controls page: key mapping for mouse and keyboard" data-i18n-attr="alt:shot.controls.img" width="1440" height="900" loading="lazy" decoding="async">
               </div>
             </div>
             <figcaption data-i18n="shot.controls.cap">Controls: key mapping, sensitivity, profiles</figcaption>
+          </figure>
+
+          <figure class="shot reveal has-img" data-shot="logs">
+            <div class="win">
+              <div class="win-bar"><span class="win-title">larp Launcher</span><span class="win-ctrl" aria-hidden="true"><i></i><i></i><i></i></span></div>
+              <div class="win-body">
+                <img src="assets/shots/logs-en.png" data-shot-img="logs" alt="Logs page: performance analysis of play.log with FPS, a frame-rate curve and findings" data-i18n-attr="alt:shot.logs.img" width="1440" height="900" loading="lazy" decoding="async">
+              </div>
+            </div>
+            <figcaption data-i18n="shot.logs.cap">Logs: live view and performance analysis with tips</figcaption>
+          </figure>
+
+          <figure class="shot reveal has-img" data-shot="system">
+            <div class="win">
+              <div class="win-bar"><span class="win-title">larp Launcher</span><span class="win-ctrl" aria-hidden="true"><i></i><i></i><i></i></span></div>
+              <div class="win-body">
+                <img src="assets/shots/system-en.png" data-shot-img="system" alt="System page: system check, Resizable BAR active, page file fine" data-i18n-attr="alt:shot.system.img" width="1440" height="900" loading="lazy" decoding="async">
+              </div>
+            </div>
+            <figcaption data-i18n="shot.system.cap">System: Resizable BAR, page file, AI assistants</figcaption>
           </figure>
         </div>
       </div>
