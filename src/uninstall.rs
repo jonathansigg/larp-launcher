@@ -184,9 +184,16 @@ fn key(p: &Path) -> PathBuf {
     }
 }
 
-/// `a` and `b` name the same path (case, trailing separators and a `\\?\` prefix aside).
+/// `a` and `b` name the same path (case, trailing separators and a `\\?\` prefix aside), or both
+/// exist and resolve to the same file (a short 8.3 name such as RUNNER~1 against the long one).
 pub fn same_path(a: &Path, b: &Path) -> bool {
-    key(a) == key(b)
+    if key(a) == key(b) {
+        return true;
+    }
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(ca), Ok(cb)) => key(&ca) == key(&cb),
+        _ => false,
+    }
 }
 
 /// `inner` lies inside `outer` or is it.
