@@ -4,7 +4,7 @@ Last updated: 2026-12-11. Update this file at the end of every piece of work (se
 
 ## Now
 
-- **Latest release:** v0.4.1 (2026-12-11): larp can be installed from its new home git.larpcity.xyz and other Git sites (`modhost::source_releases`, `source::OFFICIAL_REPOS`). Before it v0.4.0: Linux, Discover mods (PortWatch), mods from any Git repository, web demo.
+- **Latest release:** v0.4.2 (2026-12-11): new larp folders use git.larpcity.xyz. Before it v0.4.1: larp can be installed from its new home git.larpcity.xyz and other Git sites (`modhost::source_releases`, `source::OFFICIAL_REPOS`). Before it v0.4.0: Linux, Discover mods (PortWatch), mods from any Git repository, web demo.
 - **Listed by larp:** [larpcity/larp#4673](https://github.com/larpcity/larp/pull/4673) was merged on 2026-12-11. larp's `docs/setup-and-quickstart.md` section 7 describes the launcher; the README's guide table names it.
 - Also merged there: [larpcity/larp#4406](https://github.com/larpcity/larp/pull/4406) (larp logs the title's own setting values, read by `src/titlevalues.rs`) and [larpcity/larp#2668](https://github.com/larpcity/larp/pull/2668) (ultrawide cinematic bars).
 
@@ -18,7 +18,7 @@ Last updated: 2026-12-11. Update this file at the end of every piece of work (se
 
 ## Open
 
-- **larp has moved to git.larpcity.xyz** (Forgejo; the GitHub repository calls itself a read-only mirror; on 2026-12-11 the two `main` branches differed). The launcher's default is still GitHub (`source::DEFAULT_REPO`), and *Report a problem* still opens a GitHub issue. Making the new server the default is undecided.
+- **larp has moved to git.larpcity.xyz** (Forgejo; the GitHub repository calls itself a read-only mirror; on 2026-12-11 the two `main` branches differed). It is the launcher's default for new folders since v0.4.2 (`source::DEFAULT_REPO`); existing folders keep their source. *Report a problem* still opens a GitHub issue, and a repository without releases still falls back to larpcity/larp on GitHub.
 - **larp's Intel Arc builds** (`-arc` tags) are not listed: `releases::line_of_tag` knows NVIDIA, AMD and Linux.
 - **Not yet tried by hand since 0.4.0:** installing and building larp from git.larpcity.xyz; installing mods from Discover mods and from other Git sites; updating WorldSmith; VISE under Proton; restoring a backup on Linux.
 - **Linux, still missing:** the self-update, case-insensitive mod file names; a larp install without its own scripts is refused.

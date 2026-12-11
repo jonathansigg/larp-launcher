@@ -180,7 +180,7 @@
   /* ---------- installations ---------- */
 
   const SOURCE_RELEASE = {
-    repo: "https://github.com/larpcity/larp",
+    repo: "https://git.larpcity.xyz/larpcity/larp",
     mode: "release",
     release_tag: "v1.3.0",
     show_test: false,
@@ -190,14 +190,14 @@
     build_dir: null,
   };
   const SOURCE_BRANCH = {
-    repo: "https://github.com/larpcity/larp",
+    repo: "https://git.larpcity.xyz/larpcity/larp",
     mode: "branch",
     release_tag: null,
     show_test: false,
     line: "nvidia",
     branch: "main",
     extras: [
-      { repo: "https://github.com/larpcity/larp", branch: "feat/hdr-tonemap" },
+      { repo: "https://git.larpcity.xyz/larpcity/larp", branch: "feat/hdr-tonemap" },
       { repo: "https://github.com/larp-community/larp", branch: "fix/stream-pool" },
     ],
     build_dir: null,
@@ -593,11 +593,11 @@
             short: "a9d03b7",
             subject: "pager: stream pool limits per card",
             commit: "a9d03b7e51c2f04d8b6a1c93e7f25d0b4c8e1f62",
-            repo: "https://github.com/larpcity/larp",
+            repo: "https://git.larpcity.xyz/larpcity/larp",
             branch: "main",
             base: "v1.3.0",
             extras: [
-              ["https://github.com/larpcity/larp", "feat/hdr-tonemap", "5e7a210"],
+              ["https://git.larpcity.xyz/larpcity/larp", "feat/hdr-tonemap", "5e7a210"],
               ["https://github.com/larp-community/larp", "fix/stream-pool", "c03f9d4"],
             ],
             wanted: null,
@@ -917,7 +917,7 @@
         screenshots: 2,
         values: [
           v("build", "v1.3.0 (Release) · v1.3.0 (8c41f0e123)"),
-          v("launcher", "0.4.1"),
+          v("launcher", "0.4.2"),
           v("pc", "NVIDIA GeForce RTX 4080 SUPER (driver 32.0.15.6636 (NVIDIA 566.36)), AMD Ryzen 7 7800X3D 8-Core Processor, 32 GB RAM, Windows 11 Pro 26100 (64-bit)"),
           v("resolution", "2560x1440", "settings_log"),
           v("upscaler", "dlss · quality", "settings_log"),

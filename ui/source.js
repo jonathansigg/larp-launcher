@@ -10,11 +10,11 @@
 // top, main.rs start_build). The banner welcomes instead of checking for updates. A damaged
 // larp folder (app.damaged) is repaired by a release install; Branch waits for that.
 
-const DEFAULT_REPO = "https://github.com/larpcity/larp";
-// larp's own Git server, its new home (as source.rs OFFICIAL_REPOS)
-const LARP_HOME_REPO = "https://git.larpcity.xyz/larpcity/larp";
+// larp's own Git server, and its copy on GitHub (as source.rs OFFICIAL_REPOS)
+const DEFAULT_REPO = "https://git.larpcity.xyz/larpcity/larp";
+const GITHUB_REPO = "https://github.com/larpcity/larp";
 // the official address the card offers to switch to: the one not in use
-const otherOfficialRepo = (repo) => (/^https:\/\/github\.com\//i.test(repo) ? LARP_HOME_REPO : DEFAULT_REPO);
+const otherOfficialRepo = (repo) => (/^https:\/\/github\.com\//i.test(repo) ? DEFAULT_REPO : GITHUB_REPO);
 // prerequisite (SourceInfo.prereqs field), its label, its id for the fixed download page
 // (open_prereq_link) and winget install (install_prereq_with_winget: the id, never the command),
 // the winget command shown for copying (build.rs winget_command, tested to match), the

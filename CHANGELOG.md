@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2
+
+**Highlights:** new larp folders get larp from its new home, git.larpcity.xyz.
+
+- A new larp folder now takes larp from git.larpcity.xyz instead of GitHub. Folders you already have keep their source; the Source page switches them with one click (*Switch to git.larpcity.xyz*), and back to GitHub the same way.
+
 ## 0.4.1
 
 **Highlights:** larp has moved to its own Git server, git.larpcity.xyz. The launcher can now install and update larp from there.

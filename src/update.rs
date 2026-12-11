@@ -162,7 +162,7 @@ mod tests {
     use std::collections::HashMap;
     use std::path::PathBuf;
 
-    const REPO: &str = "https://github.com/larpcity/larp";
+    const REPO: &str = crate::source::DEFAULT_REPO;
     const FORK: &str = "https://github.com/jonathansigg/larp";
 
     /// Canned git answers by the joined arguments; unknown commands fail. Records the calls.

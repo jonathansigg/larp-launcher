@@ -2,7 +2,7 @@
 
 # larp Launcher
 
-An app for Windows and Linux that installs, updates and starts [larp](https://github.com/larpcity/larp), a community project that runs a console game on PC, and manages its settings and mods. You need your own legal copy of the game; the launcher never ships or downloads game files. This is an independent community tool. It is unofficial and not affiliated with or endorsed by LarpCity or the game's publisher.
+An app for Windows and Linux that installs, updates and starts [larp](https://git.larpcity.xyz/larpcity/larp), a community project that runs a console game on PC, and manages its settings and mods. You need your own legal copy of the game; the launcher never ships or downloads game files. This is an independent community tool. It is unofficial and not affiliated with or endorsed by LarpCity or the game's publisher.
 
 ⭐ If the launcher helps you, a star on GitHub helps others find it. And if you like, you can [buy me a coffee ☕](https://buymeacoffee.com/jonathansigg) – the launcher is and stays free.
 

@@ -2286,11 +2286,11 @@ static TEXTS: &[Row] = &[
         "Não foi possível baixar o PresentMon: {e}",
     ]),
     ("err.issue_not_official", [
-        "Nur für das offizielle Repository (github.com/larpcity/larp) – die Quelle dieses larp-Ordners ist {repo}",
-        "Only for the official repository (github.com/larpcity/larp) – this larp folder's source is {repo}",
-        "Solo para el repositorio oficial (github.com/larpcity/larp): el origen de esta carpeta de larp es {repo}",
-        "Uniquement pour le dépôt officiel (github.com/larpcity/larp) – la source de ce dossier larp est {repo}",
-        "Somente para o repositório oficial (github.com/larpcity/larp) – a origem desta pasta do larp é {repo}",
+        "Nur für das offizielle Repository (larpcity/larp) – die Quelle dieses larp-Ordners ist {repo}",
+        "Only for the official repository (larpcity/larp) – this larp folder's source is {repo}",
+        "Solo para el repositorio oficial (larpcity/larp): el origen de esta carpeta de larp es {repo}",
+        "Uniquement pour le dépôt officiel (larpcity/larp) – la source de ce dossier larp est {repo}",
+        "Somente para o repositório oficial (larpcity/larp) – a origem desta pasta do larp é {repo}",
     ]),
     ("ai.none_enabled", [
         "Kein KI-Assistent eingeschaltet – unter System → KI-Assistenten einen verwenden",

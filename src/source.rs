@@ -11,12 +11,12 @@ use std::process::Stdio;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// The repo larp comes from unless the user picks another.
-pub const DEFAULT_REPO: &str = "https://github.com/larpcity/larp";
+/// The repo larp comes from unless the user picks another: larp's own Git server.
+pub const DEFAULT_REPO: &str = "https://git.larpcity.xyz/larpcity/larp";
 
 /// Where larpcity/larp itself lives: its own Git server (larp's developers moved there) and the
 /// copy on GitHub.
-pub const OFFICIAL_REPOS: [&str; 2] = [DEFAULT_REPO, "https://git.larpcity.xyz/larpcity/larp"];
+pub const OFFICIAL_REPOS: [&str; 2] = [DEFAULT_REPO, "https://github.com/larpcity/larp"];
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]

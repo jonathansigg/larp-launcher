@@ -503,7 +503,6 @@ pub fn fetch_repo_releases(lang: &str, owner: &str, repo: &str, refresh: bool) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::DEFAULT_REPO;
     use std::cell::Cell;
 
     fn fixture() -> Vec<Release> {
@@ -903,6 +902,6 @@ mod tests {
 
     #[test]
     fn default_repo_matches_fallback() {
-        assert_eq!(crate::source::github_owner_repo(DEFAULT_REPO), Some((DEFAULT_OWNER_REPO.0.into(), DEFAULT_OWNER_REPO.1.into())));
+        assert_eq!(crate::source::github_owner_repo(crate::source::OFFICIAL_REPOS[1]), Some((DEFAULT_OWNER_REPO.0.into(), DEFAULT_OWNER_REPO.1.into())));
     }
 }

@@ -5,7 +5,7 @@
 //! text goes into its fields by their ids as query parameters (GitHub prefills form fields that
 //! way; a `body` parameter is ignored for forms). The dropdowns (channel, console profile) and
 //! the checklist are left to the user. Only offered when the larp folder's source repo is the
-//! official one (`source::DEFAULT_REPO`): reports about a fork's build belong to that fork.
+//! official one (`source::OFFICIAL_REPOS`): reports about a fork's build belong to that fork.
 
 use crate::source;
 
