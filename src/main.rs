@@ -32,6 +32,7 @@ mod launch;
 mod linux;
 mod loadorder;
 mod logs;
+mod modhost;
 mod mods;
 mod options;
 mod pagefile;
@@ -1346,6 +1347,8 @@ struct ModRow {
     id: &'static str,
     name: &'static str,
     url: String,
+    /// The host the project is on, as the UI names it (`modhost::Repo::label`).
+    host: String,
     license: &'static str,
     desc_key: &'static str,
     nvidia_only: bool,
@@ -1409,6 +1412,7 @@ async fn list_mods() -> Result<ModsInfo, String> {
                     id: m.id,
                     name: m.name,
                     url: m.url(),
+                    host: m.project().label().to_string(),
                     license: m.license,
                     desc_key: m.desc_key,
                     nvidia_only: m.nvidia_only,
@@ -1436,11 +1440,10 @@ struct ModReleaseRow {
 }
 
 /// The releases of the mod `id` that have its recipe's asset (`mods::parse_releases`), cached
-/// like the larp release list (`releases::fetch_repo_releases`; `refresh`: ask GitHub again
+/// like the larp release list (`modhost::releases`; `refresh`: ask its host again
 /// unless the list is younger than 30 s).
 fn mod_releases_of(lang: &str, entry: &mods::ModEntry, refresh: bool) -> Result<Vec<mods::ModRelease>, String> {
-    let (owner, repo) = entry.owner_repo();
-    let json = releases::fetch_repo_releases(lang, owner, repo, refresh)?;
+    let json = modhost::releases(lang, entry.repo, None, refresh)?;
     Ok(mods::parse_releases(entry, &json))
 }
 
@@ -1457,8 +1460,9 @@ async fn mod_releases(id: String, refresh: bool) -> Result<Vec<ModReleaseRow>, S
     .await?
 }
 
-/// Downloads a release asset of a mod into the download folder (or reuses a verified one).
-fn mod_download(app: &AppHandle, lang: &str, dl: &Path, id: &str, asset: &releases::Asset) -> Result<PathBuf, String> {
+/// Downloads a release asset of a mod on `host` into the download folder (or reuses a verified
+/// one).
+fn mod_download(app: &AppHandle, lang: &str, host: &str, dl: &Path, id: &str, asset: &releases::Asset) -> Result<PathBuf, String> {
     if !safe_asset_name(&asset.name) {
         return Err(trf(lang, "err.download", &[("e", &asset.name)]));
     }
@@ -1469,10 +1473,14 @@ fn mod_download(app: &AppHandle, lang: &str, dl: &Path, id: &str, asset: &releas
         return Ok(dest);
     }
     emit_line(app, &trf(lang, "msg.mod_download", &[("name", &asset.name)]));
+    // only GitHub names a file's checksum itself (`modhost::notes_sums`)
+    if host != modhost::GITHUB && asset.sha256.is_some() {
+        emit_line(app, &trf(lang, "msg.mod_sum_from_notes", &[("host", host), ("name", &asset.name)]));
+    }
     let progress = |done: u64, total: u64| {
         let _ = app.emit("job-progress", JobProgress { done, total });
     };
-    install::download(lang, asset, &dest, &progress, &CANCEL)?;
+    install::download_from(host, lang, asset, &dest, &progress, &CANCEL)?;
     Ok(dest)
 }
 
@@ -1489,10 +1497,11 @@ fn run_mod_install(
     let dl = paths::cache_dir().ok_or_else(|| tr(lang, "err.state_path").to_string())?.join("dl");
     std::fs::create_dir_all(&dl)
         .map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
-    let file = mod_download(app, lang, &dl, entry.id, &release.asset)?;
+    let host = entry.project().host;
+    let file = mod_download(app, lang, &host, &dl, entry.id, &release.asset)?;
     let sums = match &release.sums {
         Some(a) => {
-            let p = mod_download(app, lang, &dl, entry.id, a)?;
+            let p = mod_download(app, lang, &host, &dl, entry.id, a)?;
             let text = std::fs::read_to_string(&p).map_err(|e| trf(lang, "err.download", &[("e", &e.to_string())]))?;
             let _ = std::fs::remove_file(&p);
             Some(text)
@@ -1613,7 +1622,7 @@ async fn start_mod_delete(app: AppHandle, id: String) -> Result<bool, String> {
     Ok(true)
 }
 
-/// Opens the fixed GitHub page of the catalog mod `id` in the default browser.
+/// Opens the fixed project page of the catalog mod `id` in the default browser.
 #[tauri::command]
 async fn open_mod_link(id: String) -> Result<(), String> {
     blocking(move || {
@@ -1796,6 +1805,8 @@ struct CustomRow {
     id: String,
     repo: String,
     url: String,
+    /// The host the project is on, as the UI names it (`modhost::Repo::label`).
+    host: String,
     /// The asset name pattern the update check follows.
     asset: String,
     /// The recorded files as the user reads them: `mods\cool.dll`, `bin\plugins\x.asi`.
@@ -1868,6 +1879,7 @@ async fn list_mods_extra() -> Result<ModsExtra, String> {
             .map(|c| CustomRow {
                 id: c.id(),
                 url: custom_mods::repo_url(&c.repo),
+                host: modhost::Repo::from_key(&c.repo).label().to_string(),
                 files: c.files.iter().map(|f| custom_mods::shown_in(c.kind, &mods::display_name(&f.name))).collect(),
                 state: custom_mods::custom_state(&dir, &c),
                 enabled: custom_mods::plugin_enabled(&dir, &c),
@@ -1897,7 +1909,7 @@ async fn list_mods_extra() -> Result<ModsExtra, String> {
 struct LookupAsset {
     name: String,
     size: u64,
-    /// GitHub's digest or the release's checksum list can check it.
+    /// The asset's digest or the release's checksum list can check it.
     checked: bool,
 }
 
@@ -1911,10 +1923,10 @@ struct CustomLookup {
     assets: Vec<LookupAsset>,
 }
 
-/// `owner/repo` of the user's address, refused for a curated mod or one in the list with files
+/// The project (`modhost`) of the user's address, refused for a curated mod or one in the list with files
 /// (an entry without files, e.g. added by a lookup whose install failed, may be added again).
 fn custom_new_repo(lang: &str, dir: &Path, input: &str) -> Result<String, String> {
-    let repo = custom_mods::parse_repo_input(lang, input)?;
+    let repo = modhost::parse_input(lang, input)?;
     if let Some(name) = custom_mods::curated_conflict(&repo) {
         return Err(trf(lang, "err.mod_custom_curated", &[("name", name)]));
     }
@@ -1924,14 +1936,7 @@ fn custom_new_repo(lang: &str, dir: &Path, input: &str) -> Result<String, String
     Ok(repo)
 }
 
-/// The releases of `repo` (`owner/repo`) through the release cache.
-fn custom_releases_json(lang: &str, repo: &str, refresh: bool) -> Result<String, String> {
-    let (owner, name) = repo.split_once('/').unwrap_or((repo, ""));
-    releases::fetch_repo_releases(lang, owner, name, refresh)
-}
-
-/// Reads the newest release of the repo the user typed (`https://github.com/<owner>/<repo>` or
-/// `owner/repo`) and its `.dll`, `.asi` and `.zip` assets. A repo not in the list yet is stored
+/// Reads the newest release of the project the user typed (`modhost::parse_input`) and its `.dll`, `.asi` and `.zip` assets. A repo not in the list yet is stored
 /// as a not installed entry (`custom_mods::lookup_entry`), so its row shows at once and stays
 /// when the install fails.
 #[tauri::command]
@@ -1940,9 +1945,14 @@ async fn custom_mod_lookup(input: String) -> Result<CustomLookup, String> {
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
         let repo = custom_new_repo(&lang, &dir, &input)?;
-        let r = custom_mods::newest(&lang, &repo, &custom_releases_json(&lang, &repo, true)?)?;
-        if custom_mods::custom_of(&paths::load_state(), &dir, &repo).is_none() {
-            save_custom(&lang, &dir, &repo, Some(custom_mods::lookup_entry(&repo, &r)))?;
+        let known = custom_mods::custom_of(&paths::load_state(), &dir, &repo);
+        let forge = match known.as_ref().and_then(|c| c.forge) {
+            Some(f) => Some(f),
+            None => modhost::detect(&lang, &repo)?,
+        };
+        let r = custom_mods::newest(&lang, &repo, &modhost::releases(&lang, &repo, forge, true)?)?;
+        if known.is_none() {
+            save_custom(&lang, &dir, &repo, Some(custom_mods::lookup_entry(&repo, forge, &r)))?;
         }
         let sums = r.sums.is_some();
         Ok(CustomLookup {
@@ -1970,12 +1980,13 @@ fn run_custom_install(
     let dl = paths::cache_dir().ok_or_else(|| tr(lang, "err.state_path").to_string())?.join("dl");
     std::fs::create_dir_all(&dl)
         .map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
-    // GitHub owners never hold "--", so owner/repo pairs cannot collide
-    let id = format!("custom-{}", repo.replace('/', "--"));
-    let file = mod_download(app, lang, &dl, &id, asset)?;
+    // no host and no project path holds a "+", so two projects cannot collide
+    let id = format!("custom-{}", repo.replace('/', "+"));
+    let host = modhost::Repo::from_key(repo).host;
+    let file = mod_download(app, lang, &host, &dl, &id, asset)?;
     let sums = match &release.sums {
         Some(a) => {
-            let p = mod_download(app, lang, &dl, &id, a)?;
+            let p = mod_download(app, lang, &host, &dl, &id, a)?;
             let text = std::fs::read_to_string(&p).map_err(|e| trf(lang, "err.download", &[("e", &e.to_string())]))?;
             let _ = std::fs::remove_file(&p);
             Some(text)
@@ -2047,7 +2058,8 @@ async fn start_custom_mod_install(app: AppHandle, repo: String, asset: Option<St
         let (repo, release, chosen) = match asset.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
             Some(name) => {
                 let repo = custom_new_repo(&l, &d, &repo)?;
-                let r = custom_mods::newest(&l, &repo, &custom_releases_json(&l, &repo, false)?)?;
+                let forge = custom_mods::custom_of(&paths::load_state(), &d, &repo).and_then(|c| c.forge);
+                let r = custom_mods::newest(&l, &repo, &modhost::releases(&l, &repo, forge, false)?)?;
                 let a = r
                     .assets
                     .iter()
@@ -2059,7 +2071,7 @@ async fn start_custom_mod_install(app: AppHandle, repo: String, asset: Option<St
             None => {
                 let entry = custom_mods::custom_of(&paths::load_state(), &d, repo.trim())
                     .ok_or_else(|| trf(&l, "err.mod_custom_unknown", &[("repo", repo.trim())]))?;
-                let list = custom_mods::parse_releases(&custom_releases_json(&l, &entry.repo, false)?);
+                let list = custom_mods::parse_releases(&modhost::releases(&l, &entry.repo, entry.forge, false)?);
                 let (r, a) = custom_mods::latest_matching(&list, &entry.asset).map(|(r, a)| (r.clone(), a.clone())).ok_or_else(|| {
                     // added from a release with several files, none picked yet
                     let key = if entry.asset.is_empty() && !list.is_empty() { "err.mod_custom_pick" } else { "err.mod_custom_no_release" };
@@ -2124,7 +2136,7 @@ async fn set_custom_plugin_enabled(repo: String, on: bool) -> Result<(), String>
     .await?
 }
 
-/// Opens the GitHub page of the listed own mod `repo`.
+/// Opens the project page of the listed own mod `repo`.
 #[tauri::command]
 async fn open_custom_mod_link(repo: String) -> Result<(), String> {
     blocking(move || {
@@ -2150,7 +2162,7 @@ async fn check_mod_updates() -> Result<Vec<custom_mods::UpdateRow>, String> {
             let rec = paths::mod_record(&st, &dir, m.id);
             let state = mods::mod_state(&dir, m, rec.as_ref());
             if state.installed {
-                items.push(custom_mods::UpdateItem { id: m.id.into(), repo: m.repo.into(), installed: state.tag, rule: custom_mods::Rule::Curated(m) });
+                items.push(custom_mods::UpdateItem { id: m.id.into(), repo: m.repo.into(), forge: None, installed: state.tag, rule: custom_mods::Rule::Curated(m) });
             }
         }
         // every listed own mod: one deleted or missing a file gets its newest release too, so
@@ -2159,9 +2171,9 @@ async fn check_mod_updates() -> Result<Vec<custom_mods::UpdateRow>, String> {
         let rec = bundle::record_of(&st, &dir);
         let vs = bundle::bundle_state(&dir, rec.as_ref());
         if vs.installed {
-            items.push(custom_mods::UpdateItem { id: bundle::VISE_ID.into(), repo: bundle::VISE_REPO.into(), installed: vs.tag, rule: custom_mods::Rule::Bundle });
+            items.push(custom_mods::UpdateItem { id: bundle::VISE_ID.into(), repo: bundle::VISE_REPO.into(), forge: None, installed: vs.tag, rule: custom_mods::Rule::Bundle });
         }
-        Ok(custom_mods::check_updates(&items, &mut |o, r| releases::fetch_repo_releases(&lang, o, r, true)))
+        Ok(custom_mods::check_updates(&items, &mut |it| modhost::releases(&lang, &it.repo, it.forge, true)))
     })
     .await?
 }
@@ -2197,8 +2209,8 @@ fn run_vise_install(app: &AppHandle, lang: &str, dir: &Path, release: &bundle::B
     let dl = paths::cache_dir().ok_or_else(|| tr(lang, "err.state_path").to_string())?.join("dl");
     std::fs::create_dir_all(&dl)
         .map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
-    let file = mod_download(app, lang, &dl, bundle::VISE_ID, &release.asset)?;
-    let p = mod_download(app, lang, &dl, bundle::VISE_ID, &release.sums)?;
+    let file = mod_download(app, lang, modhost::GITHUB, &dl, bundle::VISE_ID, &release.asset)?;
+    let p = mod_download(app, lang, modhost::GITHUB, &dl, bundle::VISE_ID, &release.sums)?;
     let sums = std::fs::read_to_string(&p).map_err(|e| trf(lang, "err.download", &[("e", &e.to_string())]))?;
     let _ = std::fs::remove_file(&p);
     if CANCEL.load(Ordering::SeqCst) {

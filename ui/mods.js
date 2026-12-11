@@ -2,7 +2,7 @@
 
 // The "Mods" card: a curated installer for the mods of the backend's fixed catalog (WorldSmith
 // Trainer VI, MFG Unlocker). Install, update and delete run as jobs through the job panel of
-// source.js (SRC.job, openLog, jobEnded); each mod's release list comes from GitHub through the
+// source.js (SRC.job, openLog, jobEnded); each mod's release list comes from its host through the
 // launcher's release cache. Shown only while larp is installed (installed-only). Loaded after
 // source.js and before app.js, which calls initMods(), loadMods() and modsRunState().
 
@@ -47,7 +47,7 @@ async function loadMods() {
   }
 }
 
-// The release list of one mod; `refresh` asks GitHub again ("Nach Updates suchen", 30 s floor).
+// The release list of one mod; `refresh` asks its host again ("Nach Updates suchen", 30 s floor).
 async function loadModReleases(id, refresh) {
   const r = (MODS.rel[id] = MODS.rel[id] || { list: null, loading: false, error: null });
   r.loading = true;
@@ -65,10 +65,28 @@ async function loadModReleases(id, refresh) {
   if (refresh) {
     const l = modLatest(id);
     if (r.error) modsAnnounce("mods.check_failed", { e: r.error });
-    else if (l) modsAnnounce("mods.latest", { tag: l.tag, size: megabytes(l.size) });
+    else if (l) modsAnnounce(...latestText(l));
     else modsAnnounce("mods.reason_no_release");
   }
 }
+
+// The text of the newest release `r`: [key, params]. GitLab does not say how big a file is.
+function latestText(r) {
+  return r.size ? ["mods.latest", { tag: r.tag, size: megabytes(r.size) }] : ["mods.latest_nosize", { tag: r.tag }];
+}
+
+// The button that opens the project page of the mod `m`, named after its host.
+function hostBtn(m, fid) {
+  const b = el("button", "btn ghost");
+  b.type = "button";
+  b.dataset.fid = fid;
+  b.title = m.url;
+  setRaw(b, m.host);
+  return b;
+}
+
+// A project's address with its host, as shown before anything is installed from it.
+const withHost = (m) => m.url.replace(/^https:\/\//, "");
 
 /* ---------- state ---------- */
 
@@ -215,7 +233,7 @@ function modItem(m) {
   else if (r.error) {
     setI18n(check, "mods.check_failed", { e: r.error });
     check.classList.add("err");
-  } else if (latest) setI18n(check, "mods.latest", { tag: latest.tag, size: megabytes(latest.size) });
+  } else if (latest) setI18n(check, ...latestText(latest));
   li.append(check);
 
   const actions = el("div", "mod-actions");
@@ -244,10 +262,7 @@ function modItem(m) {
     if (isBlocked(checkBtn)) return;
     loadModReleases(m.id, true);
   });
-  const gh = el("button", "btn ghost", "mods.github");
-  gh.type = "button";
-  gh.dataset.fid = `${m.id}-github`;
-  gh.title = m.url;
+  const gh = hostBtn(m, `${m.id}-github`);
   gh.addEventListener("click", () => invoke("open_mod_link", { id: m.id }).catch((e) => toast(errText(e), true)));
   const del = el("button", "btn ghost danger", "mods.delete");
   del.type = "button";
@@ -370,7 +385,7 @@ function initMods() {
   initModsExtra();
 }
 
-/* ---------- VISE, own mods from GitHub, "Nach Updates suchen" ---------- */
+/* ---------- VISE, own mods, "Nach Updates suchen" ---------- */
 
 // VISE (bundle.rs) and the own mods (custom_mods.rs) live in #mods-extra-list; the add field
 // below it. "Nach Updates suchen" in the page head checks every installed mod (curated, own,
@@ -712,8 +727,7 @@ function customItem(c) {
   why.id = `mod-why-${c.id.replace(/[^a-z0-9-]/g, "-")}`;
   inst.setAttribute("aria-describedby", why.id);
   inst.addEventListener("click", () => installCustom(inst, c));
-  const gh = btn("btn ghost", "mods.github", `${c.id}-github`);
-  gh.title = c.url;
+  const gh = hostBtn(c, `${c.id}-github`);
   gh.addEventListener("click", () => invoke("open_custom_mod_link", { repo: c.repo }).catch((e) => toast(errText(e), true)));
   const del = btn("btn ghost danger", "mods.delete", `${c.id}-delete`, "delete");
   del.addEventListener("click", () => deleteCustom(del, c, false));
@@ -932,7 +946,7 @@ async function installCustom(b, c) {
   }
   let trust = false;
   if (u.unchecked) {
-    if (!(await trustDialog({ name: u.asset || c.repo, repo: c.repo, tag }))) return;
+    if (!(await trustDialog({ name: u.asset || c.repo, repo: withHost(c), tag }))) return;
     trust = true;
   }
   if (runBlock()) return;
@@ -988,7 +1002,7 @@ function renderAddField() {
   status.classList.toggle("err", !!MODS.lookupError);
   if (MODS.lookupBusy) setI18n(status, "mods.custom.looking");
   else if (MODS.lookupError) setRaw(status, MODS.lookupError);
-  else if (MODS.lookup) setI18n(status, "mods.custom.found", { repo: MODS.lookup.repo, tag: MODS.lookup.tag });
+  else if (MODS.lookup) setI18n(status, "mods.custom.found", { repo: withHost(MODS.lookup), tag: MODS.lookup.tag });
   else setRaw(status, "");
   $("mods-add-ai").classList.toggle("hidden", !MODS.lookupError || MODS.lookupBusy);
   setBlocked($("mods-add-btn"), null, MODS.lookupBusy ? ["mods.custom.looking"] : !app.installed ? ["nav.needs_install"] : null);
@@ -1008,7 +1022,8 @@ function renderAddField() {
     for (const a of MODS.lookup.assets) {
       const o = document.createElement("option");
       o.value = a.name;
-      o.textContent = a.checked ? `${a.name} (${megabytes(a.size)})` : `${a.name} (${megabytes(a.size)}) · ${t("mods.custom.unchecked")}`;
+      const size = a.size ? ` (${megabytes(a.size)})` : "";
+      o.textContent = `${a.name}${size}${a.checked ? "" : ` · ${t("mods.custom.unchecked")}`}`;
       sel.append(o);
     }
   }
@@ -1024,7 +1039,7 @@ async function installPicked() {
   if (!a) return;
   let trust = false;
   if (!a.checked) {
-    if (!(await trustDialog({ name: a.name, repo: l.repo, tag: l.tag }))) return;
+    if (!(await trustDialog({ name: a.name, repo: withHost(l), tag: l.tag }))) return;
     trust = true;
   }
   if (runBlock()) return;

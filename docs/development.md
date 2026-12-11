@@ -15,7 +15,7 @@ What is not obvious from the code. Each source file starts with a comment that d
 | Settings | `settings`, `stores`, `ini`, `options`, `firststart`, `titlevalues` | `app.js`, `titlevalue.js`, `larp-settings-i18n.js` (generated) |
 | Key mapping | `controls` | `controls.js` |
 | Recommendations | `recommend` (hardware), `adapted` (learned from logs, per installation) | `recommend.js` |
-| Mods, VISE, load order | `mods`, `custom_mods`, `bundle`, `vise_scripts`, `loadorder` | `mods.js`, `loadorder.js` |
+| Mods, VISE, load order | `mods`, `custom_mods`, `modhost`, `bundle`, `vise_scripts`, `loadorder` | `mods.js`, `loadorder.js` |
 | Backup | `backup`, `gdrive`, `cachebackup` | `backup.js`, `cachebackup.js` |
 | Logs and performance | `logs`, `perf`, `presentmon`, `diag` | `logs.js`, `diag.js`, `console.js` |
 | Crash, debug, issues | `crash`, `debugmode`, `issue`, `known_crashes.json` | `crash.js`, `debugmode.js` |
@@ -86,6 +86,9 @@ python -I -m unittest discover -s tools/shots -p "test_*.py"
 
 - **No npm, no framework:** the UI is plain files, so anyone with Rust can build it.
 - **VISE gets its own switch:** it loads through `bin\xinput1_4.dll`, not `mods\`, so "Start without mods" does not turn it off. The controller check loads the system's XInput by full path for the same reason.
+- **Mods come from any public Git site** (`src/modhost.rs`). GitHub, GitLab and Gitea/Forgejo release lists are understood; what an unknown site runs is asked once and kept in `launcher.json` (`forge`). A bare `owner/repo` is GitHub, any other project is written with its host in front (`gitlab.com/group/project`). The host is the user's to type, so connections go to public addresses only, API redirects are not followed, and a mod's files come only from its own host. A site that keeps its files elsewhere (S3) is therefore refused at the download. larp itself and the launcher's update stay GitHub-only.
+- **Only GitHub gives checksums.** Elsewhere a sha256 the author states in the release notes counts (as strong as a SHA256SUMS file: both come from the author), and the job log says so. GitLab gives no file size either; the server's `Content-Length` is used. A curated mod without a checksum is not offered, so when WorldSmith's newest version does not show up, look at its release notes first.
+- **WorldSmith moved to GitLab** (checked 2026-12-11): the GitHub account is gone, and nothing there pointed to the new place. The evidence is indirect: the commit history holds the last commit archived from GitHub, and the released file's sha256 is the one given at the author's other new home.
 - **Linux starts larp's run.sh** instead of calling Proton itself: GPU choice, DLSS/FSR, prefix setup and workarounds stay larp's job and change with every larp release.
 - **PresentMon is not bundled:** it is downloaded only after the user agrees, pinned to a version and SHA-256 (`src/presentmon.rs`), and needs administrator rights. The launcher itself runs without them.
 - **Nothing is sent automatically:** crash help, issue reports and diagnostics prepare text or files; the user sends them. AI assistants are the user's own installed programs, and every setting change they propose is confirmed first.

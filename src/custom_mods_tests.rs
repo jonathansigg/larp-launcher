@@ -58,16 +58,18 @@ fn repo_addresses_in_both_forms() {
         ("someone/cool-mod", "someone/cool-mod"),
         (" someone/cool-mod ", "someone/cool-mod"),
     ] {
-        assert_eq!(parse_repo_input("en", input).unwrap(), want, "{input}");
+        assert_eq!(crate::modhost::parse_input("en", input).unwrap(), want, "{input}");
     }
-    assert_eq!(parse_repo_input("en", "http://github.com/a/b").unwrap_err(), tr("en", "err.repo_scheme"));
-    for bad in ["", "someone", "a/b/c", "https://gitlab.com/a/b", "https://github.com/a", "some one/x", "../x", "a/..", "a/b?x", "git@github.com:a/b.git", "a_b/c"] {
-        assert!(parse_repo_input("en", bad).is_err(), "{bad}");
+    assert_eq!(crate::modhost::parse_input("en", "http://github.com/a/b").unwrap_err(), tr("en", "err.repo_scheme"));
+    for bad in ["", "someone", "a/b/c", "https://github.com/a", "some one/x", "../x", "a/..", "a/b?x", "git@github.com:a/b.git", "a_b/c"] {
+        assert!(crate::modhost::parse_input("en", bad).is_err(), "{bad}");
     }
 }
 
 #[test]
 fn curated_repos_cannot_be_added_again() {
+    assert_eq!(curated_conflict("gitlab.com/worldsmithvi/WorldSmithTrainerVI"), Some("WorldSmith Trainer VI"));
+    // where it was before
     assert_eq!(curated_conflict("worldsmithh/WorldSmithTrainerVI"), Some("WorldSmith Trainer VI"));
     assert_eq!(curated_conflict("DashDogy/mfg-unlocker"), Some("MFG Unlocker"));
     assert_eq!(curated_conflict("letilav0/vise"), Some("VISE"));
@@ -254,7 +256,7 @@ fn delete_removes_only_recorded_unchanged_files() {
     assert_eq!(d.kept, ["b.dll"]);
     assert_eq!(files_in(&install.join("mods")), ["b.dll", "other.dll"]);
     // nothing installed: still fine (Remove from list)
-    let empty = CustomMod { repo: "x/y".into(), asset: "y.dll".into(), tag: None, files: Vec::new(), kind: ModKind::Mods };
+    let empty = CustomMod { repo: "x/y".into(), asset: "y.dll".into(), tag: None, files: Vec::new(), kind: ModKind::Mods, forge: None };
     assert_eq!(delete_custom("en", &install, &empty, &no_line).unwrap(), crate::mods::Deleted::default());
 }
 
@@ -268,10 +270,11 @@ fn custom_entries_survive_launcher_json() {
         tag: Some("v1.1".into()),
         files: vec![crate::mods::ModFile { name: "a.dll".into(), sha256: "ab".repeat(32) }],
         kind: ModKind::Mods,
+        forge: None,
     };
     let mut st = crate::paths::LauncherState::default();
     set_custom(&mut st, &install, "someone/cool-mod", Some(rec.clone()));
-    set_custom(&mut st, &install, "other/mod", Some(CustomMod { repo: "other/mod".into(), asset: "m.dll".into(), tag: None, files: Vec::new(), kind: ModKind::Mods }));
+    set_custom(&mut st, &install, "other/mod", Some(CustomMod { repo: "other/mod".into(), asset: "m.dll".into(), tag: None, files: Vec::new(), kind: ModKind::Mods, forge: None }));
     // stored again under the same repo (any case): replaced, not doubled
     set_custom(&mut st, &install, "Someone/Cool-Mod", Some(rec.clone()));
     let json = serde_json::to_string_pretty(&st).unwrap();
@@ -304,23 +307,23 @@ fn the_update_check_marks_newer_tags_ignores_prereleases_and_reports_errors_per_
     );
     let ws_json = format!("[{}]", release("v1.0.0", "2026-01-01", false, &[("worldsmith.dll", Some(&hex))]));
     let items = vec![
-        UpdateItem { id: "custom:someone/cool-mod".into(), repo: "someone/cool-mod".into(), installed: Some("v1.1".into()), rule: Rule::Custom("cool-mod-*.zip".into()) },
-        UpdateItem { id: "custom:someone/current".into(), repo: "someone/cool-mod".into(), installed: Some("1.2".into()), rule: Rule::Custom("cool-mod-*.zip".into()) },
-        UpdateItem { id: "worldsmith".into(), repo: "worldsmithh/WorldSmithTrainerVI".into(), installed: Some("v1.0.0".into()), rule: Rule::Curated(crate::mods::find("worldsmith").unwrap()) },
-        UpdateItem { id: "custom:gone/away".into(), repo: "gone/away".into(), installed: Some("v1".into()), rule: Rule::Custom("x.dll".into()) },
+        UpdateItem { id: "custom:someone/cool-mod".into(), repo: "someone/cool-mod".into(), forge: None, installed: Some("v1.1".into()), rule: Rule::Custom("cool-mod-*.zip".into()) },
+        UpdateItem { id: "custom:someone/current".into(), repo: "someone/cool-mod".into(), forge: None, installed: Some("1.2".into()), rule: Rule::Custom("cool-mod-*.zip".into()) },
+        UpdateItem { id: "worldsmith".into(), repo: "gitlab.com/WorldSmithVI/WorldSmithTrainerVI".into(), forge: None, installed: Some("v1.0.0".into()), rule: Rule::Curated(crate::mods::find("worldsmith").unwrap()) },
+        UpdateItem { id: "custom:gone/away".into(), repo: "gone/away".into(), forge: None, installed: Some("v1".into()), rule: Rule::Custom("x.dll".into()) },
     ];
     let mut calls: Vec<String> = Vec::new();
-    let mut fetch = |o: &str, r: &str| {
-        calls.push(format!("{o}/{r}"));
-        match r {
-            "cool-mod" => Ok(custom_json.clone()),
-            "WorldSmithTrainerVI" => Ok(ws_json.clone()),
+    let mut fetch = |it: &UpdateItem| {
+        calls.push(it.repo.clone());
+        match it.repo.as_str() {
+            "someone/cool-mod" => Ok(custom_json.clone()),
+            "gitlab.com/WorldSmithVI/WorldSmithTrainerVI" => Ok(ws_json.clone()),
             _ => Err("HTTP 404".to_string()),
         }
     };
     let rows = check_updates(&items, &mut fetch);
     // one request per repo
-    assert_eq!(calls, ["someone/cool-mod", "worldsmithh/WorldSmithTrainerVI", "gone/away"]);
+    assert_eq!(calls, ["someone/cool-mod", "gitlab.com/WorldSmithVI/WorldSmithTrainerVI", "gone/away"]);
     assert_eq!(rows.len(), 4);
     assert_eq!((rows[0].latest.as_deref(), rows[0].update, rows[0].error.as_deref()), (Some("v1.2"), true, None));
     assert_eq!((rows[1].latest.as_deref(), rows[1].update), (Some("v1.2"), false));
@@ -362,7 +365,7 @@ fn a_deleted_own_mod_is_checked_and_can_be_installed_again() {
     let items = update_items(&install, std::slice::from_ref(&deleted));
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].installed, None);
-    let rows = check_updates(&items, &mut |_, _| Ok(cool_json()));
+    let rows = check_updates(&items, &mut |_| Ok(cool_json()));
     assert_eq!((rows[0].latest.as_deref(), rows[0].update), (Some("v1.2"), false));
     // the row's Install: the newest fitting release, from the stored entry
     let list = parse_releases(&cool_json());
@@ -382,7 +385,7 @@ fn an_own_mod_missing_a_file_is_checked_and_repaired() {
     assert!(!custom_state(&install, &rec).installed);
     let items = update_items(&install, std::slice::from_ref(&rec));
     assert_eq!(items[0].installed, None);
-    let rows = check_updates(&items, &mut |_, _| Ok(cool_json()));
+    let rows = check_updates(&items, &mut |_| Ok(cool_json()));
     assert_eq!(rows[0].latest.as_deref(), Some("v1.2"));
     // the remaining file is ours and unchanged: the repair rewrites both
     let fixed = install_custom("en", &install, &bytes(&[("a.dll", "A"), ("b.dll", "B")]), &ci(Some(&rec), "v1.1", false, &ok_save), &no_line).unwrap();
@@ -422,8 +425,8 @@ fn an_older_fallback_release_is_no_update() {
     assert!(is_newer("nightly-b", "nightly-a"));
     // the newest release lost its fitting asset: v1.1 is found, the installed v1.2 is newer
     let json = format!("[{}]", release("v1.1", "2026-01-01", false, &[("cool-mod-1.1.zip", None)]));
-    let items = vec![UpdateItem { id: "c".into(), repo: "someone/cool-mod".into(), installed: Some("v1.2".into()), rule: Rule::Custom("cool-mod-*.zip".into()) }];
-    let rows = check_updates(&items, &mut |_, _| Ok(json.clone()));
+    let items = vec![UpdateItem { id: "c".into(), repo: "someone/cool-mod".into(), forge: None, installed: Some("v1.2".into()), rule: Rule::Custom("cool-mod-*.zip".into()) }];
+    let rows = check_updates(&items, &mut |_| Ok(json.clone()));
     assert_eq!((rows[0].latest.as_deref(), rows[0].update), (Some("v1.1"), false));
 }
 
@@ -678,7 +681,7 @@ fn a_vise_plugin_switches_through_the_disabled_folder() {
     assert_eq!(d.removed.len(), 3);
     assert!(tree(&plugins).is_empty());
     // a mod in mods\ has no switch
-    let m = CustomMod { repo: "x/y".into(), asset: "y.dll".into(), tag: None, files: Vec::new(), kind: ModKind::Mods };
+    let m = CustomMod { repo: "x/y".into(), asset: "y.dll".into(), tag: None, files: Vec::new(), kind: ModKind::Mods, forge: None };
     assert!(set_plugin_enabled("en", &install, &m, false).is_err());
 }
 
@@ -706,6 +709,7 @@ fn the_kind_survives_launcher_json_and_old_entries_are_mods() {
         tag: Some("v0.22.8".into()),
         files: vec![crate::mods::ModFile { name: "modmee_core/modmee_core.dll".into(), sha256: "ab".repeat(32) }],
         kind: ModKind::VisePlugin,
+        forge: None,
     };
     let mut st = crate::paths::LauncherState::default();
     set_custom(&mut st, &install, &rec.repo, Some(rec.clone()));
@@ -730,13 +734,13 @@ fn a_lookup_stores_a_not_installed_entry() {
     let install = larp(&root);
     let mut r = two_asset_release();
     // several assets: no pattern yet; it fits any single asset only
-    let e = lookup_entry("someone/cool-mod", &r);
+    let e = lookup_entry("someone/cool-mod", None, &r);
     assert_eq!((e.asset.as_str(), e.tag.as_deref(), e.files.len(), e.kind), ("", None, 0, ModKind::Mods));
     assert!(latest_matching(std::slice::from_ref(&r), "").is_none());
     r.assets.truncate(1);
     assert!(latest_matching(std::slice::from_ref(&r), "").is_some());
     // one asset: its pattern
-    let e = lookup_entry("someone/cool-mod", &r);
+    let e = lookup_entry("someone/cool-mod", None, &r);
     assert_eq!(e.asset, "mod-x64-*.dll");
     let mut st = crate::paths::LauncherState::default();
     set_custom(&mut st, &install, &e.repo, Some(e.clone()));
@@ -750,7 +754,7 @@ fn a_lookup_stores_a_not_installed_entry() {
 fn a_failed_install_leaves_the_entry_listed_and_remove_just_forgets_it() {
     let root = tmp("lookupfail");
     let install = larp(&root);
-    let e = lookup_entry("someone/cool-mod", &two_asset_release());
+    let e = lookup_entry("someone/cool-mod", None, &two_asset_release());
     let st = std::cell::RefCell::new(crate::paths::LauncherState::default());
     set_custom(&mut st.borrow_mut(), &install, &e.repo, Some(e.clone()));
     let save = |r: Option<&CustomMod>| {

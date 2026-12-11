@@ -37,7 +37,7 @@ fn put(install: &Path, name: &str, content: &[u8]) -> ModFile {
 }
 
 fn custom(repo: &str, files: Vec<ModFile>) -> CustomMod {
-    CustomMod { repo: repo.into(), asset: "x.dll".into(), tag: Some("v1".into()), files, kind: ModKind::Mods }
+    CustomMod { repo: repo.into(), asset: "x.dll".into(), tag: Some("v1".into()), files, kind: ModKind::Mods, forge: None }
 }
 
 fn no_line(_: &str) {}

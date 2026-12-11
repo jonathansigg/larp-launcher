@@ -6,7 +6,7 @@
 //!   Unlocker" start option); `LARP_NO_MODS` does not touch it.
 //!
 //! Each mod has a data-driven install recipe: the launcher downloads a release asset from
-//! GitHub (`install::download`: github.com only, size and sha256), takes one DLL from it and
+//! the mod's host (`modhost`; `install::download_from`: that host only, size and sha256), takes one DLL from it and
 //! writes it under a fixed name. It never runs a mod's own scripts or programs. What it wrote is
 //! recorded (`ModRecord`, in launcher.json), so Delete removes exactly those files, and only
 //! while they are unchanged. Parsing, extraction, writing and deleting are here and need no
@@ -53,8 +53,12 @@ pub enum Recipe {
 pub struct ModEntry {
     pub id: &'static str,
     pub name: &'static str,
-    /// `owner/name` on github.com.
+    /// The project (`modhost::Repo::from_key`): `owner/name` on github.com, or with the host in
+    /// front, `gitlab.com/group/name`.
     pub repo: &'static str,
+    /// Where the project was before: not to be added as an own mod either. What the launcher
+    /// installed is recorded under `id`, so a move changes nothing for it.
+    pub former_repos: &'static [&'static str],
     pub license: &'static str,
     /// The UI's text key for the description (ui/i18n.js).
     pub desc_key: &'static str,
@@ -93,14 +97,14 @@ impl ModEntry {
         self.shown(self.target())
     }
 
-    /// The repo's page, `https://github.com/<owner>/<name>`.
-    pub fn url(&self) -> String {
-        format!("https://github.com/{}", self.repo)
+    /// The project's host and path.
+    pub fn project(&self) -> crate::modhost::Repo {
+        crate::modhost::Repo::from_key(self.repo)
     }
 
-    /// `(owner, name)` of the repo.
-    pub fn owner_repo(&self) -> (&'static str, &'static str) {
-        self.repo.split_once('/').unwrap_or((self.repo, ""))
+    /// The project's page.
+    pub fn url(&self) -> String {
+        self.project().url()
     }
 }
 
@@ -109,7 +113,9 @@ pub static CATALOG: &[ModEntry] = &[
     ModEntry {
         id: "worldsmith",
         name: "WorldSmith Trainer VI",
-        repo: "worldsmithh/WorldSmithTrainerVI",
+        // the repository (and account) on GitHub is gone since 2026-12-09
+        repo: "gitlab.com/WorldSmithVI/WorldSmithTrainerVI",
+        former_repos: &["worldsmithh/WorldSmithTrainerVI"],
         license: "GPL-3.0",
         desc_key: "mods.desc_worldsmith",
         nvidia_only: false,
@@ -126,6 +132,7 @@ pub static CATALOG: &[ModEntry] = &[
         id: "mfg-unlocker",
         name: "MFG Unlocker",
         repo: "dashdogy/MFG-Unlocker",
+        former_repos: &[],
         license: "MIT",
         desc_key: "mods.desc_mfg_unlocker",
         nvidia_only: true,

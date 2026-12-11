@@ -1,6 +1,6 @@
-//! Own mods from GitHub (the Mods page's "Eigenen Mod hinzufügen") and the mod update check.
+//! Own mods from GitHub and other Git sites (the Mods page's "Eigenen Mod hinzufügen") and the mod update check.
 //!
-//! The user names a GitHub repo (`https://github.com/<owner>/<repo>` or `owner/repo`); the
+//! The user names a project (`modhost::parse_input`: an address, or `owner/repo` on GitHub); the
 //! launcher reads its releases (the same release code and cache as the curated mods) and offers
 //! the newest release's `.dll`, `.asi` and `.zip` assets. A zip installs every `.dll`/`.asi` at
 //! its top level; a zip without one but with a `plugins/` folder holding an `.asi` (at the top or
@@ -9,13 +9,15 @@
 //! of the plugin stay). Every other file goes to `<larp>\mods\<name>` under the rules of the curated mods
 //! (mods.rs): a file the launcher did not write is never overwritten, what it wrote is recorded
 //! (name + sha256, in launcher.json as a `CustomMod`), Delete removes only recorded unchanged
-//! files. A checksum comes from GitHub's asset `digest` and/or the release's SHA256SUMS(.txt);
+//! files. A checksum comes from the asset's `digest` (GitHub's, or one
+//! the release notes state, `modhost::notes_sums`) and/or the release's SHA256SUMS(.txt);
 //! with neither, the backend refuses unless the user ticked "Ich vertraue diesem Mod".
 //!
 //! `check_updates` compares every installed mod (curated, own, bundle) with its repo's newest
 //! fitting release: one request per repo, an error per row. Nothing here needs the network.
 
 use crate::i18n::{tr, trf};
+use crate::modhost::Forge;
 use crate::mods::{self, is_plain_file, parse_sums, plain_name, sha256_file, sha256_hex, write_err, ModFile, MODS_DIR};
 use crate::releases::{same_tag, Asset};
 use serde::{Deserialize, Serialize};
@@ -58,7 +60,8 @@ pub enum ModKind {
 /// An own mod in one larp folder (launcher.json `custom_mods`).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct CustomMod {
-    /// `owner/repo` on github.com, as the user's address named it.
+    /// The project as `modhost` writes it: `owner/repo` on github.com, else with its host in
+    /// front, `gitlab.com/group/project`; spelled as in the user's address.
     pub repo: String,
     /// The chosen asset's name with each version number as `*` (`asset_pattern`): the update
     /// check takes the asset of a newer release that fits it.
@@ -71,6 +74,9 @@ pub struct CustomMod {
     pub files: Vec<ModFile>,
     #[serde(default)]
     pub kind: ModKind,
+    /// What the project's site runs (`modhost::detect`); None for GitHub.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forge: Option<Forge>,
 }
 
 impl CustomMod {
@@ -79,45 +85,14 @@ impl CustomMod {
     }
 }
 
-/// The id of an own mod in the UI and the update check: `custom:<owner/repo, lowercase>`.
+/// The id of an own mod in the UI and the update check: `custom:<project, lowercase>`.
 pub fn custom_id(repo: &str) -> String {
     format!("custom:{}", repo.to_ascii_lowercase())
 }
 
-/// `https://github.com/<owner/repo>`.
+/// The page of the project `repo`.
 pub fn repo_url(repo: &str) -> String {
-    format!("https://github.com/{repo}")
-}
-
-// ---------------------------------------------------------------- repo address
-
-/// GitHub's owner names: letters, digits and `-`; repo names also `.` and `_`.
-fn github_name_ok(owner: &str, repo: &str) -> bool {
-    !owner.is_empty()
-        && owner.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-        && !repo.is_empty()
-        && repo != "."
-        && repo != ".."
-        && repo.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b))
-}
-
-/// `owner/repo` from the user's address: `https://github.com/<owner>/<repo>` (optional `.git`
-/// or trailing `/`, checked by the Source page's `source::validate_repo`) or `owner/repo`.
-/// Err with that check's translated message.
-pub fn parse_repo_input(lang: &str, input: &str) -> Result<String, String> {
-    let input = input.trim();
-    let url = if input.contains("://") || input.to_ascii_lowercase().starts_with("http") {
-        input.to_string()
-    } else if input.split('/').count() == 2 && !input.contains(char::is_whitespace) {
-        format!("https://github.com/{input}")
-    } else {
-        return Err(tr(lang, "err.repo_github").to_string());
-    };
-    let url = crate::source::validate_repo(lang, &url, crate::source::Mode::Release)?;
-    match crate::source::github_owner_repo(&url) {
-        Some((owner, repo)) if github_name_ok(&owner, &repo) => Ok(format!("{owner}/{repo}")),
-        _ => Err(tr(lang, "err.repo_github").to_string()),
-    }
+    crate::modhost::Repo::from_key(repo).url()
 }
 
 /// The name of the curated mod (catalog or bundle) that lives in `repo`, if any: it cannot be
@@ -125,7 +100,7 @@ pub fn parse_repo_input(lang: &str, input: &str) -> Result<String, String> {
 pub fn curated_conflict(repo: &str) -> Option<&'static str> {
     mods::CATALOG
         .iter()
-        .find(|m| m.repo.eq_ignore_ascii_case(repo))
+        .find(|m| std::iter::once(&m.repo).chain(m.former_repos).any(|r| r.eq_ignore_ascii_case(repo)))
         .map(|m| m.name)
         .or_else(|| crate::bundle::VISE_REPO.eq_ignore_ascii_case(repo).then_some(crate::bundle::VISE_NAME))
 }
@@ -279,7 +254,7 @@ pub fn latest_matching<'a>(releases: &'a [CustomRelease], pattern: &str) -> Opti
 // ---------------------------------------------------------------- checks
 
 /// Err `err.mod_custom_untrusted` when the asset `name` cannot be checked (`checked`: it has a
-/// GitHub digest or the release has a checksum list) and the user did not tick "Ich vertraue
+/// digest or the release has a checksum list) and the user did not tick "Ich vertraue
 /// diesem Mod" (`trust`).
 pub fn need_trust(lang: &str, name: &str, checked: bool, trust: bool) -> Result<(), String> {
     if checked || trust {
@@ -716,6 +691,7 @@ pub fn install_custom(lang: &str, install: &Path, files: &[(String, Vec<u8>)], c
             .map(|(n, b)| kept.iter().find(|k| k.name.eq_ignore_ascii_case(n)).cloned().unwrap_or_else(|| ModFile { name: n.clone(), sha256: sha256_hex(b) }))
             .collect(),
         kind,
+        forge: ci.old.and_then(|o| o.forge),
     };
     if let Err(e) = (ci.save)(Some(&rec)) {
         cleanup(&made);
@@ -902,12 +878,12 @@ pub fn set_plugin_enabled(lang: &str, install: &Path, rec: &CustomMod, on: bool)
 
 /// The entry a successful lookup stores (not installed yet, so the row shows at once): the
 /// pattern of the release's only asset; with several, none yet (the user picks one).
-pub fn lookup_entry(repo: &str, release: &CustomRelease) -> CustomMod {
+pub fn lookup_entry(repo: &str, forge: Option<Forge>, release: &CustomRelease) -> CustomMod {
     let asset = match release.assets.as_slice() {
         [one] => asset_pattern_for(&one.name, &release.tag),
         _ => String::new(),
     };
-    CustomMod { repo: repo.to_string(), asset, tag: None, files: Vec::new(), kind: ModKind::default() }
+    CustomMod { repo: repo.to_string(), asset, tag: None, files: Vec::new(), kind: ModKind::default(), forge }
 }
 
 // ---------------------------------------------------------------- launcher.json
@@ -956,8 +932,9 @@ pub enum Rule {
 /// One installed mod to check.
 pub struct UpdateItem {
     pub id: String,
-    /// `owner/repo`.
+    /// The project (`modhost`), and what its site runs.
     pub repo: String,
+    pub forge: Option<Forge>,
     /// The installed release; None for a manual install (never an update).
     pub installed: Option<String>,
     pub rule: Rule,
@@ -971,6 +948,7 @@ pub fn update_items(install: &Path, list: &[CustomMod]) -> Vec<UpdateItem> {
         .map(|c| UpdateItem {
             id: c.id(),
             repo: c.repo.clone(),
+            forge: c.forge,
             installed: custom_state(install, c).installed.then(|| c.tag.clone()).flatten(),
             rule: Rule::Custom(c.asset.clone()),
         })
@@ -1015,20 +993,17 @@ pub struct UpdateRow {
     pub unchecked: bool,
 }
 
-/// Checks every item: `fetch(owner, repo)` gives the releases JSON and is asked once per repo
+/// Checks every item: `fetch` gives the releases JSON of its project and is asked once per repo
 /// (case-insensitive); its error goes into the rows of that repo only. A newer tag than the
 /// installed one (`releases::same_tag` differs) is an update.
-pub fn check_updates(items: &[UpdateItem], fetch: &mut dyn FnMut(&str, &str) -> Result<String, String>) -> Vec<UpdateRow> {
+pub fn check_updates(items: &[UpdateItem], fetch: &mut dyn FnMut(&UpdateItem) -> Result<String, String>) -> Vec<UpdateRow> {
     let mut lists: BTreeMap<String, Result<String, String>> = BTreeMap::new();
     items
         .iter()
         .map(|it| {
             let json = lists
                 .entry(it.repo.to_ascii_lowercase())
-                .or_insert_with(|| {
-                    let (owner, repo) = it.repo.split_once('/').unwrap_or((&it.repo, ""));
-                    fetch(owner, repo)
-                })
+                .or_insert_with(|| fetch(it))
                 .clone();
             let (mut asset, mut unchecked) = (None, false);
             let (latest, error) = match json {

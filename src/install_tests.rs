@@ -593,11 +593,12 @@ fn download_hosts() {
     assert_eq!(https_host("https://evil.com#@github.com/x").as_deref(), Some("evil.com"));
     let from = "https://github.com/larpcity/larp/releases/download/v1/a.zip";
     let s3 = "https://release-assets.githubusercontent.com/github-production-release-asset/1?sig=x&y=z";
-    assert_eq!(next_hop(from, s3).unwrap(), s3);
+    let hub = crate::modhost::download_hosts("github.com");
+    assert_eq!(next_hop(from, s3, &hub).unwrap(), s3);
     let objects = "https://objects.githubusercontent.com/a?b=c";
-    assert_eq!(next_hop(from, objects).unwrap(), objects);
-    assert_eq!(next_hop(from, "/larpcity/larp/x").unwrap(), "https://github.com/larpcity/larp/x");
-    assert_eq!(next_hop(s3, "/y").unwrap(), "https://release-assets.githubusercontent.com/y");
+    assert_eq!(next_hop(from, objects, &hub).unwrap(), objects);
+    assert_eq!(next_hop(from, "/larpcity/larp/x", &hub).unwrap(), "https://github.com/larpcity/larp/x");
+    assert_eq!(next_hop(s3, "/y", &hub).unwrap(), "https://release-assets.githubusercontent.com/y");
     for bad in [
         "https://evil.com/a.zip",
         "http://objects.githubusercontent.com/a",
@@ -607,7 +608,7 @@ fn download_hosts() {
         "relative/x",
         "",
     ] {
-        assert!(next_hop(from, bad).is_err(), "{bad}");
+        assert!(next_hop(from, bad, &hub).is_err(), "{bad}");
     }
 }
 
@@ -624,6 +625,54 @@ fn download_refuses_foreign_url_offline() {
     assert!(!dest.exists());
     assert!(!part_path(&dest).exists());
     let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn each_host_downloads_only_from_itself() {
+    let d = tmp("dlhosts");
+    let dest = d.join("a.dll");
+    let cancel = AtomicBool::new(true);
+    let go = |host: &str, url: &str| {
+        let asset = Asset { name: "a.dll".into(), url: url.into(), size: 0, sha256: None };
+        download_from(host, "en", &asset, &dest, &|_, _| {}, &cancel).unwrap_err()
+    };
+    // allowed: it gets as far as the cancel
+    let ok = crate::i18n::tr("en", "err.download_cancelled");
+    assert_eq!(go("gitlab.com", "https://gitlab.com/-/project/1/uploads/x/a.dll"), ok);
+    assert_eq!(go("codefloe.com", "https://codefloe.com/a/b/releases/download/v1/a.dll"), ok);
+    assert_eq!(go("github.com", "https://github.com/a/b/releases/download/v1/a.dll"), ok);
+    for (host, url) in [
+        ("gitlab.com", "https://github.com/a/b/releases/download/v1/a.dll"),
+        ("github.com", "https://gitlab.com/-/project/1/uploads/x/a.dll"),
+        ("codefloe.com", "https://gitlab.com/-/project/1/uploads/x/a.dll"),
+        ("gitlab.com", "http://gitlab.com/a.dll"),
+        ("gitlab.com", "https://gitlab.com:8443/a.dll"),
+        ("gitlab.com", "https://gitlab.com.evil.com/a.dll"),
+        ("gitlab.com", "https://gitlab.com@evil.com/a.dll"),
+        ("gitlab.com", "https://x.gitlab.io/a.dll"),
+    ] {
+        assert!(go(host, url).contains("not allowed"), "{url}");
+    }
+    let lab = crate::modhost::download_hosts("gitlab.com");
+    let from = "https://gitlab.com/a/b/-/releases/v1/downloads/a.dll";
+    assert!(next_hop(from, "/-/project/1/uploads/x/a.dll", &lab).is_ok());
+    for bad in ["https://evil.com/a.dll", "http://gitlab.com/a.dll", "https://127.0.0.1/a", "https://objects.githubusercontent.com/a", "//evil.com/a"] {
+        assert!(next_hop(from, bad, &lab).is_err(), "{bad}");
+    }
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_size_the_list_does_not_name_comes_from_the_server() {
+    assert_eq!(expected_size("github.com", 5, Some("9")), Ok(5));
+    assert_eq!(expected_size("github.com", 0, Some("9")), Ok(0), "GitHub names sizes: 0 is an empty file");
+    assert_eq!(expected_size("codefloe.com", 5, Some("9")), Ok(5));
+    assert_eq!(expected_size("gitlab.com", 0, Some("13839360")), Ok(13839360));
+    assert_eq!(expected_size("gitlab.com", 0, Some("536870912")), Ok(MAX_ELSEWHERE));
+    for bad in [None, Some(""), Some("0"), Some("-1"), Some("x"), Some("536870913")] {
+        assert!(expected_size("gitlab.com", 0, bad).is_err(), "{bad:?}");
+    }
+    assert!(expected_size("codefloe.com", u64::MAX, None).is_err());
 }
 
 #[test]
@@ -1176,7 +1225,7 @@ fn live_download_smallest_asset() {
     let mut final_status = 0;
     for _ in 0..=MAX_HOPS {
         let host = https_host(&url).expect("an https URL");
-        assert!(REDIRECT_HOSTS.contains(&host.as_str()), "host {host} is not on the allow-list");
+        assert!(crate::modhost::download_hosts("github.com").contains(&host.as_str()), "host {host} is not on the allow-list");
         let resp = agent.get(&url).call().unwrap();
         final_status = resp.status();
         println!("hop: {host} -> HTTP {final_status}");
@@ -1186,7 +1235,7 @@ fn live_download_smallest_asset() {
         redirects += 1;
         let loc = resp.header("Location").unwrap_or("").to_string();
         println!("  Location host: {:?}", https_host(&loc));
-        url = next_hop(&url, &loc).unwrap_or_else(|h| panic!("redirect to a host not on the allow-list: {h}"));
+        url = next_hop(&url, &loc, &crate::modhost::download_hosts("github.com")).unwrap_or_else(|h| panic!("redirect to a host not on the allow-list: {h}"));
     }
     assert!(redirects >= 1, "redirects(0) must hand the 3xx back to us");
     assert!(redirects <= MAX_HOPS, "too many redirects");
