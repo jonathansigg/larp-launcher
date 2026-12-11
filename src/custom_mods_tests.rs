@@ -61,7 +61,7 @@ fn repo_addresses_in_both_forms() {
         assert_eq!(crate::modhost::parse_input("en", input).unwrap(), want, "{input}");
     }
     assert_eq!(crate::modhost::parse_input("en", "http://github.com/a/b").unwrap_err(), tr("en", "err.repo_scheme"));
-    for bad in ["", "someone", "a/b/c", "https://github.com/a", "some one/x", "../x", "a/..", "a/b?x", "git@github.com:a/b.git", "a_b/c"] {
+    for bad in ["", "someone", "a/b/c", "https://github.com/a", "some one/x", "../x", "a/..", "a/b?x", "a_b/c"] {
         assert!(crate::modhost::parse_input("en", bad).is_err(), "{bad}");
     }
 }

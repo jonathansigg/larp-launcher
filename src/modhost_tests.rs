@@ -15,6 +15,11 @@ fn addresses_become_keys() {
         ("https://gitlab.com/group/project/-/releases/v1.0", "gitlab.com/group/project"),
         ("gitlab.com/group/project", "gitlab.com/group/project"),
         ("https://codefloe.com/someone/cool-mod", "codefloe.com/someone/cool-mod"),
+        ("git@gitlab.com:group/project.git", "gitlab.com/group/project"),
+        ("ssh://git@github.com/someone/cool-mod.git", "someone/cool-mod"),
+        ("https://git.example.org/mod.git", "git.example.org/mod"),
+        ("git.example.org/mod", "git.example.org/mod"),
+        ("https://git.example.org/~someone/mod", "git.example.org/~someone/mod"),
         ("https://git.example.org:443/someone/cool-mod.git", "git.example.org/someone/cool-mod"),
     ] {
         let key = parse_input("en", input).unwrap();
@@ -47,7 +52,6 @@ fn unsafe_and_odd_addresses_are_refused() {
         "https://gitlab.com:80/a/b",
         "https://user:pw@gitlab.com/a/b",
         "https://gitlab.com@evil.com/a/b",
-        "git@gitlab.com:a/b.git",
         // path
         "https://gitlab.com/a",
         "gitlab.com/a",
@@ -64,7 +68,7 @@ fn unsafe_and_odd_addresses_are_refused() {
     ] {
         assert!(parse_input("en", bad).is_err(), "{bad}");
     }
-    for scheme in ["http://gitlab.com/a/b", "ssh://git@gitlab.com/a/b", "file:///a/b"] {
+    for scheme in ["http://gitlab.com/a/b", "ssh://x@gitlab.com/a/b", "file:///a/b"] {
         assert_eq!(parse_input("en", scheme).unwrap_err(), tr("en", "err.repo_scheme"), "{scheme}");
     }
     assert_eq!(parse_input("en", "https://localhost/a/b").unwrap_err(), tr("en", "err.mod_repo"));
@@ -81,8 +85,8 @@ fn keys_name_the_host_and_the_page() {
     assert_eq!(hub.url(), "https://github.com/someone/cool-mod");
     // an unknown site shows its address
     assert_eq!(Repo::from_key("codefloe.com/a/b").label(), "codefloe.com");
-    assert_eq!(api_url(&lab, Forge::GitLab), "https://gitlab.com/api/v4/projects/Group%2Fsub%2FProject/releases?per_page=50");
-    assert_eq!(api_url(&Repo::from_key("codefloe.com/a/b"), Forge::Gitea), "https://codefloe.com/api/v1/repos/a/b/releases?limit=50");
+    assert_eq!(api_url(&lab, Forge::GitLab).as_deref(), Some("https://gitlab.com/api/v4/projects/Group%2Fsub%2FProject/releases?per_page=50"));
+    assert_eq!(api_url(&Repo::from_key("codefloe.com/a/b"), Forge::Gitea).as_deref(), Some("https://codefloe.com/api/v1/repos/a/b/releases?limit=50"));
 }
 
 #[test]
@@ -280,7 +284,7 @@ fn checksums_in_release_notes() {
 
 #[test]
 fn texts_used_here_exist() {
-    for key in ["err.mod_repo", "err.mod_git_no_releases", "err.mod_not_git", "msg.mod_sum_from_notes"] {
+    for key in ["err.mod_repo", "err.mod_not_git", "msg.mod_sum_from_notes"] {
         for lang in crate::i18n::LANGS {
             assert_ne!(tr(lang, key), key, "{lang}: {key}");
         }

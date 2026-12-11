@@ -32,6 +32,7 @@ mod launch;
 mod linux;
 mod loadorder;
 mod logs;
+mod modgit;
 mod modhost;
 mod mods;
 mod options;
@@ -1950,7 +1951,7 @@ async fn custom_mod_lookup(input: String) -> Result<CustomLookup, String> {
             Some(f) => Some(f),
             None => modhost::detect(&lang, &repo)?,
         };
-        let r = custom_mods::newest(&lang, &repo, &modhost::releases(&lang, &repo, forge, true)?)?;
+        let r = custom_mods::newest(&lang, &repo, &modhost::releases_or_files(&lang, &repo, forge, true)?)?;
         if known.is_none() {
             save_custom(&lang, &dir, &repo, Some(custom_mods::lookup_entry(&repo, forge, &r)))?;
         }
@@ -1983,7 +1984,17 @@ fn run_custom_install(
     // no host and no project path holds a "+", so two projects cannot collide
     let id = format!("custom-{}", repo.replace('/', "+"));
     let host = modhost::Repo::from_key(repo).host;
-    let file = mod_download(app, lang, &host, &dl, &id, asset)?;
+    let file = if modgit::is_blob(&asset.url) {
+        if !safe_asset_name(&asset.name) {
+            return Err(trf(lang, "err.download", &[("e", &asset.name)]));
+        }
+        emit_line(app, &trf(lang, "msg.mod_download", &[("name", &asset.name)]));
+        let dest = dl.join(format!("mod-{id}-{}", asset.name));
+        modgit::fetch(lang, &modhost::Repo::from_key(repo), asset, &dest, &CANCEL)?;
+        dest
+    } else {
+        mod_download(app, lang, &host, &dl, &id, asset)?
+    };
     let sums = match &release.sums {
         Some(a) => {
             let p = mod_download(app, lang, &host, &dl, &id, a)?;
@@ -2059,7 +2070,7 @@ async fn start_custom_mod_install(app: AppHandle, repo: String, asset: Option<St
             Some(name) => {
                 let repo = custom_new_repo(&l, &d, &repo)?;
                 let forge = custom_mods::custom_of(&paths::load_state(), &d, &repo).and_then(|c| c.forge);
-                let r = custom_mods::newest(&l, &repo, &modhost::releases(&l, &repo, forge, false)?)?;
+                let r = custom_mods::newest(&l, &repo, &modhost::releases_or_files(&l, &repo, forge, false)?)?;
                 let a = r
                     .assets
                     .iter()
@@ -2071,7 +2082,7 @@ async fn start_custom_mod_install(app: AppHandle, repo: String, asset: Option<St
             None => {
                 let entry = custom_mods::custom_of(&paths::load_state(), &d, repo.trim())
                     .ok_or_else(|| trf(&l, "err.mod_custom_unknown", &[("repo", repo.trim())]))?;
-                let list = custom_mods::parse_releases(&modhost::releases(&l, &entry.repo, entry.forge, false)?);
+                let list = custom_mods::parse_releases(&modhost::releases_or_files(&l, &entry.repo, entry.forge, false)?);
                 let (r, a) = custom_mods::latest_matching(&list, &entry.asset).map(|(r, a)| (r.clone(), a.clone())).ok_or_else(|| {
                     // added from a release with several files, none picked yet
                     let key = if entry.asset.is_empty() && !list.is_empty() { "err.mod_custom_pick" } else { "err.mod_custom_no_release" };
@@ -2173,7 +2184,10 @@ async fn check_mod_updates() -> Result<Vec<custom_mods::UpdateRow>, String> {
         if vs.installed {
             items.push(custom_mods::UpdateItem { id: bundle::VISE_ID.into(), repo: bundle::VISE_REPO.into(), forge: None, installed: vs.tag, rule: custom_mods::Rule::Bundle });
         }
-        Ok(custom_mods::check_updates(&items, &mut |it| modhost::releases(&lang, &it.repo, it.forge, true)))
+        Ok(custom_mods::check_updates(&items, &mut |it| match it.rule {
+            custom_mods::Rule::Custom(_) => modhost::releases_or_files(&lang, &it.repo, it.forge, true),
+            _ => modhost::releases(&lang, &it.repo, it.forge, true),
+        }))
     })
     .await?
 }

@@ -1,6 +1,6 @@
-//! Where mods come from: any site that hosts Git projects and whose releases the launcher can
-//! read. These are GitHub, GitLab (gitlab.com or self-hosted) and Gitea/Forgejo (codeberg.org and
-//! many others). What an unknown site runs is found out once (`detect`) and kept with the mod.
+//! Where mods come from: any site that hosts Git projects. The launcher reads the releases of GitHub, GitLab (gitlab.com or self-hosted) and Gitea/Forgejo (codeberg.org and
+//! many others); of every other site, and of a project without releases, the files in the
+//! repository (`modgit`). What an unknown site runs is found out once (`detect`) and kept with the mod.
 //!
 //! A project is written as a key in launcher.json, in the mod ids and in the UI: `owner/repo` is
 //! GitHub (as launchers before this module wrote it), every other one has its host in front:
@@ -30,6 +30,8 @@ pub enum Forge {
     GitLab,
     /// Gitea, Forgejo.
     Gitea,
+    /// Any other Git host: the files in the repository (`modgit`).
+    Git,
 }
 
 /// A mod's project: its host and its path there (`owner/repo`, `group/subgroup/project`).
@@ -88,24 +90,28 @@ impl Repo {
             // owners: letters, digits and `-`; repos also `.` and `_`
             return matches!(segs.as_slice(), [owner, repo] if chars(owner, b"-") && chars(repo, b"-._") && *repo != "." && *repo != "..");
         }
-        // GitLab: a group, up to 20 subgroups, the project; Gitea: owner and repo
+        // GitLab: a group, up to 20 subgroups, the project; Gitea: owner and repo; others: any path
+        let least = if self.known_forge().is_some() { 2 } else { 1 };
         host_ok(&self.host)
-            && (2..=22).contains(&segs.len())
-            && segs.iter().all(|s| chars(s, b"-._") && !s.starts_with(['-', '.']) && !s.ends_with('.') && !s.to_ascii_lowercase().ends_with(".git"))
+            && (least..=22).contains(&segs.len())
+            && segs.iter().all(|s| chars(s, b"-._~") && !s.starts_with(['-', '.']) && !s.ends_with('.') && !s.to_ascii_lowercase().ends_with(".git"))
     }
 }
 
 /// The key of the project the user typed: an `https://` address (optional `.git`, trailing `/`,
-/// or a GitLab page of the project below `/-/`), the same without `https://`, or `owner/repo`
-/// (GitHub). Err with a translated message. Nothing is asked over the network.
+/// or a GitLab page of the project below `/-/`), the same without `https://`, the address for
+/// SSH (`git@host:path`, read over https), or `owner/repo` (GitHub). Err with a translated message. Nothing is asked over the network.
 pub fn parse_input(lang: &str, input: &str) -> Result<String, String> {
     let input = input.trim();
     let refused = || tr(lang, "err.mod_repo").to_string();
+    let ssh = input.strip_prefix("git@").and_then(|r| r.split_once(':')).or_else(|| input.strip_prefix("ssh://git@").and_then(|r| r.split_once('/')));
+    let https = ssh.map(|(host, path)| format!("https://{host}/{path}"));
+    let input = https.as_deref().unwrap_or(input);
     let first = input.split('/').next().unwrap_or("");
     let parts = input.trim_end_matches('/').split('/').count();
     let url = if input.contains("://") || first.to_ascii_lowercase().starts_with("http") {
         input.to_string()
-    } else if parts >= 3 && first.contains('.') {
+    } else if parts >= 2 && first.contains('.') {
         format!("https://{input}")
     } else if parts == 2 && !input.contains(char::is_whitespace) {
         format!("https://{GITHUB}/{input}")
@@ -174,7 +180,7 @@ fn public_v6(a: Ipv6Addr) -> bool {
 
 /// Name resolution that refuses a name with an address outside the public internet. ureq asks
 /// it for every connection and connects to exactly these addresses.
-fn resolve_public(netloc: &str) -> std::io::Result<Vec<SocketAddr>> {
+pub(crate) fn resolve_public(netloc: &str) -> std::io::Result<Vec<SocketAddr>> {
     let found: Vec<SocketAddr> = netloc.to_socket_addrs()?.collect();
     if found.is_empty() || !found.iter().all(|a| public_ip(a.ip())) {
         return Err(std::io::Error::other("the site's address is not on the public internet"));
@@ -233,7 +239,7 @@ fn ask(host: &str, url: &str) -> Result<Answer, String> {
 #[derive(Debug, PartialEq, Eq)]
 enum Found {
     Forge(Forge),
-    /// A Git repository whose site has no release API the launcher knows.
+    /// A Git repository whose site has no release API the launcher knows: `Forge::Git`.
     GitOnly,
     Nothing,
 }
@@ -262,8 +268,7 @@ fn detect_with(repo: &Repo, ask: &dyn Fn(&str) -> Result<Answer, String>) -> Res
 }
 
 /// The software of the project `key`'s site, to be kept with the mod: None for GitHub. Asks the
-/// site when it is not known by name. Err (translated) when it is no project the launcher can
-/// read releases of.
+/// site when it is not known by name. Err (translated) when it is no public Git repository.
 pub fn detect(lang: &str, key: &str) -> Result<Option<Forge>, String> {
     let repo = Repo::from_key(key);
     if !repo.ok() {
@@ -277,7 +282,7 @@ pub fn detect(lang: &str, key: &str) -> Result<Option<Forge>, String> {
     }
     match detect_with(&repo, &|url| ask(&repo.host, url)).map_err(|e| trf(lang, "err.releases_fetch", &[("e", &e)]))? {
         Found::Forge(f) => Ok(Some(f)),
-        Found::GitOnly => Err(trf(lang, "err.mod_git_no_releases", &[("repo", key)])),
+        Found::GitOnly => Ok(Some(Forge::Git)),
         Found::Nothing => Err(trf(lang, "err.mod_not_git", &[("repo", key)])),
     }
 }
@@ -300,11 +305,13 @@ pub fn releases(lang: &str, key: &str, forge: Option<Forge>, refresh: bool) -> R
         Some(f) => f,
         None => detect(lang, key)?.ok_or_else(|| tr(lang, "err.mod_repo").to_string())?,
     };
-    let url = api_url(&repo, forge);
+    let Some(url) = api_url(&repo, forge) else { return files(lang, &repo, refresh) };
     let json = crate::releases::fetch_list(lang, repo.label(), &cache_name(&repo), refresh, &|| {
         let a = ask(&repo.host, &url)?;
         match a.status {
             200 => Ok(a.body),
+            // the project has its releases switched off
+            404 => Ok("[]".to_string()),
             429 => Err(crate::releases::rate_limit(lang, repo.label(), "429")),
             s => Err(format!("HTTP {s}")),
         }
@@ -312,11 +319,33 @@ pub fn releases(lang: &str, key: &str, forge: Option<Forge>, refresh: bool) -> R
     github_shape(forge, &repo.host, &json).map_err(|e| trf(lang, "err.releases_fetch", &[("e", &e)]))
 }
 
-fn api_url(repo: &Repo, forge: Forge) -> String {
+/// `releases` for an own mod: of a project that has no release with a mod file, the files in its
+/// repository.
+pub fn releases_or_files(lang: &str, key: &str, forge: Option<Forge>, refresh: bool) -> Result<String, String> {
+    let json = releases(lang, key, forge, refresh)?;
+    if forge == Some(Forge::Git) || crate::custom_mods::parse_releases(&json).iter().any(|r| !r.assets.is_empty()) {
+        return Ok(json);
+    }
+    files(lang, &Repo::from_key(key), refresh)
+}
+
+/// `modgit::files`, through the release cache.
+fn files(lang: &str, repo: &Repo, refresh: bool) -> Result<String, String> {
+    let name = cache_name(repo).replacen("releases-", "files-", 1);
+    // its own error is kept whole: "the releases cannot be read" would be wrong
+    let why = std::cell::RefCell::new(None);
+    let list = crate::releases::fetch_list(lang, repo.label(), &name, refresh, &|| {
+        crate::modgit::files(lang, repo).inspect_err(|e| *why.borrow_mut() = Some(e.clone()))
+    });
+    list.map_err(|e| why.into_inner().unwrap_or(e))
+}
+
+fn api_url(repo: &Repo, forge: Forge) -> Option<String> {
     let Repo { host, path } = repo;
     match forge {
-        Forge::GitLab => format!("https://{host}/api/v4/projects/{}/releases?per_page=50", path.replace('/', "%2F")),
-        Forge::Gitea => format!("https://{host}/api/v1/repos/{path}/releases?limit=50"),
+        Forge::GitLab => Some(format!("https://{host}/api/v4/projects/{}/releases?per_page=50", path.replace('/', "%2F"))),
+        Forge::Gitea => Some(format!("https://{host}/api/v1/repos/{path}/releases?limit=50")),
+        Forge::Git => None,
     }
 }
 
@@ -397,6 +426,7 @@ pub fn github_shape(forge: Forge, host: &str, json: &str) -> Result<String, Stri
                 })
                 .collect()
         }
+        Forge::Git => return Ok(json.to_string()),
         Forge::Gitea => {
             let list: Vec<TeaRelease> = serde_json::from_str(json).map_err(|e| e.to_string())?;
             list.iter()
