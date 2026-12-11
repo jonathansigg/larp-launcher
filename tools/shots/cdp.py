@@ -30,6 +30,7 @@ BROWSERS = [
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
     "/usr/bin/microsoft-edge",
     "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
     "/usr/bin/chromium",
 ]
 

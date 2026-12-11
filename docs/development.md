@@ -88,6 +88,7 @@ python -I -m unittest discover -s tools/shots -p "test_*.py"
 - **No npm, no framework:** the UI is plain files, so anyone with Rust can build it.
 - **VISE gets its own switch:** it loads through `bin\xinput1_4.dll`, not `mods\`, so "Start without mods" does not turn it off. The controller check loads the system's XInput by full path for the same reason.
 - **Linux starts larp's run.sh** instead of calling Proton itself: GPU choice, DLSS/FSR, prefix setup and workarounds stay larp's job and change with every larp release.
+- **The web demo** (`site/demo/`, not in git) is the UI on the screenshots' stub, built by `tools/demo/make_demo.py` in the Pages workflow. A stub handler of the form `() => null` answers "only a demo" there, unless `tools/demo/demo.js` lists it as quiet.
 - **PresentMon is not bundled:** it is downloaded only after the user agrees, pinned to a version and SHA-256 (`src/presentmon.rs`), and needs administrator rights. The launcher itself runs without them.
 - **Nothing is sent automatically:** crash help, issue reports and diagnostics prepare text or files; the user sends them. AI assistants are the user's own installed programs, and every setting change they propose is confirmed first.
 - **Google Drive without a server:** sign-in goes straight from the PC to Google.

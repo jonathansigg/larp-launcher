@@ -1,0 +1,9 @@
+/* the UI's messages stay readable above the note */
+.toast { bottom: 74px !important; }
+.demo-note { position: fixed; right: 14px; bottom: 14px; z-index: 900; display: flex; align-items: center; gap: 12px;
+  padding: 8px 8px 8px 14px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--card-2);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); font-size: 13px; color: var(--text-2); }
+.demo-note a { color: var(--accent-b); font-weight: 600; text-decoration: none; }
+.demo-note a:hover { text-decoration: underline; }
+.demo-note button { width: 26px; height: 26px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; }
+.demo-note button:hover { background: var(--card-3); color: var(--text); }

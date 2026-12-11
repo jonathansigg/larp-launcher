@@ -3,7 +3,8 @@ name: Pages
 on:
   push:
     branches: [master]
-    paths: ["site/**"]
+    # the web demo is the UI itself
+    paths: ["site/**", "ui/**", "tools/demo/**", "tools/shots/**"]
   workflow_dispatch:
 
 permissions:
@@ -23,6 +24,8 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Web demo (site/demo)
+        run: python3 tools/demo/make_demo.py
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -22,7 +22,7 @@ Earlier releases and all details: [changelog](CHANGELOG.md).
 
 ## Later
 
-- [ ] Linux / Steam Deck support (larp runs under Proton)
+- [ ] Linux / Steam Deck support (larp runs under Proton): a first test version is there; next the Steam Deck
 - [ ] A signed exe, so Windows SmartScreen no longer warns
 - [ ] A changelog page and a short demo video on the website
 - [ ] Optional direct OneDrive sign-in (free, no own server)

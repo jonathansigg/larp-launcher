@@ -102,6 +102,16 @@ On the **System** page, "Uninstall larp …" lists what larp and the launcher pu
 - In a larp folder outside `%LOCALAPPDATA%\larp` (for example one you unpacked into Downloads), only larp's own files go; your other files, and the folder with them, stay and are listed at the end. Windows folders such as Desktop, Documents, Downloads or OneDrive are never deleted.
 - What the running launcher still uses, including its own exe, is removed by a small script after it closes.
 
+## Linux
+
+A first test version. larp runs through Proton, started by its own `linux/run.sh`.
+
+1. Install [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher), winetricks, and WebKitGTK 4.1 (`webkit2gtk-4.1` on Arch, `libwebkit2gtk-4.1-0` on Debian and Ubuntu, `webkit2gtk4.1` on Fedora).
+2. Download `larp-launcher-linux-x86_64.tar.gz` from the [latest release](https://github.com/jonathansigg/larp-launcher/releases/latest). When the release has none yet, [build it](#building-from-source) yourself.
+3. Unpack it and start `larp-launcher`.
+
+Not there yet on Linux: building a branch, updating itself, the uninstaller, frame-time recording, the page file and Resizable BAR checks.
+
 ## Building from source
 
 You need a stable Rust toolchain. There is no npm and no tauri-cli.

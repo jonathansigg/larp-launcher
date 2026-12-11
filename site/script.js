@@ -14,8 +14,8 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
 
   /* German texts. English lives in index.html and is read from the DOM at start. */
   var DE = {
-    "doc.title": "larp Launcher – larp unter Windows installieren, einstellen und modden",
-    "doc.desc": "larp Launcher ist eine kostenlose, quelloffene, portable Windows-App, die larp installiert, aktualisiert und startet, Einstellungen und Steuerung bearbeitet und Mods verwaltet. Inoffizielles Community-Tool.",
+    "doc.title": "larp Launcher – larp unter Windows und Linux installieren, einstellen und modden",
+    "doc.desc": "larp Launcher ist eine kostenlose, quelloffene, portable App für Windows und Linux, die larp installiert, aktualisiert und startet, Einstellungen und Steuerung bearbeitet und Mods verwaltet. Inoffizielles Community-Tool.",
     "skip": "Zum Inhalt springen",
     "brand.aria": "larp Launcher – Startseite",
     "nav.label": "Hauptmenü",
@@ -27,7 +27,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     "nav.faq": "FAQ",
     "nav.support": "Unterstützen",
     "cta.star": "Stern auf GitHub geben",
-    "hero.purpose": "<strong>Der larp Launcher ist eine kostenlose Windows-Desktop-App</strong>, die das quelloffene Projekt larp installiert, aktualisiert und konfiguriert und deine Spieleinstellungen und Spielstände sichert.",
+    "hero.purpose": "<strong>Der larp Launcher ist eine kostenlose Desktop-App für Windows und Linux</strong>, die das quelloffene Projekt larp installiert, aktualisiert und konfiguriert und deine Spieleinstellungen und Spielstände sichert.",
     "bk.kicker": "Sicherung &amp; Cloud",
     "bk.title": "Deine Spielstände sicher in deinem eigenen Google Drive",
     "bk.sub": "Sichere deine larp-Einstellungen und Spielstände in deinem eigenen Google Drive und stelle sie wieder her – mit einem Klick oder nach jeder Spielsitzung. Kostenlos und ohne Server von uns dazwischen.",
@@ -63,17 +63,19 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     "share.title": "larp Launcher",
     "lang.label": "Sprache",
     "gh.aria": "Quellcode auf GitHub",
-    "hero.eyebrow": "Kostenlos &amp; Open Source · Windows 10/11",
+    "hero.eyebrow": "Kostenlos &amp; Open Source · Windows 10/11 · Linux (Testversion)",
     "hero.title1": "larp installieren, einstellen, modden.",
     "hero.title2": "Eine kleine App.",
-    "hero.lead": "Der larp Launcher installiert, aktualisiert und baut larp – das Community-Projekt, das ein Konsolenspiel auf dem PC laufen lässt –, startet es, bearbeitet Einstellungen und Steuerung, verwaltet deine Mods und sichert deine Spielstände in deinem eigenen Google Drive. Eine einzige portable exe, nichts zu installieren.",
+    "hero.lead": "Der larp Launcher installiert, aktualisiert und baut larp – das Community-Projekt, das ein Konsolenspiel auf dem PC laufen lässt –, startet es, bearbeitet Einstellungen und Steuerung, verwaltet deine Mods und sichert deine Spielstände in deinem eigenen Google Drive. Eine einzige portable Datei, nichts zu installieren.",
     "cta.download": "Für Windows herunterladen",
+    "cta.linux": "Linux (Testversion)",
+    "cta.demo": "Im Browser ausprobieren",
     "cta.github": "Auf GitHub ansehen",
     "dl.count": "{n} Downloads",
     "ver.fallback": "Neueste Version auf GitHub",
     "ver.latest": "{v} · aktuell",
     "meta.license": "GPL-3.0",
-    "meta.portable": "Portable, eine exe",
+    "meta.portable": "Eine portable Datei",
     "meta.backup": "Google-Drive-Sicherung",
     "meta.langs": "5 Sprachen",
     "shot.soon": "Screenshot folgt",
@@ -107,7 +109,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     "how.kicker": "So geht’s",
     "how.title": "In drei Schritten vom Download zum Spielen",
     "how.1.t": "Herunterladen &amp; starten",
-    "how.1.d": "Lade <code>larp-launcher.exe</code> herunter und starte sie. Kein Installer – es ist eine einzige portable Datei, und sie aktualisiert sich selbst. Auf der Releases-Seite liegt daneben eine <code>.sha256</code>-Datei.",
+    "how.1.d": "Lade <code>larp-launcher.exe</code> herunter und starte sie. Kein Installer – es ist eine einzige portable Datei, und sie aktualisiert sich selbst. Unter Linux: Archiv entpacken und <code>larp-launcher</code> starten; Updates gehen dort vorerst von Hand. Auf der Releases-Seite liegt daneben eine <code>.sha256</code>-Datei.",
     "how.2.t": "larp installieren",
     "how.2.d": "Öffne <strong>Quelle</strong>, wähle eine Version (oder einen Branch zum Bauen) und klicke auf Installieren. Der Launcher lädt herunter, prüft und richtet alles ein.",
     "how.3.t": "Spielordner wählen &amp; spielen",
@@ -146,11 +148,11 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     "faq.langs.q": "Welche Sprachen spricht er?",
     "faq.langs.a": "<p>Deutsch, Englisch, Spanisch, Französisch und brasilianisches Portugiesisch. Du kannst jederzeit in der Seitenleiste wechseln. Übersetzungen sind auf GitHub willkommen.</p>",
     "faq.req.q": "Was brauche ich zum Ausführen?",
-    "faq.req.a": "<p>Windows 10 oder 11 (x64) mit der WebView2-Runtime, die aktuelles Windows 11 und die meisten aktualisierten Windows-10-Systeme schon haben. Um einen Branch aus dem Quellcode zu bauen, brauchst du zusätzlich git, Rust und die MSVC Build Tools – die Seite Quelle verlinkt jedes davon.</p>",
+    "faq.req.a": "<p>Windows 10 oder 11 (x64) mit der WebView2-Runtime, die aktuelles Windows 11 und die meisten aktualisierten Windows-10-Systeme schon haben. Um einen Branch aus dem Quellcode zu bauen, brauchst du zusätzlich git, Rust und die MSVC Build Tools – die Seite Quelle verlinkt jedes davon.</p><p><strong>Linux (Testversion):</strong> ein 64-Bit-Desktop mit WebKitGTK 4.1, dazu larps Linux-Version, umu-launcher und winetricks, denn larp läuft über Proton. Noch nicht dabei: einen Branch bauen, Selbst-Update, die Prüfung von Auslagerungsdatei und Resizable BAR und die Frame-Time-Aufnahme.</p>",
     "faq.cost.q": "Kostet das etwas?",
     "faq.cost.a": "<p>Nein. Er ist kostenlos und Open Source unter der Lizenz GPL-3.0-or-later. Fehlerberichte, Übersetzungen und Pull Requests sind willkommen.</p>",
     "cta.title": "Bereit, wenn du es bist.",
-    "cta.sub": "Lade die neueste Version herunter – eine exe, kein Installer.",
+    "cta.sub": "Lade die neueste Version herunter – eine Datei, kein Installer.",
     "cta.changelog": "Changelog lesen",
     "footer.license": "Freie Software unter der Lizenz <a href=\"https://github.com/jonathansigg/larp-launcher/blob/master/LICENSE\">GPL-3.0-or-later</a>.",
     "footer.links": "Links",
@@ -187,6 +189,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
       title: { en: "In progress (0.3.x)", de: "In Arbeit (0.3.x)" },
       items: [
         { en: "Settings profiles (for example \"Performance\" and \"Quality\") to save and switch between", de: "Einstellungsprofile (zum Beispiel „Leistung“ und „Qualität“) zum Speichern und Wechseln" },
+        { en: "<strong>Linux</strong>: a first test version", de: "<strong>Linux</strong>: eine erste Testversion" },
         { en: "Copy the shader cache into an existing installation too", de: "Shader-Cache auch in eine bestehende Installation kopieren" }
       ] },
     { status: "next",
@@ -199,7 +202,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
       pill: { en: "Later", de: "Später" },
       title: { en: "Ideas", de: "Ideen" },
       items: [
-        { en: "Linux / Steam Deck support (larp runs under Proton)", de: "Unterstützung für Linux / Steam Deck (larp läuft unter Proton)" },
+        { en: "Steam Deck: try out and adapt the Linux version", de: "Steam Deck: die Linux-Version ausprobieren und anpassen" },
         { en: "A signed exe, so Windows SmartScreen no longer warns", de: "Eine signierte exe, damit Windows SmartScreen nicht mehr warnt" },
         { en: "A changelog page and a short demo video on the website", de: "Eine Changelog-Seite und ein kurzes Demo-Video auf der Website" },
         { en: "Optional direct OneDrive sign-in (free, no own server)", de: "Optionale direkte Anmeldung bei OneDrive (kostenlos, ohne eigenen Server)" }
@@ -277,6 +280,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
   function applyLang(next) {
     lang = next === "de" ? "de" : "en";
     document.documentElement.lang = lang;
+    document.querySelectorAll("a[data-demo]").forEach(function (l) { l.href = "demo/?lang=" + lang; });
     document.title = t("doc.title");
     if (descMeta) descMeta.setAttribute("content", t("doc.desc"));
     document.querySelectorAll("[data-i18n]").forEach(function (el) {
@@ -338,7 +342,15 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     document.querySelectorAll("a[data-download]").forEach(function (a) { a.href = url; });
   }
 
-  /* total downloads of every release's exe (GitHub counts them per asset), cached 1 h */
+  /* the release's Linux archive; without one the button keeps leading to the instructions */
+  function setLinux(data) {
+    var want = "https://github.com/" + REPO + "/releases/download/" + (data && data.tag_name) + "/larp-launcher-linux-x86_64.tar.gz";
+    ((data && data.assets) || []).forEach(function (a) {
+      if (a && a.browser_download_url === want) document.querySelectorAll("a[data-download-linux]").forEach(function (l) { l.href = want; });
+    });
+  }
+
+  /* total downloads of every release's exe and Linux archive (GitHub counts them per asset), cached 1 h */
   var DL_KEY = "larp-site-downloads";
   var downloads = null;
   function renderDownloads() {
@@ -361,7 +373,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
         var n = 0;
         list.forEach(function (rel) {
           ((rel && rel.assets) || []).forEach(function (a) {
-            if (a && /\.exe$/i.test(a.name || "") && typeof a.download_count === "number") n += a.download_count;
+            if (a && /\.(exe|tar\.gz)$/i.test(a.name || "") && typeof a.download_count === "number") n += a.download_count;
           });
         });
         downloads = n;
@@ -471,6 +483,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
         renderVersion();
         var exe = exeUrl(data);
         setDownload(exe);
+        setLinux(data);
         try { localStorage.setItem(VER_KEY, JSON.stringify({ tag: tag, exe: exe, at: Date.now() })); } catch (e) { /* ignore */ }
       })
       .catch(function () { /* offline or rate-limited: keep the fallback text */ })
