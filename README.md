@@ -104,7 +104,7 @@ On the **System** page, "Uninstall larp …" lists what larp and the launcher pu
 
 ## Linux
 
-A first test version. larp runs through Proton, started by its own `linux/run.sh`.
+larp runs through Proton, started by its own `linux/run.sh`.
 
 1. Install [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher), winetricks, and WebKitGTK 4.1 (`webkit2gtk-4.1` on Arch, `libwebkit2gtk-4.1-0` on Debian and Ubuntu, `webkit2gtk4.1` on Fedora).
 2. Download `larp-launcher-linux-x86_64.tar.gz` from the [latest release](https://github.com/jonathansigg/larp-launcher/releases/latest). When the release has none yet, [build it](#building-from-source) yourself.
@@ -121,7 +121,7 @@ cargo build --release
 cargo test
 ```
 
-The binary is `target/release/larp-launcher.exe`. On Linux (a first test version, not in the releases yet) it is `target/release/larp-launcher`; building needs WebKitGTK 4.1 and GTK 3, playing needs larp's Linux build, umu-launcher and winetricks. After a larp update, regenerate the game settings' texts with `python tools/import-larp-locales.py <larp-source-folder>`, which writes `ui/larp-settings-i18n.js`.
+The binary is `target/release/larp-launcher.exe`. On Linux it is `target/release/larp-launcher`; building needs WebKitGTK 4.1 and GTK 3, playing needs larp's Linux build, umu-launcher and winetricks. After a larp update, regenerate the game settings' texts with `python tools/import-larp-locales.py <larp-source-folder>`, which writes `ui/larp-settings-i18n.js`.
 
 ## Troubleshooting
 

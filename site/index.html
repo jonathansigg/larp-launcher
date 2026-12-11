@@ -12,7 +12,10 @@
   <meta property="og:image" content="assets/icon.png">
   <link rel="icon" type="image/png" href="assets/icon.png">
   <link rel="stylesheet" href="style.css">
-  <script>document.documentElement.classList.replace("no-js", "js");</script>
+  <script>document.documentElement.classList.replace("no-js", "js");
+    // the download button of the visitor's system (Android and ChromeOS say "Linux" too)
+    if (/Linux/.test(navigator.userAgent) && !/Android|CrOS/.test(navigator.userAgent)) document.documentElement.classList.add("os-linux");
+  </script>
   <script src="script.js" defer></script>
 </head>
 <body>
@@ -57,7 +60,7 @@
         <div class="hero-copy">
           <p class="eyebrow">
             <span class="eyebrow-dot" aria-hidden="true"></span>
-            <span data-i18n="hero.eyebrow">Free &amp; open source · Windows 10/11 · Linux (test version)</span>
+            <span data-i18n="hero.eyebrow">Free &amp; open source · Windows 10/11 · Linux</span>
           </p>
           <h1 id="hero-title">
             <span data-i18n="hero.title1">Install, tune and mod larp.</span>
@@ -66,11 +69,14 @@
           <p class="lead" data-i18n="hero.lead">larp Launcher installs, updates and builds larp – the community project that runs a console game on PC – then starts it, edits its settings and controls, manages your mods and backs up your saves to your own Google Drive. A single portable file, nothing to install.</p>
           <p class="purpose" data-i18n="hero.purpose"><strong>larp Launcher is a free desktop app for Windows and Linux</strong> that installs, updates and configures the open-source larp project and backs up your game settings and saves.</p>
           <div class="cta-row">
-            <a class="btn btn-primary btn-lg" data-download href="https://github.com/jonathansigg/larp-launcher/releases/latest/download/larp-launcher.exe">
+            <a class="btn btn-primary btn-lg for-windows" data-download href="https://github.com/jonathansigg/larp-launcher/releases/latest/download/larp-launcher.exe">
               <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 16.5h12"/></svg>
               <span data-i18n="cta.download">Download for Windows</span>
             </a>
-            <a class="btn btn-ghost btn-lg" data-download-linux href="https://github.com/jonathansigg/larp-launcher#linux" data-i18n="cta.linux">Linux (test version)</a>
+            <a class="btn btn-primary btn-lg for-linux" data-download-linux href="https://github.com/jonathansigg/larp-launcher#linux">
+              <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 16.5h12"/></svg>
+              <span data-i18n="cta.linux">Download for Linux</span>
+            </a>
             <a class="btn btn-ghost btn-lg" data-demo href="demo/?lang=en" data-i18n="cta.demo">Try it in the browser</a>
             <a class="btn btn-ghost btn-lg btn-star" href="https://github.com/jonathansigg/larp-launcher" rel="noopener">
               <span class="star-glyph" aria-hidden="true">★</span>
@@ -78,6 +84,10 @@
               <span class="star-count" data-star-count hidden></span>
             </a>
           </div>
+          <p class="dl-other">
+            <a class="for-windows" data-download-linux href="https://github.com/jonathansigg/larp-launcher#linux" data-i18n="dl.other.linux">Also for Linux</a>
+            <a class="for-linux" data-download href="https://github.com/jonathansigg/larp-launcher/releases/latest/download/larp-launcher.exe" data-i18n="dl.other.windows">Also for Windows</a>
+          </p>
           <div class="hero-meta">
             <a class="version-badge" id="version-badge" href="https://github.com/jonathansigg/larp-launcher/releases/latest">
               <span class="pulse" aria-hidden="true"></span>
@@ -410,7 +420,7 @@
             <summary data-i18n="faq.req.q">What do I need to run it?</summary>
             <div class="faq-a" data-i18n="faq.req.a">
               <p>Windows 10 or 11 (x64) with the WebView2 runtime, which current Windows 11 and most updated Windows 10 already have. Building a branch from source additionally needs git, Rust and the MSVC Build Tools – the Source page links to each.</p>
-              <p><strong>Linux (test version):</strong> a 64-bit desktop with WebKitGTK 4.1, plus larp's Linux build, umu-launcher and winetricks, as larp runs through Proton. Not there yet: building a branch, updating itself, the page file and Resizable BAR checks and frame-time recording.</p>
+              <p><strong>Linux:</strong> a 64-bit desktop with WebKitGTK 4.1, plus larp's Linux build, umu-launcher and winetricks, as larp runs through Proton. Not there yet: building a branch, updating itself, the page file and Resizable BAR checks and frame-time recording.</p>
             </div>
           </details>
           <details class="reveal">
@@ -430,11 +440,14 @@
         <h2 id="cta-title" data-i18n="cta.title">Ready when you are.</h2>
         <p class="section-sub" data-i18n="cta.sub">Download the latest release – one file, no installer.</p>
         <div class="cta-row cta-center">
-          <a class="btn btn-primary btn-lg" data-download href="https://github.com/jonathansigg/larp-launcher/releases/latest/download/larp-launcher.exe">
+          <a class="btn btn-primary btn-lg for-windows" data-download href="https://github.com/jonathansigg/larp-launcher/releases/latest/download/larp-launcher.exe">
             <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 16.5h12"/></svg>
             <span data-i18n="cta.download">Download for Windows</span>
           </a>
-          <a class="btn btn-ghost btn-lg" data-download-linux href="https://github.com/jonathansigg/larp-launcher#linux" data-i18n="cta.linux">Linux (test version)</a>
+          <a class="btn btn-primary btn-lg for-linux" data-download-linux href="https://github.com/jonathansigg/larp-launcher#linux">
+            <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M5.5 8.5 10 13l4.5-4.5M4 16.5h12"/></svg>
+            <span data-i18n="cta.linux">Download for Linux</span>
+          </a>
           <a class="btn btn-ghost btn-lg" href="https://github.com/jonathansigg/larp-launcher/blob/master/CHANGELOG.md" data-i18n="cta.changelog">Read the changelog</a>
         </div>
       </div>
