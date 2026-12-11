@@ -12,9 +12,12 @@ const CATALOG = {
   loading: false,
   error: null,
   category: "",
+  page: 0,
   shown: "", // what the grid shows now, to leave its pictures alone while nothing changed
 };
 
+// Entries per page: fills whole rows of two, three or four.
+const CATALOG_PAGE = 12;
 const CATALOG_CATEGORIES = ["menus", "fun", "graphics", "hooks", "multiplayer", "other"];
 // The kinds of the launcher's own mods, for one the directory does not list.
 const CATALOG_OWN_KIND = { worldsmith: "menus", "mfg-unlocker": "graphics", vise: "hooks" };
@@ -80,6 +83,7 @@ function renderCatalogCategories(all) {
     b.setAttribute("aria-pressed", String(CATALOG.category === c));
     b.addEventListener("click", () => {
       CATALOG.category = c;
+      CATALOG.page = 0;
       renderCatalog();
     });
     box.append(b);
@@ -161,6 +165,40 @@ function catalogItem(m) {
   return li;
 }
 
+// The page numbers below the grid, with an arrow on either side; none for a single page.
+function renderCatalogPages(count) {
+  const box = $("catalog-pages");
+  const focused = box.contains(document.activeElement) ? document.activeElement.dataset.to : null;
+  box.replaceChildren();
+  box.classList.toggle("hidden", count < 2);
+  if (count < 2) return;
+  const add = (to, text, key, params) => {
+    const b = el("button", "btn small-btn catalog-cat");
+    b.type = "button";
+    b.dataset.to = text;
+    setRaw(b, text);
+    b.setAttribute("aria-label", t(key, params));
+    b.disabled = to < 0 || to >= count;
+    b.addEventListener("click", () => {
+      CATALOG.page = to;
+      renderCatalog();
+      $("catalog-cats").scrollIntoView({ block: "start" });
+    });
+    box.append(b);
+    if (text === focused && !b.disabled) b.focus({ preventScroll: true });
+    return b;
+  };
+  add(CATALOG.page - 1, "‹", "mods.catalog.prev");
+  for (let i = 0; i < count; i++) {
+    const b = add(i, String(i + 1), "mods.catalog.page_n", { n: i + 1 });
+    if (i === CATALOG.page) {
+      b.classList.add("on");
+      b.setAttribute("aria-current", "page");
+    }
+  }
+  add(CATALOG.page + 1, "›", "mods.catalog.next");
+}
+
 function renderCatalog() {
   const status = $("catalog-status");
   const all = catalogAll();
@@ -171,10 +209,14 @@ function renderCatalog() {
   else if (CATALOG.error) setRaw(status, CATALOG.error);
   else setI18n(status, hits.length ? "mods.catalog.count" : "mods.catalog.none", { n: hits.length });
   $("catalog-retry").classList.toggle("hidden", CATALOG.loading || !CATALOG.error);
-  const shown = JSON.stringify(hits.map((m) => [m.url, m.summary, m.images, !!m.own]));
+  const pages = Math.ceil(hits.length / CATALOG_PAGE);
+  CATALOG.page = Math.max(0, Math.min(CATALOG.page, pages - 1));
+  renderCatalogPages(pages);
+  const onPage = hits.slice(CATALOG.page * CATALOG_PAGE, (CATALOG.page + 1) * CATALOG_PAGE);
+  const shown = JSON.stringify(onPage.map((m) => [m.url, m.summary, m.images, !!m.own]));
   if (shown === CATALOG.shown) return;
   CATALOG.shown = shown;
-  $("catalog-list").replaceChildren(...hits.map(catalogItem));
+  $("catalog-list").replaceChildren(...onPage.map(catalogItem));
 }
 
 // The installed mods changed (mods.js), or the page was opened.
@@ -185,7 +227,10 @@ function catalogChanged() {
 }
 
 function initCatalog() {
-  $("catalog-search").addEventListener("input", renderCatalog);
+  $("catalog-search").addEventListener("input", () => {
+    CATALOG.page = 0;
+    renderCatalog();
+  });
   $("catalog-retry").addEventListener("click", () => loadCatalog(true));
   $("catalog-site").addEventListener("click", () => invoke("open_catalog_link", { repo: null }).catch((e) => toast(errText(e), true)));
   new MutationObserver(catalogChanged).observe($("page-mods"), { attributes: true, attributeFilter: ["class"] });

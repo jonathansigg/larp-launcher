@@ -1306,6 +1306,7 @@ body.fresh .installed-only { display: none !important; }
 .mods-add-row input { flex: 1 1 280px; min-width: 0; font-family: var(--mono); }
 .catalog-cats { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
 .catalog-cats:empty { display: none; }
+.catalog-pages { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
 .catalog-cat.on { color: var(--text); border-color: var(--accent, #ff8a3d); }
 .catalog-grid { list-style: none; margin: 0 0 12px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .catalog-grid .mod { padding: 0; overflow: hidden; gap: 0; }
