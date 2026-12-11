@@ -240,6 +240,10 @@ fn download_text(lang: &str, asset: &Asset) -> Result<String, String> {
 /// release list cannot be fetched; a release that is not good enough gives `note` instead
 /// (the command writes it to the launcher's log).
 pub fn check(lang: &str, refresh: bool) -> Result<LauncherCheck, String> {
+    // the releases hold a Windows exe only
+    if cfg!(not(windows)) {
+        return Ok(LauncherCheck { offer: None, note: None });
+    }
     let json = crate::releases::fetch_repo_releases(lang, OWNER_REPO.0, OWNER_REPO.1, refresh)?;
     match find_offer(lang, &json, env!("CARGO_PKG_VERSION"), &|a| download_text(lang, a)) {
         Ok(offer) => Ok(LauncherCheck { offer, note: None }),

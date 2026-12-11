@@ -127,6 +127,8 @@ pub fn detect() -> Hardware {
     let mut hw = Hardware { cores: logical_cores(), ..Hardware::default() };
     #[cfg(windows)]
     win::fill(&mut hw);
+    #[cfg(target_os = "linux")]
+    crate::linux::fill_hardware(&mut hw);
     hw.gpu_gen = if hw.vendor == Vendor::Nvidia { rtx_gen(&hw.gpu_name) } else { None };
     hw
 }

@@ -111,7 +111,7 @@ cargo build --release
 cargo test
 ```
 
-The binary is `target/release/larp-launcher.exe`. After a larp update, regenerate the game settings' texts with `python tools/import-larp-locales.py <larp-source-folder>`, which writes `ui/larp-settings-i18n.js`.
+The binary is `target/release/larp-launcher.exe`. On Linux (a first test version, not in the releases yet) it is `target/release/larp-launcher`; building needs WebKitGTK 4.1 and GTK 3, playing needs larp's Linux build, umu-launcher and winetricks. After a larp update, regenerate the game settings' texts with `python tools/import-larp-locales.py <larp-source-folder>`, which writes `ui/larp-settings-i18n.js`.
 
 ## Troubleshooting
 

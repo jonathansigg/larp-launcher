@@ -246,9 +246,12 @@ fn fixed_drives() -> Vec<PathBuf> {
         .collect()
 }
 
+/// On Linux the home folder and the mounted drives (`/mnt/*`, `/run/media/<user>/*`, `/media/<user>/*`).
 #[cfg(not(windows))]
 fn fixed_drives() -> Vec<PathBuf> {
-    Vec::new()
+    let user = crate::paths::user_name();
+    let mounts = [PathBuf::from("/mnt"), Path::new("/run/media").join(&user), Path::new("/media").join(&user)];
+    crate::linux::home().into_iter().chain(mounts.iter().flat_map(|m| subdirs(m))).collect()
 }
 
 /// What `configure.ps1` writes into game-dir.txt for the game folder `full`: Windows
@@ -403,6 +406,7 @@ mod tests {
         assert!(library_paths("").is_empty());
     }
 
+    #[cfg(windows)]
     #[test]
     fn set_game_dir_writes_what_configure_writes() {
         let root = tmp("set");

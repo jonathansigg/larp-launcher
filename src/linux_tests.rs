@@ -1,0 +1,81 @@
+use super::*;
+
+#[test]
+fn env_file_values() {
+    let t = "# c\nLARP_HOME=\"$HOME/Games/l\"\nexport LARP_LINUX_DATA='/mnt/a b'\nX=~/y # z\nBAD=\"$(pwd)/x\"\n#LARP_LINUX_CACHE=/no\n";
+    let get = |n| env_file_value(t, n, "/home/u");
+    assert_eq!(get("LARP_HOME").as_deref(), Some("/home/u/Games/l"));
+    assert_eq!(get("LARP_LINUX_DATA").as_deref(), Some("/mnt/a b"));
+    assert_eq!(get("X").as_deref(), Some("/home/u/y"));
+    assert_eq!(get("BAD"), None);
+    assert_eq!(get("LARP_LINUX_CACHE"), None);
+}
+
+#[test]
+fn larp_is_found_by_its_command_line() {
+    let images = ["larp.exe", "larp-probe.exe"];
+    let is = |args: &[&str]| is_larp_cmdline(args.join("\0").as_bytes(), &images);
+    assert!(is(&[r"Z:\home\u\Games\Larp\bin\larp.exe", "run", r"Z:\g\game.exe"]));
+    assert!(is(&["/home/u/Games/Larp/bin/LARP.EXE"]));
+    assert!(is(&["bash", "/home/u/Games/Larp/linux/run.sh", "--no-tail"]));
+    // the launcher, an editor with the file open, cmd.exe with the batch file
+    assert!(!is(&["/home/u/source/larp-launcher/target/release/larp-launcher"]));
+    assert!(!is(&["nvim", "/home/u/Games/Larp/linux/run.sh"]));
+    assert!(!is(&["grep", "larp.exe"]));
+    assert!(!is(&[""]));
+}
+
+#[test]
+fn chosen_settings_win_over_run_sh() {
+    let t = "[picture]\nframe_rate = 40\nupscaler = default\nupscaler_mode = quality\nreflex = off\n[layer]\nframe_generation = 2x\n";
+    let want = [("LARP_FRAME_RATE", "40"), ("LARP_UPSCALER_SCALE", "quality"), ("LARP_REFLEX", "off")];
+    assert_eq!(chosen_settings(t), want.map(|(k, v)| (k.to_string(), v.to_string())));
+    assert!(chosen_settings("").is_empty());
+}
+
+#[test]
+fn scripts_get_their_exec_bit() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = std::env::temp_dir().join(format!("larp-launcher-linux-exec-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(d.join("linux")).unwrap();
+    for f in ["run.sh", "config.example.env"] {
+        std::fs::write(d.join("linux").join(f), "").unwrap();
+        std::fs::set_permissions(d.join("linux").join(f), std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    make_scripts_executable(&d);
+    let mode = |f: &str| std::fs::metadata(d.join("linux").join(f)).unwrap().permissions().mode() & 0o777;
+    assert_eq!((mode("run.sh"), mode("config.example.env")), (0o755, 0o644));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn facts_are_parsed() {
+    let g = parse_nvidia_smi("NVIDIA GeForce RTX 4070, 12282, 610.10, 0x278610DE\nbroken\n");
+    assert_eq!(g.len(), 1);
+    assert_eq!((g[0].name.as_str(), g[0].vendor_id, g[0].device_id), ("NVIDIA GeForce RTX 4070", 0x10DE, 0x2786));
+    assert_eq!(g[0].vram_bytes, 12282 * 1024 * 1024);
+    let l = "03:00.0 \"VGA compatible controller\" \"Advanced Micro Devices, Inc. [AMD/ATI]\" \"Navi 48 [Radeon RX 9070/9070 XT]\" -rc0 \"x\" \"y\"";
+    assert_eq!(parse_lspci_name(l).as_deref(), Some("Radeon RX 9070/9070 XT"));
+    let k = r#"{"outputs":[
+      {"enabled":true,"connected":true,"priority":2,"currentModeId":"1","modes":[{"id":"1","refreshRate":60,"size":{"width":1920,"height":1080}}]},
+      {"enabled":true,"connected":true,"priority":1,"hdr":true,"currentModeId":"7","modes":[{"id":"6","refreshRate":60,"size":{"width":1,"height":1}},{"id":"7","refreshRate":143.97,"size":{"width":3440,"height":1440}}]}]}"#;
+    assert_eq!(parse_kscreen(k), Some(crate::hardware::Monitor { width: 3440, height: 1440, refresh_hz: 144, hdr_on: true }));
+    let [y, mo, d, ..] = local_time();
+    assert!(y >= 2026 && (1..=12).contains(&mo) && (1..=31).contains(&d));
+    assert!(free_bytes(Path::new("/")).is_some_and(|b| b > 0));
+    assert_eq!(free_bytes(Path::new("/does/not/exist")), None);
+}
+
+#[test]
+fn pads_are_parsed() {
+    use crate::gamepads::{Connection, Kind};
+    let t = "I: Bus=0003 Vendor=045e Product=028e Version=0114\nN: Name=\"Xbox 360 pad\"\nH: Handlers=event6 js0 \n\n\
+I: Bus=0005 Vendor=054c Product=0ce6 Version=8100\nN: Name=\"Wireless Controller\"\nH: Handlers=event7 js1 \n\n\
+I: Bus=0005 Vendor=054c Product=0ce6 Version=8100\nN: Name=\"Wireless Controller Motion Sensors\"\nH: Handlers=event8 js2 \n\n\
+I: Bus=0003 Vendor=3434 Product=d030 Version=0111\nN: Name=\"Some Keyboard\"\nH: Handlers=sysrq kbd event9 leds js3 \n\n";
+    let p = parse_input_devices(t);
+    assert_eq!(p.len(), 2, "{p:?}");
+    assert_eq!((p[0].kind, p[0].connection), (Kind::Xbox, Some(Connection::Usb)));
+    assert_eq!((p[1].kind, p[1].name.as_str(), p[1].connection), (Kind::Dualsense, "DualSense", Some(Connection::Bluetooth)));
+}

@@ -1,4 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// Windows-only features (page file, PresentMon, uninstaller, ...) are built but not offered elsewhere.
+#![cfg_attr(not(windows), allow(dead_code))]
 
 mod adapted;
 mod aiagents;
@@ -26,6 +28,8 @@ mod issue;
 mod ini;
 mod joblock;
 mod launch;
+#[cfg(target_os = "linux")]
+mod linux;
 mod loadorder;
 mod logs;
 mod mods;
@@ -135,6 +139,8 @@ struct StateInfo {
     damaged: bool,
     /// "larp Launcher 0.3.0", the window title (the sidebar shows it).
     launcher: String,
+    /// "linux" or "windows": the UI leaves out what the other one has (`os-linux` on <body>).
+    os: &'static str,
 }
 
 #[tauri::command]
@@ -163,6 +169,7 @@ fn state_of(st: &paths::LauncherState, dir: &Path, running: bool) -> StateInfo {
         running,
         updating: UPDATING.load(Ordering::SeqCst),
         launcher: window_title(),
+        os: std::env::consts::OS,
     }
 }
 
@@ -1033,6 +1040,7 @@ fn base_release(lang: &str, dir: &Path) -> Result<(releases::Release, releases::
         let name = match line {
             source::Line::Nvidia => "NVIDIA",
             source::Line::Amd => "AMD",
+            source::Line::Linux => "Linux",
         };
         trf(lang, "err.no_base_release", &[("line", name)])
     })?;
@@ -2651,7 +2659,6 @@ async fn ai_help_prompt(action: String, error: String, log: Vec<String>) -> Resu
         let dir = larp_dir(&st);
         let installed = paths::is_larp_dir(&dir);
         let hw = &hardware_cached().hw;
-        let env = |n: &str| std::env::var(n).unwrap_or_default();
         let inputs = aihelp::HelpInputs {
             lang: st.lang().to_string(),
             action,
@@ -2664,9 +2671,9 @@ async fn ai_help_prompt(action: String, error: String, log: Vec<String>) -> Resu
             gpu: hw.gpu_name.clone(),
             vise_installed: installed.then(|| bundle::bundle_state(&dir, bundle::record_of(&st, &dir).as_ref()).installed),
             mods: installed.then(|| installed_mod_names(&st, &dir)),
-            user: env("USERNAME"),
-            pc: env("COMPUTERNAME"),
-            profile: env("USERPROFILE"),
+            user: paths::user_name(),
+            pc: paths::pc_name(),
+            profile: paths::profile_dir(),
         };
         aihelp::build_prompt(&inputs)
     })
@@ -2677,8 +2684,7 @@ async fn ai_help_prompt(action: String, error: String, log: Vec<String>) -> Resu
 
 /// User and computer names masked in `text` (`aihelp::redact`).
 fn mask_personal(text: &str) -> String {
-    let env = |n: &str| std::env::var(n).unwrap_or_default();
-    aihelp::redact(text, &env("USERNAME"), &env("COMPUTERNAME"), &env("USERPROFILE"))
+    aihelp::redact(text, &paths::user_name(), &paths::pc_name(), &paths::profile_dir())
 }
 
 #[derive(Serialize)]
@@ -3306,6 +3312,10 @@ struct UninstallDone {
 /// Takes the job slot for the uninstall: refused while larp runs or a job runs, in this window
 /// or (the larp folder's lock file) another one.
 fn uninstall_slot(lang: &str, dir: &Path) -> Result<UpdatingGuard, String> {
+    // Windows only (the UI does not offer it elsewhere): its path rules and cleanup script are
+    if cfg!(target_os = "linux") {
+        return Err(trf(lang, "err.internal", &[("e", "Windows only")]));
+    }
     if procs::larp_running_strict() {
         return Err(tr(lang, "err.running").into());
     }
@@ -4430,6 +4440,12 @@ fn fit_window(w: &tauri::WebviewWindow) {
 }
 
 fn main() {
+    // WebKit's DMA-BUF renderer shows an empty window with NVIDIA's driver; nothing else runs yet,
+    // so setting a variable is safe
+    #[cfg(target_os = "linux")]
+    if Path::new("/proc/driver/nvidia").exists() && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
     // the default installation (★) is the current one at the start
     installs::startup();
     // leftover trash of an earlier backup swap, before any job can start

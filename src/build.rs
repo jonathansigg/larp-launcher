@@ -817,12 +817,7 @@ pub fn cancelled_text(lang: &str) -> String {
 
 /// Kills `child` and its descendants (cargo leaves rustc running otherwise).
 fn kill_tree(child: &mut std::process::Child) {
-    let _ = crate::procs::command("taskkill")
-        .args(["/PID", &child.id().to_string(), "/T", "/F"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    crate::procs::kill_descendants(child);
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -831,6 +826,9 @@ fn kill_tree(child: &mut std::process::Child) {
 /// or `cancel` is set. The readers are detached threads, so a grandchild that keeps a pipe
 /// open cannot hold this up for more than a moment after the exit.
 pub(crate) fn run_streamed(mut cmd: Command, on_line: &dyn Fn(&str), cancel: &AtomicBool) -> Result<(), RunEnd> {
+    // a group of its own, so `kill_tree` reaches its children
+    #[cfg(not(windows))]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -934,7 +932,8 @@ pub(crate) fn local_now() -> String {
     }
     #[cfg(not(windows))]
     {
-        String::new()
+        let [y, mo, d, h, mi, _] = crate::linux::local_time();
+        format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}")
     }
 }
 

@@ -117,6 +117,14 @@ impl AiSettings {
 pub fn search_dirs(path_var: &str, env: &dyn Fn(&str) -> Option<String>, bin: &str) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::env::split_paths(path_var).filter(|p| !p.as_os_str().is_empty()).collect();
     let var = |n: &str| env(n).filter(|s| !s.trim().is_empty()).map(PathBuf::from);
+    if cfg!(not(windows)) {
+        if let Some(home) = var("HOME") {
+            for sub in [".local/bin", ".claude/local", ".bun/bin", ".volta/bin", ".npm-global/bin", ".local/share/pnpm"] {
+                v.push(home.join(sub));
+            }
+        }
+        v.extend(["/usr/local/bin", "/usr/bin"].map(PathBuf::from));
+    }
     if let Some(home) = var("USERPROFILE") {
         for sub in [".local\\bin", ".bun\\bin", "scoop\\shims", ".volta\\bin"] {
             v.push(home.join(sub));
@@ -143,6 +151,13 @@ pub fn search_dirs(path_var: &str, env: &dyn Fn(&str) -> Option<String>, bin: &s
 /// The first `<bin>.exe`, `<bin>.cmd` or `<bin>.bat` in `dirs` (an extensionless shell script
 /// or a .ps1 shim cannot be started directly).
 pub fn find_in(bin: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let runs = |p: &PathBuf| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+        dirs.iter().map(|d| d.join(bin)).find(runs)
+    }
+    #[cfg(windows)]
     dirs.iter().find_map(|d| ["exe", "cmd", "bat"].iter().map(|ext| d.join(format!("{bin}.{ext}"))).find(|p| p.is_file()))
 }
 
@@ -202,17 +217,15 @@ fn env_var(n: &str) -> Option<String> {
 fn command_for(path: &Path) -> Command {
     let mut c = crate::procs::command(&path.to_string_lossy());
     c.env("NO_COLOR", "1");
+    // a group of its own, so `kill_tree` reaches its children
+    #[cfg(not(windows))]
+    std::os::unix::process::CommandExt::process_group(&mut c, 0);
     c
 }
 
 /// Kills `child` and everything it started (a .cmd shim's node, the agent's own children).
 fn kill_tree(child: &mut std::process::Child) {
-    let _ = crate::procs::command("taskkill")
-        .args(["/PID", &child.id().to_string(), "/T", "/F"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    crate::procs::kill_descendants(child);
     let _ = child.kill();
     let _ = child.wait();
 }

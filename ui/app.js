@@ -270,6 +270,9 @@ async function refreshState() {
     app.running = st.running;
     app.updating = st.updating;
     app.larpDir = st.larp_dir;
+    // hides what only Windows has (style.css .windows-only)
+    app.os = st.os;
+    document.body.classList.toggle("os-linux", st.os === "linux");
     const wasInstalled = app.installed;
     // a first install's job keeps the fresh state until it ends (a first install with Branch has
     // larp in the folder already while the branch builds); jobEnded asks again

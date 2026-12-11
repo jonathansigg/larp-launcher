@@ -28,7 +28,7 @@ const PREREQS = [
   ],
 ];
 const PREREQ_FOCUS_GAP = 3000; // ms between two checks when the launcher gets the focus back
-const LINE_NAMES = { nvidia: "NVIDIA", amd: "AMD" };
+const LINE_NAMES = { nvidia: "NVIDIA", amd: "AMD", linux: "Linux" };
 const REPO_DELAY = 700; // ms after the last keystroke before the repo URL is saved
 const MAX_LOG_LINES = 4000;
 

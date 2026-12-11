@@ -299,6 +299,7 @@ fn junction(link: &Path, target: &Path) -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
+#[cfg(windows)]
 #[test]
 fn a_junction_inside_is_unlinked_and_its_target_survives() {
     let root = root_dir("junction");
@@ -355,6 +356,7 @@ fn uninstall_locked(env: &Env, chosen: &[String], keep: bool) -> (Outcome, bool)
     (out, unlocked)
 }
 
+#[cfg(windows)]
 #[test]
 fn the_held_lock_is_let_go_whatever_kind_holds_it() {
     let root = root_dir("lockroot");
@@ -655,6 +657,7 @@ fn a_shortcut_goes_only_when_it_points_to_this_launcher() {
     let _ = remove_tree(&root);
 }
 
+#[cfg(windows)]
 #[test]
 fn cleanup_script_names_only_the_confirmed_paths_quoted() {
     let paths = [

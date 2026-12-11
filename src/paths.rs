@@ -62,7 +62,7 @@ pub fn package_check(install: &Path) -> Vec<PackageItem> {
         .iter()
         .map(|&(name, file)| {
             let p = bin.join(name);
-            PackageItem { item: format!("bin\\{name}"), ok: if file { p.is_file() } else { p.is_dir() } }
+            PackageItem { item: format!("bin{}{name}", std::path::MAIN_SEPARATOR), ok: if file { p.is_file() } else { p.is_dir() } }
         })
         .collect()
 }
@@ -73,10 +73,25 @@ pub fn package_check(install: &Path) -> Vec<PackageItem> {
 /// sees their own folder and what is wrong with it, not an empty new one); otherwise
 /// `%LOCALAPPDATA%\Larp`, the release zips' root folder name, for a first install.
 pub fn default_larp_dir() -> PathBuf {
+    #[cfg(target_os = "linux")]
+    if let Some(home) = crate::linux::home() {
+        return default_larp_dir_linux(&home);
+    }
     let local = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_default();
     default_larp_dir_in(&local)
+}
+
+/// On Linux `~/Games/Larp`, or `~/Larp` while there is no `~/Games`.
+#[cfg(target_os = "linux")]
+fn default_larp_dir_linux(home: &Path) -> PathBuf {
+    let games = home.join("Games");
+    let all = [games.join(FRESH_DIR_NAME), games.join("larp"), home.join(FRESH_DIR_NAME), home.join("larp")];
+    all.iter()
+        .find(|d| is_larp_dir(d))
+        .cloned()
+        .unwrap_or_else(|| if games.is_dir() { games.join(FRESH_DIR_NAME) } else { home.join(FRESH_DIR_NAME) })
 }
 
 fn default_larp_dir_in(local: &Path) -> PathBuf {
@@ -131,8 +146,14 @@ pub(crate) fn lower_path(p: &Path) -> PathBuf {
     p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect()
 }
 
-/// System folders a first install must never go into: Program Files (both), Windows.
+/// System folders a first install must never go into: Program Files (both), Windows; on Linux
+/// the root folders that belong to the system.
 pub(crate) fn system_dirs() -> Vec<PathBuf> {
+    if cfg!(target_os = "linux") {
+        return ["/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/nix", "/opt", "/proc", "/root", "/sbin", "/sys", "/usr", "/var"]
+            .map(PathBuf::from)
+            .to_vec();
+    }
     ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "SystemRoot", "windir"]
         .iter()
         .filter_map(|v| std::env::var_os(v).filter(|s| !s.is_empty()).map(PathBuf::from))
@@ -421,16 +442,76 @@ pub fn set_mod_record(state: &mut LauncherState, install: &Path, id: &str, rec: 
     }
 }
 
+/// `%APPDATA%`; on Linux `$XDG_CONFIG_HOME` (`~/.config`).
+pub(crate) fn appdata() -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::config_home()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(PathBuf::from)
+    }
+}
+
+/// larp's data folder (saves, settings.ini) of the larp folder `install`: `<install>\data`; on
+/// Linux larp's own place outside of it, which run.sh insists on (`linux::data_root`).
+pub fn data_dir(install: &Path) -> PathBuf {
+    #[cfg(target_os = "linux")]
+    if crate::linux::run_script(install).is_file() {
+        if let Some(d) = crate::linux::data_root() {
+            return d.join("data");
+        }
+    }
+    install.join("data")
+}
+
+/// larp's shader and pipeline cache of `install`: `<install>\cache`, on Linux outside of it like
+/// `data_dir`.
+pub fn larp_cache_dir(install: &Path) -> PathBuf {
+    #[cfg(target_os = "linux")]
+    if crate::linux::run_script(install).is_file() {
+        if let Some(d) = crate::linux::cache_root() {
+            return d;
+        }
+    }
+    install.join(crate::cachebackup::CACHE_DIR)
+}
+
+/// The user's name, the computer's and the profile folder: what `aihelp::redact` takes out of
+/// every text that may leave this PC. "" when unknown.
+pub fn user_name() -> String {
+    let var = |n: &str| std::env::var(n).unwrap_or_default();
+    if cfg!(windows) {
+        var("USERNAME")
+    } else {
+        [var("USER"), var("LOGNAME")].into_iter().find(|v| !v.is_empty()).unwrap_or_default()
+    }
+}
+
+pub fn pc_name() -> String {
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::host_name()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        std::env::var("COMPUTERNAME").unwrap_or_default()
+    }
+}
+
+pub fn profile_dir() -> String {
+    std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default()
+}
+
 /// `%APPDATA%\larp-launcher\launcher.json`, so the exe may sit in a folder it cannot write.
 fn state_path() -> Option<PathBuf> {
-    let appdata = std::env::var_os("APPDATA").filter(|v| !v.is_empty())?;
-    Some(state_path_in(Path::new(&appdata)))
+    Some(state_path_in(&appdata()?))
 }
 
 /// `%APPDATA%\larp-launcher\cache\`, for the release-list cache.
 pub fn cache_dir() -> Option<PathBuf> {
-    let appdata = std::env::var_os("APPDATA").filter(|v| !v.is_empty())?;
-    Some(Path::new(&appdata).join(STATE_DIR).join("cache"))
+    Some(appdata()?.join(STATE_DIR).join("cache"))
 }
 
 fn state_path_in(appdata: &Path) -> PathBuf {
@@ -519,13 +600,14 @@ mod tests {
         // a file where a folder belongs does not count
         std::fs::write(d.join("bin").join("fsr"), "").unwrap();
         let ok = |items: &[PackageItem]| items.iter().map(|i| (i.item.clone(), i.ok)).collect::<Vec<_>>();
+        let shown = |n: &str| format!("bin{}{n}", std::path::MAIN_SEPARATOR);
         assert_eq!(
             ok(&package_check(&d)),
             [
-                ("bin\\larp.exe".to_string(), false),
-                ("bin\\shader-replace".to_string(), false),
-                ("bin\\dlss".to_string(), true),
-                ("bin\\fsr".to_string(), false),
+                (shown("larp.exe"), false),
+                (shown("shader-replace"), false),
+                (shown("dlss"), true),
+                (shown("fsr"), false),
             ]
         );
         std::fs::write(d.join("bin").join("larp.exe"), "").unwrap();
@@ -650,7 +732,7 @@ mod tests {
         std::fs::create_dir_all(&exe_dir).unwrap();
         let old = exe_dir.join(STATE_FILE);
         let new = state_path_in(&root.join("appdata"));
-        assert!(new.ends_with(r"larp-launcher\launcher.json"));
+        assert!(new.ends_with(Path::new("larp-launcher").join("launcher.json")));
         // nothing to take over
         assert!(!migrate_state(&old, &new).unwrap());
         assert!(!new.exists());

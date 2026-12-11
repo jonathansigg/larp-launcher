@@ -1,0 +1,429 @@
+//! What the launcher does differently on Linux, in one place.
+//!
+//! larp itself is a Windows program there too: its release brings `linux/run.sh`, which starts
+//! `larp.exe` inside Proton (umu-launcher) and knows the GPU, DLSS/FSR and prefix setup. The
+//! launcher starts that script instead of rebuilding it, so it follows larp's own fixes.
+//! run.sh refuses a data or cache folder inside the larp folder, so both live where it puts them
+//! (`data_root`, `cache_root`), shared by every larp folder on this PC.
+
+use std::path::{Path, PathBuf};
+
+fn env_path(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
+pub fn home() -> Option<PathBuf> {
+    env_path("HOME")
+}
+
+fn xdg(var: &str, below_home: &str) -> Option<PathBuf> {
+    // the XDG rules: a relative value counts as unset
+    env_path(var).filter(|p| p.is_absolute()).or_else(|| home().map(|h| h.join(below_home)))
+}
+
+pub fn config_home() -> Option<PathBuf> {
+    xdg("XDG_CONFIG_HOME", ".config")
+}
+
+pub fn data_home() -> Option<PathBuf> {
+    xdg("XDG_DATA_HOME", ".local/share")
+}
+
+pub fn cache_home() -> Option<PathBuf> {
+    xdg("XDG_CACHE_HOME", ".cache")
+}
+
+// ---------------------------------------------------------------- larp's folders
+
+/// The value of `name` in larp's `linux.env` (shell assignments): the last one wins; quotes and
+/// `$HOME` are resolved, any other expansion makes it unknown (None).
+pub fn env_file_value(text: &str, name: &str, home: &str) -> Option<String> {
+    text.lines()
+        .rev()
+        .find_map(|l| {
+            let l = l.trim();
+            let l = l.strip_prefix("export ").unwrap_or(l).trim_start();
+            let v = l.strip_prefix(name)?.strip_prefix('=')?.trim();
+            let (v, literal) = match v.chars().next() {
+                Some(q @ ('"' | '\'')) => (v[1..].split(q).next().unwrap_or(""), q == '\''),
+                _ => (v.split_whitespace().next().unwrap_or(""), false),
+            };
+            Some(if literal {
+                v.to_string()
+            } else {
+                let v = v.replace("${HOME}", home).replace("$HOME", home);
+                v.strip_prefix("~/").map_or(v.clone(), |r| format!("{home}/{r}"))
+            })
+        })
+        .filter(|v| !v.is_empty() && !v.contains(['$', '`']))
+}
+
+fn larp_setting(name: &str) -> Option<PathBuf> {
+    if let Some(v) = env_path(name) {
+        return Some(v);
+    }
+    let file = env_path("LARP_LINUX_CONFIG").or_else(|| Some(config_home()?.join("larp").join("linux.env")))?;
+    let text = std::fs::read_to_string(file).ok()?;
+    env_file_value(&text, name, &home()?.to_string_lossy()).map(PathBuf::from).filter(|p| p.is_absolute())
+}
+
+/// run.sh's LARP_LINUX_DATA: the Proton prefix, the DLSS links and `data/` with the saves.
+pub fn data_root() -> Option<PathBuf> {
+    larp_setting("LARP_LINUX_DATA")
+        .or_else(|| larp_setting("LARP_HOME"))
+        .or_else(|| data_home().map(|d| d.join("larp")))
+}
+
+/// run.sh's LARP_LINUX_CACHE: the shader and pipeline cache.
+pub fn cache_root() -> Option<PathBuf> {
+    larp_setting("LARP_LINUX_CACHE")
+        .or_else(|| larp_setting("LARP_HOME").map(|h| h.join("cache")))
+        .or_else(|| cache_home().map(|d| d.join("larp")))
+}
+
+/// larp's start script in the larp folder `install`.
+pub fn run_script(install: &Path) -> PathBuf {
+    install.join("linux").join("run.sh")
+}
+
+/// Whether the Proton prefix still has to be made (run.sh's own test).
+pub fn needs_setup(data_root: &Path) -> bool {
+    !data_root.join("pfx").join("pfx").join("system.reg").is_file()
+}
+
+/// Makes larp's scripts executable: the zip brings them without the bit.
+pub fn make_scripts_executable(install: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    for e in std::fs::read_dir(install.join("linux")).into_iter().flatten().flatten() {
+        let p = e.path();
+        if e.file_type().is_ok_and(|t| t.is_file()) && p.extension().is_some_and(|x| x == "sh") {
+            let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755));
+        }
+    }
+}
+
+/// The settings run.sh sets its own default for when the variable is not there, and which then
+/// win over settings.ini: (key in settings.ini's `[picture]`, variable).
+const RUN_SH_DEFAULTS: [(&str, &str); 6] = [
+    ("frame_rate", "LARP_FRAME_RATE"),
+    ("upscaler", "LARP_UPSCALER"),
+    ("upscaler_mode", "LARP_UPSCALER_SCALE"),
+    ("frame_generation", "LARP_FRAME_GENERATION"),
+    ("frame_generator", "LARP_FRAME_GENERATOR"),
+    ("reflex", "LARP_REFLEX"),
+];
+
+/// The variables that keep what the user chose in settings.ini (`text`) from being overruled by
+/// run.sh's defaults. A value left at `default` stays run.sh's.
+pub fn chosen_settings(text: &str) -> Vec<(String, String)> {
+    let all = crate::ini::parse(text);
+    RUN_SH_DEFAULTS
+        .iter()
+        .filter_map(|(key, var)| {
+            let v = all.iter().find(|s| s.section == "picture" && s.key == *key)?.value.trim();
+            (!v.is_empty() && v != "default").then(|| (var.to_string(), v.to_string()))
+        })
+        .collect()
+}
+
+/// Whether the LARP_ variable `name` of the launcher's own environment is passed on to run.sh:
+/// where larp's Linux folders are, not what the game starts with.
+pub fn keep_env(name: &str) -> bool {
+    name.starts_with("LARP_LINUX_") || name == "LARP_HOME"
+}
+
+// ---------------------------------------------------------------- larp's process
+
+/// Whether a process with this command line (`/proc/<pid>/cmdline`, NUL-separated) is larp in
+/// Wine, or its run.sh on the way there. Wine shows a Windows program with its Windows path.
+pub fn is_larp_cmdline(cmdline: &[u8], images: &[&str]) -> bool {
+    let args: Vec<String> = cmdline.split(|b| *b == 0).map(|a| String::from_utf8_lossy(a).into_owned()).collect();
+    let base = |a: &str| a.rsplit(['/', '\\']).next().unwrap_or("").to_string();
+    let Some(first) = args.first() else { return false };
+    let first = base(first);
+    if images.iter().any(|i| first.eq_ignore_ascii_case(i)) {
+        return true;
+    }
+    first == "bash" && args.get(1).is_some_and(|a| a.ends_with("/linux/run.sh"))
+}
+
+/// Whether larp runs; Err when /proc cannot be read.
+pub fn larp_running(images: &[&str]) -> std::io::Result<bool> {
+    for e in std::fs::read_dir("/proc")?.flatten() {
+        if !e.file_name().to_string_lossy().bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        // a process that just ended has no cmdline any more
+        if std::fs::read(e.path().join("cmdline")).is_ok_and(|c| is_larp_cmdline(&c, images)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Kills the process group `pid` leads (a command started with `process_group(0)`).
+pub fn kill_group(pid: u32) {
+    if let Ok(pid) = i32::try_from(pid) {
+        // SAFETY: plain system call; a group that is gone only gives an error.
+        unsafe { libc::kill(-pid, libc::SIGKILL) };
+    }
+}
+
+// ---------------------------------------------------------------- system facts
+
+/// Local time as (year, month, day, hour, minute, second).
+pub fn local_time() -> [u16; 6] {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let t = now as libc::time_t;
+    // SAFETY: `tm` is plain data that localtime_r fills; both pointers outlive the call.
+    let tm = unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&t, &mut tm);
+        tm
+    };
+    [tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec].map(|v| v as u16)
+}
+
+/// The free bytes for this user on the file system of `dir`.
+pub fn free_bytes(dir: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    // SAFETY: `c` is NUL-terminated, `s` a valid out pointer; both outlive the call.
+    let s = unsafe {
+        let mut s: libc::statvfs = std::mem::zeroed();
+        if libc::statvfs(c.as_ptr(), &mut s) != 0 {
+            return None;
+        }
+        s
+    };
+    Some((s.f_bavail as u64).saturating_mul(s.f_frsize as u64))
+}
+
+/// The file system `p` lies on.
+pub fn volume_of(p: &Path) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    p.ancestors().find_map(|a| std::fs::metadata(a).ok()).map(|m| m.dev().to_string())
+}
+
+/// The computer's name.
+pub fn host_name() -> String {
+    std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim().to_string()
+}
+
+/// A folder of `user-dirs.dirs` (`DOCUMENTS`, `PICTURES`, ...), else `fallback` in the home.
+pub fn user_dir(name: &str, fallback: &str) -> Option<PathBuf> {
+    let home = home()?;
+    let text = config_home().and_then(|c| std::fs::read_to_string(c.join("user-dirs.dirs")).ok()).unwrap_or_default();
+    Some(
+        env_file_value(&text, &format!("XDG_{name}_DIR"), &home.to_string_lossy())
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| home.join(fallback)),
+    )
+}
+
+/// `cmd`'s output, None when it is missing, fails or takes longer than 5 seconds.
+fn output_of(cmd: &str, args: &[&str]) -> Option<String> {
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(cmd).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut pipe = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = std::io::Read::read_to_string(&mut pipe, &mut s);
+        let _ = tx.send(s);
+    });
+    let out = rx.recv_timeout(std::time::Duration::from_secs(5));
+    if out.is_err() {
+        let _ = child.kill();
+    }
+    let ok = child.wait().is_ok_and(|s| s.success());
+    out.ok().filter(|_| ok)
+}
+
+/// A graphics card.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Gpu {
+    pub name: String,
+    pub vendor_id: u32,
+    pub device_id: u32,
+    pub vram_bytes: u64,
+    pub driver: String,
+}
+
+/// `nvidia-smi --query-gpu=name,memory.total,driver_version,pci.device_id` in CSV without units:
+/// `NVIDIA GeForce RTX 5080, 16303, 620.85.02, 0x2C0210DE`.
+pub fn parse_nvidia_smi(out: &str) -> Vec<Gpu> {
+    out.lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split(',').map(str::trim).collect();
+            let [name, mib, driver, id] = f.as_slice() else { return None };
+            let mib: u64 = mib.parse().ok()?;
+            let id = u32::from_str_radix(id.trim_start_matches("0x"), 16).unwrap_or(0);
+            Some(Gpu {
+                name: name.to_string(),
+                vendor_id: 0x10DE,
+                device_id: id >> 16,
+                vram_bytes: mib * 1024 * 1024,
+                driver: driver.to_string(),
+            })
+        })
+        .collect()
+}
+
+/// The device name in `lspci -mm` output: its third quoted field, the part in [brackets] when
+/// there is one (`"Navi 48 [Radeon RX 9070/9070 XT]"`).
+pub fn parse_lspci_name(out: &str) -> Option<String> {
+    let device = out.lines().next()?.split('"').nth(5)?;
+    let name = device.rsplit_once('[').and_then(|(_, r)| r.strip_suffix(']')).unwrap_or(device).trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// The cards the kernel lists (AMD and Intel; NVIDIA's driver gives no memory size there).
+fn sysfs_gpus() -> Vec<Gpu> {
+    let hex = |p: PathBuf| {
+        let s = std::fs::read_to_string(p).ok()?;
+        u32::from_str_radix(s.trim().trim_start_matches("0x"), 16).ok()
+    };
+    let mut out = Vec::new();
+    for e in std::fs::read_dir("/sys/class/drm").into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some(n) = name.strip_prefix("card") else { continue };
+        if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let dev = e.path().join("device");
+        let (Some(vendor_id), Some(device_id)) = (hex(dev.join("vendor")), hex(dev.join("device"))) else { continue };
+        if vendor_id == 0x10DE {
+            continue;
+        }
+        let vram = std::fs::read_to_string(dev.join("mem_info_vram_total")).ok().and_then(|s| s.trim().parse().ok());
+        let slot = std::fs::canonicalize(&dev).ok().and_then(|p| p.file_name().map(|f| f.to_string_lossy().into_owned()));
+        let label = match vendor_id {
+            0x1002 => "AMD",
+            0x8086 => "Intel",
+            _ => "GPU",
+        };
+        let name = slot
+            .and_then(|s| output_of("lspci", &["-mm", "-s", &s]))
+            .and_then(|o| parse_lspci_name(&o))
+            .map_or(label.to_string(), |n| if n.starts_with(label) { n } else { format!("{label} {n}") });
+        out.push(Gpu { name, vendor_id, device_id, vram_bytes: vram.unwrap_or(0), driver: String::new() });
+    }
+    out
+}
+
+/// The card with the most memory.
+pub fn main_gpu() -> Option<Gpu> {
+    let query = ["--query-gpu=name,memory.total,driver_version,pci.device_id", "--format=csv,noheader,nounits"];
+    let mut all = output_of("nvidia-smi", &query).map(|o| parse_nvidia_smi(&o)).unwrap_or_default();
+    all.extend(sysfs_gpus());
+    all.into_iter().fold(None, |best: Option<Gpu>, g| match best {
+        Some(b) if b.vram_bytes >= g.vram_bytes => Some(b),
+        _ => Some(g),
+    })
+}
+
+/// The primary monitor in KDE's `kscreen-doctor -j`.
+pub fn parse_kscreen(json: &str) -> Option<crate::hardware::Monitor> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let out = v["outputs"]
+        .as_array()?
+        .iter()
+        .filter(|o| o["enabled"] == true && o["connected"] == true)
+        // 1 is the first; 0 is none
+        .min_by_key(|o| o["priority"].as_u64().filter(|p| *p > 0).unwrap_or(u64::MAX))?;
+    let mode = out["modes"].as_array()?.iter().find(|m| m["id"] == out["currentModeId"])?;
+    Some(crate::hardware::Monitor {
+        width: mode["size"]["width"].as_u64()? as u32,
+        height: mode["size"]["height"].as_u64()? as u32,
+        refresh_hz: mode["refreshRate"].as_f64()?.round() as u32,
+        hdr_on: out["hdr"] == true,
+    })
+}
+
+/// The preferred mode of the first connected monitor; its refresh rate is not known there (0).
+fn sysfs_monitor() -> Option<crate::hardware::Monitor> {
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir("/sys/class/drm").ok()?.flatten().map(|e| e.path()).collect();
+    dirs.sort();
+    dirs.iter().find_map(|d| {
+        let status = std::fs::read_to_string(d.join("status")).ok()?;
+        if status.trim() != "connected" {
+            return None;
+        }
+        let modes = std::fs::read_to_string(d.join("modes")).ok()?;
+        let (w, h) = modes.lines().next()?.split_once('x')?;
+        Some(crate::hardware::Monitor { width: w.parse().ok()?, height: h.parse().ok()?, refresh_hz: 0, hdr_on: false })
+    })
+}
+
+/// `KEY="value"` or `KEY: value kB` of a system file.
+fn field<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    text.lines().find_map(|l| l.strip_prefix(key)).map(|v| v.trim_start_matches(['=', ':']).trim().trim_matches('"'))
+}
+
+pub fn fill_hardware(hw: &mut crate::hardware::Hardware) {
+    const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+    let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
+    if let Some(g) = main_gpu() {
+        hw.vendor = crate::hardware::Vendor::from_id(g.vendor_id);
+        hw.vram_gib = g.vram_bytes as f64 / GIB;
+        hw.gpu_name = g.name;
+    }
+    if let Some(kb) = field(&read("/proc/meminfo"), "MemTotal").and_then(|v| v.split_whitespace().next()?.parse::<f64>().ok()) {
+        hw.ram_gib = kb * 1024.0 / GIB;
+    }
+    let os = read("/etc/os-release");
+    let name = field(&os, "PRETTY_NAME").unwrap_or("Linux");
+    let kernel = read("/proc/sys/kernel/osrelease");
+    hw.windows = format!("{name} (Linux {})", kernel.trim());
+    hw.monitor = output_of("kscreen-doctor", &["-j"]).and_then(|j| parse_kscreen(&j)).or_else(sysfs_monitor);
+}
+
+pub fn cpu_name() -> Option<String> {
+    let text = std::fs::read_to_string("/proc/cpuinfo").ok()?;
+    let line = text.lines().find(|l| l.starts_with("model name"))?;
+    line.split_once(':').map(|(_, v)| v.trim().to_string())
+}
+
+// ---------------------------------------------------------------- controllers
+
+/// The joysticks and gamepads in `/proc/bus/input/devices`.
+pub fn parse_input_devices(text: &str) -> Vec<crate::gamepads::Gamepad> {
+    use crate::gamepads::{classify, Connection, Gamepad, Kind};
+    let mut out = Vec::new();
+    for block in text.split("\n\n") {
+        let line = |p: &str| block.lines().find_map(|l| l.strip_prefix(p)).unwrap_or("");
+        let (id, name, handlers) = (line("I: "), line("N: Name=").trim_matches('"'), line("H: Handlers="));
+        let joystick = handlers.split_whitespace().any(|h| h.strip_prefix("js").is_some_and(|n| n.parse::<u32>().is_ok()));
+        // a DualSense's motion sensors are a joystick of their own; a keyboard or mouse with a
+        // joystick part (its handlers say so) is no pad
+        let other = ["kbd", "mouse"].iter().any(|k| handlers.split_whitespace().any(|h| h.starts_with(k)));
+        if !joystick || other || name.ends_with("Motion Sensors") || name.ends_with("Touchpad") || name.contains("Keyboard") {
+            continue;
+        }
+        let hex = |k: &str| id.split_whitespace().find_map(|f| f.strip_prefix(k)).and_then(|v| u16::from_str_radix(v, 16).ok());
+        let (Some(vid), Some(pid)) = (hex("Vendor="), hex("Product=")) else { continue };
+        let (kind, name) = match classify(vid, pid, Some((1, 5))) {
+            Some((Kind::Generic, _)) if !name.is_empty() => (Kind::Generic, name.to_string()),
+            Some((kind, n)) => (kind, n.to_string()),
+            // Microsoft's: XInput's part on Windows
+            None => (Kind::Xbox, name.to_string()),
+        };
+        let connection = match hex("Bus=") {
+            Some(0x0003) => Some(Connection::Usb),
+            Some(0x0005) => Some(Connection::Bluetooth),
+            _ => None,
+        };
+        out.push(Gamepad { kind, name, connection, battery: None });
+    }
+    out
+}
+
+pub fn gamepads() -> Vec<crate::gamepads::Gamepad> {
+    parse_input_devices(&std::fs::read_to_string("/proc/bus/input/devices").unwrap_or_default())
+}
+
+#[cfg(test)]
+#[path = "linux_tests.rs"]
+mod tests;

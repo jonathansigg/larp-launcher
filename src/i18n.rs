@@ -248,6 +248,13 @@ static TEXTS: &[Row] = &[
         "Ce dossier ne contient pas game_scarlett_master.exe : {p}",
         "Esta pasta não contém game_scarlett_master.exe: {p}",
     ]),
+    ("err.no_run_sh", [
+        "Das ist keine Linux-Version von larp: {p} fehlt. Installiere auf der Seite „Quelle“ eine Linux-Version.",
+        "This is not a Linux version of larp: {p} is missing. Install a Linux version on the Source page.",
+        "Esta no es una versión de larp para Linux: falta {p}. Instala una versión para Linux en la página Origen.",
+        "Ce n’est pas une version Linux de larp : {p} est absent. Installe une version Linux sur la page Source.",
+        "Esta não é uma versão do larp para Linux: {p} está faltando. Instale uma versão para Linux na página Origem.",
+    ]),
     ("err.no_game_dir", [
         "Kein Spielordner gesetzt – bitte den Ordner mit game_scarlett_master.exe angeben",
         "No game folder set – please enter the folder that contains game_scarlett_master.exe",

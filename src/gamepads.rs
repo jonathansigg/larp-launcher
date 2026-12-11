@@ -180,7 +180,7 @@ pub fn detect() -> Vec<Gamepad> {
     }
     #[cfg(not(windows))]
     {
-        Vec::new()
+        crate::linux::gamepads()
     }
 }
 

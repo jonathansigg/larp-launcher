@@ -397,7 +397,8 @@ pub fn take_pending_cache(st: &mut LauncherState, dir: &Path) -> Option<PathBuf>
         return None;
     }
     let inst = st.installations.iter_mut().find(|i| same_dir(Path::new(&i.dir), dir))?;
-    inst.cache_from.take().map(PathBuf::from)
+    // on Linux the larp folders share one cache: nothing to copy
+    inst.cache_from.take().map(PathBuf::from).filter(|from| crate::paths::larp_cache_dir(from) != crate::paths::larp_cache_dir(dir))
 }
 
 /// The size of the folder `p` in bytes; links are not followed.

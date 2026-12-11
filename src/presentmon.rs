@@ -49,8 +49,7 @@ pub const KEEP: usize = 10;
 
 /// `%APPDATA%\larp-launcher\tools\presentmon\`, None without %APPDATA%.
 pub fn tools_dir() -> Option<PathBuf> {
-    let appdata = std::env::var_os("APPDATA").filter(|v| !v.is_empty())?;
-    Some(tools_dir_in(Path::new(&appdata)))
+    Some(tools_dir_in(&crate::paths::appdata()?))
 }
 
 pub fn tools_dir_in(appdata: &Path) -> PathBuf {

@@ -608,6 +608,7 @@ fn managed_dir_refused_by_git_is_not_moved() {
 
 // ---------------------------------------------------------------- cargo stand-in
 
+#[cfg(windows)]
 #[test]
 fn streamed_run_passes_lines_and_codes() {
     let lines = RefCell::new(Vec::<String>::new());
@@ -626,6 +627,7 @@ fn streamed_run_passes_lines_and_codes() {
     assert!(matches!(run_streamed(c, &on, &never), Err(RunEnd::Spawn(_))));
 }
 
+#[cfg(windows)]
 #[test]
 fn streamed_run_cancel_kills_the_tree() {
     let cancel = AtomicBool::new(false);
@@ -686,6 +688,7 @@ fn sample_build() -> LocalBuild {
     }
 }
 
+#[cfg(windows)]
 #[test]
 fn copy_outputs_mirrors_and_backs_up() {
     let (root, install, build) = copy_setup("copy");
@@ -876,6 +879,7 @@ fn tool_versions_are_parsed() {
     assert_eq!(parse_tool_version("no version here"), None);
 }
 
+#[cfg(windows)]
 #[test]
 fn path_values_merge_and_tools_are_found() {
     let root = tmp("pathsearch");

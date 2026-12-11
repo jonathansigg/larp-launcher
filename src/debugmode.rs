@@ -308,6 +308,10 @@ pub fn screenshot_dirs(install: &Path) -> Vec<(String, PathBuf)> {
             dirs.push(("screenshots".to_string(), p));
         }
     }
+    #[cfg(target_os = "linux")]
+    if let Some(p) = crate::linux::user_dir("PICTURES", "Pictures") {
+        dirs.push(("screenshots".to_string(), p.join("Screenshots")));
+    }
     if let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
         dirs.push(("gamebar".to_string(), home.join("Videos").join("Captures")));
         dirs.push(("screenshots".to_string(), home.join("Pictures").join("Screenshots")));
@@ -815,7 +819,7 @@ pub fn cpu_and_driver(gpu_name: &str) -> (String, String) {
     #[cfg(not(windows))]
     {
         let _ = gpu_name;
-        (String::new(), String::new())
+        (crate::linux::cpu_name().unwrap_or_default(), crate::linux::main_gpu().map(|g| g.driver).unwrap_or_default())
     }
 }
 

@@ -6,9 +6,11 @@ use crate::i18n::{tr, trf};
 use crate::procs::{self, PLAY_TAIL_LINES};
 use crate::stores::LauncherOptions;
 use std::fs::File;
+#[cfg(not(target_os = "linux"))]
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+#[cfg(not(target_os = "linux"))]
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -153,6 +155,7 @@ pub fn unix_now() -> u64 {
 /// its UAC prompt comes before the game's window; declined or failed, larp starts all the same.
 /// The run is noted in `logs\launcher-last-run.json` (`diag`), its end with the exit code
 /// before `on_end`, which gets the exit code too.
+#[cfg(not(target_os = "linux"))]
 pub fn start<E, F>(lang: &str, install: &Path, no_mods: bool, frames: Option<Result<PathBuf, String>>, on_end: E, on_failure: F) -> Result<Started, String>
 where
     E: FnOnce(Option<i32>) + Send + 'static,
@@ -248,6 +251,149 @@ where
     Ok(Started { started_unix, frames })
 }
 
+/// run.sh's arguments: the game, then larp's own after run.sh's `--`. run.sh adds `run` and
+/// `--execute` itself; the second `--` is larp's, before the game's arguments.
+#[cfg(target_os = "linux")]
+fn run_sh_args(game_exe: &Path, intro: bool, setup: bool) -> Vec<String> {
+    let mut args = vec!["--no-tail".to_string()];
+    if setup {
+        args.push("--setup".into());
+    }
+    args.push(game_exe.to_string_lossy().into_owned());
+    args.push("--".into());
+    args.extend(build_args(game_exe, intro).into_iter().skip_while(|a| a != "--"));
+    args
+}
+
+/// The exit code run.sh's batch file wrote at the end of play.log. The script's own exit code has
+/// eight bits only and would lose a crash code such as 0xC0000005.
+#[cfg(target_os = "linux")]
+fn logged_exit_code(log: &str) -> Option<i32> {
+    let line = log.lines().rev().find_map(|l| l.trim().strip_prefix("[larp exited with code "))?;
+    let n: i64 = line.split(']').next()?.trim().parse().ok()?;
+    // cmd.exe prints a signed number, a script may print it unsigned
+    i32::try_from(n).ok().or_else(|| u32::try_from(n).ok().map(|u| u as i32))
+}
+
+/// What to show of a run that failed: larp's own error at the end of play.log, or run.sh's
+/// output when larp never ran. Empty when the game ended by itself with an error code.
+#[cfg(target_os = "linux")]
+fn failure_lines(play_log: &str, script_log: &str, larp_ran: bool) -> Vec<String> {
+    let text = if larp_ran { play_log } else { script_log };
+    let lines: Vec<String> = text
+        .lines()
+        .map(|l| crate::logs::strip_ansi(l).trim().to_string())
+        .filter(|l| !l.is_empty() && !l.starts_with("[larp exited with code"))
+        .collect();
+    let error = lines.iter().rposition(|l| l.starts_with("Error:") || l.starts_with("error:"));
+    let from = match error {
+        Some(i) => i,
+        None if larp_ran => return Vec::new(),
+        None => lines.len().saturating_sub(PLAY_TAIL_LINES),
+    };
+    lines[from..].iter().take(PLAY_TAIL_LINES).cloned().collect()
+}
+
+/// `start` on Linux: larp's own `linux/run.sh`, which runs larp.exe inside Proton and lets it
+/// write `logs/play.log`; the script's own output goes to `logs/start.log`. Both are files, not
+/// pipes, so the game goes on when the launcher is closed. No PresentMon there.
+#[cfg(target_os = "linux")]
+pub fn start<E, F>(lang: &str, install: &Path, no_mods: bool, _frames: Option<Result<PathBuf, String>>, on_end: E, on_failure: F) -> Result<Started, String>
+where
+    E: FnOnce(Option<i32>) + Send + 'static,
+    F: FnOnce(Failure) + Send + 'static,
+{
+    use crate::linux;
+    use std::os::unix::process::CommandExt;
+    let exe = game_exe(lang, install)?;
+    let launcher = crate::stores::load_launcher_options(install);
+    let start_err = |e: std::io::Error| trf(lang, "err.play_start", &[("e", &e.to_string())]);
+    let script = linux::run_script(install);
+    if !script.is_file() {
+        // a Windows build of larp
+        return Err(trf(lang, "err.no_run_sh", &[("p", &script.display().to_string())]));
+    }
+    linux::make_scripts_executable(install);
+
+    let logs = install.join("logs");
+    std::fs::create_dir_all(&logs).map_err(start_err)?;
+    let play_log = logs.join("play.log");
+    let script_log = logs.join("start.log");
+    // an old log must not give this run's exit code
+    File::create(&play_log).map_err(start_err)?;
+    let out = File::create(&script_log).map_err(start_err)?;
+    let err = out.try_clone().map_err(start_err)?;
+
+    // run.sh sets the folders and DLSS/FSR paths itself
+    const FOLDERS: [&str; 4] = ["LARP_CACHE_DIR", "LARP_DATA_DIR", "LARP_DLSS_PATH", "LARP_FSR_PATH"];
+    let mut env = build_env(install, &launcher, no_mods);
+    env.retain(|(k, _)| !FOLDERS.contains(&k.as_str()));
+    env.extend(linux::chosen_settings(&crate::stores::read_or_empty(&crate::stores::store_path(install, crate::stores::Store::Settings)).unwrap_or_default()));
+    env.extend(crate::debugmode::begin(install));
+    env.push(("LARP_LINUX_LOG".into(), play_log.to_string_lossy().into_owned()));
+    let mut setup = false;
+    if let (Some(data), Some(cache)) = (linux::data_root(), linux::cache_root()) {
+        setup = linux::needs_setup(&data);
+        env.push(("LARP_LINUX_DATA".into(), data.to_string_lossy().into_owned()));
+        env.push(("LARP_LINUX_CACHE".into(), cache.to_string_lossy().into_owned()));
+    }
+    let dlss = install.join("bin").join("dlss");
+    if setup && dlss.is_dir() {
+        env.push(("LARP_DLSS_SOURCE_DIR".into(), dlss.to_string_lossy().into_owned()));
+    }
+
+    let mut cmd = Command::new("bash");
+    for (name, _) in std::env::vars_os() {
+        let n = name.to_string_lossy();
+        if (n.starts_with("LARP_") && !linux::keep_env(&n)) || n == "WEBKIT_DISABLE_DMABUF_RENDERER" {
+            cmd.env_remove(&name);
+        }
+    }
+    let started_unix = unix_now();
+    let mut child = cmd
+        .arg(&script)
+        .args(run_sh_args(&exe, launcher.intro, setup))
+        .envs(env)
+        .current_dir(install)
+        .stdin(Stdio::null())
+        .stdout(out)
+        .stderr(err)
+        // its own group: Ctrl+C in the terminal the launcher runs in does not end the game
+        .process_group(0)
+        .spawn()
+        .map_err(start_err)?;
+    crate::diag::note_start(install, started_unix, None);
+
+    let lang = lang.to_string();
+    let ended = install.to_path_buf();
+    thread::spawn(move || {
+        let status = child.wait();
+        let read = |p: &Path| String::from_utf8_lossy(&std::fs::read(p).unwrap_or_default()).into_owned();
+        let play = read(&play_log);
+        let logged = logged_exit_code(&play);
+        let code = match logged {
+            Some(c) if c != 0 => Some(c),
+            _ => status.as_ref().ok().and_then(|s| s.code()),
+        };
+        crate::diag::note_end(&ended, code, unix_now());
+        on_end(code);
+        match status {
+            Ok(_) if code == Some(0) => {}
+            Ok(_) => on_failure(Failure {
+                message: procs::play_failure_message(&lang, code, &failure_lines(&play, &read(&script_log), logged.is_some())),
+                code,
+                started_unix,
+            }),
+            Err(e) => on_failure(Failure {
+                message: trf(&lang, "err.wait_game", &[("e", &e.to_string())]),
+                code: None,
+                started_unix,
+            }),
+        }
+    });
+    Ok(Started { started_unix, frames: crate::presentmon::Start::Off })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -274,6 +420,7 @@ mod tests {
         d
     }
 
+    #[cfg(windows)]
     #[test]
     fn env_has_paths_and_trainer() {
         let i = Path::new(r"C:\larp");
@@ -435,6 +582,73 @@ mod tests {
         let e = r.unwrap_err();
         assert!(e.contains("game_scarlett_master.exe"), "{e}");
         assert!(!d.join("logs").exists(), "nothing created before the check");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// A larp folder whose run.sh is `script`; the data and cache folders are never made by it.
+    #[cfg(target_os = "linux")]
+    fn linux_install(name: &str, script: &str) -> PathBuf {
+        let d = temp(name);
+        let game = d.join("the game");
+        for p in [d.join("linux"), d.join("bin"), game.clone()] {
+            fs::create_dir_all(p).unwrap();
+        }
+        fs::write(game.join(GAME_EXE), b"").unwrap();
+        fs::write(d.join("game-dir.txt"), game.to_string_lossy().as_bytes()).unwrap();
+        fs::write(d.join("linux").join("run.sh"), script).unwrap();
+        d
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_start_runs_run_sh_with_the_game_and_larps_arguments() {
+        let d = linux_install(
+            "lin-ok",
+            "printf '%s\\n' \"$@\" \"log=$LARP_LINUX_LOG\" \"trainer=$LARP_TRAINER\" \"data=${LARP_DATA_DIR:-none}\"\necho '[larp exited with code 0]' > \"$LARP_LINUX_LOG\"\n",
+        );
+        let (tx, rx) = std::sync::mpsc::channel();
+        start("en", &d, false, None, move |c| tx.send(c).unwrap(), |f| panic!("{f:?}")).unwrap();
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap(), Some(0));
+        let out = fs::read_to_string(d.join("logs").join("start.log")).unwrap();
+        let exe = d.join("the game").join(GAME_EXE);
+        assert!(out.contains(&format!("{}\n--\n--\n-skipToIIS\n", exe.display())), "{out}");
+        assert!(out.contains(&format!("log={}\n", d.join("logs").join("play.log").display())), "{out}");
+        assert!(out.contains("trainer=1\ndata=none\n"), "{out}");
+        // nothing that makes run.sh refuse the folder
+        assert!(!d.join("data").exists() && !d.join("cache").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_start_reports_failures() {
+        let run = |name: &str, script: &str| {
+            let d = linux_install(name, script);
+            let (tx, rx) = std::sync::mpsc::channel();
+            start("en", &d, false, None, |_| {}, move |f| tx.send(f).unwrap()).unwrap();
+            let f = rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
+            let _ = fs::remove_dir_all(&d);
+            f
+        };
+        // run.sh stops before larp: its message
+        let f = run("lin-umu", "echo 'error: umu-run is required' >&2\nexit 1\n");
+        assert_eq!((f.code, f.message.as_str()), (Some(1), "Start failed: error: umu-run is required"));
+        // the game crashed: the whole code, though the script can only pass on eight bits
+        let f = run("lin-crash", "echo '[larp exited with code -1073741819]' > \"$LARP_LINUX_LOG\"\nexit 5\n");
+        assert_eq!(f.code, Some(0xC0000005u32 as i32));
+        assert!(!f.message.starts_with("Start failed"), "{}", f.message);
+        // larp's own error at the end of its log
+        let f = run("lin-err", "printf 'INFO x\\nError: no GPU\\n[larp exited with code 1]\\n' > \"$LARP_LINUX_LOG\"\nexit 1\n");
+        assert_eq!(f.message, "Start failed: Error: no GPU");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_start_needs_run_sh() {
+        let d = linux_install("lin-none", "");
+        fs::remove_file(d.join("linux").join("run.sh")).unwrap();
+        let e = start("en", &d, false, None, |_| {}, |_| {}).unwrap_err();
+        assert!(e.contains("run.sh"), "{e}");
         let _ = fs::remove_dir_all(&d);
     }
 }

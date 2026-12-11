@@ -27,6 +27,8 @@ pub enum Mode {
 pub enum Line {
     Nvidia,
     Amd,
+    /// larp's Linux/Proton builds: the only line on Linux, never offered on Windows.
+    Linux,
 }
 
 /// An extra branch merged into the built branch.
@@ -79,7 +81,20 @@ pub fn install_key(install: &Path) -> String {
     // Canonicalize the deepest ancestor that exists and append the rest lexically, so the key
     // does not change once a missing folder is created.
     let abs = std::path::absolute(install).unwrap_or_else(|_| install.to_path_buf());
-    let mut head = abs.to_string_lossy().replace('/', "\\");
+    // Windows' `absolute` resolves `..`, the others' does not
+    #[cfg(not(windows))]
+    let abs = abs.components().fold(PathBuf::new(), |mut p, c| {
+        if c == std::path::Component::ParentDir {
+            p.pop();
+        } else {
+            p.push(c);
+        }
+        p
+    });
+    let mut head = abs.to_string_lossy().into_owned();
+    if cfg!(windows) {
+        head = head.replace('/', "\\");
+    }
     let mut rest: Vec<String> = Vec::new();
     let mut real = None;
     loop {
@@ -98,6 +113,7 @@ pub fn install_key(install: &Path) -> String {
         Some(unc) => format!(r"\\{unc}"),
         None => s.strip_prefix(r"\\?\").unwrap_or(&s).to_string(),
     };
+    let sep = std::path::MAIN_SEPARATOR;
     let mut parts: Vec<String> = Vec::new();
     for seg in rest.into_iter().rev() {
         match seg.as_str() {
@@ -109,9 +125,9 @@ pub fn install_key(install: &Path) -> String {
         }
     }
     for seg in parts {
-        s = format!("{}\\{seg}", s.trim_end_matches('\\'));
+        s = format!("{}{sep}{seg}", s.trim_end_matches(sep));
     }
-    s.trim_end_matches('\\').to_lowercase()
+    s.trim_end_matches(sep).to_lowercase()
 }
 
 /// `(host lowercased, path without a trailing `/` or `.git`)` of an `https://` URL, or the

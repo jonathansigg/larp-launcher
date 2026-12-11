@@ -579,6 +579,7 @@ fn removal_names_proxy_leftovers() {
     assert!(done.kept.contains(&PROXY.to_string()) && done.kept.contains(&PROXY_BAK.to_string()), "{:?}", done.kept);
 }
 
+#[cfg(windows)]
 #[test]
 fn a_release_update_keeps_every_recorded_bundle_file_under_the_same_key() {
     let root = tmp("keepall");

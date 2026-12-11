@@ -25,6 +25,7 @@
 //! the free space first (size + 10 %). Only entries under the manifest's subfolders with a safe
 //! relative path are written, never through a link.
 
+use crate::paths::larp_cache_dir;
 use crate::i18n::{tr, trf};
 use crate::install::{fmt_size, is_link, safe_rel};
 use serde::{Deserialize, Serialize};
@@ -189,7 +190,13 @@ pub fn detect_gpu() -> GpuId {
     }
     #[cfg(not(windows))]
     {
-        GpuId::default()
+        crate::linux::main_gpu().map_or_else(GpuId::default, |g| GpuId {
+            name: g.name,
+            vendor_id: g.vendor_id,
+            device_id: g.device_id,
+            driver_raw: g.driver.clone(),
+            driver: g.driver,
+        })
     }
 }
 
@@ -360,7 +367,7 @@ fn sum(dir: &Path, bytes: &mut u64, files: &mut u64) {
 
 /// The size of each subfolder of `<install>\cache` (reads only).
 pub fn sizes(install: &Path) -> Vec<SubSize> {
-    let cache = install.join(CACHE_DIR);
+    let cache = larp_cache_dir(install);
     SUBDIRS
         .iter()
         .map(|name| {
@@ -383,7 +390,7 @@ pub fn normalize(parts: &[String]) -> Vec<&'static str> {
 /// The files of `parts` under `<install>\cache` as (zip entry, path, size), and the ones left
 /// out because their name is no portable path (`safe_rel`).
 pub fn collect(install: &Path, parts: &[&str]) -> (Vec<(String, PathBuf, u64)>, Vec<String>) {
-    let cache = install.join(CACHE_DIR);
+    let cache = larp_cache_dir(install);
     let mut found = Vec::new();
     for sub in parts {
         let p = cache.join(sub);
@@ -433,8 +440,7 @@ pub fn free_bytes(dir: &Path) -> Option<u64> {
     }
     #[cfg(not(windows))]
     {
-        let _ = dir;
-        None
+        crate::linux::free_bytes(dir)
     }
 }
 
@@ -692,7 +698,7 @@ pub fn backup(
     if parts.is_empty() {
         return Err(tr(lang, "err.cache_none_chosen").to_string());
     }
-    let cache = install.join(CACHE_DIR);
+    let cache = larp_cache_dir(install);
     if is_link(&cache) {
         return Err(trf(lang, "err.cache_link", &[("p", &cache.display().to_string())]));
     }
@@ -882,7 +888,7 @@ pub fn preview(lang: &str, path: &Path, install: &Path, gpu: &GpuId, larp: &Larp
         current_larp: larp.clone(),
         parts,
         total: m.total,
-        free: free_bytes(&install.join(CACHE_DIR)),
+        free: free_bytes(&larp_cache_dir(install)),
     })
 }
 
@@ -913,10 +919,13 @@ fn move_back(aside: &Path, target: &Path) -> std::io::Result<()> {
 
 /// `<install>\cache.pre-restore-<stamp>`, or `-2`, … when taken.
 fn fresh_aside(install: &Path, stamp: &str) -> PathBuf {
-    let mut p = install.join(format!("{ASIDE_PREFIX}{stamp}"));
+    // beside the cache, so that moving it aside stays on one volume
+    let cache = larp_cache_dir(install);
+    let parent = cache.parent().unwrap_or(install);
+    let mut p = parent.join(format!("{ASIDE_PREFIX}{stamp}"));
     let mut n = 2;
     while p.exists() {
-        p = install.join(format!("{ASIDE_PREFIX}{stamp}-{n}"));
+        p = parent.join(format!("{ASIDE_PREFIX}{stamp}-{n}"));
         n += 1;
     }
     p
@@ -930,7 +939,7 @@ pub fn restore(lang: &str, zip: &Path, install: &Path, want: &[String], stamp: &
     if chosen.is_empty() {
         return Err(tr(lang, "err.cache_none_chosen").to_string());
     }
-    let cache = install.join(CACHE_DIR);
+    let cache = larp_cache_dir(install);
     for p in std::iter::once(cache.clone()).chain(chosen.iter().map(|s| cache.join(s))) {
         if is_link(&p) {
             return Err(trf(lang, "err.cache_link", &[("p", &p.display().to_string())]));
@@ -1045,7 +1054,7 @@ pub fn blob_dir_driver(name: &str) -> Option<u64> {
 /// The drivers larp's native pipeline blob folders under `<install>\cache\pipelines` were made
 /// with, each once, sorted.
 pub fn blob_drivers(install: &Path) -> Vec<u64> {
-    let dir = install.join(CACHE_DIR).join("pipelines");
+    let dir = larp_cache_dir(install).join("pipelines");
     let mut out: Vec<u64> = fs::read_dir(&dir)
         .into_iter()
         .flatten()
@@ -1136,7 +1145,7 @@ fn has_entries(p: &Path) -> bool {
 /// a failure or a cancel removes what was written. Subfolders `to` has already stay untouched.
 /// Checks the free space at `to` first (size + 10 %).
 pub fn copy_cache(lang: &str, from: &Path, to: &Path, gpu: &GpuId, progress: &Progress) -> Result<CopyOutcome, String> {
-    let (src, dst) = (from.join(CACHE_DIR), to.join(CACHE_DIR));
+    let (src, dst) = (larp_cache_dir(from), larp_cache_dir(to));
     for p in std::iter::once(src.clone()).chain(std::iter::once(dst.clone())).chain(COPY_PARTS.iter().map(|s| dst.join(s))) {
         if is_link(&p) {
             return Err(trf(lang, "err.cache_link", &[("p", &p.display().to_string())]));

@@ -531,6 +531,7 @@
       dir_exists: true,
       damaged: false,
       launcher: "larp Launcher " + (window.__SHOTS_VERSION || "0.0.0"),
+      os: "windows",
     }),
     set_lang: () => null,
     load_settings: () => ({

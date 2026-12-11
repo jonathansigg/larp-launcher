@@ -471,6 +471,7 @@ pub fn link_allowed(url: &str) -> bool {
 /// Reads this PC: the status (nvidia-smi for NVIDIA, else D3D12), board, firmware and CPU.
 /// The GPU comes from the hardware detection. Never panics.
 pub fn detect(gpu: &str, vendor: Vendor) -> Detected {
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut d = Detected {
         status: Status::Unknown,
         bar1_mib: None,

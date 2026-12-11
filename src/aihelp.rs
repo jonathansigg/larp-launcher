@@ -262,8 +262,7 @@ mod tests {
 
     #[test]
     fn prompt_has_no_raw_username() {
-        let env = |n: &str| std::env::var(n).unwrap_or_default();
-        let (user, pc, profile) = (env("USERNAME"), env("COMPUTERNAME"), env("USERPROFILE"));
+        let (user, pc, profile) = (crate::paths::user_name(), crate::paths::pc_name(), crate::paths::profile_dir());
         assert!(!user.is_empty() && !pc.is_empty() && !profile.is_empty(), "the test needs USERNAME, COMPUTERNAME, USERPROFILE");
         let i = HelpInputs {
             error: format!(r"{profile}\AppData\x failed on {pc} for {user}"),

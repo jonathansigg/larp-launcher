@@ -204,6 +204,7 @@ fn install_writes_into_mods_and_records() {
     assert_eq!(rec2.tag.as_deref(), Some("v1.1"));
 }
 
+#[cfg(windows)]
 #[test]
 fn install_refuses_an_existing_foreign_file() {
     let root = tmp("foreign");

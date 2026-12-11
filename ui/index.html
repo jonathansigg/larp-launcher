@@ -278,7 +278,7 @@
               <span class="knob" aria-hidden="true"></span>
             </label>
             <!-- frame times with PresentMon (diag.js): downloaded once after a consent dialog, started elevated at PLAY -->
-            <label class="opt-switch installed-only" data-i18n-title="pm.switch_help">
+            <label class="opt-switch installed-only windows-only" data-i18n-title="pm.switch_help">
               <span data-i18n="pm.switch"></span>
               <input id="pm-switch" type="checkbox" role="switch">
               <span class="knob" aria-hidden="true"></span>
@@ -393,7 +393,7 @@
           <div id="src-repo-msg" class="src-msg" aria-live="polite"></div>
         </div>
 
-        <div class="src-block">
+        <div class="src-block windows-only">
           <div id="src-mode" class="segmented" role="radiogroup" data-i18n-aria-label="src.mode">
             <button type="button" role="radio" data-mode="release" data-i18n="src.mode_release"></button>
             <button type="button" role="radio" data-mode="branch" data-i18n="src.mode_branch"></button>
@@ -409,8 +409,10 @@
               <span data-i18n="src.show_test"></span>
             </label>
             <span class="spacer"></span>
-            <label for="src-line" class="muted small" data-i18n="src.line"></label>
-            <select id="src-line" data-cselect class="src-line"></select>
+            <span class="src-line-pick windows-only">
+              <label for="src-line" class="muted small" data-i18n="src.line"></label>
+              <select id="src-line" data-cselect class="src-line"></select>
+            </span>
           </div>
           <div id="src-fallback" class="later hidden" data-i18n="src.fallback"></div>
           <div id="src-rel-status" class="src-status hidden" aria-live="polite">
@@ -843,7 +845,7 @@
       </section>
 
       <!-- Resizable BAR: on/off, whether it can be turned on and how (rebar.js, src/rebar.rs) -->
-      <section id="rebar" class="card rebar" aria-labelledby="rebar-heading">
+      <section id="rebar" class="card rebar windows-only" aria-labelledby="rebar-heading">
         <div class="card-head">
           <h2 id="rebar-heading" data-i18n="rebar.heading"></h2>
           <span id="rebar-pill" class="rebar-pill busy" data-i18n="rebar.status_loading"></span>
@@ -870,7 +872,7 @@
       </section>
 
       <!-- Page file: Windows' commit limit for larp's pipelines and a recommended size (pagefile.js, src/pagefile.rs) -->
-      <section id="pagefile" class="card pagefile" aria-labelledby="pagefile-heading">
+      <section id="pagefile" class="card pagefile windows-only" aria-labelledby="pagefile-heading">
         <div class="card-head">
           <h2 id="pagefile-heading" tabindex="-1" data-i18n="pagefile.heading"></h2>
           <span id="pagefile-pill" class="rebar-pill busy" data-i18n="pagefile.status_loading"></span>
@@ -922,7 +924,7 @@
         <p id="aia-privacy-user" class="sys-note aia-privacy hidden" data-i18n="aifix.privacy_user"></p>
       </section>
 
-      <section id="uninst" class="card uninst">
+      <section id="uninst" class="card uninst windows-only">
         <div class="card-head"><h2 data-i18n="uninst.heading"></h2></div>
         <p class="muted small uninst-text" data-i18n="uninst.text"></p>
         <div class="uninst-go">

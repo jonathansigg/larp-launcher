@@ -1,7 +1,9 @@
 use crate::i18n::{tr, trf};
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
+#[cfg(windows)]
+use std::process::Stdio;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -17,6 +19,19 @@ pub(crate) fn command(program: &str) -> Command {
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
     cmd
+}
+
+/// Kills `child` and everything it started (on Linux it leads a process group of its own).
+pub(crate) fn kill_descendants(child: &std::process::Child) {
+    #[cfg(not(windows))]
+    crate::linux::kill_group(child.id());
+    #[cfg(windows)]
+    let _ = command("taskkill")
+        .args(["/PID", &child.id().to_string(), "/T", "/F"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
 }
 
 /// Marks a line of a tool's own output (git, cargo) among the launcher's job lines. Both go
@@ -53,15 +68,30 @@ pub fn tasklist_has(out: &str) -> bool {
 
 /// Whether larp runs, for the UI's poll: a failed tasklist counts as not running.
 pub fn larp_running() -> bool {
-    running_of(tasklist(), false)
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::larp_running(&LARP_IMAGES).unwrap_or(false)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        running_of(tasklist(), false)
+    }
 }
 
 /// Whether larp runs, for the write guards (migration, save): a failed tasklist counts as
 /// running, so nothing is written when it cannot be checked.
 pub fn larp_running_strict() -> bool {
-    running_of(tasklist(), true)
+    #[cfg(target_os = "linux")]
+    {
+        crate::linux::larp_running(&LARP_IMAGES).unwrap_or(true)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        running_of(tasklist(), true)
+    }
 }
 
+#[cfg(windows)]
 fn tasklist() -> io::Result<std::process::Output> {
     command("tasklist")
         .args(["/FI", "IMAGENAME eq larp*", "/NH"])
@@ -186,10 +216,18 @@ mod tests {
 
     #[test]
     fn running_of_strict_treats_failure_as_running() {
+        #[cfg(unix)]
+        use std::os::unix::process::ExitStatusExt;
+        #[cfg(windows)]
         use std::os::windows::process::ExitStatusExt;
         use std::process::{ExitStatus, Output};
-        let out = |code: u32, stdout: &str| -> io::Result<Output> {
-            Ok(Output { status: ExitStatus::from_raw(code), stdout: stdout.into(), stderr: Vec::new() })
+        let out = |code: u8, stdout: &str| -> io::Result<Output> {
+            // a wait status on Unix: the exit code is its second byte
+            #[cfg(unix)]
+            let status = ExitStatus::from_raw(i32::from(code) << 8);
+            #[cfg(windows)]
+            let status = ExitStatus::from_raw(u32::from(code));
+            Ok(Output { status, stdout: stdout.into(), stderr: Vec::new() })
         };
         let failed = || -> io::Result<Output> { Err(io::Error::other("no tasklist")) };
         let none = "INFO: No tasks are running which match the specified criteria.\r\n";

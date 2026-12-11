@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Linux (first test version, built from source):** the launcher installs larp's Linux builds, starts the game through larp's own `linux/run.sh` (Proton, umu-launcher) and uses the saves, settings and shader cache where larp keeps them on Linux (`~/.local/share/larp`, `~/.cache/larp`). PLAY prepares the Proton prefix on the first start. Settings changed in the launcher or with F10 win over run.sh's defaults at the next start; a setting left at its default stays run.sh's. Left out on Linux: page file, Resizable BAR, PresentMon, building a branch, the self-update and the uninstaller.
+
 ## 0.3.4
 
 - Logs page, **Analysis** tab: **Export diagnostics** writes a zip for test reports on community sites that compare builds (save dialog, `larp-diagnostics-<date>.zip` in Documents): `summary.md` and `summary.json` (launcher version, larp build and commit, GPU and driver, CPU, RAM, Windows, resolution, upscaler and mode, frame generation, frame rate cap, ray tracing, minutes played, crashes and the last exit code, FPS average / lowest 5-s window / about 1% low / highest, peak VRAM and peak RAM of the game process in GB, VRAM near the budget, RAM full, hitches), the session's `play.log`, the screenshots taken during the session and its PresentMon CSV. Every number says how it was measured: the frame figures come from larp's own 5-second statistics, in-world windows only, never presented as per-frame values. User and computer names are masked like in the debug package. The launcher submits nothing.

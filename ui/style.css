@@ -61,6 +61,8 @@ body {
 .app > *, .page > * { width: 100%; max-width: 980px; margin-inline: auto; }
 
 .hidden { display: none !important; }
+/* what only Windows has (get_state's os) */
+.os-linux .windows-only { display: none !important; }
 .spacer { flex: 1; }
 .muted { color: var(--muted); }
 .small { font-size: 12.5px; }
@@ -1761,3 +1763,5 @@ body.fresh .installed-only { display: none !important; }
 .field.lg-flash { animation: lg-flash 2.4s ease-out; border-radius: 8px; }
 .card.lg-flash { animation: lg-flash 2.4s ease-out; }
 @keyframes lg-flash { 0%, 30% { box-shadow: 0 0 0 2px var(--accent-b); } 100% { box-shadow: 0 0 0 2px transparent; } }
+
+.src-line-pick { display: contents; }

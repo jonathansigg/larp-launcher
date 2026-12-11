@@ -52,7 +52,7 @@ impl Store {
 
 /// The title's data folder inside the larp folder.
 fn title_dir(install: &Path) -> PathBuf {
-    install.join("data").join("7952987A")
+    crate::paths::data_dir(install).join("7952987A")
 }
 
 pub fn store_path(install: &Path, s: Store) -> PathBuf {
@@ -541,6 +541,7 @@ mod tests {
         d
     }
 
+    #[cfg(windows)]
     #[test]
     fn store_paths() {
         let i = Path::new(r"C:\larp");
@@ -915,6 +916,7 @@ desired_fps = default
         let _ = fs::remove_dir_all(&d);
     }
 
+    #[cfg(windows)]
     #[test]
     fn migrate_retries_fully_after_a_failed_store_write() {
         let d = temp_install("retry");

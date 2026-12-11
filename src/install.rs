@@ -631,8 +631,7 @@ fn free_bytes(dir: &Path) -> Option<u64> {
     }
     #[cfg(not(windows))]
     {
-        let _ = dir;
-        None
+        crate::linux::free_bytes(dir)
     }
 }
 
@@ -668,8 +667,7 @@ fn volume_of(p: &Path) -> Option<String> {
     }
     #[cfg(not(windows))]
     {
-        let _ = p;
-        None
+        crate::linux::volume_of(p)
     }
 }
 

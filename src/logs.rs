@@ -97,9 +97,12 @@ pub struct LogEntry {
 
 fn entry(install: &Path, path: &Path, kind: &'static str) -> LogEntry {
     let meta = fs::metadata(path).ok().filter(|m| m.is_file());
-    let id = path
-        .strip_prefix(install)
-        .unwrap_or(path)
+    // the data folder may lie elsewhere (Linux); its files keep their `data/…` id
+    let rel = match path.strip_prefix(crate::paths::data_dir(install)) {
+        Ok(r) => Path::new("data").join(r),
+        Err(_) => path.strip_prefix(install).unwrap_or(path).to_path_buf(),
+    };
+    let id = rel
         .components()
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
         .collect::<Vec<_>>()
@@ -154,7 +157,7 @@ pub fn list(install: &Path) -> Vec<LogEntry> {
     for p in files_in(&install.join("bin").join("logs"), &[".log"]) {
         out.push(entry(install, &p, "larp"));
     }
-    let data = install.join("data");
+    let data = crate::paths::data_dir(install);
     let stalls = data.join("stalls.log");
     if stalls.is_file() {
         out.push(entry(install, &stalls, "stalls"));
@@ -313,8 +316,7 @@ impl Follower {
 
 /// `text` with the Windows user and computer names and the profile folder masked.
 pub fn mask(text: &str) -> String {
-    let env = |n: &str| std::env::var(n).unwrap_or_default();
-    crate::aihelp::redact(text, &env("USERNAME"), &env("COMPUTERNAME"), &env("USERPROFILE"))
+    crate::aihelp::redact(text, &crate::paths::user_name(), &crate::paths::pc_name(), &crate::paths::profile_dir())
 }
 
 fn masked(text: String, on: bool) -> String {

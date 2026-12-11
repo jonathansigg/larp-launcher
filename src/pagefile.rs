@@ -362,6 +362,7 @@ pub struct Report {
 static CHANGED: AtomicBool = AtomicBool::new(false);
 
 pub fn detect() -> Detected {
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut d = Detected {
         ram_mib: 0,
         commit_limit_mib: 0,

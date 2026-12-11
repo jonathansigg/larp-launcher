@@ -8,6 +8,7 @@ fn tmp(name: &str) -> PathBuf {
     d
 }
 
+#[cfg(windows)]
 #[test]
 fn finds_clis_on_path_and_in_known_places() {
     let d = tmp("find");

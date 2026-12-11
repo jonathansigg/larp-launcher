@@ -21,6 +21,7 @@ What is not obvious from the code. Each source file starts with a comment that d
 | Crash, debug, issues | `crash`, `debugmode`, `issue`, `known_crashes.json` | `crash.js`, `debugmode.js` |
 | AI help | `aiagents`, `aifix`, `aihelp`, `ai/` | `aiagents.js`, `aifix.js`, `aihelp.js` |
 | PC checks | `hardware`, `pagefile`, `rebar` | `syscheck.js`, `pagefile.js`, `rebar.js` |
+| Linux | `linux` (start through run.sh: `launch`) | `.windows-only` in `style.css` |
 | Launcher itself | `selfupdate`, `uninstall`, `i18n`, `durable`, `paths` | `selfupdate.js`, `uninstall.js`, `i18n.js`, `langpicker.js` |
 
 ## Where things are stored
@@ -29,6 +30,8 @@ What is not obvious from the code. Each source file starts with a comment that d
 - larp's own files (`settings.ini`, `controls.ini`) are edited in place and shared with larp's F10 menu, so a change in one shows in the other. `stores.rs` says which option lives where. The old `options.ini` is only migrated.
 - `<larp>\logs\play.log` is the source for the performance analysis; `<larp>\logs\launcher-last-run.json` holds the last run's start, end and exit code.
 - Saves: `data\<title>\saves` **and** `data\<title>\storage`. larp needs both; a backup always holds both.
+
+On Linux: `launcher.json` is in `~/.config/larp-launcher`. larp's run.sh refuses a data or cache folder inside the larp folder, so both are where it puts them (`~/.local/share/larp/data`, `~/.cache/larp`, or what `~/.config/larp/linux.env` says), shared by all installations. Always go through `paths::data_dir` and `paths::larp_cache_dir`, never `install.join("data")`. Backups keep the names `data/...`.
 
 ## Build and test
 
@@ -40,8 +43,9 @@ python -I -m unittest discover -s tools/shots -p "test_*.py"
 ```
 
 - The Google Drive client comes from the environment variables `LARP_GOOGLE_CLIENT_ID` and `LARP_GOOGLE_CLIENT_SECRET` at build time (repository secrets in CI). Without them the build works and Drive shows as unavailable. Never print them.
+- **Linux:** needs `webkit2gtk-4.1`, `gtk3` and `librsvg` (Arch names). Tests of Windows paths and tools are `#[cfg(windows)]`.
 - For a test build while the installed launcher is running, use another target folder: `cargo build --release --target-dir target-rel`. Name test exes `larp Launcher X-testN.exe`.
-- **CI** (`ci.yml`): own pushes can run on a self-hosted runner (label `larp-pc`) when the repository variable `LOCAL_RUNNER` is `true`. If that PC is off, pushes wait: set the variable to something else. Pull requests never use it.
+- **CI** (`ci.yml`): own pushes can run on a self-hosted runner (label `larp-pc`) when the repository variable `LOCAL_RUNNER` is `true`. If that PC is off, pushes wait: set the variable to something else. Branches other than `master` and pull requests never use it. Linux is tested on `ubuntu-latest`.
 
 ## Parallel work
 
@@ -71,12 +75,17 @@ python -I -m unittest discover -s tools/shots -p "test_*.py"
 - **A PR's page can lag** a few seconds behind a push; check with `git ls-remote` before pushing again.
 - **Backslashes in inline Python** (bash heredocs) go wrong easily; use an editor tool for texts with Windows paths.
 - LF/CRLF warnings from git are harmless.
+- **Linux, start:** `umu-run larp.exe` gives no output; run.sh runs it through a batch file that writes `play.log`. The exit code is read from that file's last line, because a script's own has eight bits only.
+- **Linux, settings:** run.sh sets variables such as `LARP_FRAME_RATE` and `LARP_UPSCALER` that win over `settings.ini`. `linux::chosen_settings` passes the user's values along. Adding one there is needed when run.sh gets another such default.
+- **Linux, file names:** mod files are compared by their exact name there, while Wine ignores case. A `worldsmith.dll` and a `WorldSmith.dll` count as two files.
+- **Linux, window:** WebKit's DMA-BUF renderer shows an empty window with NVIDIA's driver; `main` turns it off.
 - The old specs in `docs/superpowers/` are no longer accurate in detail.
 
 ## Decisions and why
 
 - **No npm, no framework:** the UI is plain files, so anyone with Rust can build it.
 - **VISE gets its own switch:** it loads through `bin\xinput1_4.dll`, not `mods\`, so "Start without mods" does not turn it off. The controller check loads the system's XInput by full path for the same reason.
+- **Linux starts larp's run.sh** instead of calling Proton itself: GPU choice, DLSS/FSR, prefix setup and workarounds stay larp's job and change with every larp release.
 - **PresentMon is not bundled:** it is downloaded only after the user agrees, pinned to a version and SHA-256 (`src/presentmon.rs`), and needs administrator rights. The launcher itself runs without them.
 - **Nothing is sent automatically:** crash help, issue reports and diagnostics prepare text or files; the user sends them. AI assistants are the user's own installed programs, and every setting change they propose is confirmed first.
 - **Google Drive without a server:** sign-in goes straight from the PC to Google.

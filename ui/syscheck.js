@@ -24,7 +24,7 @@ function sysRows() {
     const oldWindows = hw.windows_major > 0 && hw.windows_major < 10;
     rows.push(
       hw.x64 && !oldWindows
-        ? { level: "ok", label: "sys.windows", detail: hw.windows }
+        ? { level: "ok", label: app.os === "linux" ? "sys.linux" : "sys.windows", detail: hw.windows }
         : { level: "err", label: "sys.windows", detailKey: "sys.windows_bad", args: { os: hw.windows } },
     );
     const gpu = hw.gpu_name;

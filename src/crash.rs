@@ -287,8 +287,7 @@ pub fn build_prompt(lang: &str, ctx: &CrashContext) -> String {
         ctx.crashes_entry.iter().flat_map(|e| e.lines().map(str::to_string)).collect(),
     );
     // redacted line by line (names and folders never span lines), then capped
-    let env = |n: &str| std::env::var(n).unwrap_or_default();
-    let (user, pc) = (env("USERNAME"), env("COMPUTERNAME"));
+    let (user, pc) = (crate::paths::user_name(), crate::paths::pc_name());
     let mut head: String = redact(&p, &user, &pc).lines().map(|l| cap_line(l) + "
 ").collect();
     let tail = &ctx.play_log[ctx.play_log.len().saturating_sub(PLAY_LOG_LINES)..];
@@ -413,7 +412,17 @@ pub(crate) fn open_url(url: &str) -> Result<(), String> {
 
 #[cfg(not(windows))]
 pub(crate) fn open_url(url: &str) -> Result<(), String> {
-    Err(format!("not supported here: {url}"))
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("xdg-open")
+        .arg(url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("xdg-open: {e}"))?;
+    // it may stay for as long as the program it opened
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 #[cfg(test)]
@@ -425,10 +434,6 @@ mod tests {
         larp: unhandled exception 0xC0000005 at larp-image-b99f876b74d4a77f.dll+0x247af2d\n\
         unix time 200, process 8\n\
         larp: unhandled exception 0x80000003 at larp-image-b99f876b74d4a77f.dll+0x3e42541\n  title said: hi\n";
-
-    fn env(name: &str) -> String {
-        std::env::var(name).unwrap_or_default()
-    }
 
     #[test]
     fn table_loads_and_texts_exist() {
@@ -598,7 +603,7 @@ mod tests {
 
     #[test]
     fn prompt_has_no_raw_username() {
-        let (user, pc) = (env("USERNAME"), env("COMPUTERNAME"));
+        let (user, pc) = (crate::paths::user_name(), crate::paths::pc_name());
         assert!(!user.is_empty() && !pc.is_empty(), "the test needs USERNAME and COMPUTERNAME");
         let mut c = ctx();
         c.play_log = vec![

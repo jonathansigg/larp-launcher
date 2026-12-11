@@ -24,6 +24,7 @@ fn url_and_hash_are_pinned() {
     assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 }
 
+#[cfg(windows)]
 #[test]
 fn tools_folder_is_below_appdata() {
     let d = tools_dir_in(Path::new(r"C:\Users\X\AppData\Roaming"));
@@ -154,6 +155,7 @@ fn keeps_the_newest_ten_recordings() {
     let _ = fs::remove_dir_all(&d);
 }
 
+#[cfg(windows)]
 #[test]
 fn frametimes_live_in_the_larp_logs() {
     assert_eq!(frametimes_dir(Path::new(r"C:\larp")), Path::new(r"C:\larp\logs\frametimes"));

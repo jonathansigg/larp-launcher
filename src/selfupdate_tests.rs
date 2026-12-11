@@ -166,6 +166,7 @@ fn setup(name: &str) -> (PathBuf, PathBuf, PathBuf) {
     (dir, exe, new)
 }
 
+#[cfg(windows)]
 #[test]
 fn paths_are_next_to_the_exe() {
     let exe = Path::new(r"C:\x\larp Launcher.exe");

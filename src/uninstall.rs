@@ -82,6 +82,29 @@ fn env_dir(name: &str) -> Option<PathBuf> {
 
 impl Env {
     pub fn real(larp_dir: PathBuf) -> Env {
+        #[cfg(target_os = "linux")]
+        {
+            use crate::linux;
+            // `local` and `appdata` stay unknown: what lies there on Linux (the Proton prefix,
+            // saves and cache every larp folder shares) is never offered for deletion
+            Env {
+                larp_dir,
+                documents: linux::user_dir("DOCUMENTS", "Documents"),
+                desktop: linux::user_dir("DESKTOP", "Desktop"),
+                temp: Some(std::env::temp_dir()),
+                exe: std::env::current_exe().ok(),
+                system: crate::paths::system_dirs(),
+                known: known_folders(),
+                profile: linux::home(),
+                ..Env::default()
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        Env::real_windows(larp_dir)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    fn real_windows(larp_dir: PathBuf) -> Env {
         let profile = env_dir("USERPROFILE");
         let appdata = env_dir("APPDATA");
         Env {
@@ -112,6 +135,7 @@ impl Env {
     }
 }
 
+#[cfg(windows)]
 enum Folder {
     Documents,
     Desktop,
@@ -164,13 +188,15 @@ fn known_folders() -> Vec<PathBuf> {
 }
 
 #[cfg(not(windows))]
-fn known_folder(_which: Folder) -> Option<PathBuf> {
-    None
-}
-
-#[cfg(not(windows))]
 fn known_folders() -> Vec<PathBuf> {
-    Vec::new()
+    use crate::linux;
+    let user = ["DOWNLOAD", "MUSIC", "PICTURES", "VIDEOS", "PUBLICSHARE", "TEMPLATES", "PROJECTS"];
+    let names = ["Downloads", "Music", "Pictures", "Videos", "Public", "Templates", "Projects"];
+    let mut out: Vec<PathBuf> = user.iter().zip(names).filter_map(|(k, d)| linux::user_dir(k, d)).collect();
+    out.extend([linux::config_home(), linux::data_home(), linux::cache_home(), linux::data_root(), linux::cache_root()].into_iter().flatten());
+    // the mounted drives themselves
+    out.extend(["/home", "/mnt", "/media", "/run", "/srv", "/tmp"].map(PathBuf::from));
+    out
 }
 
 // ---------------------------------------------------------------- path rules

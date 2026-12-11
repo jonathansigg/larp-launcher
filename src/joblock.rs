@@ -26,8 +26,13 @@ pub struct FolderLock {
 
 impl Drop for FolderLock {
     fn drop(&mut self) {
+        // Linux deletes an open file too: while the lock is still held, or it would be the next
+        // holder's
+        #[cfg(not(windows))]
+        let _ = fs::remove_file(&self.path);
         drop(self.file.take());
         // fails harmlessly when another window opened it right after the close
+        #[cfg(windows)]
         let _ = fs::remove_file(&self.path);
     }
 }
@@ -54,7 +59,20 @@ fn open_exclusive(path: &Path) -> io::Result<fs::File> {
 
 #[cfg(not(windows))]
 fn open_exclusive(path: &Path) -> io::Result<fs::File> {
-    fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)
+    // an flock: the kernel lets go of it when the process ends, like Windows does of the handle
+    let f = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)?;
+    match f.try_lock() {
+        Ok(()) => {}
+        Err(fs::TryLockError::WouldBlock) => return Err(io::Error::from_raw_os_error(SHARING_VIOLATION)),
+        Err(fs::TryLockError::Error(e)) => return Err(e),
+    }
+    // the holder before may have deleted the file between the open and the lock: a lock on a
+    // deleted file keeps nobody out
+    use std::os::unix::fs::MetadataExt;
+    match (f.metadata(), fs::metadata(path)) {
+        (Ok(a), Ok(b)) if a.ino() == b.ino() && a.dev() == b.dev() => Ok(f),
+        _ => Err(io::Error::from_raw_os_error(SHARING_VIOLATION)),
+    }
 }
 
 /// Takes the lock of the larp folder `dir`, waiting up to about half a second for a holder
@@ -86,7 +104,10 @@ pub fn held_elsewhere(dir: &Path) -> bool {
     }
     match open_exclusive(&dir.join(LOCK_FILE)) {
         Ok(f) => {
+            #[cfg(not(windows))]
+            let _ = fs::remove_file(dir.join(LOCK_FILE));
             drop(f);
+            #[cfg(windows)]
             let _ = fs::remove_file(dir.join(LOCK_FILE));
             false
         }

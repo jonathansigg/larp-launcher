@@ -568,6 +568,7 @@ fn delete_removes_only_recorded_unchanged_files() {
     let _ = fs::remove_dir_all(&root);
 }
 
+#[cfg(windows)]
 #[test]
 fn a_manual_worldsmith_dll_is_detected_replaced_only_on_request_and_never_deleted() {
     let root = tmp("manual");

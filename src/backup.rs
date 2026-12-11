@@ -256,9 +256,14 @@ fn for_target(rel: &str, bytes: Vec<u8>, markers: &[(String, String, String)]) -
     }
 }
 
+/// `rel` (`/`) in the larp folder or staging folder `base`; `data/…` in a larp folder is in its
+/// data folder, which lies elsewhere on Linux.
 fn join_rel(base: &Path, rel: &str) -> PathBuf {
-    let mut p = base.to_path_buf();
-    for part in rel.split('/') {
+    let (mut p, rel) = match rel.strip_prefix("data").filter(|r| r.is_empty() || r.starts_with('/')) {
+        Some(rest) => (crate::paths::data_dir(base), rest.trim_start_matches('/')),
+        None => (base.to_path_buf(), rel),
+    };
+    for part in rel.split('/').filter(|s| !s.is_empty()) {
         p.push(part);
     }
     p
@@ -274,7 +279,7 @@ fn real_file(p: &Path) -> bool {
 
 /// The title folders in `<install>\data\` (real folders, sorted).
 fn title_dirs(install: &Path) -> Vec<String> {
-    let data = install.join("data");
+    let data = crate::paths::data_dir(install);
     if !real_dir(&data) {
         return Vec::new();
     }
@@ -320,7 +325,7 @@ pub fn collect(install: &Path, parts: Parts) -> (Vec<(String, PathBuf)>, Vec<Str
         }
         for t in &titles {
             for f in TITLE_SETTINGS {
-                let p = install.join("data").join(t).join(f);
+                let p = crate::paths::data_dir(install).join(t).join(f);
                 if real_file(&p) {
                     found.push((SETTINGS, format!("data/{t}/{f}"), p));
                 }
@@ -330,7 +335,7 @@ pub fn collect(install: &Path, parts: Parts) -> (Vec<(String, PathBuf)>, Vec<Str
     if parts.saves {
         for t in &titles {
             for d in SAVE_DIRS {
-                let p = install.join("data").join(t).join(d);
+                let p = crate::paths::data_dir(install).join(t).join(d);
                 if real_dir(&p) {
                     let mut files = Vec::new();
                     walk(&p, &format!("data/{t}/{d}"), &mut files);
@@ -1127,7 +1132,7 @@ fn local_time() -> [u16; 6] {
     }
     #[cfg(not(windows))]
     {
-        [1970, 1, 1, 0, 0, 0]
+        crate::linux::local_time()
     }
 }
 
