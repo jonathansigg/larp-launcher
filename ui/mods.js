@@ -164,6 +164,9 @@ function el(tag, cls, key, params) {
   return e;
 }
 
+// Whether a catalog mod or VISE is (or was, with files left) installed: it has its place on top.
+const modHere = (m) => !!(m.installed || m.tag || (m.changed && m.changed.length));
+
 function renderMods() {
   const card = $("mods-card");
   const errBox = $("mods-error");
@@ -172,7 +175,8 @@ function renderMods() {
   const list = $("mods-list");
   const focusedId = list.contains(document.activeElement) ? document.activeElement.dataset.fid : null;
   list.replaceChildren();
-  for (const m of (MODS.info && MODS.info.mods) || []) list.append(modItem(m));
+  // one that is not installed is offered by catalog.js
+  for (const m of (MODS.info && MODS.info.mods) || []) if (modHere(m)) list.append(modItem(m));
   const others = (MODS.info && MODS.info.others) || [];
   const o = $("mods-others");
   o.classList.toggle("hidden", !others.length);
@@ -535,11 +539,14 @@ function renderModsExtra() {
     list.append(li);
   }
   if (MODS.extra) {
-    list.append(viseItem(MODS.extra.vise));
+    if (modHere(MODS.extra.vise)) list.append(viseItem(MODS.extra.vise));
     for (const c of MODS.extra.custom) list.append(customItem(c));
   }
+  const none = MODS.info && MODS.extra && !$("mods-list").children.length && !list.children.length;
+  $("mods-empty").classList.toggle("hidden", !none);
   renderAddField();
   renderUpdHead();
+  catalogChanged(); // catalog.js
   modsExtraRunState();
   if (focusedId) {
     const again = list.querySelector(`[data-fid="${CSS.escape(focusedId)}"]`);
@@ -709,7 +716,7 @@ function customItem(c) {
   setRaw(name, c.repo);
   // a VISE plugin (bin\plugins\, custom_mods.rs): its own badge, note and switch
   const plugin = c.kind === "vise_plugin";
-  head.append(name, el("span", "badge own", "mods.custom.badge"));
+  head.append(name);
   if (plugin) head.append(el("span", "badge own", "mods.custom.vise_badge"));
   head.append(el("span", "spacer"), extraStatusEl(c, status));
   li.append(head);

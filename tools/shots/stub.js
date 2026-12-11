@@ -951,9 +951,9 @@
       return true;
     },
     mod_catalog: () => [
-      { name: "Sample Menu", repo: "someone/sample-menu", url: "https://github.com/someone/sample-menu", category: "menus", summary: "An example entry: a menu with a few switches.", installable: true, curated: false },
-      { name: "Sample Radio", repo: "gitlab.com/someone/sample-radio", url: "https://gitlab.com/someone/sample-radio", category: "fun", summary: "An example entry: your own music in the car.", installable: true, curated: false },
-      { name: "Sample Co-op", repo: "codeberg.org/someone/sample-coop", url: "https://codeberg.org/someone/sample-coop", category: "multiplayer", summary: "An example entry: a program of its own.", installable: false, curated: false },
+      { name: "Sample Menu", repo: "someone/sample-menu", url: "https://github.com/someone/sample-menu", category: "menus", images: [], summary: "An example entry: a menu with a few switches.", installable: true, curated: false },
+      { name: "Sample Radio", repo: "gitlab.com/someone/sample-radio", url: "https://gitlab.com/someone/sample-radio", category: "fun", images: [], summary: "An example entry: your own music in the car.", installable: true, curated: false },
+      { name: "Sample Co-op", repo: "codeberg.org/someone/sample-coop", url: "https://codeberg.org/someone/sample-coop", category: "multiplayer", images: [], summary: "An example entry: a program of its own.", installable: false, curated: false },
     ],
     cancel_job: () => null,
     crash_report: () => null,

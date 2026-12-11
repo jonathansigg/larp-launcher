@@ -537,6 +537,7 @@
           <span class="muted small mods-sub" data-i18n="mods.sub"></span>
         </div>
         <div id="mods-error" class="error hidden" role="alert"></div>
+        <p id="mods-empty" class="muted hidden" data-i18n="mods.empty"></p>
         <ul id="mods-list" class="mods-list" aria-labelledby="mods-heading"></ul>
         <!-- VISE (bundle) and the own mods from GitHub (mods.js, custom part) -->
         <ul id="mods-extra-list" class="mods-list mods-extra" aria-labelledby="mods-heading"></ul>
@@ -564,11 +565,19 @@
           <p id="viseorder-empty" class="muted small hidden" data-i18n="mods.viseorder.empty"></p>
           <span id="viseorder-why" class="muted small"></span>
         </details>
+      </section>
+
+      <!-- Adding mods: by a project's address, or from the list of PortWatch's mod directory and
+           the mods the launcher knows how to install (catalog.js) -->
+      <section id="catalog" class="card installed-only" aria-labelledby="catalog-title">
+        <div class="card-head">
+          <h2 id="catalog-title" data-i18n="mods.catalog.title"></h2>
+          <span class="spacer"></span>
+          <button id="catalog-site" class="link" type="button" data-i18n="mods.catalog.site"></button>
+        </div>
         <div id="mods-add" class="mods-add">
-          <h3 id="mods-add-title" class="mods-add-title" data-i18n="mods.custom.heading"></h3>
-          <p class="muted small" data-i18n="mods.custom.help"></p>
           <div class="mods-add-row">
-            <input id="mods-add-input" type="text" spellcheck="false" autocomplete="off" data-i18n-aria-label="mods.custom.input_label" data-i18n-placeholder="mods.custom.placeholder">
+            <input id="mods-add-input" type="text" spellcheck="false" autocomplete="off" data-i18n-aria-label="mods.custom.input_label" data-i18n-placeholder="mods.custom.input_label">
             <button id="mods-add-btn" class="btn" type="button" data-i18n="mods.custom.add"></button>
           </div>
           <div id="mods-add-status" class="mods-add-status muted small" role="status"></div>
@@ -579,16 +588,11 @@
             <span id="mods-add-why" class="mod-why muted small"></span>
           </div>
         </div>
-        <!-- PortWatch's mod directory (catalog.js) -->
-        <details id="catalog" class="loadorder">
-          <summary data-i18n="mods.catalog.title"></summary>
-          <p class="muted small"><span data-i18n="mods.catalog.note"></span> <button id="catalog-site" class="link" type="button" data-i18n="mods.catalog.site"></button></p>
-          <div id="catalog-cats" class="catalog-cats" role="group" data-i18n-aria-label="mods.catalog.cats_label"></div>
-          <input id="catalog-search" class="catalog-search hidden" type="search" spellcheck="false" autocomplete="off" data-i18n-aria-label="mods.catalog.search" data-i18n-placeholder="mods.catalog.search">
-          <div id="catalog-status" class="mods-add-status muted small" role="status"></div>
-          <button id="catalog-retry" class="btn small-btn hidden" type="button" data-i18n="mods.catalog.retry"></button>
-          <ul id="catalog-list" class="mods-list"></ul>
-        </details>
+        <div id="catalog-cats" class="catalog-cats" role="group" data-i18n-aria-label="mods.catalog.cats_label"></div>
+        <input id="catalog-search" class="catalog-search" type="search" spellcheck="false" autocomplete="off" data-i18n-aria-label="mods.catalog.search" data-i18n-placeholder="mods.catalog.search">
+        <div id="catalog-status" class="mods-add-status muted small" role="status"></div>
+        <button id="catalog-retry" class="btn small-btn hidden" type="button" data-i18n="mods.catalog.retry"></button>
+        <ul id="catalog-list" class="catalog-grid"></ul>
         <div class="mods-warning" role="note" data-i18n="mods.warning"></div>
       </section>
     </div>

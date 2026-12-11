@@ -1301,13 +1301,21 @@ body.fresh .installed-only { display: none !important; }
 .vise-script-keytext { white-space: pre-line; font-family: var(--mono); font-size: 11.5px; color: var(--text-2); margin-top: 3px; }
 .badge.conflict { background: rgba(255, 181, 71, 0.14); color: var(--warn); border-color: rgba(255, 181, 71, 0.38); cursor: help; }
 .mods-add { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; }
-.mods-add-title { margin: 0; font-size: 14px; font-weight: 650; color: var(--text); }
 .mods-add p { margin: 0; }
 .mods-add-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .mods-add-row input { flex: 1 1 280px; min-width: 0; font-family: var(--mono); }
 .catalog-cats { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
 .catalog-cats:empty { display: none; }
 .catalog-cat.on { color: var(--text); border-color: var(--accent, #ff8a3d); }
+.catalog-grid { list-style: none; margin: 0 0 12px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.catalog-grid .mod { padding: 0; overflow: hidden; gap: 0; }
+.catalog-pic { position: relative; aspect-ratio: 16 / 9; display: grid; place-items: center; overflow: hidden; background: linear-gradient(135deg, rgba(255, 45, 146, 0.22), rgba(255, 138, 61, 0.16)); }
+.catalog-pic span { font-size: 44px; font-weight: 800; color: rgba(255, 255, 255, 0.35); }
+.catalog-pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.catalog-body { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; flex: 1; }
+.catalog-body .mod-name { overflow-wrap: anywhere; }
+.catalog-body .mod-desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.catalog-body .mod-actions { margin-top: auto; padding-top: 6px; }
 .catalog-search { width: 100%; margin: 0 0 8px; }
 #catalog-status { margin: 6px 0; }
 .mods-add-status:empty { display: none; }
