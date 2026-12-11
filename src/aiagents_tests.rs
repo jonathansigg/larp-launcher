@@ -258,15 +258,49 @@ fn views_show_install_hints_and_choice() {
     found.insert("claude", Some(Found { path: PathBuf::from(r"C:\x\claude.exe"), version: Some("2.1.339".into()) }));
     found.insert("gemini", None);
     let s = AiSettings { enabled: vec!["claude".into()], default: Some("claude".into()), ..Default::default() };
-    let v = views(&found, &s);
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut v = views(&found, &s);
     assert_eq!(v.iter().map(|a| a.id).collect::<Vec<_>>(), ["claude", "gemini", "codex"]);
     assert!(v[0].found && v[0].enabled && v[0].is_default && v[0].version.as_deref() == Some("2.1.339"));
     assert!(!v[1].found && !v[1].enabled && v[1].path.is_none());
-    assert_eq!(v[1].install, ["npm install -g @google/gemini-cli"]);
-    assert_eq!(v[2].install, ["npm install -g @openai/codex"]);
-    assert!(v[0].install.contains(&"npm install -g @anthropic-ai/claude-code"));
-    assert!(v[0].install.contains(&"irm https://claude.ai/install.ps1 | iex"));
+    assert!(v[0].install.is_empty());
+    assert!(!v[1].install.is_empty() && !v[2].install.is_empty());
+    #[cfg(windows)]
+    {
+        assert_eq!(v[1].install, ["npm install -g @google/gemini-cli"]);
+        assert_eq!(v[2].install, ["npm install -g @openai/codex"]);
+        v[0].install = install_commands(&AGENTS[0]);
+        assert_eq!(v[0].install, ["irm https://claude.ai/install.ps1 | iex", "npm install -g @anthropic-ai/claude-code"]);
+    }
     assert!(v.iter().all(|a| a.docs.starts_with("https://")));
+}
+
+/// The Linux command fits what the PC has.
+#[test]
+fn linux_install_commands() {
+    let all = |have: &[&str], packages: &[&str], image: bool| -> Vec<String> {
+        AGENTS.iter().map(|a| install_linux(&a.linux, &|b| have.contains(&b), &|p| packages.contains(&p), image)).collect()
+    };
+    let claude = "curl -fsSL https://claude.ai/install.sh | bash";
+    let codex = "curl -fsSL https://chatgpt.com/codex/install.sh | sh";
+    let gemini = "npm install -g --prefix ~/.local @google/gemini-cli";
+    // CachyOS has all three, Arch no claude-code
+    let arch = ["gemini-cli", "openai-codex"];
+    let cachyos = ["claude-code", "gemini-cli", "openai-codex"];
+    assert_eq!(all(&["pacman", "curl"], &cachyos, false), ["sudo pacman -S claude-code", "sudo pacman -S gemini-cli", "sudo pacman -S openai-codex"]);
+    assert_eq!(all(&["pacman", "curl"], &arch, false), [claude, "sudo pacman -S gemini-cli", "sudo pacman -S openai-codex"]);
+    // Ubuntu: no curl; Fedora; a PC that has npm
+    assert_eq!(
+        all(&["apt", "wget"], &[], false),
+        ["wget -qO- https://claude.ai/install.sh | bash".to_string(), format!("sudo apt install npm && {gemini}"), "wget -qO- https://chatgpt.com/codex/install.sh | sh".into()]
+    );
+    assert_eq!(all(&["dnf", "curl"], &[], false), [claude.to_string(), format!("sudo dnf install npm && {gemini}"), codex.into()]);
+    assert_eq!(all(&["dnf", "curl", "npm"], &[], false), [claude, gemini, codex]);
+    // SteamOS and Bazzite: nothing goes into the system
+    assert_eq!(all(&["pacman", "curl", "npm"], &cachyos, true), [claude, gemini, codex]);
+    assert_eq!(all(&["dnf", "curl", "brew"], &[], true), [claude, "brew install gemini-cli", codex]);
+    // nothing known
+    assert_eq!(all(&[], &[], false), [claude, gemini, codex]);
 }
 
 #[test]
@@ -364,7 +398,7 @@ fn ui_texts_in_every_language() {
     let text = fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join("i18n.js")).unwrap().replace("\r\n", "\n"); // a Windows checkout has CRLF
     let keys = [
         "aia.heading", "aia.intro", "aia.privacy", "aia.found", "aia.missing", "aia.use", "aia.default", "aia.refresh",
-        "aia.docs", "aia.copy", "aia.install_hint", "aia.loading", "aia.run", "aia.deepen", "aia.cancel", "aia.header",
+        "aia.docs", "aia.copy", "aia.install_hint", "aia.install_hint_linux", "aia.loading", "aia.run", "aia.deepen", "aia.cancel", "aia.header",
         "aia.running", "aia.done", "aia.via", "aia.copied", "aia.answer_copy", "aia.no_version", "aia.failed", "aia.choose",
     ];
     let mut blocks = 0;

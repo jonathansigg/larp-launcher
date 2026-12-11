@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Linux (first test version, built from source):** the launcher installs larp's Linux builds, starts the game through larp's own `linux/run.sh` (Proton, umu-launcher) and uses the saves, settings and shader cache where larp keeps them on Linux (`~/.local/share/larp`, `~/.cache/larp`). PLAY prepares the Proton prefix on the first start. Settings changed in the launcher or with F10 win over run.sh's defaults at the next start; a setting left at its default stays run.sh's. The Google Drive sign-in is kept in the desktop's keyring (KWallet, GNOME Keyring). Left out on Linux: page file, Resizable BAR, PresentMon, building a branch, the self-update and the uninstaller.
+- **Linux (first test version, built from source):** the launcher installs larp's Linux builds, starts the game through larp's own `linux/run.sh` (Proton, umu-launcher) and uses the saves, settings and shader cache where larp keeps them on Linux (`~/.local/share/larp`, `~/.cache/larp`). PLAY prepares the Proton prefix on the first start. Settings changed in the launcher or with F10 win over run.sh's defaults at the next start; a setting left at its default stays run.sh's. The Google Drive sign-in is kept in the desktop's keyring (KWallet, GNOME Keyring). The AI assistants card shows the install command that fits the distribution. Left out on Linux: page file, Resizable BAR, PresentMon, building a branch, the self-update and the uninstaller.
 
 ## 0.3.4
 

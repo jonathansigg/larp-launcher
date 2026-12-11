@@ -100,7 +100,7 @@ function aiaRow(a) {
   } else {
     const hint = aiaEl("div", "aia-install");
     const lab = aiaEl("span", "muted small");
-    setI18n(lab, "aia.install_hint");
+    setI18n(lab, a.shell === "terminal" ? "aia.install_hint_linux" : "aia.install_hint");
     hint.append(lab);
     for (const cmd of a.install) {
       const row = aiaEl("div", "aia-cmd");

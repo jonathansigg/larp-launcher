@@ -33,10 +33,26 @@ pub struct Agent {
     pub provider: &'static str,
     /// The program's name (without extension).
     pub bin: &'static str,
-    /// The official install commands (shown with a copy button; never run by the launcher).
+    /// The official install commands on Windows (shown with a copy button; never run by the
+    /// launcher).
     pub install: &'static [&'static str],
+    /// The same on Linux: `install_linux` picks one of these for this PC.
+    pub linux: LinuxInstall,
     /// The official docs page.
     pub docs: &'static str,
+}
+
+/// The ways to get an agent on Linux.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinuxInstall {
+    /// The package in pacman's repositories, where they have it.
+    pacman: &'static str,
+    /// The vendor's own installer: the script's address and the shell it is for.
+    script: Option<(&'static str, &'static str)>,
+    /// The formula in Homebrew, for an agent without an installer.
+    brew: &'static str,
+    /// The npm package.
+    npm: &'static str,
 }
 
 pub const AGENTS: [Agent; 3] = [
@@ -46,6 +62,12 @@ pub const AGENTS: [Agent; 3] = [
         provider: "Anthropic",
         bin: "claude",
         install: &["irm https://claude.ai/install.ps1 | iex", "npm install -g @anthropic-ai/claude-code"],
+        linux: LinuxInstall {
+            pacman: "claude-code",
+            script: Some(("https://claude.ai/install.sh", "bash")),
+            brew: "claude-code",
+            npm: "@anthropic-ai/claude-code",
+        },
         docs: "https://docs.anthropic.com/en/docs/claude-code/setup",
     },
     Agent {
@@ -54,6 +76,7 @@ pub const AGENTS: [Agent; 3] = [
         provider: "Google",
         bin: "gemini",
         install: &["npm install -g @google/gemini-cli"],
+        linux: LinuxInstall { pacman: "gemini-cli", script: None, brew: "gemini-cli", npm: "@google/gemini-cli" },
         docs: "https://github.com/google-gemini/gemini-cli",
     },
     Agent {
@@ -62,9 +85,62 @@ pub const AGENTS: [Agent; 3] = [
         provider: "OpenAI",
         bin: "codex",
         install: &["npm install -g @openai/codex"],
+        linux: LinuxInstall {
+            pacman: "openai-codex",
+            script: Some(("https://chatgpt.com/codex/install.sh", "sh")),
+            brew: "codex",
+            npm: "@openai/codex",
+        },
         docs: "https://developers.openai.com/codex/cli",
     },
 ];
+
+/// The one command that installs an agent on a Linux PC, by what that PC has: `has` tells
+/// whether a program is there, `in_pacman` whether pacman's repositories hold a package,
+/// `image` whether the system is an image without a package manager (Bazzite, Silverblue).
+/// The distribution's own package comes first (it is updated with the system), then the
+/// vendor's installer, then npm into `~/.local`, which needs no root.
+pub fn install_linux(l: &LinuxInstall, has: &dyn Fn(&str) -> bool, in_pacman: &dyn Fn(&str) -> bool, image: bool) -> String {
+    if has("pacman") && !image && in_pacman(l.pacman) {
+        return format!("sudo pacman -S {}", l.pacman);
+    }
+    if let Some((url, shell)) = l.script {
+        // Ubuntu comes without curl
+        let get = if has("curl") || !has("wget") { "curl -fsSL" } else { "wget -qO-" };
+        return format!("{get} {url} | {shell}");
+    }
+    if !has("npm") && has("brew") {
+        return format!("brew install {}", l.brew);
+    }
+    let npm = format!("npm install -g --prefix ~/.local {}", l.npm);
+    const NPM: [(&str, &str); 5] = [
+        ("pacman", "sudo pacman -S npm"),
+        ("apt", "sudo apt install npm"),
+        ("dnf", "sudo dnf install npm"),
+        ("zypper", "sudo zypper install npm"),
+        ("apk", "sudo apk add npm"),
+    ];
+    match NPM.iter().find(|(manager, _)| has(manager)) {
+        Some((_, first)) if !has("npm") && !image => format!("{first} && {npm}"),
+        _ => npm,
+    }
+}
+
+/// The install commands to show for `a` on this PC.
+fn install_commands(a: &Agent) -> Vec<String> {
+    if !cfg!(target_os = "linux") {
+        return a.install.iter().map(|c| c.to_string()).collect();
+    }
+    let path = std::env::var("PATH").unwrap_or_default();
+    let has = |bin: &str| find_in(bin, &search_dirs(&path, &env_var, bin)).is_some();
+    let in_pacman = |pkg: &str| {
+        Command::new("pacman").args(["-Si", pkg]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+    };
+    // SteamOS has pacman, on a system it keeps read-only
+    let image = Path::new("/run/ostree-booted").exists()
+        || std::fs::read_to_string("/etc/os-release").is_ok_and(|t| t.lines().any(|l| l == "ID=steamos"));
+    vec![install_linux(&a.linux, &has, &in_pacman, image)]
+}
 
 pub fn agent(id: &str) -> Option<&'static Agent> {
     AGENTS.iter().find(|a| a.id == id)
@@ -193,7 +269,10 @@ pub struct AgentView {
     pub path: Option<String>,
     /// None when found but `--version` gave nothing usable.
     pub version: Option<String>,
-    pub install: Vec<&'static str>,
+    /// Empty once it is found.
+    pub install: Vec<String>,
+    /// Where they are typed: "powershell" or "terminal".
+    pub shell: &'static str,
     pub docs: &'static str,
     pub enabled: bool,
     pub is_default: bool,
@@ -301,7 +380,8 @@ fn views(found: &BTreeMap<&'static str, Option<Found>>, s: &AiSettings) -> Vec<A
                 found: f.is_some(),
                 path: f.as_ref().map(|f| f.path.display().to_string()),
                 version: f.and_then(|f| f.version),
-                install: a.install.to_vec(),
+                install: if found.get(a.id).is_some_and(|f| f.is_some()) { Vec::new() } else { install_commands(a) },
+                shell: if cfg!(windows) { "powershell" } else { "terminal" },
                 docs: a.docs,
                 enabled: s.enabled.iter().any(|e| e == a.id),
                 is_default: s.default.as_deref() == Some(a.id),
