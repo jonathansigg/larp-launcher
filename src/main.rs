@@ -3842,7 +3842,7 @@ async fn gdrive_sign_in() -> Result<DriveInfo, String> {
             return Err(tr(&lang, "err.gdrive_scope").to_string());
         }
         let rt = t.refresh_token.clone().ok_or_else(|| tr(&lang, "err.gdrive_no_refresh").to_string())?;
-        gdrive::Secrets::write(&gdrive::CredStore, &rt).map_err(|e| trf(&lang, "err.gdrive_cred", &[("e", &e)]))?;
+        gdrive::Secrets::write(&gdrive::CredStore, &rt).map_err(|e| trf(&lang, if cfg!(target_os = "linux") { "err.gdrive_keyring" } else { "err.gdrive_cred" }, &[("e", &e)]))?;
         gdrive::remember_access(&t);
         let email = gdrive::account_email(&http, &t).unwrap_or_else(|| "Google".to_string());
         // another account may have another folder

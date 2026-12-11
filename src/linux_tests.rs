@@ -79,3 +79,32 @@ I: Bus=0003 Vendor=3434 Product=d030 Version=0111\nN: Name=\"Some Keyboard\"\nH:
     assert_eq!((p[0].kind, p[0].connection), (Kind::Xbox, Some(Connection::Usb)));
     assert_eq!((p[1].kind, p[1].name.as_str(), p[1].connection), (Kind::Dualsense, "DualSense", Some(Connection::Bluetooth)));
 }
+
+#[test]
+fn secrets_go_through_the_pipe_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = std::env::temp_dir().join(format!("larp-launcher-linux-secret-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    // a stand-in for secret-tool: one file as the keyring, its arguments noted
+    let tool = d.join("secret-tool");
+    let (args, store) = (d.join("args"), d.join("store"));
+    let script = format!(
+        "#!/bin/sh\necho \"$@\" >> '{}'\ncase $1 in store) cat > '{s}';; lookup) cat '{s}';; clear) rm '{s}';; esac\n",
+        args.display(),
+        s = store.display()
+    );
+    std::fs::write(&tool, script).unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let t = tool.to_string_lossy().into_owned();
+    assert_eq!(secret_read(&t, "a/b"), None);
+    secret_write(&t, "a/b", "s3cret").unwrap();
+    assert_eq!(secret_read(&t, "a/b").as_deref(), Some("s3cret"));
+    secret_delete(&t, "a/b");
+    assert_eq!(secret_read(&t, "a/b"), None);
+    let seen = std::fs::read_to_string(&args).unwrap();
+    assert!(seen.contains("store --label larp Launcher application a/b") && !seen.contains("s3cret"), "{seen}");
+    // no secret-tool on this PC
+    assert!(secret_write("/does/not/exist", "a", "s3cret").unwrap_err().contains("libsecret"));
+    let _ = std::fs::remove_dir_all(&d);
+}

@@ -63,7 +63,7 @@ cargo build --release
 ## What the launcher does with it
 
 - Opens `https://accounts.google.com/o/oauth2/v2/auth` in the system browser (code flow with PKCE S256, a random `state`, scopes `openid email https://www.googleapis.com/auth/drive.file`) and listens on `127.0.0.1` on a free port for exactly one redirect with that `state`, for at most 5 minutes.
-- Exchanges the code at `https://oauth2.googleapis.com/token`, keeps the refresh token in the Windows Credential Manager (target `larp-launcher/google-drive`) and only the account's email in `launcher.json`.
+- Exchanges the code at `https://oauth2.googleapis.com/token`, keeps the refresh token in the Windows Credential Manager (target `larp-launcher/google-drive`; on Linux the keyring, through `secret-tool`) and only the account's email in `launcher.json`.
 - Uses `https://www.googleapis.com/drive/v3` and `/upload/drive/v3` for the folder "larp Launcher Backups", the uploads, the list, downloads and moving old backups to the trash.
 - **Abmelden** revokes the token at `https://oauth2.googleapis.com/revoke` and deletes the credential.
 

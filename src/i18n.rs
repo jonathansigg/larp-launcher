@@ -1878,6 +1878,13 @@ static TEXTS: &[Row] = &[
         "Impossible sans accès à Google Drive – coche la case Google Drive lors de la connexion",
         "Não funciona sem acesso ao Google Drive – marque a caixa do Google Drive ao entrar",
     ]),
+    ("err.gdrive_keyring", [
+        "Die Anmeldung konnte nicht im Schlüsselbund (KWallet, GNOME-Schlüsselbund) gespeichert werden: {e}",
+        "The sign-in could not be saved in the keyring (KWallet, GNOME Keyring): {e}",
+        "No se pudo guardar el inicio de sesión en el depósito de claves (KWallet, GNOME Keyring): {e}",
+        "Impossible d’enregistrer la connexion dans le trousseau (KWallet, GNOME Keyring) : {e}",
+        "Não foi possível salvar o login no chaveiro (KWallet, GNOME Keyring): {e}",
+    ]),
     ("err.gdrive_cred", [
         "Die Anmeldung konnte nicht in der Windows-Anmeldeinformationsverwaltung gespeichert werden: {e}",
         "The sign-in could not be saved in the Windows Credential Manager: {e}",

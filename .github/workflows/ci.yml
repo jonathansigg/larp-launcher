@@ -42,4 +42,14 @@ jobs:
       - name: Test
         run: cargo test
       - name: Build
+        env:
+          LARP_GOOGLE_CLIENT_ID: ${{ secrets.LARP_GOOGLE_CLIENT_ID }}
+          LARP_GOOGLE_CLIENT_SECRET: ${{ secrets.LARP_GOOGLE_CLIENT_SECRET }}
         run: cargo build --release
+      # a test build to try out; pull requests have no Google client and nothing to hand over
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: larp-launcher-linux
+          path: target/release/larp-launcher
+          retention-days: 14

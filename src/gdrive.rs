@@ -655,7 +655,7 @@ pub trait Secrets {
     fn delete(&self);
 }
 
-/// The Windows Credential Manager, entry `CRED_TARGET` (a generic credential of this user).
+/// The desktop's keyring on Linux (KWallet, GNOME Keyring), else the Windows Credential Manager, entry `CRED_TARGET` (a generic credential of this user).
 pub struct CredStore;
 
 #[cfg(windows)]
@@ -711,12 +711,14 @@ impl Secrets for CredStore {
 #[cfg(not(windows))]
 impl Secrets for CredStore {
     fn read(&self) -> Option<String> {
-        None
+        crate::linux::secret_read("secret-tool", CRED_TARGET)
     }
-    fn write(&self, _token: &str) -> Result<(), String> {
-        Err("not supported here".into())
+    fn write(&self, token: &str) -> Result<(), String> {
+        crate::linux::secret_write("secret-tool", CRED_TARGET, token)
     }
-    fn delete(&self) {}
+    fn delete(&self) {
+        crate::linux::secret_delete("secret-tool", CRED_TARGET);
+    }
 }
 
 // ---------------------------------------------------------------- OAuth calls

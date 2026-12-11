@@ -241,6 +241,72 @@ fn output_of(cmd: &str, args: &[&str]) -> Option<String> {
     out.ok().filter(|_| ok)
 }
 
+// ---------------------------------------------------------------- the keyring
+
+/// How long a keyring call may take: the desktop may ask the user to unlock it.
+const KEYRING_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Runs libsecret's `secret-tool`, with `input` on its stdin: the desktop's keyring (KWallet,
+/// GNOME Keyring) through the Secret Service. A secret goes through the pipes only, never into
+/// the arguments, which every process can read. Err: what went wrong, without the output.
+fn secret_tool(tool: &str, args: &[&str], input: Option<&str>) -> Result<String, String> {
+    use std::io::{Read, Write};
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(tool)
+        .args(args)
+        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("secret-tool (libsecret): {e}"))?;
+    if let (Some(text), Some(mut pipe)) = (input, child.stdin.take()) {
+        // a failed write shows in the exit status
+        let _ = pipe.write_all(text.as_bytes());
+    }
+    let read = |p: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut s = Vec::new();
+            if let Some(mut p) = p {
+                let _ = p.read_to_end(&mut s);
+            }
+            String::from_utf8_lossy(&s).trim().to_string()
+        })
+    };
+    let out = read(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let err = read(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let end = std::time::Instant::now() + KEYRING_TIMEOUT;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) if std::time::Instant::now() < end => std::thread::sleep(std::time::Duration::from_millis(10)),
+            r => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(r.err().map_or("secret-tool: timeout".to_string(), |e| e.to_string()));
+            }
+        }
+    };
+    let (out, err) = (out.join().unwrap_or_default(), err.join().unwrap_or_default());
+    match status.success() {
+        true => Ok(out),
+        false if err.is_empty() => Err(format!("secret-tool: {status}")),
+        false => Err(err),
+    }
+}
+
+/// The secret kept under `name`, None when there is none or the keyring stays locked.
+pub fn secret_read(tool: &str, name: &str) -> Option<String> {
+    secret_tool(tool, &["lookup", "application", name], None).ok().filter(|s| !s.is_empty())
+}
+
+pub fn secret_write(tool: &str, name: &str, secret: &str) -> Result<(), String> {
+    secret_tool(tool, &["store", "--label", "larp Launcher", "application", name], Some(secret)).map(|_| ())
+}
+
+pub fn secret_delete(tool: &str, name: &str) {
+    let _ = secret_tool(tool, &["clear", "application", name], None);
+}
+
 /// A graphics card.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Gpu {
