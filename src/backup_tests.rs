@@ -263,6 +263,34 @@ fn preview_lists_parts_and_saves() {
     let _ = fs::remove_dir_all(&root);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn import_of_a_windows_backup_goes_to_larps_linux_data_folder() {
+    let root = tmp("import-linux");
+    // made where everything is in the larp folder, as on Windows
+    let win = larp(&root);
+    let b = root.join("b.zip");
+    export("en", &win, both(), None, "x", &b).unwrap();
+    // a Linux larp folder with a save of its own
+    let d = root.join("Linux");
+    let data_root = root.join("share");
+    crate::linux::hooks::DATA_ROOT.with(|c| *c.borrow_mut() = Some(data_root.clone()));
+    write(&d.join("bin").join("larp.exe"), "");
+    write(&d.join("linux").join("run.sh"), "");
+    let saves = data_root.join("data").join(T).join("saves");
+    write(&saves.join("0009000000000001").join("slot.dat"), "linux");
+    let out = import("en", &b, &d, both(), None, &d.join(BACKUPS_DIR), "s", "x").unwrap();
+    assert_eq!(fs::read_to_string(saves.join("0009000000000001").join("slot.dat")).unwrap(), "save one");
+    assert!(data_root.join("data").join(T).join("settings.ini").is_file());
+    assert!(d.join("controls.ini").is_file());
+    assert!(!d.join("data").exists(), "run.sh refuses a data folder in the larp folder");
+    // the save before is in the pre-import backup, and comes back from it
+    import("en", &out.pre_backup, &d, both(), None, &d.join(BACKUPS_DIR), "s2", "x").unwrap();
+    assert_eq!(fs::read_to_string(saves.join("0009000000000001").join("slot.dat")).unwrap(), "linux");
+    crate::linux::hooks::DATA_ROOT.with(|c| *c.borrow_mut() = None);
+    let _ = fs::remove_dir_all(&root);
+}
+
 #[test]
 fn import_restores_with_pre_backup() {
     let root = tmp("import");

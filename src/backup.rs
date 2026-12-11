@@ -163,6 +163,10 @@ pub fn apply_prefs(lang: &str, st: &mut LauncherState, install: &Path, p: &Launc
     }
     match checked_source(lang, p) {
         Ok(Some(mut src)) => {
+            // Linux cannot build a branch, and its UI has no switch back
+            if cfg!(target_os = "linux") {
+                src.mode = crate::source::Mode::Release;
+            }
             src.build_dir = crate::paths::source_for(st, install).and_then(|c| c.build_dir);
             crate::paths::set_source(st, install, src);
             None

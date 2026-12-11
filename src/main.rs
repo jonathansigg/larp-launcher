@@ -3309,13 +3309,10 @@ struct UninstallDone {
     kept: Vec<uninstall::Failure>,
 }
 
-/// Takes the job slot for the uninstall: refused while larp runs or a job runs, in this window
+/// Takes the job slot for the uninstall, a backup's import and the deletion of an installation:
+/// refused while larp runs or a job runs, in this window
 /// or (the larp folder's lock file) another one.
 fn uninstall_slot(lang: &str, dir: &Path) -> Result<UpdatingGuard, String> {
-    // Windows only (the UI does not offer it elsewhere): its path rules and cleanup script are
-    if cfg!(target_os = "linux") {
-        return Err(trf(lang, "err.internal", &[("e", "Windows only")]));
-    }
     if procs::larp_running_strict() {
         return Err(tr(lang, "err.running").into());
     }
@@ -3338,6 +3335,10 @@ fn uninstall_slot(lang: &str, dir: &Path) -> Result<UpdatingGuard, String> {
 #[tauri::command]
 async fn start_uninstall(app: AppHandle, paths: Vec<String>, keep_saves: bool) -> Result<(), String> {
     let (dir, lang) = blocking(current).await?;
+    // Windows only (the UI does not offer it elsewhere): its path rules and cleanup script are
+    if cfg!(target_os = "linux") {
+        return Err(trf(&lang, "err.internal", &[("e", "Windows only")]));
+    }
     let (d, l) = (dir.clone(), lang.clone());
     let guard = blocking(move || uninstall_slot(&l, &d)).await??;
     tauri::async_runtime::spawn_blocking(move || {

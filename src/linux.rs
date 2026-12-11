@@ -8,6 +8,14 @@
 
 use std::path::{Path, PathBuf};
 
+#[cfg(test)]
+pub(crate) mod hooks {
+    thread_local! {
+        /// The data root of this test, never the PC's own.
+        pub static DATA_ROOT: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
+    }
+}
+
 fn env_path(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
@@ -69,6 +77,10 @@ fn larp_setting(name: &str) -> Option<PathBuf> {
 
 /// run.sh's LARP_LINUX_DATA: the Proton prefix, the DLSS links and `data/` with the saves.
 pub fn data_root() -> Option<PathBuf> {
+    #[cfg(test)]
+    if let Some(d) = hooks::DATA_ROOT.with(|c| c.borrow().clone()) {
+        return Some(d);
+    }
     larp_setting("LARP_LINUX_DATA")
         .or_else(|| larp_setting("LARP_HOME"))
         .or_else(|| data_home().map(|d| d.join("larp")))
