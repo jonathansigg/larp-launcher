@@ -11,6 +11,10 @@
 // larp folder (app.damaged) is repaired by a release install; Branch waits for that.
 
 const DEFAULT_REPO = "https://github.com/larpcity/larp";
+// larp's own Git server, its new home (as source.rs OFFICIAL_REPOS)
+const LARP_HOME_REPO = "https://git.larpcity.xyz/larpcity/larp";
+// the official address the card offers to switch to: the one not in use
+const otherOfficialRepo = (repo) => (/^https:\/\/github\.com\//i.test(repo) ? LARP_HOME_REPO : DEFAULT_REPO);
 // prerequisite (SourceInfo.prereqs field), its label, its id for the fixed download page
 // (open_prereq_link) and winget install (install_prereq_with_winget: the id, never the command),
 // the winget command shown for copying (build.rs winget_command, tested to match), the
@@ -305,6 +309,9 @@ function renderSource() {
   $("src-repo-official").classList.toggle("hidden", !official);
   $("src-repo-custom").classList.toggle("hidden", official);
   showKeepFocus($("src-repo-reset"), !official, $("src-repo-change"));
+  const sw = $("src-repo-switch");
+  setI18n(sw, "src.repo_switch", { host: new URL(otherOfficialRepo(s.repo)).host });
+  showKeepFocus(sw, official && !editing, $("src-repo-change"));
   showKeepFocus($("src-repo-change"), !editing, $("src-repo"));
   $("src-repo-edit").classList.toggle("hidden", !editing);
   // repo field: the typed text stays while it is being edited or was refused
@@ -1558,6 +1565,10 @@ function initSource() {
     SRC.repoError = null;
     SRC.repoEditing = false;
     saveSource({ repo: DEFAULT_REPO }).then(() => $("src-repo-change").focus());
+  });
+  $("src-repo-switch").addEventListener("click", () => {
+    const s = srcInfo();
+    if (s) saveSource({ repo: otherOfficialRepo(s.repo) });
   });
   $("src-repo-change").addEventListener("click", askRepoChange);
   $("src-repo-done").addEventListener("click", () => closeRepoEdit(true));

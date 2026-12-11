@@ -25,14 +25,13 @@ pub const LOG_LINES: usize = 50;
 /// The note behind a log that was cut to fit the URL (English, as the issue is).
 pub const LOG_CUT_NOTE: &str = "[log cut to fit the link – the full log is in the debug package (larp-debug-*.zip), please attach it]";
 
-/// Whether `repo` (a source repo URL) is the official larp repo: `github.com/larpcity/larp`,
-/// ignoring case, `.git` and a trailing `/`.
+/// Whether `repo` (a source repo URL) is the official larp repo
+/// (`source::OFFICIAL_REPOS`), ignoring case, `.git` and a trailing `/`.
 pub fn is_official_repo(repo: &str) -> bool {
-    let official = source::github_owner_repo(source::DEFAULT_REPO);
-    match (source::github_owner_repo(repo), official) {
-        (Some((o, r)), Some((oo, or))) => o.eq_ignore_ascii_case(&oo) && r.eq_ignore_ascii_case(&or),
-        _ => false,
-    }
+    source::split_https(repo).is_ok_and(|(host, path)| {
+        let url = format!("https://{host}/{path}");
+        source::OFFICIAL_REPOS.iter().any(|o| url.eq_ignore_ascii_case(o))
+    })
 }
 
 /// The issue as the preview dialog shows it: one text per form field (ids of `bug_report.yml`).
@@ -224,6 +223,8 @@ mod tests {
         assert!(is_official_repo("https://github.com/larpcity/larp"));
         assert!(is_official_repo("https://github.com/LarpCity/Larp.git"));
         assert!(is_official_repo("https://github.com/larpcity/larp/"));
+        assert!(is_official_repo("https://git.larpcity.xyz/larpcity/larp.git"));
+        assert!(!is_official_repo("https://git.larpcity.xyz/someone/larp"));
         assert!(!is_official_repo("https://github.com/jonathansigg/larp"));
         assert!(!is_official_repo("https://github.com/larpcity/larp-fork"));
         assert!(!is_official_repo("https://gitlab.com/larpcity/larp"));

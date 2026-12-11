@@ -14,6 +14,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// The repo larp comes from unless the user picks another.
 pub const DEFAULT_REPO: &str = "https://github.com/larpcity/larp";
 
+/// Where larpcity/larp itself lives: its own Git server (larp's developers moved there) and the
+/// copy on GitHub.
+pub const OFFICIAL_REPOS: [&str; 2] = [DEFAULT_REPO, "https://git.larpcity.xyz/larpcity/larp"];
+
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
@@ -156,10 +160,11 @@ pub(crate) fn split_https(url: &str) -> Result<(String, String), &'static str> {
 }
 
 /// Checks a repo URL for `mode` and returns it normalized (host lowercased, no `.git`, no
-/// trailing `/`). Only `https://` is accepted; Release needs `github.com/<owner>/<repo>`.
+/// trailing `/`). Only `https://` is accepted; Release needs a project on a public site
+/// (`modhost::Repo::ok`; on GitHub exactly `<owner>/<repo>`).
 pub fn validate_repo(lang: &str, url: &str, mode: Mode) -> Result<String, String> {
     let (host, path) = split_https(url).map_err(|k| tr(lang, k).to_string())?;
-    if mode == Mode::Release && github_parts(&host, &path).is_none() {
+    if mode == Mode::Release && !(crate::modhost::Repo { host: host.clone(), path: path.clone() }).ok() {
         return Err(tr(lang, "err.repo_github").to_string());
     }
     Ok(format!("https://{host}/{path}"))
@@ -257,13 +262,51 @@ pub fn parse_github_input(input: &str) -> Result<RepoInput, &'static str> {
 }
 
 /// A repo field's text for `mode`: a GitHub repo in any form `parse_github_input` reads, or
-/// (Branch mode) any other `https://` repo URL as `validate_repo` takes it.
+/// the address of a project on another site as `validate_repo` takes it: also without `https://`,
+/// in the form for SSH (`git@host:path`), and the page of a branch there (Gitea's
+/// `/src/branch/<branch>`, GitLab's `/-/tree/<branch>`).
 pub fn normalize_repo(lang: &str, input: &str, mode: Mode) -> Result<RepoInput, String> {
     match parse_github_input(input) {
         Ok(r) => Ok(r),
-        Err("err.repo_github") => validate_repo(lang, input, mode).map(|repo| RepoInput { repo, branch: None }),
+        Err("err.repo_github" | "err.repo_scheme" | "err.repo_invalid") if !names_github(input) => {
+            let (url, branch) = other_host_url(input);
+            validate_repo(lang, &url, mode).map(|repo| RepoInput { repo, branch })
+        }
+        Err("err.repo_github") => Err(tr(lang, "err.repo_invalid").to_string()),
         Err(k) => Err(tr(lang, k).to_string()),
     }
+}
+
+/// Whether the host a typed address names is GitHub's.
+fn names_github(input: &str) -> bool {
+    let rest = input.trim().to_ascii_lowercase();
+    let rest = rest.split_once("://").map_or(rest.as_str(), |(_, r)| r);
+    let host = rest.split(['/', ':']).next().unwrap_or("");
+    let host = host.rsplit('@').next().unwrap_or("");
+    matches!(host, "github.com" | "www.github.com")
+}
+
+/// The `https://` address of a project on a site other than GitHub, and the branch whose page it
+/// is. What is no such address comes back as it was (`validate_repo` refuses it).
+fn other_host_url(input: &str) -> (String, Option<String>) {
+    let input = input.trim();
+    let ssh = input
+        .strip_prefix("git@")
+        .and_then(|r| r.split_once(':'))
+        .or_else(|| input.strip_prefix("ssh://git@").and_then(|r| r.split_once('/')));
+    let url = match ssh {
+        Some((host, path)) => format!("https://{host}/{path}"),
+        // a first part with a dot is a host
+        None if !input.contains("://") && input.split_once('/').is_some_and(|(h, _)| h.contains('.') && !h.contains(':')) => format!("https://{input}"),
+        None => input.to_string(),
+    };
+    for page in ["/src/branch/", "/-/tree/"] {
+        if let Some((repo, branch)) = url.split_once(page) {
+            let branch = branch.trim_end_matches('/');
+            return (repo.to_string(), (!branch.is_empty()).then(|| branch.to_string()));
+        }
+    }
+    (url, None)
 }
 
 /// `extras` without repeats: an extra with the same repo (case ignored, as GitHub does) and
@@ -278,11 +321,11 @@ pub fn dedup_extras(extras: Vec<Extra>) -> Vec<Extra> {
     out
 }
 
-/// The repo is larpcity/larp, the project the launcher is built for (any form `normalize_repo`
-/// reads, case ignored). Another repo (a fork) may not fit the launcher's mods and settings, so
+/// The repo is larpcity/larp, the project the launcher is built for, on its own server or on
+/// GitHub (any form `normalize_repo` reads, case ignored). Another repo (a fork) may not fit the launcher's mods and settings, so
 /// the Source card asks before it is changed and marks it while it is in use.
 pub fn is_official_repo(repo: &str) -> bool {
-    normalize_repo("en", repo, Mode::Branch).is_ok_and(|r| r.repo.eq_ignore_ascii_case(DEFAULT_REPO))
+    normalize_repo("en", repo, Mode::Branch).is_ok_and(|r| OFFICIAL_REPOS.iter().any(|o| r.repo.eq_ignore_ascii_case(o)))
 }
 
 /// The GitHub page of `branch` in a GitHub `repo` (`https://github.com/<owner>/<repo>/tree/<branch>`);
@@ -798,7 +841,11 @@ mod tests {
             validate_repo("en", "https://gitlab.com/a/b", Mode::Branch).unwrap(),
             "https://gitlab.com/a/b"
         );
-        assert!(validate_repo("en", "https://gitlab.com/a/b", Mode::Release).is_err());
+        assert_eq!(validate_repo("en", "https://git.larpcity.xyz/larpcity/larp.git", Mode::Release).unwrap(), "https://git.larpcity.xyz/larpcity/larp");
+        // releases are read from public sites only
+        for bad in ["https://192.168.1.2/a/b", "https://localhost/a/b", "https://nas.local/a/b", "https://gitlab.com:8443/a/b"] {
+            assert!(validate_repo("en", bad, Mode::Release).is_err(), "{bad}");
+        }
         // a GitHub URL for Release needs exactly owner/repo
         assert!(validate_repo("en", "https://github.com/larpcity", Mode::Release).is_err());
         assert!(validate_repo("en", "https://github.com/a/b/tree/main", Mode::Release).is_err());
@@ -886,9 +933,28 @@ mod tests {
         assert_eq!(n("larpcity/larp", Mode::Release).unwrap().repo, "https://github.com/larpcity/larp");
         let t = n("https://github.com/a/b/tree/x/y", Mode::Branch).unwrap();
         assert_eq!((t.repo.as_str(), t.branch.as_deref()), ("https://github.com/a/b", Some("x/y")));
-        // other https hosts stay possible for a branch, as before, but not for releases
+        // other sites: for a branch and for releases
         assert_eq!(n("https://GitLab.com/a/b.git", Mode::Branch).unwrap().repo, "https://gitlab.com/a/b");
-        assert!(n("https://gitlab.com/a/b", Mode::Release).is_err());
+        for s in [
+            "https://git.larpcity.xyz/larpcity/larp.git",
+            "git.larpcity.xyz/larpcity/larp",
+            "git@git.larpcity.xyz:larpcity/larp.git",
+            "ssh://git@git.larpcity.xyz/larpcity/larp.git",
+            " https://git.larpcity.xyz/larpcity/larp/ ",
+        ] {
+            for m in [Mode::Branch, Mode::Release] {
+                assert_eq!(n(s, m).unwrap(), RepoInput { repo: "https://git.larpcity.xyz/larpcity/larp".into(), branch: None }, "{s}");
+            }
+        }
+        let t = n("https://git.larpcity.xyz/larpcity/larp/src/branch/fix/x", Mode::Branch).unwrap();
+        assert_eq!((t.repo.as_str(), t.branch.as_deref()), ("https://git.larpcity.xyz/larpcity/larp", Some("fix/x")));
+        let t = n("https://gitlab.com/a/b/-/tree/fix/x", Mode::Branch).unwrap();
+        assert_eq!((t.repo.as_str(), t.branch.as_deref()), ("https://gitlab.com/a/b", Some("fix/x")));
+        for bad in ["https://user:pw@git.larpcity.xyz/a/b", "https://github.com/a/b/commits/main", "https://github.com/a", "git.larpcity.xyz", "ftp://git.larpcity.xyz/a/b"] {
+            for m in [Mode::Branch, Mode::Release] {
+                assert!(n(bad, m).is_err(), "{bad}");
+            }
+        }
         assert!(n("http://gitlab.com/a/b", Mode::Branch).is_err());
         assert_eq!(n("git@github.com:a/b.git", Mode::Release).unwrap().repo, "https://github.com/a/b");
         assert_ne!(n("larp", Mode::Branch).unwrap_err(), normalize_repo("de", "larp", Mode::Branch).unwrap_err());
@@ -924,7 +990,7 @@ mod tests {
 
     #[test]
     fn official_repo_in_any_form() {
-        for r in [DEFAULT_REPO, "larpcity/larp", "https://github.com/LarpCity/Larp.git", "github.com/larpcity/larp/tree/main", "git@github.com:larpcity/larp.git"] {
+        for r in [DEFAULT_REPO, "larpcity/larp", "https://github.com/LarpCity/Larp.git", "github.com/larpcity/larp/tree/main", "git@github.com:larpcity/larp.git", "https://git.larpcity.xyz/larpcity/larp.git", "git.larpcity.xyz/LarpCity/larp"] {
             assert!(is_official_repo(r), "{r}");
         }
         for r in ["jonathansigg/larp", "https://github.com/larpcity/larp-fork", "https://gitlab.com/larpcity/larp", "", "larp"] {

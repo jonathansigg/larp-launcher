@@ -46,11 +46,11 @@ static TEXTS: &[Row] = &[
         "Endereço de repositório inválido (sem credenciais, espaços, ? ou #)",
     ]),
     ("err.repo_github", [
-        "Für Releases wird eine GitHub-Adresse wie https://github.com/<Besitzer>/<Repo> gebraucht",
-        "Releases need a GitHub address like https://github.com/<owner>/<repo>",
-        "Las versiones necesitan una dirección de GitHub como https://github.com/<propietario>/<repo>",
-        "Les versions nécessitent une adresse GitHub comme https://github.com/<propriétaire>/<dépôt>",
-        "Os releases precisam de um endereço do GitHub como https://github.com/<dono>/<repo>",
+        "Für Releases wird eine öffentliche Adresse wie https://github.com/<Besitzer>/<Repo> gebraucht",
+        "Releases need a public address like https://github.com/<owner>/<repo>",
+        "Las versiones necesitan una dirección pública como https://github.com/<propietario>/<repo>",
+        "Les versions nécessitent une adresse publique comme https://github.com/<propriétaire>/<dépôt>",
+        "Os releases precisam de um endereço público como https://github.com/<dono>/<repo>",
     ]),
     ("err.mod_repo", [
         "Gib die Adresse eines öffentlichen Git-Projekts ein, zum Beispiel https://github.com/<Besitzer>/<Repo> oder https://gitlab.com/<Gruppe>/<Projekt>",

@@ -4,7 +4,7 @@
 
 use crate::hardware::Vendor;
 use crate::i18n::trf;
-use crate::source::{github_owner_repo, Line, Source};
+use crate::source::{Line, Source};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
@@ -193,11 +193,6 @@ pub fn effective_line(src: &Source, vendor: Vendor) -> Line {
     src.line.unwrap_or(if vendor == Vendor::Amd { Line::Amd } else { Line::Nvidia })
 }
 
-/// `(owner, repo)` whose releases a source lists; None when the repo is not on GitHub.
-pub fn release_repo(src: &Source) -> Option<(String, String)> {
-    github_owner_repo(&src.repo)
-}
-
 /// Whether two tags name the same release (`v` prefix and case ignored).
 pub fn same_tag(a: &str, b: &str) -> bool {
     a.trim().trim_start_matches(['v', 'V']).eq_ignore_ascii_case(b.trim().trim_start_matches(['v', 'V']))
@@ -305,7 +300,7 @@ const CACHE_SECS: u64 = 10 * 60;
 /// refresh button cannot use up the API's 60 requests per hour.
 const REFRESH_SECS: u64 = 30;
 const TIMEOUT_SECS: u64 = 15;
-const DEFAULT_OWNER_REPO: (&str, &str) = ("larpcity", "larp");
+pub(crate) const DEFAULT_OWNER_REPO: (&str, &str) = ("larpcity", "larp");
 
 /// True when a list that came back empty from a repo other than larpcity/larp should be
 /// replaced by larpcity/larp's releases.
@@ -643,7 +638,6 @@ mod tests {
         assert_eq!(effective_line(&s, Vendor::Intel), Line::Nvidia);
         s.line = Some(Line::Nvidia);
         assert_eq!(effective_line(&s, Vendor::Amd), Line::Nvidia);
-        assert_eq!(release_repo(&s), Some(("larpcity".into(), "larp".into())));
     }
 
     #[test]
@@ -909,6 +903,6 @@ mod tests {
 
     #[test]
     fn default_repo_matches_fallback() {
-        assert_eq!(github_owner_repo(DEFAULT_REPO), Some((DEFAULT_OWNER_REPO.0.into(), DEFAULT_OWNER_REPO.1.into())));
+        assert_eq!(crate::source::github_owner_repo(DEFAULT_REPO), Some((DEFAULT_OWNER_REPO.0.into(), DEFAULT_OWNER_REPO.1.into())));
     }
 }

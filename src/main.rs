@@ -561,8 +561,7 @@ const NOTES_EXCERPT: usize = 600;
 
 /// The release list of the source's line and repo, cached (`fetch_releases`).
 fn releases_of(lang: &str, src: &Source, refresh: bool) -> Result<(Vec<releases::Release>, bool), String> {
-    let (owner, repo) = releases::release_repo(src).ok_or_else(|| tr(lang, "err.repo_github").to_string())?;
-    let (json, fallback) = releases::fetch_releases(lang, &owner, &repo, refresh)?;
+    let (json, fallback) = modhost::source_releases(lang, &src.repo, refresh)?;
     Ok((releases::parse_releases(&json), fallback))
 }
 
@@ -902,13 +901,19 @@ fn run_install(
     } else {
         install::check_download_space(lang, &dl, dir, asset.size)?;
         emit_line(app, &trf(lang, "msg.install_download", &[("name", &asset.name)]));
+        // from the source's own site, else from GitHub (larpcity/larp's list stands in for an empty one)
+        let host = source::split_https(&source_of(lang, dir).0.repo)
+            .map(|(h, _)| h)
+            .ok()
+            .filter(|h| install::https_host(&asset.url).as_ref() == Some(h))
+            .unwrap_or_else(|| modhost::GITHUB.to_string());
         if asset.sha256.is_none() {
             emit_line(app, &trf(lang, "msg.install_no_checksum", &[("name", &asset.name)]));
         }
         let progress = |done: u64, total: u64| {
             let _ = app.emit("job-progress", JobProgress { done, total });
         };
-        install::download(lang, asset, &zip, &progress, &CANCEL)?;
+        install::download_from(&host, lang, asset, &zip, &progress, &CANCEL)?;
     }
     if CANCEL.load(Ordering::SeqCst) {
         return Err(tr(lang, "err.download_cancelled").into());

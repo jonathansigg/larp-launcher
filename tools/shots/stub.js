@@ -917,7 +917,7 @@
         screenshots: 2,
         values: [
           v("build", "v1.3.0 (Release) · v1.3.0 (8c41f0e123)"),
-          v("launcher", "0.4.0"),
+          v("launcher", "0.4.1"),
           v("pc", "NVIDIA GeForce RTX 4080 SUPER (driver 32.0.15.6636 (NVIDIA 566.36)), AMD Ryzen 7 7800X3D 8-Core Processor, 32 GB RAM, Windows 11 Pro 26100 (64-bit)"),
           v("resolution", "2560x1440", "settings_log"),
           v("upscaler", "dlss · quality", "settings_log"),

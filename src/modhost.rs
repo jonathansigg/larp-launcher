@@ -77,13 +77,13 @@ impl Repo {
     fn known_forge(&self) -> Option<Forge> {
         match self.host.as_str() {
             "gitlab.com" => Some(Forge::GitLab),
-            "codeberg.org" => Some(Forge::Gitea),
+            "codeberg.org" | "git.larpcity.xyz" => Some(Forge::Gitea),
             _ => None,
         }
     }
 
     /// Whether host and path can be a project's.
-    fn ok(&self) -> bool {
+    pub(crate) fn ok(&self) -> bool {
         let segs: Vec<&str> = self.path.split('/').collect();
         let chars = |s: &str, more: &[u8]| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || more.contains(&b));
         if self.host == GITHUB {
@@ -319,6 +319,49 @@ pub fn releases(lang: &str, key: &str, forge: Option<Forge>, refresh: bool) -> R
     github_shape(forge, &repo.host, &json).map_err(|e| trf(lang, "err.releases_fetch", &[("e", &e)]))
 }
 
+/// The release list of a larp source `url` in the form of GitHub's API, and whether it is
+/// larpcity/larp's because the project has none. Cached in that form, so a site whose software
+/// must be found out first is asked only when the list is.
+pub fn source_releases(lang: &str, url: &str, refresh: bool) -> Result<(String, bool), String> {
+    let (host, path) = crate::source::split_https(url).map_err(|k| tr(lang, k).to_string())?;
+    let repo = Repo { host, path };
+    if !repo.ok() {
+        return Err(tr(lang, "err.repo_github").to_string());
+    }
+    if let (GITHUB, Some((owner, name))) = (repo.host.as_str(), repo.path.split_once('/')) {
+        return crate::releases::fetch_releases(lang, owner, name, refresh);
+    }
+    let json = crate::releases::fetch_list(lang, repo.label(), &format!("source-{}", cache_name(&repo)), refresh, &|| {
+        source_list(lang, &repo, &|url| ask(&repo.host, url))
+    })?;
+    if json.trim() == "[]" {
+        let (owner, name) = crate::releases::DEFAULT_OWNER_REPO;
+        return crate::releases::fetch_releases(lang, owner, name, refresh).map(|(j, _)| (j, true));
+    }
+    Ok((json, false))
+}
+
+/// The list `source_releases` caches, with the request injected. Err with a short reason.
+fn source_list(lang: &str, repo: &Repo, ask: &dyn Fn(&str) -> Result<Answer, String>) -> Result<String, String> {
+    let forge = match repo.known_forge() {
+        Some(f) => f,
+        None => match detect_with(repo, ask)? {
+            Found::Forge(f) => f,
+            Found::GitOnly => Forge::Git,
+            Found::Nothing => return Err(trf(lang, "err.mod_not_git", &[("repo", &repo.key())])),
+        },
+    };
+    // a site without a release API the launcher knows
+    let Some(url) = api_url(repo, forge) else { return Ok("[]".to_string()) };
+    let a = ask(&url)?;
+    match a.status {
+        200 => github_shape(forge, &repo.host, &a.body),
+        404 => Ok("[]".to_string()),
+        429 => Err(crate::releases::rate_limit(lang, repo.label(), "429")),
+        s => Err(format!("HTTP {s}")),
+    }
+}
+
 /// `releases` for an own mod: of a project that has no release with a mod file, the files in its
 /// repository.
 pub fn releases_or_files(lang: &str, key: &str, forge: Option<Forge>, refresh: bool) -> Result<String, String> {
@@ -359,6 +402,8 @@ fn cache_name(repo: &Repo) -> String {
 struct LabRelease {
     tag_name: String,
     #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
     description: Option<String>,
     #[serde(default)]
     released_at: Option<String>,
@@ -383,6 +428,8 @@ struct LabLink {
 #[derive(Deserialize)]
 struct TeaRelease {
     tag_name: String,
+    #[serde(default)]
+    name: Option<String>,
     #[serde(default)]
     body: Option<String>,
     #[serde(default)]
@@ -422,7 +469,7 @@ pub fn github_shape(forge: Forge, host: &str, json: &str) -> Result<String, Stri
                 .map(|r| {
                     let sums = notes_sums(r.description.as_deref().unwrap_or_default());
                     let assets: Vec<_> = r.assets.links.iter().filter(|l| here(&l.url)).map(|l| file(&sums, link_name(l), 0, &l.url)).collect();
-                    serde_json::json!({ "tag_name": r.tag_name, "draft": r.upcoming_release, "prerelease": false, "published_at": r.released_at, "assets": assets })
+                    serde_json::json!({ "tag_name": r.tag_name, "name": r.name, "body": r.description, "draft": r.upcoming_release, "prerelease": false, "published_at": r.released_at, "assets": assets })
                 })
                 .collect()
         }
@@ -433,7 +480,7 @@ pub fn github_shape(forge: Forge, host: &str, json: &str) -> Result<String, Stri
                 .map(|r| {
                     let sums = notes_sums(r.body.as_deref().unwrap_or_default());
                     let assets: Vec<_> = r.assets.iter().filter(|a| here(&a.browser_download_url)).map(|a| file(&sums, &a.name, a.size, &a.browser_download_url)).collect();
-                    serde_json::json!({ "tag_name": r.tag_name, "draft": r.draft, "prerelease": r.prerelease, "published_at": r.published_at, "assets": assets })
+                    serde_json::json!({ "tag_name": r.tag_name, "name": r.name, "body": r.body, "draft": r.draft, "prerelease": r.prerelease, "published_at": r.published_at, "assets": assets })
                 })
                 .collect()
         }

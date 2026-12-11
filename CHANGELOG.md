@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+**Highlights:** larp has moved to its own Git server, git.larpcity.xyz. The launcher can now install and update larp from there.
+
+- Source page: larp can come from any public Git site, not only from GitHub: from git.larpcity.xyz (one click: *Switch to git.larpcity.xyz*), and from your own copy on GitLab, Codeberg or any other Gitea/Forgejo server. Releases are listed, downloaded and checked against the checksums in the release notes; building a branch works from any of them.
+- Both homes of larpcity/larp count as the official project. Your stored source stays as it is until you switch.
+
 ## 0.4.0
 
 **Highlights:** the launcher runs on Linux, and the Mods page finds mods for you. Windows: `larp-launcher.exe`. Linux: `larp-launcher-linux-x86_64.tar.gz` ([what it needs](https://github.com/jonathansigg/larp-launcher#linux)).

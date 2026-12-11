@@ -4,7 +4,7 @@ Last updated: 2026-12-11. Update this file at the end of every piece of work (se
 
 ## Now
 
-- **Latest release:** v0.4.0 (2026-12-11): Linux, Discover mods (PortWatch), mods from any Git repository, web demo.
+- **Latest release:** v0.4.1 (2026-12-11): larp can be installed from its new home git.larpcity.xyz and other Git sites (`modhost::source_releases`, `source::OFFICIAL_REPOS`). Before it v0.4.0: Linux, Discover mods (PortWatch), mods from any Git repository, web demo.
 - **Listed by larp:** [larpcity/larp#4673](https://github.com/larpcity/larp/pull/4673) was merged on 2026-12-11. larp's `docs/setup-and-quickstart.md` section 7 describes the launcher; the README's guide table names it.
 - Also merged there: [larpcity/larp#4406](https://github.com/larpcity/larp/pull/4406) (larp logs the title's own setting values, read by `src/titlevalues.rs`) and [larpcity/larp#2668](https://github.com/larpcity/larp/pull/2668) (ultrawide cinematic bars).
 
@@ -18,9 +18,10 @@ Last updated: 2026-12-11. Update this file at the end of every piece of work (se
 
 ## Open
 
-- **Not yet tried by hand in 0.4.0:** installing mods from Discover mods and from other Git sites; updating WorldSmith; VISE under Proton; restoring a backup on Linux.
+- **larp has moved to git.larpcity.xyz** (Forgejo; the GitHub repository calls itself a read-only mirror; on 2026-12-11 the two `main` branches differed). The launcher's default is still GitHub (`source::DEFAULT_REPO`), and *Report a problem* still opens a GitHub issue. Making the new server the default is undecided.
+- **larp's Intel Arc builds** (`-arc` tags) are not listed: `releases::line_of_tag` knows NVIDIA, AMD and Linux.
+- **Not yet tried by hand since 0.4.0:** installing and building larp from git.larpcity.xyz; installing mods from Discover mods and from other Git sites; updating WorldSmith; VISE under Proton; restoring a backup on Linux.
 - **Linux, still missing:** the self-update, case-insensitive mod file names; a larp install without its own scripts is refused.
-- **Check whether larp is moving off GitHub.** A commit on larp's `main` (d985b1f, 2026-12-10) calls git.larpcity.xyz "the home" and merges GitHub into it. Releases still appeared on GitHub on 2026-12-10. The launcher is tied to GitHub in `src/releases.rs` (`DEFAULT_OWNER_REPO`), `src/source.rs` (`DEFAULT_REPO`) and `src/issue.rs` (`NEW_ISSUE_URL`). If GitHub becomes a mirror or stops, these need to change.
 - **PresentMon is untested on real hardware**, including the administrator prompt. Feedback goes into 0.4.x.
 - **"Game runs slightly fast" at 40 fps:** suspected `frame_rate = 40` (the game timer's least step makes parts run about 4/3 speed). 30 fps was suggested; not confirmed. If confirmed, show a hint next to the setting.
 - **Stutter analysis (2026-12-09):** in the one log examined, the cause was the GPU limit (about 88 % busy, about 8900 draws in races), not shader loading (every pipeline came from the cache).

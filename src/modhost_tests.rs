@@ -314,3 +314,69 @@ fn live_sites() {
     println!("download: {got:?}");
     let _ = std::fs::remove_dir_all(&d);
 }
+
+// ---------------------------------------------------------------- larp sources
+
+const LARP: &str = r#"[
+ {"tag_name":"v1.3.0","name":"LarpCity v1.3.0","body":"Shader cache impact: NONE\n### Checksums (SHA-256)\n```\nHASH  larp-v1.3.0-windows-FULL.zip\n```","prerelease":false,"draft":false,"published_at":"2026-12-07T10:00:00Z",
+  "assets":[{"name":"SHA256SUMS.txt","size":1,"browser_download_url":"https://git.larpcity.xyz/x/SHA256SUMS.txt"},
+            {"name":"larp-v1.3.0-windows-FULL.zip","size":9,"browser_download_url":"https://git.larpcity.xyz/larpcity/larp/releases/download/v1.3.0/larp-v1.3.0-windows-FULL.zip"}]}]"#;
+
+fn larp_repo(host: &str) -> Repo {
+    Repo { host: host.into(), path: "larpcity/larp".into() }
+}
+
+fn json_answer(body: &str) -> Answer {
+    Answer { status: 200, content_type: "application/json".into(), body: body.into() }
+}
+
+#[test]
+fn larps_own_server_gives_its_releases() {
+    let json = source_list("en", &larp_repo("git.larpcity.xyz"), &|url| {
+        // known by name: no request to find out what it runs
+        assert_eq!(url, "https://git.larpcity.xyz/api/v1/repos/larpcity/larp/releases?limit=50");
+        Ok(json_answer(&LARP.replace("HASH", &"A".repeat(64))))
+    })
+    .unwrap();
+    let rs = crate::releases::parse_releases(&json);
+    let (r, full) = (&rs[0], rs[0].full.as_ref().unwrap());
+    assert_eq!((r.tag.as_str(), r.name.as_str()), ("v1.3.0", "LarpCity v1.3.0"));
+    assert_eq!(r.cache_impact, Some(crate::releases::CacheImpact::None));
+    assert_eq!((full.size, full.sha256.clone()), (9, Some("a".repeat(64))));
+}
+
+#[test]
+fn a_source_on_an_unknown_site() {
+    let repo = larp_repo("git.example.org");
+    let gitea = |url: &str| {
+        Ok(match url {
+            "https://git.example.org/api/v1/repos/larpcity/larp" => json_answer(r#"{"full_name":"larpcity/larp"}"#),
+            "https://git.example.org/api/v1/repos/larpcity/larp/releases?limit=50" => json_answer(&LARP.replace("git.larpcity.xyz", "git.example.org")),
+            other => panic!("{other}"),
+        })
+    };
+    assert_eq!(crate::releases::parse_releases(&source_list("en", &repo, &gitea).unwrap()).len(), 1);
+    // a Git repository without releases
+    let git = |url: &str| {
+        let hit = url.contains("/info/refs");
+        Ok(Answer { status: if hit { 200 } else { 404 }, content_type: if hit { "application/x-git-upload-pack-advertisement".into() } else { String::new() }, body: String::new() })
+    };
+    assert_eq!(source_list("en", &repo, &git).unwrap(), "[]");
+    // nothing there, no answer
+    let none = |_: &str| Ok(Answer { status: 404, content_type: String::new(), body: String::new() });
+    assert!(source_list("en", &repo, &none).is_err());
+    assert_eq!(source_list("en", &repo, &|_| Err("offline".into())).unwrap_err(), "offline");
+}
+
+/// The real server: `cargo test -- --ignored larps_own_server_for_real`
+#[test]
+#[ignore = "network"]
+fn larps_own_server_for_real() {
+    let repo = larp_repo("git.larpcity.xyz");
+    let json = source_list("en", &repo, &|url| ask(&repo.host, url)).unwrap();
+    let rs = crate::releases::parse_releases(&json);
+    for r in &rs {
+        println!("{} {:?} {:?}", r.tag, r.line, r.full.as_ref().map(|a| (a.size, a.sha256.is_some())));
+    }
+    assert!(rs.len() > 10);
+}
