@@ -72,14 +72,14 @@ The full list is in [ROADMAP.md](ROADMAP.md).
 
 The **Mods** page installs, updates and deletes mods in one click each; the curated single-file mods can also step back to an older version.
 
-- **Curated mods:** [WorldSmith Trainer VI](https://github.com/worldsmithh/WorldSmithTrainerVI), [MFG Unlocker](https://github.com/dashdogy/MFG-Unlocker) (NVIDIA only, experimental under larp) and the [VISE](https://github.com/letilav0/VISE) script extender, which is installed as a bundle (its several files, next to `larp.exe`) and has its own on/off switch.
-- **Own mods:** under "Add your own mod" enter a GitHub repository (`owner/repo` or its URL). The launcher lists the newest release's `.dll`, `.asi` or `.zip` files, and you pick one. Own mods appear in the list with an "Own mod" badge and are included in update checks.
+- **Curated mods:** [WorldSmith Trainer VI](https://gitlab.com/WorldSmithVI/WorldSmithTrainerVI), [MFG Unlocker](https://github.com/dashdogy/MFG-Unlocker) (NVIDIA only, experimental under larp) and the [VISE](https://github.com/letilav0/VISE) script extender, which is installed as a bundle (its several files, next to `larp.exe`) and has its own on/off switch.
+- **Own mods:** under "Add your own mod" enter a GitHub repository (`owner/repo` or its URL) or the URL of a project on GitLab, Codeberg or another public site that runs GitLab, Gitea or Forgejo. The launcher lists the newest release's `.dll`, `.asi` or `.zip` files, and you pick one. Own mods appear in the list with an "Own mod" badge and are included in update checks.
 - **Updates:** "Check for updates" on the Mods page checks each installed mod and offers "Update" per mod. Nothing is installed automatically.
 
 Safety:
 
 - Mods are their authors' responsibility. Check each one yourself; the launcher does not review them.
-- A checksum (sha256) proves the file you got is the one GitHub published for that release. It does not prove the mod is safe. The launcher verifies the checksum GitHub provides and the release's `SHA256SUMS.txt` when there is one.
+- A checksum (sha256) proves the file you got is the one published for that release. It does not prove the mod is safe. The launcher verifies the checksum GitHub provides and the release's `SHA256SUMS.txt` when there is one. Other sites provide no checksum; there the launcher uses one the author states in the release notes, and says so.
 - If an own mod has no checksum at all, the launcher says so and you must tick "I trust this mod" before it installs.
 - The launcher never runs a mod's scripts or programs, and it deletes only files it wrote itself and that are unchanged. A file it did not write is replaced only after you confirm, and the old one is kept as `.bak`.
 - "Start without mods" skips `mods\` for one start. It does not switch off MFG Unlocker (use its F10 option) or VISE (use its switch).

@@ -63,7 +63,7 @@ function aiCmdAction(cmd, args = {}, tag = "") {
     case "check_mod_updates":
       return "check all mods for updates";
     case "custom_mod_lookup":
-      return `look up the newest release of the GitHub repo "${args.input}" to add it as an own mod`;
+      return `look up the newest release of the Git project "${args.input}" to add it as an own mod`;
     case "backup_export":
       return "export a backup of the larp settings and saves to a zip file";
     case "backup_preview":

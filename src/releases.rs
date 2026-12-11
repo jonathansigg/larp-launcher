@@ -402,22 +402,8 @@ fn fetch_aged(
         return Err(trf(lang, "err.releases_fetch", &[("e", "invalid owner or repository name")]));
     }
     let path = cache_dir.map(|d| cache_file(d, owner, repo));
-    let cached = path.as_deref().and_then(read_cache);
-    if let Some(c) = &cached {
-        if now >= c.fetched_at && now - c.fetched_at < max_age {
-            return Ok((c.json.clone(), c.fallback));
-        }
-    }
-    // only a JSON array counts as a release list: a captive portal's HTML must neither be
-    // returned nor cached over a good list
-    let get_list = |o: &str, r: &str| -> Result<String, String> {
-        let body = get(o, r)?;
-        match serde_json::from_str::<Vec<serde_json::Value>>(&body) {
-            Ok(_) => Ok(body),
-            Err(_) => Err("the answer was not a release list".to_string()),
-        }
-    };
-    let fresh: Result<(String, bool), String> = (|| {
+    let get_list = |o: &str, r: &str| release_list(get(o, r)?);
+    fetch_cached(lang, "GitHub", path.as_deref(), now, max_age, &|| {
         let body = get_list(owner, repo)?;
         if fallback_ok && should_fall_back(owner, repo, &body) {
             let (o, r) = DEFAULT_OWNER_REPO;
@@ -425,10 +411,37 @@ fn fetch_aged(
         } else {
             Ok((body, false))
         }
-    })();
-    match fresh {
+    })
+}
+
+/// `body` when it is a JSON array: only that counts as a release list, so a captive portal's
+/// HTML is neither returned nor cached over a good list.
+fn release_list(body: String) -> Result<String, String> {
+    match serde_json::from_str::<Vec<serde_json::Value>>(&body) {
+        Ok(_) => Ok(body),
+        Err(_) => Err("the answer was not a release list".to_string()),
+    }
+}
+
+/// The list of `host` cached at `path` while it is younger than `max_age` seconds, else a
+/// `fresh` one, which is cached; when that fails, the old one.
+fn fetch_cached(
+    lang: &str,
+    host: &str,
+    path: Option<&Path>,
+    now: u64,
+    max_age: u64,
+    fresh: &dyn Fn() -> Result<(String, bool), String>,
+) -> Result<(String, bool), String> {
+    let cached = path.and_then(read_cache);
+    if let Some(c) = &cached {
+        if now >= c.fetched_at && now - c.fetched_at < max_age {
+            return Ok((c.json.clone(), c.fallback));
+        }
+    }
+    match fresh() {
         Ok((json, fallback)) => {
-            if let Some(p) = &path {
+            if let Some(p) = path {
                 write_cache(p, &CacheFile { fetched_at: now, fallback, json: json.clone() });
             }
             Ok((json, fallback))
@@ -437,15 +450,20 @@ fn fetch_aged(
         Err(e) => match cached {
             Some(c) => Ok((c.json, c.fallback)),
             // the rate-limit text is a whole sentence of its own
-            None if is_rate_limit(lang, &e) => Err(e),
+            None if is_rate_limit(lang, host, &e) => Err(e),
             None => Err(trf(lang, "err.releases_fetch", &[("e", &e)])),
         },
     }
 }
 
-/// Whether `e` is `http_get`'s rate-limit text.
-fn is_rate_limit(lang: &str, e: &str) -> bool {
-    ["403", "429"].iter().any(|code| e == trf(lang, "err.rate_limit", &[("code", code)]))
+/// What to say when `host` takes no more requests.
+pub(crate) fn rate_limit(lang: &str, host: &str, code: &str) -> String {
+    trf(lang, "err.rate_limit", &[("host", host), ("code", code)])
+}
+
+/// Whether `e` is `host`'s rate-limit text.
+fn is_rate_limit(lang: &str, host: &str, e: &str) -> bool {
+    ["403", "429"].iter().any(|code| e == rate_limit(lang, host, code))
 }
 
 fn http_get(lang: &str, owner: &str, repo: &str) -> Result<String, String> {
@@ -456,7 +474,7 @@ fn http_get(lang: &str, owner: &str, repo: &str) -> Result<String, String> {
         .build();
     match agent.get(&url).set("Accept", "application/vnd.github+json").call() {
         Ok(resp) => resp.into_string().map_err(|e| e.to_string()),
-        Err(ureq::Error::Status(code @ (403 | 429), _)) => Err(trf(lang, "err.rate_limit", &[("code", &code.to_string())])),
+        Err(ureq::Error::Status(code @ (403 | 429), _)) => Err(rate_limit(lang, "GitHub", &code.to_string())),
         Err(ureq::Error::Status(code, _)) => Err(format!("HTTP {code}")),
         Err(e) => Err(e.to_string()),
     }
@@ -469,6 +487,14 @@ pub fn fetch_releases(lang: &str, owner: &str, repo: &str, refresh: bool) -> Res
     let dir = crate::paths::cache_dir();
     let max_age = if refresh { REFRESH_SECS } else { CACHE_SECS };
     fetch_aged(lang, owner, repo, dir.as_deref(), now_secs(), Policy { max_age, fallback: true }, &|o, r| http_get(lang, o, r))
+}
+
+/// The release list `get` fetches from another `host`, cached as the file `name` by the same
+/// rules.
+pub(crate) fn fetch_list(lang: &str, host: &str, name: &str, refresh: bool, get: &dyn Fn() -> Result<String, String>) -> Result<String, String> {
+    let path = crate::paths::cache_dir().map(|d| d.join(name));
+    let max_age = if refresh { REFRESH_SECS } else { CACHE_SECS };
+    fetch_cached(lang, host, path.as_deref(), now_secs(), max_age, &|| Ok((release_list(get()?)?, false))).map(|(j, _)| j)
 }
 
 /// `fetch_releases` for a repo that is not a larp source (a mod's): the same cache and the same
@@ -742,8 +768,8 @@ mod tests {
 
     #[test]
     fn rate_limit_text_is_not_wrapped_twice() {
-        let limited = |_: &str, _: &str| Err(trf("de", "err.rate_limit", &[("code", "403")]));
-        assert_eq!(fetch_with("de", "o", "r", None, 1000, &limited).unwrap_err(), trf("de", "err.rate_limit", &[("code", "403")]));
+        let limited = |_: &str, _: &str| Err(rate_limit("de", "GitHub", "403"));
+        assert_eq!(fetch_with("de", "o", "r", None, 1000, &limited).unwrap_err(), rate_limit("de", "GitHub", "403"));
         let down = |_: &str, _: &str| Err("timeout".to_string());
         assert_eq!(fetch_with("de", "o", "r", None, 1000, &down).unwrap_err(), trf("de", "err.releases_fetch", &[("e", "timeout")]));
     }

@@ -132,7 +132,7 @@ pub fn install_key(install: &Path) -> String {
 
 /// `(host lowercased, path without a trailing `/` or `.git`)` of an `https://` URL, or the
 /// error key of why it is not one.
-fn split_https(url: &str) -> Result<(String, String), &'static str> {
+pub(crate) fn split_https(url: &str) -> Result<(String, String), &'static str> {
     let url = url.trim();
     let scheme = "https://";
     if url.len() < scheme.len() || !url[..scheme.len()].eq_ignore_ascii_case(scheme) {

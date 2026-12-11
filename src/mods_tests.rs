@@ -71,16 +71,14 @@ fn catalog_is_sane() {
     assert_eq!(ids, ["worldsmith", "mfg-unlocker"]);
     for m in CATALOG {
         assert!(m.id.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'), "{}", m.id);
-        let (owner, repo) = m.owner_repo();
-        assert!(!owner.is_empty() && !repo.is_empty() && !repo.contains('/'), "{}", m.repo);
-        assert_eq!(m.url(), format!("https://github.com/{owner}/{repo}"));
+        assert_eq!(crate::modhost::parse_input("en", &m.url()).as_deref(), Ok(m.repo), "{}", m.id);
         assert!(m.desc_key.starts_with("mods.desc_"), "{}", m.desc_key);
         let t = m.target();
         assert!(plain_name(t) && t.to_ascii_lowercase().ends_with(".dll"), "{t}");
         assert!(!t.eq_ignore_ascii_case("larp.exe"));
     }
     let w = ws();
-    assert_eq!((w.name, w.repo, w.license), ("WorldSmith Trainer VI", "worldsmithh/WorldSmithTrainerVI", "GPL-3.0"));
+    assert_eq!((w.name, w.repo, w.license), ("WorldSmith Trainer VI", "gitlab.com/WorldSmithVI/WorldSmithTrainerVI", "GPL-3.0"));
     assert_eq!(w.recipe, Recipe::Dll { asset: "worldsmith.dll", target: "worldsmith.dll" });
     assert!(!w.nvidia_only && !w.experimental && w.own_name);
     assert_eq!((w.dir, w.menu_key, w.shown_target().as_str()), (MODS_DIR, None, "mods\\worldsmith.dll"));
@@ -120,6 +118,48 @@ fn worldsmith_release_from_the_fixture() {
     assert!(newest.sums.is_none());
     // never the zip, the scripts or anything else of the release
     assert!(rs.iter().all(|r| r.asset.name == "worldsmith.dll"));
+}
+
+fn ws_at_gitlab() -> String {
+    crate::modhost::github_shape(crate::modhost::Forge::GitLab, "gitlab.com", include_str!("../tests/fixtures/releases-worldsmith-gitlab.json")).unwrap()
+}
+
+/// Its releases at the new home, where the list names neither a size nor a digest.
+#[test]
+fn worldsmith_release_from_gitlab() {
+    let json = ws_at_gitlab();
+    let rs = parse_releases(ws(), &json);
+    assert_eq!(rs.iter().map(|r| r.tag.as_str()).collect::<Vec<_>>(), ["v2026.12.10.3"]);
+    assert_eq!(need_checksum("en", &rs[0].asset), Ok(()));
+    // without the sum in its notes it is not offered
+    assert!(parse_releases(ws(), &json.replace("sha256:", "")).is_empty());
+}
+
+/// A copy installed from the old address (launcher.json of an older launcher) is recognised and
+/// gets the new home's release as an update.
+#[test]
+fn a_worldsmith_installed_from_github_is_updated_from_gitlab() {
+    let root = tmp("moved");
+    let install = larp(&root);
+    let file = root.join("worldsmith.dll");
+    fs::write(&file, b"old").unwrap();
+    let rec = inst("en", &install, ws(), None, "v2026.12.06", &dl(&file, "worldsmith.dll", None), &no_line).unwrap();
+    let key = crate::source::install_key(&install);
+    let old = serde_json::json!({ "lang": "en", "mods": { key: { "worldsmith": rec } } });
+    let st: crate::paths::LauncherState = serde_json::from_value(old).unwrap();
+    let rec = crate::paths::mod_record(&st, &install, "worldsmith").unwrap();
+    let state = mod_state(&install, ws(), Some(&rec));
+    assert_eq!((state.installed, state.manual, state.tag.as_deref()), (true, false, Some("v2026.12.06")));
+    let item = crate::custom_mods::UpdateItem { id: "worldsmith".into(), repo: ws().repo.into(), forge: None, installed: state.tag, rule: crate::custom_mods::Rule::Curated(ws()) };
+    let rows = crate::custom_mods::check_updates(&[item], &mut |_| Ok(ws_at_gitlab()));
+    assert_eq!((rows[0].latest.as_deref(), rows[0].update), (Some("v2026.12.10.3"), true));
+    // the update replaces the recorded file and nothing else
+    fs::write(install.join("mods").join("worldsmith.ini"), b"mine").unwrap();
+    fs::write(&file, b"new").unwrap();
+    inst("en", &install, ws(), Some(&rec), "v2026.12.10.3", &dl(&file, "worldsmith.dll", None), &no_line).unwrap();
+    assert_eq!(files_in(&install.join("mods")), ["worldsmith.dll", "worldsmith.ini"]);
+    assert_eq!(fs::read(install.join("mods").join("worldsmith.dll")).unwrap(), b"new");
+    let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -663,34 +703,26 @@ fn texts_used_here_exist() {
 
 // ---------------------------------------------------------------- live
 
-/// Downloads each mod's newest asset from GitHub into a temp folder and checks its sha256 (the
+/// Downloads each mod's newest asset from its host into a temp folder and checks its sha256 (the
 /// download does), then installs it into a temp larp folder. Network: run with `--ignored`.
 #[test]
 #[ignore]
 fn live_download_and_verify_each_mod() {
     let root = tmp("live");
     let install = larp(&root);
-    let get = |url: &str| -> String {
-        ureq::get(url)
-            .set("Accept", "application/vnd.github+json")
-            .set("User-Agent", "larp-launcher-test")
-            .call()
-            .unwrap()
-            .into_string()
-            .unwrap()
-    };
     let never = std::sync::atomic::AtomicBool::new(false);
     for m in CATALOG {
-        let json = get(&format!("https://api.github.com/repos/{}/releases?per_page=50", m.repo));
+        let host = m.project().host;
+        let json = crate::modhost::releases("en", m.repo, None, true).unwrap();
         let rs = parse_releases(m, &json);
         let r = rs.first().unwrap_or_else(|| panic!("{}: no release", m.id));
         need_checksum("en", &r.asset).unwrap();
         let file = root.join(&r.asset.name);
-        crate::install::download("en", &r.asset, &file, &|_, _| {}, &never).unwrap();
+        crate::install::download_from(&host, "en", &r.asset, &file, &|_, _| {}, &never).unwrap();
         assert_eq!(Some(sha256_file(&file).unwrap()), r.asset.sha256);
         let sums = r.sums.as_ref().map(|a| {
             let p = root.join(&a.name);
-            crate::install::download("en", a, &p, &|_, _| {}, &never).unwrap();
+            crate::install::download_from(&host, "en", a, &p, &|_, _| {}, &never).unwrap();
             fs::read_to_string(&p).unwrap()
         });
         let rec = inst("en", &install, m, None, &r.tag, &dl(&file, &r.asset.name, sums.as_deref()), &|l| println!("{l}")).unwrap();

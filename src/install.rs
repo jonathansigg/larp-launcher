@@ -8,6 +8,7 @@
 //! is written while larp runs, zip entries cannot point outside the larp folder, and downloads
 //! only talk to GitHub's hosts.
 
+use crate::modhost::{self, GITHUB};
 use crate::i18n::{tr, trf};
 use crate::releases::{Asset, Release};
 use serde::{Deserialize, Serialize};
@@ -40,8 +41,8 @@ const PROTECTED_FILES: [&str; 8] = [
 /// User-data folders: a FULL zip may add a file there that does not exist yet, nothing else.
 const DATA_DIRS: [&str; 5] = ["data", "cache", "mods", "mfg", "logs"];
 
-/// Hosts a download may be redirected to. The first URL must be on `github.com`.
-const REDIRECT_HOSTS: [&str; 3] = ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
+/// The most a file from a host other than GitHub may hold.
+const MAX_ELSEWHERE: u64 = 512 * 1024 * 1024;
 const MAX_HOPS: usize = 5;
 
 /// Kept free on top of what an install needs.
@@ -358,7 +359,7 @@ fn write_err(lang: &str, p: &Path, e: &dyn std::fmt::Display) -> String {
 
 /// The lowercase host of an `https://` URL, or None when it is not a plain one: no
 /// credentials, no port but 443, no backslash, space or control character.
-fn https_host(url: &str) -> Option<String> {
+pub(crate) fn https_host(url: &str) -> Option<String> {
     let scheme = "https://";
     if url.len() < scheme.len() || !url[..scheme.len()].eq_ignore_ascii_case(scheme) {
         return None;
@@ -382,9 +383,9 @@ fn https_host(url: &str) -> Option<String> {
     Some(host.to_ascii_lowercase())
 }
 
-/// The URL a redirect from `from` to `location` leads to, when its host is allowed. A
+/// The URL a redirect from `from` to `location` leads to, when its host is one of `allowed`. A
 /// `/path` location stays on `from`'s host. Err holds what to show as the refused address.
-fn next_hop(from: &str, location: &str) -> Result<String, String> {
+fn next_hop(from: &str, location: &str, allowed: &[&str]) -> Result<String, String> {
     let url = if location.starts_with('/') && !location.starts_with("//") {
         let host = https_host(from).ok_or_else(|| from.to_string())?;
         format!("https://{host}{location}")
@@ -392,7 +393,7 @@ fn next_hop(from: &str, location: &str) -> Result<String, String> {
         location.to_string()
     };
     match https_host(&url) {
-        Some(h) if REDIRECT_HOSTS.contains(&h.as_str()) => Ok(url),
+        Some(h) if allowed.contains(&h.as_str()) => Ok(url),
         Some(h) => Err(h),
         None => Err(location.to_string()),
     }
@@ -441,11 +442,34 @@ pub fn verify_file(lang: &str, path: &Path, size: u64, sha256: Option<&str>) -> 
     Ok(())
 }
 
-/// Downloads `asset` to `dest`: streamed into `dest.part`, verified (size always, sha256 when
-/// known), then renamed. Only `https://github.com/...` is accepted; redirects are followed by
-/// hand (at most 5) and only to GitHub's download hosts. `progress(done, total)` is called
-/// about every MiB; setting `cancel` stops it. On any failure nothing is left at `dest.part`.
-pub fn download(
+/// `download_from` GitHub: larp's releases and the launcher's own.
+pub fn download(lang: &str, asset: &Asset, dest: &Path, progress: &dyn Fn(u64, u64), cancel: &AtomicBool) -> Result<(), String> {
+    download_from(GITHUB, lang, asset, dest, progress, cancel)
+}
+
+/// The size a download from `host` must have: the one the release list names, or, when that is
+/// none (0: GitLab names none), the one the server announces (`Content-Length`). From any host
+/// but GitHub it must be known and at most `MAX_ELSEWHERE`.
+fn expected_size(host: &str, listed: u64, announced: Option<&str>) -> Result<u64, &'static str> {
+    if host == GITHUB {
+        return Ok(listed);
+    }
+    let size = if listed > 0 { Some(listed) } else { announced.and_then(|s| s.trim().parse().ok()) };
+    match size {
+        Some(n) if n > MAX_ELSEWHERE => Err("the file is too large"),
+        Some(n) if n > 0 => Ok(n),
+        _ => Err("the server did not say how large the file is"),
+    }
+}
+
+/// Downloads `asset` of a project on `host` to `dest`: streamed into `dest.part`, verified (size
+/// always, see `expected_size`; sha256 when known), then renamed. Only an `https://` address on
+/// `host` is accepted; redirects are followed by hand (at most 5) and only to its download hosts
+/// (`modhost::download_hosts`); `modhost::agent` refuses addresses that are not public.
+/// `progress(done, total)` is called about every MiB; setting `cancel` stops it. On any failure
+/// nothing is left at `dest.part`.
+pub fn download_from(
+    host: &str,
     lang: &str,
     asset: &Asset,
     dest: &Path,
@@ -453,7 +477,7 @@ pub fn download(
     cancel: &AtomicBool,
 ) -> Result<(), String> {
     let refused = |host: &str| trf(lang, "err.download_host", &[("host", host)]);
-    if https_host(&asset.url).as_deref() != Some("github.com") {
+    if https_host(&asset.url).as_deref() != Some(host) {
         return Err(refused(&asset.url));
     }
     let cancelled = || tr(lang, "err.download_cancelled").to_string();
@@ -461,13 +485,7 @@ pub fn download(
     if cancel.load(Ordering::Relaxed) {
         return Err(cancelled());
     }
-    let agent = ureq::AgentBuilder::new()
-        .redirects(0)
-        .https_only(true)
-        .timeout_connect(std::time::Duration::from_secs(30))
-        .timeout_read(std::time::Duration::from_secs(60))
-        .user_agent(concat!("larp-launcher/", env!("CARGO_PKG_VERSION")))
-        .build();
+    let agent = modhost::agent(host).build();
     let mut url = asset.url.clone();
     let mut hops = 0;
     let resp = loop {
@@ -483,7 +501,7 @@ pub fn download(
                 return Err(failed(&"too many redirects"));
             }
             let loc = resp.header("Location").unwrap_or("").to_string();
-            url = next_hop(&url, &loc).map_err(|h| refused(&h))?;
+            url = next_hop(&url, &loc, &modhost::download_hosts(host)).map_err(|h| refused(&h))?;
             if cancel.load(Ordering::Relaxed) {
                 return Err(cancelled());
             }
@@ -494,6 +512,7 @@ pub fn download(
         }
         break resp;
     };
+    let size = expected_size(host, asset.size, resp.header("Content-Length")).map_err(|e| failed(&e))?;
 
     if let Some(dir) = dest.parent() {
         fs::create_dir_all(dir).map_err(|e| failed(&e))?;
@@ -502,7 +521,7 @@ pub fn download(
     let mut part_guard = FileGuard(part.clone());
     let mut out = fs::File::create(&part).map_err(|e| failed(&e))?;
     // read at most one byte more than announced, so an oversized body fails the size check
-    let mut body = resp.into_reader().take(asset.size.saturating_add(1));
+    let mut body = resp.into_reader().take(size.saturating_add(1));
     let mut buf = vec![0u8; 1 << 16];
     let (mut done, mut reported) = (0u64, 0u64);
     loop {
@@ -519,13 +538,13 @@ pub fn download(
         done += n as u64;
         if done - reported >= 1 << 20 {
             reported = done;
-            progress(done, asset.size);
+            progress(done, size);
         }
     }
     out.sync_all().map_err(|e| failed(&e))?;
     drop(out);
-    progress(done, asset.size);
-    verify_file(lang, &part, asset.size, asset.sha256.as_deref())?;
+    progress(done, size);
+    verify_file(lang, &part, size, asset.sha256.as_deref())?;
     fs::rename(&part, dest).map_err(|e| failed(&e))?;
     part_guard.0 = PathBuf::new();
     Ok(())
