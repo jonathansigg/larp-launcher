@@ -2,7 +2,7 @@
 
 # larp Launcher
 
-A Windows app that installs, updates and starts [larp](https://github.com/larpcity/larp), a community project that runs a console game on PC, and manages its settings and mods. You need your own legal copy of the game; the launcher never ships or downloads game files. This is an independent community tool. It is unofficial and not affiliated with or endorsed by LarpCity or the game's publisher.
+An app for Windows and Linux that installs, updates and starts [larp](https://github.com/larpcity/larp), a community project that runs a console game on PC, and manages its settings and mods. You need your own legal copy of the game; the launcher never ships or downloads game files. This is an independent community tool. It is unofficial and not affiliated with or endorsed by LarpCity or the game's publisher.
 
 ⭐ If the launcher helps you, a star on GitHub helps others find it. And if you like, you can [buy me a coffee ☕](https://buymeacoffee.com/jonathansigg) – the launcher is and stays free.
 
@@ -64,16 +64,16 @@ Requirements: Windows 10 or 11 (x64) with the WebView2 runtime (already on curre
 
 ## Roadmap
 
-![Roadmap: Done in 0.3.4, Now, Next and Later](docs/images/roadmap.svg)
+![Roadmap: Done in 0.4.0, Now, Next and Later](docs/images/roadmap.svg)
 
 The full list is in [ROADMAP.md](ROADMAP.md).
 
 ## Mods
 
-The **Mods** page installs, updates and deletes mods in one click each; the curated single-file mods can also step back to an older version.
+The **Mods** page shows the mods you installed on top and **Discover mods** below it. Mods install, update and delete in one click each.
 
-- **Curated mods:** [WorldSmith Trainer VI](https://gitlab.com/WorldSmithVI/WorldSmithTrainerVI), [MFG Unlocker](https://github.com/dashdogy/MFG-Unlocker) (NVIDIA only, experimental under larp) and the [VISE](https://github.com/letilav0/VISE) script extender, which is installed as a bundle (its several files, next to `larp.exe`) and has its own on/off switch.
-- **Own mods:** under "Add your own mod" enter a GitHub repository (`owner/repo` or its URL) or the URL of a project on GitLab, Codeberg or another public site that runs GitLab, Gitea or Forgejo. The launcher lists the newest release's `.dll`, `.asi` or `.zip` files, and you pick one. Own mods appear in the list with an "Own mod" badge and are included in update checks.
+- **Discover mods:** the mod directory of [PortWatch](https://portwatch-vi.xyz/mods/), a community site, with pictures, kinds and a search, joined by the mods the launcher has its own installer for: [WorldSmith Trainer VI](https://gitlab.com/WorldSmithVI/WorldSmithTrainerVI), [MFG Unlocker](https://github.com/dashdogy/MFG-Unlocker) (NVIDIA only, experimental under larp) and the [VISE](https://github.com/letilav0/VISE) script extender, which has its own on/off switch. Neither PortWatch nor the launcher reviews the mods.
+- **Any other mod:** paste the address of a public Git repository, on any site (`owner/repo` alone means GitHub). The launcher offers the `.dll`, `.asi` and `.zip` files of the newest release. Without releases it can read, it takes them from the repository itself, which needs git.
 - **Updates:** "Check for updates" on the Mods page checks each installed mod and offers "Update" per mod. Nothing is installed automatically.
 
 Safety:

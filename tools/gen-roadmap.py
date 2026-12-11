@@ -13,21 +13,23 @@ T = {
         "title": "Roadmap",
         "sub": "What's done, what's being worked on, and what comes later",
         "cols": [
-            ("done", "Done", "0.3.4", [
-                "Export diagnostics for test reports",
-                "Frame-time recording with PresentMon",
+            ("done", "Done", "0.4.0", [
+                "The launcher runs on Linux",
+                "Discover mods: a list with pictures and a search",
+                "Mods from any public Git repository",
+                "A demo to try on the website",
             ]),
-            ("now", "Now", "0.3.x", [
+            ("now", "Now", "0.4.x", [
                 "Settings profiles (“Performance” / “Quality”)",
                 "Copy the shader cache into an existing installation",
             ]),
             ("next", "Next", "planned", [
-                "More curated mods, e.g. a recommended VISE character editor",
+                "Steam Deck: adapt the Linux version",
+                "Linux: the launcher updates itself",
             ]),
             ("later", "Later", "ideas", [
-                "Linux / Steam Deck support (larp runs under Proton)",
                 "Signed exe, no SmartScreen warning",
-                "Changelog page and a short demo video on the website",
+                "Changelog page on the website",
                 "Optional direct OneDrive sign-in (free, no own server)",
             ]),
         ],
@@ -39,21 +41,23 @@ T = {
         "title": "Roadmap",
         "sub": "Was fertig ist, woran gearbeitet wird und was später kommt",
         "cols": [
-            ("done", "Fertig", "0.3.4", [
-                "Diagnose für Testberichte exportieren",
-                "Frame-Time-Aufnahme mit PresentMon",
+            ("done", "Fertig", "0.4.0", [
+                "Der Launcher läuft unter Linux",
+                "Mods entdecken: Liste mit Bildern und Suche",
+                "Mods aus jedem öffentlichen Git-Repository",
+                "Demo zum Ausprobieren auf der Website",
             ]),
-            ("now", "Jetzt", "0.3.x", [
+            ("now", "Jetzt", "0.4.x", [
                 "Einstellungsprofile („Leistung“ / „Qualität“)",
                 "Shader-Cache in bestehende Installation kopieren",
             ]),
             ("next", "Als Nächstes", "geplant", [
-                "Mehr kuratierte Mods, z. B. ein empfohlener VISE-Charakter-Editor",
+                "Steam Deck: die Linux-Version anpassen",
+                "Linux: der Launcher aktualisiert sich selbst",
             ]),
             ("later", "Später", "Ideen", [
-                "Linux / Steam Deck (larp läuft unter Proton)",
                 "Signierte exe, keine SmartScreen-Warnung",
-                "Changelog-Seite und ein kurzes Demo-Video auf der Website",
+                "Changelog-Seite auf der Website",
                 "Optionale direkte Anmeldung bei OneDrive (kostenlos, ohne eigenen Server)",
             ]),
         ],

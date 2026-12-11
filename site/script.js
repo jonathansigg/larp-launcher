@@ -99,7 +99,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     "f.controls.t": "Tastenbelegung",
     "f.controls.d": "Belege Tasten für Maus und Tastatur, stelle die Mausempfindlichkeit ein und speichere Profile – ohne ini-Dateien von Hand zu bearbeiten.",
     "f.mods.t": "Mods mit einem Klick",
-    "f.mods.d": "Installiere, aktualisiere, wechsle zurück oder lösche Mods aus einem kuratierten Katalog, oder füge eigene von GitHub hinzu – auch VISE-Plugins wie Charakter-Editoren, jeweils mit Ein/Aus-Schalter. Downloads werden per sha256 geprüft; nichts wird automatisch installiert.",
+    "f.mods.d": "Finde Community-Mods mit Bildern, Kategorien und Suche, oder füge eine beliebige Git-Adresse hinzu – auch VISE-Plugins wie Charakter-Editoren, jedes mit Schalter. Installieren, aktualisieren und löschen mit einem Klick; nennt der Autor eine Prüfsumme, wird sie geprüft.",
     "f.vise.t": "VISE &amp; Ladereihenfolge",
     "f.vise.d": "Installiert den Script-Extender VISE als Paket mit eigenem Ein/Aus-Schalter, verwaltet seine Skripte mit je einem Schalter und warnt vor Hotkey-Konflikten (der Demo-Trainer ist standardmäßig aus) und legt die Ladereihenfolge für den <code>mods</code>-Ordner und für VISE-Plugins fest – Dateien, die ihren Namen brauchen, werden nie umbenannt.",
     "f.crash.t": "Absturzhilfe &amp; KI fragen",
@@ -181,32 +181,33 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
   var ROADMAP = [
     { status: "done",
       pill: { en: "Done", de: "Fertig" },
-      title: { en: "Released in 0.3.4", de: "Erschienen in 0.3.4" },
+      title: { en: "Released in 0.4.0", de: "Erschienen in 0.4.0" },
       items: [
-        { en: "<strong>Export diagnostics</strong>: one zip with FPS (average, lowest, highest), memory, PC, settings, screenshots and the log for community test reports, each value ready to copy", de: "<strong>Diagnose exportieren</strong>: ein Zip mit FPS (Durchschnitt, niedrigster, höchster Wert), Speicher, PC, Einstellungen, Screenshots und Log für Community-Testberichte, jeder Wert zum Kopieren" },
-        { en: "Optional frame-time recording with <strong>PresentMon</strong> (every frame, 1% low)", de: "Optionale Frame-Time-Aufnahme mit <strong>PresentMon</strong> (jedes Frame, 1%-Low)" }
+        { en: "The launcher runs on <strong>Linux</strong> (larp runs under Proton)", de: "Der Launcher läuft unter <strong>Linux</strong> (larp läuft über Proton)" },
+        { en: "<strong>Discover mods</strong>: a mod list with pictures, kinds and a search", de: "<strong>Mods entdecken</strong>: eine Mod-Liste mit Bildern, Kategorien und Suche" },
+        { en: "Mods from <strong>any public Git repository</strong>", de: "Mods aus <strong>jedem öffentlichen Git-Repository</strong>" },
+        { en: "A demo of the launcher to try in the browser", de: "Eine Demo des Launchers zum Ausprobieren im Browser" }
       ] },
     { status: "now",
       pill: { en: "Now", de: "Jetzt" },
-      title: { en: "In progress (0.3.x)", de: "In Arbeit (0.3.x)" },
+      title: { en: "In progress (0.4.x)", de: "In Arbeit (0.4.x)" },
       items: [
         { en: "Settings profiles (for example \"Performance\" and \"Quality\") to save and switch between", de: "Einstellungsprofile (zum Beispiel „Leistung“ und „Qualität“) zum Speichern und Wechseln" },
-        { en: "The launcher on <strong>Linux</strong>", de: "Der Launcher unter <strong>Linux</strong>" },
         { en: "Copy the shader cache into an existing installation too", de: "Shader-Cache auch in eine bestehende Installation kopieren" }
       ] },
     { status: "next",
       pill: { en: "Next", de: "Als Nächstes" },
       title: { en: "Planned", de: "Geplant" },
       items: [
-        { en: "More curated mods, for example a recommended VISE character editor", de: "Mehr kuratierte Mods, zum Beispiel ein empfohlener VISE-Charakter-Editor" }
+        { en: "Steam Deck: try out and adapt the Linux version", de: "Steam Deck: die Linux-Version ausprobieren und anpassen" },
+        { en: "Linux: the launcher updates itself", de: "Linux: der Launcher aktualisiert sich selbst" }
       ] },
     { status: "later",
       pill: { en: "Later", de: "Später" },
       title: { en: "Ideas", de: "Ideen" },
       items: [
-        { en: "Steam Deck: try out and adapt the Linux version", de: "Steam Deck: die Linux-Version ausprobieren und anpassen" },
         { en: "A signed exe, so Windows SmartScreen no longer warns", de: "Eine signierte exe, damit Windows SmartScreen nicht mehr warnt" },
-        { en: "A changelog page and a short demo video on the website", de: "Eine Changelog-Seite und ein kurzes Demo-Video auf der Website" },
+        { en: "A changelog page on the website", de: "Eine Changelog-Seite auf der Website" },
         { en: "Optional direct OneDrive sign-in (free, no own server)", de: "Optionale direkte Anmeldung bei OneDrive (kostenlos, ohne eigenen Server)" }
       ] }
   ];
