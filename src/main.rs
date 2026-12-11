@@ -12,6 +12,7 @@ mod controls;
 mod build;
 mod bundle;
 mod crash;
+mod catalog;
 mod custom_mods;
 mod debugmode;
 mod diag;
@@ -2143,6 +2144,30 @@ async fn set_custom_plugin_enabled(repo: String, on: bool) -> Result<(), String>
         let entry = custom_mods::custom_of(&paths::load_state(), &dir, repo.trim())
             .ok_or_else(|| trf(&lang, "err.mod_custom_unknown", &[("repo", repo.trim())]))?;
         custom_mods::set_plugin_enabled(&lang, &dir, &entry, on)
+    })
+    .await?
+}
+
+/// PortWatch's mod directory (`catalog`), when the user opens it on the Mods page.
+#[tauri::command]
+async fn mod_catalog(refresh: bool) -> Result<Vec<catalog::Entry>, String> {
+    blocking(move || catalog::list(&lang(), refresh)).await?
+}
+
+/// Opens the project page of the directory's entry `repo`, or without one the directory itself.
+#[tauri::command]
+async fn open_catalog_link(repo: Option<String>) -> Result<(), String> {
+    blocking(move || {
+        let lang = lang();
+        let url = match repo {
+            None => catalog::PAGE.to_string(),
+            Some(r) => catalog::list(&lang, false)?
+                .into_iter()
+                .find(|e| e.repo == r)
+                .map(|e| modhost::Repo::from_key(&e.repo).url())
+                .ok_or_else(|| trf(&lang, "err.unknown_link", &[("name", &r)]))?,
+        };
+        crash::open_url(&url).map_err(|e| trf(&lang, "err.open_chat", &[("e", &e)]))
     })
     .await?
 }
@@ -4536,6 +4561,8 @@ fn main() {
             open_support_link,
             list_mods_extra,
             custom_mod_lookup,
+            mod_catalog,
+            open_catalog_link,
             start_custom_mod_install,
             start_custom_mod_delete,
             open_custom_mod_link,

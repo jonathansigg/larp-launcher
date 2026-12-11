@@ -19,7 +19,8 @@ Last updated: 2026-12-11. Update this file at the end of every piece of work (se
 
 ## Open
 
-- **Mods from other Git sites (branch `feat/gitlab-mods`, on top of `feat/linux`):** done and tested, not yet tried by hand in the app (update WorldSmith, add an own mod from another site).
+- **Mods from any Git repository, and PortWatch's directory ("Discover mods"), on `feat/linux`:** done and tested, not yet tried by hand in the app (update WorldSmith, install an own mod from another site, install one from the directory).
+- **Website: web demo and Linux downloads, on `feat/linux`:** done; goes online with the merge into master. The next release builds the first Linux archive (`release.yml`), not yet run.
 - **Linux port (branch `feat/linux`):** builds, tests pass, starts. **Not yet tried by hand: PLAY, installing a release, restoring a backup.** The Google Drive sign-in works. A build with the Google client is the artifact `larp-launcher-linux` of the CI run. Before merging: that test. Still missing: a Linux file in the releases (`release.yml`) and the self-update from it, case-insensitive mod file names, a larp install without its own scripts is refused.
 - **Check whether larp is moving off GitHub.** A commit on larp's `main` (d985b1f, 2026-12-10) calls git.larpcity.xyz "the home" and merges GitHub into it. Releases still appeared on GitHub on 2026-12-10. The launcher is tied to GitHub in `src/releases.rs` (`DEFAULT_OWNER_REPO`), `src/source.rs` (`DEFAULT_REPO`) and `src/issue.rs` (`NEW_ISSUE_URL`). If GitHub becomes a mirror or stops, these need to change.
 - **PresentMon is untested on real hardware**, including the administrator prompt. Feedback goes into 0.3.5.

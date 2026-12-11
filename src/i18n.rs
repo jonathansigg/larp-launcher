@@ -59,6 +59,13 @@ static TEXTS: &[Row] = &[
         "Saisissez l’adresse d’un projet Git public, par exemple https://github.com/<propriétaire>/<dépôt> ou https://gitlab.com/<groupe>/<projet>",
         "Digite o endereço de um projeto Git público, por exemplo https://github.com/<dono>/<repo> ou https://gitlab.com/<grupo>/<projeto>",
     ]),
+    ("err.catalog", [
+        "Das Mod-Verzeichnis konnte nicht geladen werden: {e}",
+        "Could not load the mod directory: {e}",
+        "No se pudo cargar el directorio de mods: {e}",
+        "Impossible de charger l’annuaire de mods : {e}",
+        "Não foi possível carregar o diretório de mods: {e}",
+    ]),
     ("err.mod_git_no_files", [
         "{repo} ist ein Git-Repository, enthält aber keine fertige Mod-Datei (.dll, .asi oder .zip), weder in einem Release noch im Repository selbst.",
         "{repo} is a Git repository, but has no ready-made mod file (.dll, .asi or .zip), neither in a release nor in the repository itself.",

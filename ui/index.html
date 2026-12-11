@@ -579,6 +579,16 @@
             <span id="mods-add-why" class="mod-why muted small"></span>
           </div>
         </div>
+        <!-- PortWatch's mod directory (catalog.js) -->
+        <details id="catalog" class="loadorder">
+          <summary data-i18n="mods.catalog.title"></summary>
+          <p class="muted small"><span data-i18n="mods.catalog.note"></span> <button id="catalog-site" class="link" type="button" data-i18n="mods.catalog.site"></button></p>
+          <div id="catalog-cats" class="catalog-cats" role="group" data-i18n-aria-label="mods.catalog.cats_label"></div>
+          <input id="catalog-search" class="catalog-search hidden" type="search" spellcheck="false" autocomplete="off" data-i18n-aria-label="mods.catalog.search" data-i18n-placeholder="mods.catalog.search">
+          <div id="catalog-status" class="mods-add-status muted small" role="status"></div>
+          <button id="catalog-retry" class="btn small-btn hidden" type="button" data-i18n="mods.catalog.retry"></button>
+          <ul id="catalog-list" class="mods-list"></ul>
+        </details>
         <div class="mods-warning" role="note" data-i18n="mods.warning"></div>
       </section>
     </div>
@@ -1324,6 +1334,7 @@
   <script src="source.js"></script>
   <script src="installs.js"></script>
   <script src="mods.js"></script>
+  <script src="catalog.js"></script>
   <script src="loadorder.js"></script>
   <script src="uninstall.js"></script>
   <script src="backup.js"></script>

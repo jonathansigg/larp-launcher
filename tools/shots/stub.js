@@ -950,6 +950,11 @@
       runBuild();
       return true;
     },
+    mod_catalog: () => [
+      { name: "Sample Menu", repo: "someone/sample-menu", url: "https://github.com/someone/sample-menu", category: "menus", summary: "An example entry: a menu with a few switches.", installable: true, curated: false },
+      { name: "Sample Radio", repo: "gitlab.com/someone/sample-radio", url: "https://gitlab.com/someone/sample-radio", category: "fun", summary: "An example entry: your own music in the car.", installable: true, curated: false },
+      { name: "Sample Co-op", repo: "codeberg.org/someone/sample-coop", url: "https://codeberg.org/someone/sample-coop", category: "multiplayer", summary: "An example entry: a program of its own.", installable: false, curated: false },
+    ],
     cancel_job: () => null,
     crash_report: () => null,
     uninstall_size: () => 0,
@@ -965,7 +970,7 @@
     "gdrive_set_cache_limit", "gdrive_sign_in", "gdrive_sign_out", "install_launcher_update",
     "install_prereq_with_winget", "issue_draft", "logs_mask", "logs_open_folder", "logs_save",
     "move_load_order", "move_vise_load_order", "open_backup_folder", "open_branch_page", "open_build_folder", "open_chat",
-    "open_custom_mod_link", "open_install_folder", "open_installation_folder", "open_issue",
+    "open_catalog_link", "open_custom_mod_link", "open_install_folder", "open_installation_folder", "open_issue",
     "open_launcher_release", "open_mod_link", "open_prereq_link", "open_rebar_link", "open_saves_folder",
     "open_vise_link", "pagefile_apply", "pagefile_restart", "play", "presentmon_disable", "presentmon_enable", "plugin:dialog|open", "plugin:dialog|save",
     "quit_launcher", "remove_installation", "rename_installation", "save_controls", "set_auto_backup",

@@ -1305,6 +1305,11 @@ body.fresh .installed-only { display: none !important; }
 .mods-add p { margin: 0; }
 .mods-add-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .mods-add-row input { flex: 1 1 280px; min-width: 0; font-family: var(--mono); }
+.catalog-cats { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.catalog-cats:empty { display: none; }
+.catalog-cat.on { color: var(--text); border-color: var(--accent, #ff8a3d); }
+.catalog-search { width: 100%; margin: 0 0 8px; }
+#catalog-status { margin: 6px 0; }
 .mods-add-status:empty { display: none; }
 .mods-add-status.err { color: #ffb3c0; }
 #mods-trust .check { margin: 4px 0 12px; }

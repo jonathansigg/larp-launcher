@@ -15,7 +15,7 @@ What is not obvious from the code. Each source file starts with a comment that d
 | Settings | `settings`, `stores`, `ini`, `options`, `firststart`, `titlevalues` | `app.js`, `titlevalue.js`, `larp-settings-i18n.js` (generated) |
 | Key mapping | `controls` | `controls.js` |
 | Recommendations | `recommend` (hardware), `adapted` (learned from logs, per installation) | `recommend.js` |
-| Mods, VISE, load order | `mods`, `custom_mods`, `modhost`, `bundle`, `vise_scripts`, `loadorder` | `mods.js`, `loadorder.js` |
+| Mods, VISE, load order | `mods`, `custom_mods`, `modhost`, `modgit`, `catalog`, `bundle`, `vise_scripts`, `loadorder` | `mods.js`, `catalog.js`, `loadorder.js` |
 | Backup | `backup`, `gdrive`, `cachebackup` | `backup.js`, `cachebackup.js` |
 | Logs and performance | `logs`, `perf`, `presentmon`, `diag` | `logs.js`, `diag.js`, `console.js` |
 | Crash, debug, issues | `crash`, `debugmode`, `issue`, `known_crashes.json` | `crash.js`, `debugmode.js` |
