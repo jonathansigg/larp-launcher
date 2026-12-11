@@ -25,7 +25,7 @@ What is not obvious from the code. Each source file starts with a comment that d
 
 ## Where things are stored
 
-- `launcher.json` in `%APPDATA%arp-launcher`: the launcher's own preferences, including the list of installations. Trying things out: set `LARP_LAUNCHER_DIR` to a temp copy of larp; it forces the **larp** folder only, `launcher.json` stays the real one.
+- `launcher.json` in `%APPDATA%/larp-launcher`: the launcher's own preferences, including the list of installations. Trying things out: set `LARP_LAUNCHER_DIR` to a temp copy of larp; it forces the **larp** folder only, `launcher.json` stays the real one.
 - larp's own files (`settings.ini`, `controls.ini`) are edited in place and shared with larp's F10 menu, so a change in one shows in the other. `stores.rs` says which option lives where. The old `options.ini` is only migrated.
 - `<larp>\logs\play.log` is the source for the performance analysis; `<larp>\logs\launcher-last-run.json` holds the last run's start, end and exit code.
 - Saves: `data\<title>\saves` **and** `data\<title>\storage`. larp needs both; a backup always holds both.
