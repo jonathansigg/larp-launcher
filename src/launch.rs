@@ -331,6 +331,9 @@ where
     env.extend(linux::chosen_settings(&crate::stores::read_or_empty(&crate::stores::store_path(install, crate::stores::Store::Settings)).unwrap_or_default()));
     env.extend(crate::debugmode::begin(install));
     env.push(("LARP_LINUX_LOG".into(), play_log.to_string_lossy().into_owned()));
+    if let Some(v) = linux::dll_overrides(&install.join("bin"), std::env::var("WINEDLLOVERRIDES").ok().as_deref()) {
+        env.push(("WINEDLLOVERRIDES".into(), v));
+    }
     let mut setup = false;
     if let (Some(data), Some(cache)) = (linux::data_root(), linux::cache_root()) {
         setup = linux::needs_setup(&data);

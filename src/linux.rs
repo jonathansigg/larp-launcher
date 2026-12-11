@@ -138,6 +138,30 @@ pub fn chosen_settings(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// System libraries a mod beside larp.exe stands in for (VISE: xinput1_4).
+const PROXY_DLLS: [&str; 8] = ["xinput1_4", "xinput1_3", "xinput9_1_0", "winmm", "version", "dinput8", "dsound", "winhttp"];
+
+/// WINEDLLOVERRIDES for the mods beside larp.exe in `bin`, added to what the user has set
+/// (`own`): Wine loads its own library of that name unless told to. None: nothing to tell.
+pub fn dll_overrides(bin: &Path, own: Option<&str>) -> Option<String> {
+    let mut names: Vec<String> = std::fs::read_dir(bin)
+        .ok()?
+        .flatten()
+        .filter_map(|e| e.file_name().to_string_lossy().to_ascii_lowercase().strip_suffix(".dll").map(str::to_string))
+        .filter(|n| PROXY_DLLS.contains(&n.as_str()))
+        .collect();
+    if names.is_empty() {
+        return None;
+    }
+    names.sort();
+    let mods = format!("{}=n,b", names.join(","));
+    // the last one counts in Wine: the user's own
+    Some(match own.map(str::trim).filter(|o| !o.is_empty()) {
+        Some(o) => format!("{mods};{o}"),
+        None => mods,
+    })
+}
+
 /// Whether the LARP_ variable `name` of the launcher's own environment is passed on to run.sh:
 /// where larp's Linux folders are, not what the game starts with.
 pub fn keep_env(name: &str) -> bool {

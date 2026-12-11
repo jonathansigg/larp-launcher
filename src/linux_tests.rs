@@ -84,6 +84,22 @@ I: Bus=0005 Vendor=045e Product=0b22 Version=0521\nN: Name=\"Xbox Wireless Contr
     assert_eq!((p[1].kind, p[1].name.as_str(), p[1].connection), (Kind::Dualsense, "DualSense", Some(Connection::Bluetooth)));
 }
 
+#[test]
+fn mods_beside_larp_win_over_wines_own_libraries() {
+    let d = std::env::temp_dir().join(format!("larp-launcher-linux-proxy-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    assert_eq!(dll_overrides(&d.join("missing"), None), None);
+    std::fs::write(d.join("msvcp140.dll"), "").unwrap();
+    assert_eq!(dll_overrides(&d, Some("dxgi=n")), None);
+    std::fs::write(d.join("XInput1_4.dll"), "").unwrap();
+    std::fs::write(d.join("winmm.dll.off"), "").unwrap();
+    assert_eq!(dll_overrides(&d, None).as_deref(), Some("xinput1_4=n,b"));
+    std::fs::write(d.join("winmm.dll"), "").unwrap();
+    assert_eq!(dll_overrides(&d, Some("dxgi=n")).as_deref(), Some("winmm,xinput1_4=n,b;dxgi=n"));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 /// What this PC has: `cargo test this_pcs_pads -- --ignored --nocapture`.
 #[test]
 #[ignore]
