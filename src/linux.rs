@@ -466,7 +466,16 @@ pub fn cpu_name() -> Option<String> {
 
 // ---------------------------------------------------------------- controllers
 
-/// The joysticks and gamepads in `/proc/bus/input/devices`.
+/// The kernel's BTN_GAMEPAD (the south button): every gamepad has it, a joystick has not.
+const BTN_GAMEPAD: usize = 0x130;
+
+/// Whether `bits` (a `B: KEY=` line: 64-bit hex words, the highest first) has `key`.
+fn has_key(bits: &str, key: usize) -> bool {
+    let word = bits.split_whitespace().rev().nth(key / 64).and_then(|w| u64::from_str_radix(w, 16).ok());
+    word.is_some_and(|w| w >> (key % 64) & 1 == 1)
+}
+
+/// The gamepads in `/proc/bus/input/devices`.
 pub fn parse_input_devices(text: &str) -> Vec<crate::gamepads::Gamepad> {
     use crate::gamepads::{classify, Connection, Gamepad, Kind};
     let mut out = Vec::new();
@@ -474,10 +483,10 @@ pub fn parse_input_devices(text: &str) -> Vec<crate::gamepads::Gamepad> {
         let line = |p: &str| block.lines().find_map(|l| l.strip_prefix(p)).unwrap_or("");
         let (id, name, handlers) = (line("I: "), line("N: Name=").trim_matches('"'), line("H: Handlers="));
         let joystick = handlers.split_whitespace().any(|h| h.strip_prefix("js").is_some_and(|n| n.parse::<u32>().is_ok()));
-        // a DualSense's motion sensors are a joystick of their own; a keyboard or mouse with a
-        // joystick part (its handlers say so) is no pad
-        let other = ["kbd", "mouse"].iter().any(|k| handlers.split_whitespace().any(|h| h.starts_with(k)));
-        if !joystick || other || name.ends_with("Motion Sensors") || name.ends_with("Touchpad") || name.contains("Keyboard") {
+        // A keyboard's receiver may have a joystick of its own: it has no gamepad buttons. The
+        // handlers do not tell: an Xbox pad's Share button makes it a "kbd" over Bluetooth.
+        // A DualSense's motion sensors and touchpad are devices of their own.
+        if !joystick || !has_key(line("B: KEY="), BTN_GAMEPAD) || name.ends_with("Motion Sensors") || name.ends_with("Touchpad") || name.contains("Keyboard") {
             continue;
         }
         let hex = |k: &str| id.split_whitespace().find_map(|f| f.strip_prefix(k)).and_then(|v| u16::from_str_radix(v, 16).ok());

@@ -70,14 +70,25 @@ fn facts_are_parsed() {
 #[test]
 fn pads_are_parsed() {
     use crate::gamepads::{Connection, Kind};
-    let t = "I: Bus=0003 Vendor=045e Product=028e Version=0114\nN: Name=\"Xbox 360 pad\"\nH: Handlers=event6 js0 \n\n\
-I: Bus=0005 Vendor=054c Product=0ce6 Version=8100\nN: Name=\"Wireless Controller\"\nH: Handlers=event7 js1 \n\n\
+    let t = "I: Bus=0003 Vendor=045e Product=028e Version=0114\nN: Name=\"Xbox 360 pad\"\nH: Handlers=event6 js0 \nB: KEY=7cdb000000000000 0 0 0 0\n\n\
+I: Bus=0005 Vendor=054c Product=0ce6 Version=8100\nN: Name=\"Wireless Controller\"\nH: Handlers=event7 js1 \nB: KEY=7cdb000000000000 0 0 0 0\n\n\
 I: Bus=0005 Vendor=054c Product=0ce6 Version=8100\nN: Name=\"Wireless Controller Motion Sensors\"\nH: Handlers=event8 js2 \n\n\
-I: Bus=0003 Vendor=3434 Product=d030 Version=0111\nN: Name=\"Some Keyboard\"\nH: Handlers=sysrq kbd event9 leds js3 \n\n";
+I: Bus=0003 Vendor=3434 Product=d030 Version=0111\nN: Name=\"Some Keyboard\"\nH: Handlers=sysrq kbd event9 leds js3 \n\n\
+I: Bus=0003 Vendor=3434 Product=d030 Version=0111\nN: Name=\"Some Receiver\"\nH: Handlers=event6 js4 \nB: KEY=ffff00000000 0 0 0 0\n\n\
+I: Bus=0005 Vendor=045e Product=0b22 Version=0521\nN: Name=\"Xbox Wireless Controller\"\nH: Handlers=sysrq kbd event22 js5 \nB: KEY=7fff000000000000 1000000000000 8000000000 e080ffdf01cfffff fffffffffffffffe\n\n";
     let p = parse_input_devices(t);
-    assert_eq!(p.len(), 2, "{p:?}");
+    assert_eq!(p.len(), 3, "{p:?}");
+    // over Bluetooth its Share button makes it a "kbd" too
+    assert_eq!((p[2].kind, p[2].connection), (Kind::Xbox, Some(Connection::Bluetooth)));
     assert_eq!((p[0].kind, p[0].connection), (Kind::Xbox, Some(Connection::Usb)));
     assert_eq!((p[1].kind, p[1].name.as_str(), p[1].connection), (Kind::Dualsense, "DualSense", Some(Connection::Bluetooth)));
+}
+
+/// What this PC has: `cargo test this_pcs_pads -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn this_pcs_pads() {
+    println!("{:?}", gamepads());
 }
 
 #[test]

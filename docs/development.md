@@ -78,6 +78,7 @@ python -I -m unittest discover -s tools/shots -p "test_*.py"
 - **Linux, start:** `umu-run larp.exe` gives no output; run.sh runs it through a batch file that writes `play.log`. The exit code is read from that file's last line, because a script's own has eight bits only.
 - **Linux, settings:** run.sh sets variables such as `LARP_FRAME_RATE` and `LARP_UPSCALER` that win over `settings.ini`. `linux::chosen_settings` passes the user's values along. Adding one there is needed when run.sh gets another such default.
 - **Linux, file names:** mod files are compared by their exact name there, while Wine ignores case. A `worldsmith.dll` and a `WorldSmith.dll` count as two files.
+- **Linux, gamepads:** a pad is a device with the BTN_GAMEPAD key. `js*` alone is not enough (some keyboard receivers have one), and `kbd` does not rule a pad out (an Xbox pad over Bluetooth has it).
 - **Linux, window:** WebKit's DMA-BUF renderer shows an empty window with NVIDIA's driver; `main` turns it off.
 - The old specs in `docs/superpowers/` are no longer accurate in detail.
 
