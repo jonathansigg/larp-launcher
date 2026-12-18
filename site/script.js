@@ -4,9 +4,9 @@
 /* Donate link: set to e.g. https://buymeacoffee.com/<name> or https://ko-fi.com/<name>.
    While empty, the coffee button and every donate mention stay hidden. */
 const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
-/* Showcase video: set to its YouTube address (https://youtu.be/<id>). While empty, the video link stays hidden.
-   It is a plain link: nothing is loaded from YouTube until a visitor clicks it. */
-const VIDEO_URL = "";
+/* Showcase video per page language (YouTube). While a language has none, the English one is used;
+   while both are empty, the video link stays hidden. Plain links: nothing loads from YouTube until a click. */
+const VIDEO_URLS = { en: "https://youtu.be/qzuQIaUhyvw", de: "https://youtu.be/4ZVhTLOu0Yc" };
 
 (function () {
   "use strict";
@@ -89,7 +89,7 @@ const VIDEO_URL = "";
     "shot.start.img": "Startseite: Eingabemodus, Optionen und Spielen",
     "shot.demo.img": "Ein kurzer Rundgang durch den Launcher: Startseite, Google-Drive-Sicherung, Quelle, Grafikeinstellungen, Logs mit KI-Analyse und die Seite System",
     "shot.demo.cap": "Ein kurzer Rundgang: spielen, sichern, bauen, einstellen, analysieren",
-    "video.link": "▶ Das Showcase-Video ansehen (2:12, auf Deutsch)",
+    "video.link": "▶ Video-Rundgang ansehen (1 Min.)",
     "disclaimer.short": "<strong>Inoffizielles Community-Tool.</strong> Nicht mit LarpCity oder dem Publisher des Spiels verbunden und nicht von ihnen unterstützt. Du brauchst eine eigene legale Kopie des Spiels; der Launcher stellt sie nicht bereit.",
     "features.kicker": "Funktionen",
     "features.title": "Alles rund um larp an einem Ort",
@@ -318,6 +318,7 @@ const VIDEO_URL = "";
       img.src = shotSrc(img.getAttribute("data-shot-img"));
     });
     renderRoadmap();
+    setupVideo();
     try { localStorage.setItem(LANG_KEY, lang); } catch (e) { /* storage blocked */ }
   }
 
@@ -436,9 +437,11 @@ const VIDEO_URL = "";
     });
   }
 
-  /* showcase video: elements with data-video stay hidden until VIDEO_URL is set */
+  /* showcase video: elements with data-video stay hidden until VIDEO_URLS has an address */
   function setupVideo() {
-    var url = typeof VIDEO_URL === "string" && /^https:\/\/(youtu\.be|www\.youtube\.com)\//.test(VIDEO_URL) ? VIDEO_URL : "";
+    var ok = function (u) { return typeof u === "string" && /^https:\/\/(youtu\.be|www\.youtube\.com)\//.test(u) ? u : ""; };
+    var urls = typeof VIDEO_URLS === "object" && VIDEO_URLS ? VIDEO_URLS : {};
+    var url = ok(urls[lang]) || ok(urls.en);
     document.querySelectorAll("[data-video]").forEach(function (el) {
       if (!url) { el.hidden = true; return; }
       var a = el.tagName === "A" ? el : el.querySelector("a");

@@ -27,6 +27,8 @@ Last updated: 2026-12-18. Update this file at the end of every piece of work (se
 
 ## Now
 
+- **Video tour (2026-12-18):** 7 YouTube videos (en, de, Swiss German, es, fr, it, pt-BR), linked in the README and on the website (`VIDEO_URLS` in `site/script.js`, en/de). Made from the web demo frames (tools/shots scenes) with the maintainer's own voice recordings and music; the build scripts are not in the repo. The README picture is `docs/images/video-tour.jpg`.
+
 - **Latest release:** v0.5.6 (2026-12-15): larp from git.larpcity.xyz (stored GitHub sources switch by themselves, `source::moved`), larp's UPDATE zips install again (`install::zip_root` refused their loose `INSTALL-UPDATE.txt`), problem reports go to larp's new server.
 - Before it v0.5.5 (2026-12-15): mod zips with a `mods` folder install with their data.
 - Before it v0.5.4 (2026-12-15): the crash help gives the NVIDIA shader heap command that fits the PC.

@@ -12,11 +12,13 @@ The app is in German by default and also speaks English, Spanish, French and Bra
 
 ![A short tour: Start page, Google Drive backup, Source, graphics settings, Logs with the AI analysis, System](docs/images/demo.gif)
 
-### Showcase video
+### Video tour
 
-A 2-minute showcase (2:12, in German): **[watch it on YouTube](https://youtu.be/VIDEO_ID)**.
+A 1-minute tour of the launcher with voiceover. **[Watch it on YouTube](https://youtu.be/qzuQIaUhyvw)**, also in
+[German](https://youtu.be/4ZVhTLOu0Yc), [Swiss German](https://youtu.be/Ln7ZV8uwsyM), [Spanish](https://youtu.be/zhM2FBGnDPk),
+[French](https://youtu.be/g-Il2qd2rwQ), [Italian](https://youtu.be/PhwCHqcKH84) and [Brazilian Portuguese](https://youtu.be/fOOukJ2jHsE).
 
-[![Showcase video on YouTube](https://img.youtube.com/vi/VIDEO_ID/hqdefault.jpg)](https://youtu.be/VIDEO_ID)
+[![Video tour on YouTube: install, update, back up](docs/images/video-tour.jpg)](https://youtu.be/qzuQIaUhyvw)
 
 ## Backup & cloud
 
