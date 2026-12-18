@@ -739,3 +739,7 @@ main:focus { outline: none; }
 /* the download of the visitor's own system (html.os-linux: set in index.html's head) */
 html:not(.os-linux) .for-linux, html.os-linux .for-windows { display: none; }
 .dl-other { margin: 12px 0 0; font-size: 14px; }
+
+/* ---------- showcase video link (hero, under the demo GIF) ---------- */
+.video-link { margin: 14px 0 0; }
+.video-link[hidden] { display: none; }

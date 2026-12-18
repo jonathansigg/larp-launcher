@@ -12,6 +12,12 @@ The app is in German by default and also speaks English, Spanish, French and Bra
 
 ![A short tour: Start page, Google Drive backup, Source, graphics settings, Logs with the AI analysis, System](docs/images/demo.gif)
 
+### Showcase video
+
+A 2-minute showcase (2:12, in German): **[watch it on YouTube](https://youtu.be/VIDEO_ID)**.
+
+[![Showcase video on YouTube](https://img.youtube.com/vi/VIDEO_ID/hqdefault.jpg)](https://youtu.be/VIDEO_ID)
+
 ## Backup & cloud
 
 Your saves and settings, safe in your own Google Drive – free, with no server of ours in between. Back up with one click (with an optional label such as "Before the finale"), keep 5, 10, 20, 50 or all backups, and restore any of them in two clicks. After every game session a backup can go to Google Drive or into any folder (OneDrive, Dropbox, a USB drive). **Export** and **Import** save and restore a zip with the parts you choose: settings, saves, and a backup of the shader cache. Details: [Google Drive backup](#google-drive-backup).
