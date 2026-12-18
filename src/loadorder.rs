@@ -275,7 +275,8 @@ pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
         use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVE_FILE_FLAGS};
         let wide = |p: &Path| p.as_os_str().encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
         let (f, t) = (wide(from), wide(to));
-        unsafe { MoveFileExW(PCWSTR(f.as_ptr()), PCWSTR(t.as_ptr()), MOVE_FILE_FLAGS(0)) }.map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xFFFF))
+        unsafe { MoveFileExW(PCWSTR(f.as_ptr()), PCWSTR(t.as_ptr()), MOVE_FILE_FLAGS(0)) }
+            .map_err(|e| io::Error::from_raw_os_error(e.code().0 & 0xFFFF))
     }
     #[cfg(not(windows))]
     {
@@ -307,7 +308,12 @@ pub fn apply_renames(lang: &str, dir: &Path, renames: &[(String, String)]) -> Re
 }
 
 /// `apply_renames` with the rename step `mv` (tests make it fail).
-pub(crate) fn apply_with(lang: &str, dir: &Path, renames: &[(String, String)], mv: &mut dyn FnMut(&Path, &Path) -> io::Result<()>) -> Result<(), String> {
+pub(crate) fn apply_with(
+    lang: &str,
+    dir: &Path,
+    renames: &[(String, String)],
+    mv: &mut dyn FnMut(&Path, &Path) -> io::Result<()>,
+) -> Result<(), String> {
     for (from, to) in renames {
         if !plain_name(from) || !mods::is_plain_file(&dir.join(from)) {
             return Err(rename_err(lang, dir, from, &"not a plain file"));
@@ -424,7 +430,12 @@ pub fn managed(st: &LauncherState, install: &Path, folder: Folder) -> Vec<Manage
         }
         for v in vise.iter().filter(|v| plain_name(v) && folder.loads(v)) {
             if !out.iter().any(|m| same(&m.name, v)) {
-                out.push(Managed { name: v.clone(), owner: crate::bundle::VISE_ID.to_string(), title: crate::bundle::VISE_NAME.to_string(), fixed: true });
+                out.push(Managed {
+                    name: v.clone(),
+                    owner: crate::bundle::VISE_ID.to_string(),
+                    title: crate::bundle::VISE_NAME.to_string(),
+                    fixed: true,
+                });
             }
         }
         return out;
@@ -475,10 +486,7 @@ fn fixed_of(files: &[String], list: &[Managed]) -> Vec<String> {
 /// places movable files had: fixed files stay where they are.
 fn refill(current: &[String], is_movable: &dyn Fn(&str) -> bool, movable_order: &[String]) -> Vec<String> {
     let mut next = movable_order.iter();
-    current
-        .iter()
-        .map(|c| if is_movable(c) { next.next().cloned().unwrap_or_else(|| c.clone()) } else { c.clone() })
-        .collect()
+    current.iter().map(|c| if is_movable(c) { next.next().cloned().unwrap_or_else(|| c.clone()) } else { c.clone() }).collect()
 }
 
 /// The movable files of `current` (in effective order) sorted by the stored order: a file takes
@@ -609,7 +617,11 @@ pub fn settle(
             }
         } else {
             match mods::free_backup(&p).map(|b| fs::rename(&p, &b).map(|_| b)) {
-                Some(Ok(b)) => on_line(&trf(lang, "msg.mod_backup", &[("file", &shown), ("bak", &folder.shown(&b.file_name().unwrap_or_default().to_string_lossy()))])),
+                Some(Ok(b)) => on_line(&trf(
+                    lang,
+                    "msg.mod_backup",
+                    &[("file", &shown), ("bak", &folder.shown(&b.file_name().unwrap_or_default().to_string_lossy()))],
+                )),
                 Some(Err(e)) => warnings.push(mods::write_err(lang, &p, &e)),
                 None => warnings.push(mods::write_err(lang, &p, &"no free .bak name")),
             }

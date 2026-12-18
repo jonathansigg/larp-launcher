@@ -552,28 +552,40 @@ fn import_leaves_the_source_unless_asked() {
 fn launcher_markers_stay_with_their_folder() {
     let root = tmp("markers");
     let d = larp(&root);
-    write(&d.join("launcher-options.ini"), "hdr = on
+    write(
+        &d.join("launcher-options.ini"),
+        "hdr = on
 larp_started = true
 frame_rate_copied = true
 intro = off
-");
+",
+    );
     let b = root.join("b.zip");
     export("en", &d, Parts { settings: true, saves: false }, None, "x", &b).unwrap();
     let mut a = zip::ZipArchive::new(fs::File::open(&b).unwrap()).unwrap();
     let mut text = String::new();
     a.by_name("settings/launcher-options.ini").unwrap().read_to_string(&mut text).unwrap();
-    assert_eq!(text, "hdr = on
+    assert_eq!(
+        text,
+        "hdr = on
 intro = off
-");
+"
+    );
     // a target that has not started larp yet: no marker comes in
     let fresh = root.join("Fresh");
     write(&fresh.join("bin").join("larp.exe"), "exe");
-    write(&fresh.join("launcher-options.ini"), "hdr = off
-");
+    write(
+        &fresh.join("launcher-options.ini"),
+        "hdr = off
+",
+    );
     import("en", &b, &fresh, both(), None, &root.join("bk"), "s1", "x").unwrap();
-    assert_eq!(fs::read_to_string(fresh.join("launcher-options.ini")).unwrap(), "hdr = on
+    assert_eq!(
+        fs::read_to_string(fresh.join("launcher-options.ini")).unwrap(),
+        "hdr = on
 intro = off
-");
+"
+    );
     // a target with its own marker keeps it, and an old backup's markers are dropped
     let old = root.join("old.zip");
     let opts: &[u8] = b"hdr = on
@@ -582,9 +594,12 @@ frame_rate_copied = true
 ";
     let entries: [(&str, &[u8]); 1] = [("settings/launcher-options.ini", opts)];
     raw_zip(&old, Some(&manifest_for(&entries, Parts { settings: true, saves: false })), &entries);
-    write(&fresh.join("launcher-options.ini"), "hdr = off
+    write(
+        &fresh.join("launcher-options.ini"),
+        "hdr = off
 frame_rate_copied = true
-");
+",
+    );
     import("en", &old, &fresh, both(), None, &root.join("bk"), "s2", "x").unwrap();
     let now = fs::read_to_string(fresh.join("launcher-options.ini")).unwrap();
     assert!(now.contains("hdr = on") && now.contains("frame_rate_copied = true"), "{now}");
@@ -599,10 +614,15 @@ fn auto_backup_waits_for_the_slot() {
     use std::cell::Cell;
     // free at once
     let ran = Cell::new(false);
-    let r = with_slot("en", || Slot::Held(()), || panic!("no wait"), || {
-        ran.set(true);
-        Ok(1)
-    });
+    let r = with_slot(
+        "en",
+        || Slot::Held(()),
+        || panic!("no wait"),
+        || {
+            ran.set(true);
+            Ok(1)
+        },
+    );
     assert_eq!(r, Ok(1));
     assert!(ran.get());
     // busy, then free after the wait
@@ -612,7 +632,11 @@ fn auto_backup_waits_for_the_slot() {
         "en",
         || {
             tries.set(tries.get() + 1);
-            if tries.get() == 1 { Slot::Busy } else { Slot::Held(()) }
+            if tries.get() == 1 {
+                Slot::Busy
+            } else {
+                Slot::Held(())
+            }
         },
         || waited.set(true),
         || Ok("done"),
@@ -620,10 +644,15 @@ fn auto_backup_waits_for_the_slot() {
     assert_eq!((r, tries.get(), waited.get()), (Ok("done"), 2, true));
     // busy twice: skipped, never run
     let ran = Cell::new(false);
-    let r: Result<(), String> = with_slot("en", || Slot::<()>::Busy, || {}, || {
-        ran.set(true);
-        Ok(())
-    });
+    let r: Result<(), String> = with_slot(
+        "en",
+        || Slot::<()>::Busy,
+        || {},
+        || {
+            ran.set(true);
+            Ok(())
+        },
+    );
     assert_eq!(r, Err(tr("en", "err.backup_auto_busy").to_string()));
     assert!(!ran.get());
     // the slot is let go after the backup
@@ -634,10 +663,15 @@ fn auto_backup_waits_for_the_slot() {
         }
     }
     let freed = Cell::new(false);
-    let _ = with_slot("en", || Slot::Held(G(&freed)), || {}, || {
-        assert!(!freed.get());
-        Ok(())
-    });
+    let _ = with_slot(
+        "en",
+        || Slot::Held(G(&freed)),
+        || {},
+        || {
+            assert!(!freed.get());
+            Ok(())
+        },
+    );
     assert!(freed.get());
 }
 

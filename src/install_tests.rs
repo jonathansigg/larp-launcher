@@ -264,15 +264,18 @@ fn protected_paths_never_overwritten() {
         let inst = d.join("larp");
         fake_install(&inst);
         let z = d.join("a.zip");
-        make_zip(&z, &[
-            ("Larp/options.ini", b"zip"),
-            ("Larp/controls.ini", b"zip"),
-            ("Larp/larp Launcher.exe", b"zip"),
-            ("Larp/BUILD-LOCAL.txt", b"zip"),
-            ("Larp/data/7952987A/settings.ini", b"zip"),
-            ("Larp/bin/larp.exe", b"new larp"),
-            ("Larp/README.txt", b"new readme"),
-        ]);
+        make_zip(
+            &z,
+            &[
+                ("Larp/options.ini", b"zip"),
+                ("Larp/controls.ini", b"zip"),
+                ("Larp/larp Launcher.exe", b"zip"),
+                ("Larp/BUILD-LOCAL.txt", b"zip"),
+                ("Larp/data/7952987A/settings.ini", b"zip"),
+                ("Larp/bin/larp.exe", b"new larp"),
+                ("Larp/README.txt", b"new readme"),
+            ],
+        );
         let m = install_zip("en", &inst, &z, full, &no_ui).unwrap();
         let t = tree(&inst);
         assert_eq!(t["options.ini"], b"user options");
@@ -331,13 +334,16 @@ fn failed_extract_restores_everything() {
         let before = tree(&inst);
         let before_dirs = dirs(&inst);
         let z = d.join("a.zip");
-        make_zip(&z, &[
-            ("Larp/bin/larp.exe", b"new larp"),
-            ("Larp/README.txt", b"new readme"),
-            ("Larp/new/deep/added.txt", b"added"),
-            ("Larp/bin/new.dll", b"dll"),
-            ("Larp/BUILD.txt", b"LARP v1.2.4\r\n"),
-        ]);
+        make_zip(
+            &z,
+            &[
+                ("Larp/bin/larp.exe", b"new larp"),
+                ("Larp/README.txt", b"new readme"),
+                ("Larp/new/deep/added.txt", b"added"),
+                ("Larp/bin/new.dll", b"dll"),
+                ("Larp/BUILD.txt", b"LARP v1.2.4\r\n"),
+            ],
+        );
         hooks::FAIL_AT_MOVE.with(|c| c.set(Some(fail_at)));
         let lines = std::cell::RefCell::new(Vec::new());
         let e = install_zip("en", &inst, &z, true, &|l: &str| lines.borrow_mut().push(l.to_string())).unwrap_err();
@@ -384,12 +390,15 @@ fn restore_after_success() {
     let before = tree(&inst);
     let before_dirs = dirs(&inst);
     let z = d.join("a.zip");
-    make_zip(&z, &[
-        ("CNF-Larp-v1.2.4/bin/larp.exe", b"new larp"),
-        ("CNF-Larp-v1.2.4/bin/shader-replace/a.spv", b"new shader"),
-        ("CNF-Larp-v1.2.4/bin/shader-replace/sub/b.spv", b"added shader"),
-        ("CNF-Larp-v1.2.4/BUILD.txt", b"LARP v1.2.4\r\n"),
-    ]);
+    make_zip(
+        &z,
+        &[
+            ("CNF-Larp-v1.2.4/bin/larp.exe", b"new larp"),
+            ("CNF-Larp-v1.2.4/bin/shader-replace/a.spv", b"new shader"),
+            ("CNF-Larp-v1.2.4/bin/shader-replace/sub/b.spv", b"added shader"),
+            ("CNF-Larp-v1.2.4/BUILD.txt", b"LARP v1.2.4\r\n"),
+        ],
+    );
     install_zip("en", &inst, &z, false, &no_ui).unwrap();
     let rel = Release {
         tag: "v1.2.4".into(),
@@ -660,7 +669,13 @@ fn each_host_downloads_only_from_itself() {
     let lab = crate::modhost::download_hosts("gitlab.com");
     let from = "https://gitlab.com/a/b/-/releases/v1/downloads/a.dll";
     assert!(next_hop(from, "/-/project/1/uploads/x/a.dll", &lab).is_ok());
-    for bad in ["https://evil.com/a.dll", "http://gitlab.com/a.dll", "https://127.0.0.1/a", "https://objects.githubusercontent.com/a", "//evil.com/a"] {
+    for bad in [
+        "https://evil.com/a.dll",
+        "http://gitlab.com/a.dll",
+        "https://127.0.0.1/a",
+        "https://objects.githubusercontent.com/a",
+        "//evil.com/a",
+    ] {
         assert!(next_hop(from, bad, &lab).is_err(), "{bad}");
     }
     let _ = fs::remove_dir_all(&d);
@@ -697,7 +712,8 @@ fn manifest_with_unsafe_paths_is_ignored() {
     let inst = d.join("larp");
     fake_install(&inst);
     put(&d, "outside.txt", b"keep");
-    let m = Manifest { replaced: vec![], added: vec!["../outside.txt".into()], build_files: vec![], added_dirs: vec![], commit_warning: None };
+    let m =
+        Manifest { replaced: vec![], added: vec!["../outside.txt".into()], build_files: vec![], added_dirs: vec![], commit_warning: None };
     put(&inst, "bin/previous/manifest.json", serde_json::to_string(&m).unwrap().as_bytes());
     assert!(!has_previous(&inst));
     assert!(restore("en", &inst).is_err());
@@ -747,7 +763,8 @@ fn tampered_manifest_cannot_touch_protected_files() {
     assert!(restore("en", &inst).is_err());
     assert_eq!(fs::read(inst.join("options.ini")).unwrap(), b"user options");
     // one that lists it as added does not get it deleted
-    let m = Manifest { added: vec!["options.ini".into(), "controls.ini".into(), "data/7952987A/settings.ini".into()], ..Manifest::default() };
+    let m =
+        Manifest { added: vec!["options.ini".into(), "controls.ini".into(), "data/7952987A/settings.ini".into()], ..Manifest::default() };
     put(&inst, "bin/previous/manifest.json", serde_json::to_string(&m).unwrap().as_bytes());
     restore("en", &inst).unwrap();
     assert_eq!(fs::read(inst.join("options.ini")).unwrap(), b"user options");
@@ -1238,7 +1255,13 @@ fn live_download_newest_update() {
     let newest = crate::releases::visible(&all, crate::source::Line::Nvidia, false);
     let asset = newest[0].update.clone().expect("an UPDATE zip");
     assert!(asset.sha256.is_some(), "a checksum in the release notes");
-    println!("releases: {} (fallback {fallback}); newest update {} ({} bytes, sha256 {:?})", all.len(), asset.name, asset.size, asset.sha256);
+    println!(
+        "releases: {} (fallback {fallback}); newest update {} ({} bytes, sha256 {:?})",
+        all.len(),
+        asset.name,
+        asset.size,
+        asset.sha256
+    );
     println!("url {}", asset.url);
     let (host, _) = crate::source::split_https(crate::source::DEFAULT_REPO).unwrap();
     let hosts = crate::modhost::download_hosts(&host);
@@ -1367,17 +1390,20 @@ fn staging_is_kept_while_a_restore_is_pending() {
 
 /// A FULL release zip as the releases have it: everything below `Larp/`.
 fn full_zip(path: &Path) {
-    make_zip(path, &[
-        ("Larp/", b""),
-        ("Larp/bin/larp.exe", b"larp"),
-        ("Larp/bin/shader-replace/a.spv", b"shader"),
-        ("Larp/bin/dlss/x.dll", b"dlss"),
-        ("Larp/README.txt", b"readme"),
-        ("Larp/BUILD.txt", b"LARP v1.2.4 (FULL - Windows NVIDIA (main))\r\n"),
-        ("Larp/data/defaults.ini", b"defaults"),
-        // protected even in a first install
-        ("Larp/game-dir.txt", b"C:\\somewhere"),
-    ]);
+    make_zip(
+        path,
+        &[
+            ("Larp/", b""),
+            ("Larp/bin/larp.exe", b"larp"),
+            ("Larp/bin/shader-replace/a.spv", b"shader"),
+            ("Larp/bin/dlss/x.dll", b"dlss"),
+            ("Larp/README.txt", b"readme"),
+            ("Larp/BUILD.txt", b"LARP v1.2.4 (FULL - Windows NVIDIA (main))\r\n"),
+            ("Larp/data/defaults.ini", b"defaults"),
+            // protected even in a first install
+            ("Larp/game-dir.txt", b"C:\\somewhere"),
+        ],
+    );
 }
 
 /// `install_first` without a job lock to let go of.
@@ -1410,10 +1436,7 @@ fn fresh_install_into_a_missing_folder() {
     let lines = std::cell::RefCell::new(Vec::new());
     let m = install_first("de", &inst, &z, true, &mut || {}, &|l: &str| lines.borrow_mut().push(l.to_string())).unwrap();
     let files: Vec<String> = tree(&inst).into_keys().collect();
-    assert_eq!(
-        files,
-        ["BUILD.txt", "README.txt", "bin/dlss/x.dll", "bin/larp.exe", "bin/shader-replace/a.spv", "data/defaults.ini"]
-    );
+    assert_eq!(files, ["BUILD.txt", "README.txt", "bin/dlss/x.dll", "bin/larp.exe", "bin/shader-replace/a.spv", "data/defaults.ini"]);
     assert_eq!(fs::read(inst.join("bin/larp.exe")).unwrap(), b"larp");
     assert!(crate::paths::is_larp_dir(&inst));
     // nothing to back up: no bin\previous, no manifest, nothing to restore

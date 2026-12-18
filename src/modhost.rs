@@ -94,7 +94,9 @@ impl Repo {
         let least = if self.known_forge().is_some() { 2 } else { 1 };
         host_ok(&self.host)
             && (least..=22).contains(&segs.len())
-            && segs.iter().all(|s| chars(s, b"-._~") && !s.starts_with(['-', '.']) && !s.ends_with('.') && !s.to_ascii_lowercase().ends_with(".git"))
+            && segs
+                .iter()
+                .all(|s| chars(s, b"-._~") && !s.starts_with(['-', '.']) && !s.ends_with('.') && !s.to_ascii_lowercase().ends_with(".git"))
     }
 }
 
@@ -104,7 +106,10 @@ impl Repo {
 pub fn parse_input(lang: &str, input: &str) -> Result<String, String> {
     let input = input.trim();
     let refused = || tr(lang, "err.mod_repo").to_string();
-    let ssh = input.strip_prefix("git@").and_then(|r| r.split_once(':')).or_else(|| input.strip_prefix("ssh://git@").and_then(|r| r.split_once('/')));
+    let ssh = input
+        .strip_prefix("git@")
+        .and_then(|r| r.split_once(':'))
+        .or_else(|| input.strip_prefix("ssh://git@").and_then(|r| r.split_once('/')));
     let https = ssh.map(|(host, path)| format!("https://{host}/{path}"));
     let input = https.as_deref().unwrap_or(input);
     let first = input.split('/').next().unwrap_or("");
@@ -135,7 +140,20 @@ pub fn parse_input(lang: &str, input: &str) -> Result<String, String> {
 /// a name of the local network.
 pub fn host_ok(host: &str) -> bool {
     const LOCAL: [&str; 14] = [
-        "local", "localhost", "localdomain", "internal", "intranet", "private", "lan", "home", "corp", "test", "invalid", "example", "onion", "arpa",
+        "local",
+        "localhost",
+        "localdomain",
+        "internal",
+        "intranet",
+        "private",
+        "lan",
+        "home",
+        "corp",
+        "test",
+        "invalid",
+        "example",
+        "onion",
+        "arpa",
     ];
     let labels: Vec<&str> = host.split('.').collect();
     host.len() <= 253

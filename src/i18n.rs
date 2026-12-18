@@ -2482,9 +2482,7 @@ pub fn supported(lang: &str) -> Option<&'static str> {
 }
 
 fn index(lang: &str) -> usize {
-    LANGS.iter().position(|l| *l == lang).unwrap_or_else(|| {
-        LANGS.iter().position(|l| *l == FALLBACK).expect("fallback is a language")
-    })
+    LANGS.iter().position(|l| *l == lang).unwrap_or_else(|| LANGS.iter().position(|l| *l == FALLBACK).expect("fallback is a language"))
 }
 
 /// The text of `key` in `lang`; an unknown language or an empty text gives the English
@@ -2581,10 +2579,7 @@ mod tests {
     #[test]
     fn trf_replaces_placeholders_once() {
         assert_eq!(trf("de", "err.game_exit_code", &[("code", "3")]), "Spiel beendet mit Code 3");
-        assert_eq!(
-            trf("en", "err.dir_not_found", &[("p", "C:\\{p}")]),
-            "Folder not found: C:\\{p}"
-        );
+        assert_eq!(trf("en", "err.dir_not_found", &[("p", "C:\\{p}")]), "Folder not found: C:\\{p}");
         assert_eq!(trf("fr", "err.dir_not_found", &[]), "Dossier introuvable : {p}");
     }
 
@@ -2768,8 +2763,7 @@ mod tests {
                 let Some(end) = rest.find('"') else { continue };
                 let lit = &rest[..end];
                 let Some((group, tail)) = lit.split_once('.') else { continue };
-                let keyish = !tail.is_empty()
-                    && lit.bytes().all(|b| b.is_ascii_lowercase() || b == b'.' || b == b'_');
+                let keyish = !tail.is_empty() && lit.bytes().all(|b| b.is_ascii_lowercase() || b == b'.' || b == b'_');
                 // a script's own name (index.html loads crash.js) is no key
                 if keyish && groups.contains(group) && !files.iter().any(|f| f == lit) {
                     assert!(en.contains(lit), "{file}: unknown key {lit}");
@@ -2903,7 +2897,9 @@ mod tests {
                 let rest = &src[pos + 1..];
                 let Some(end) = rest.find('"') else { continue };
                 let lit = &rest[..end];
-                let keyish = lit.starts_with("backup.") && lit != "backup.js" && lit.bytes().all(|b| b.is_ascii_lowercase() || b == b'.' || b == b'_');
+                let keyish = lit.starts_with("backup.")
+                    && lit != "backup.js"
+                    && lit.bytes().all(|b| b.is_ascii_lowercase() || b == b'.' || b == b'_');
                 if keyish {
                     used.insert(lit.to_string());
                 }
@@ -3005,8 +3001,10 @@ console.log(out.join("\n"));
         let ui = ui_keys();
         // the containers, in menu order
         let page_at = |id: &str| {
-            let tag = format!("data-page=\"{id}\">
-      <header class=\"page-head\">");
+            let tag = format!(
+                "data-page=\"{id}\">
+      <header class=\"page-head\">"
+            );
             assert_eq!(html.matches(&tag).count(), 1, "page container {id}");
             html.find(&format!("<div id=\"page-{id}\" class=\"page")).unwrap_or_else(|| panic!("page-{id}"))
         };
@@ -3142,8 +3140,7 @@ console.log(out.join("\n"));
         let extra_src = ui_file("setting-texts-extra.js");
         let start = "window.LARP_EXTRA_TEXT = ";
         let at = extra_src.find(start).expect("LARP_EXTRA_TEXT") + start.len();
-        let extra: serde_json::Value =
-            serde_json::Deserializer::from_str(&extra_src[at..]).into_iter().next().unwrap().unwrap();
+        let extra: serde_json::Value = serde_json::Deserializer::from_str(&extra_src[at..]).into_iter().next().unwrap().unwrap();
         let text = |v: &serde_json::Value, part: &str| v[part].as_str().unwrap_or("").trim().to_string();
         let mut seen = std::collections::BTreeSet::new();
         for s in &parsed {
@@ -3217,12 +3214,7 @@ out.push(renderSize(5120, 1440, OWN_UPSCALER_SCALE).join("x"));
 out.push(String(parseResolution("default")), String(parseResolution("5120x1440")), String(parseResolution("")));
 console.log(out.join(" "));
 "#;
-        let Ok(res) = std::process::Command::new("node")
-            .arg("-e")
-            .arg(script)
-            .arg(dir.join("rendersize.js"))
-            .output()
-        else {
+        let Ok(res) = std::process::Command::new("node").arg("-e").arg(script).arg(dir.join("rendersize.js")).output() else {
             eprintln!("node not found: render_size test skipped");
             return;
         };
@@ -3284,8 +3276,23 @@ console.log(sizes.map(([w,h]) => aspectLabel(w,h)).join(" "));
             line.split_once(": \"").unwrap().1.to_string()
         };
         let keys = [
-            "val.default", "val.off", "val.on", "val.auto", "val.borderless", "val.windowed", "val.centered", "val.screen_edges", "val.pad", "val.mnk",
-            "val.keys", "ctl.center.on", "ctl.center.auto", "ctl.center.off", "input.auto", "src.line_auto", "backup.gdrive_keep_all",
+            "val.default",
+            "val.off",
+            "val.on",
+            "val.auto",
+            "val.borderless",
+            "val.windowed",
+            "val.centered",
+            "val.screen_edges",
+            "val.pad",
+            "val.mnk",
+            "val.keys",
+            "ctl.center.on",
+            "ctl.center.auto",
+            "ctl.center.off",
+            "input.auto",
+            "src.line_auto",
+            "backup.gdrive_keep_all",
         ];
         for key in keys {
             assert!(value(key).starts_with(|c: char| c.is_ascii_uppercase()), "{key}: {}", value(key));
@@ -3372,12 +3379,7 @@ out.push(T.aboveChoice(q, "4"), T.aboveChoice(q, "3"), T.aboveChoice(["default",
 out.push(T.aboveChoice(["default", "off", "on"], "4"), T.aboveChoice(q, "4.5"), T.aboveChoice(q, null), T.aboveChoice(["low", "high"], "9"));
 console.log(out.map(String).join("|"));
 "#;
-        let Ok(res) = std::process::Command::new("node")
-            .arg("-e")
-            .arg(script)
-            .arg(dir.join("titlevalue.js"))
-            .output()
-        else {
+        let Ok(res) = std::process::Command::new("node").arg("-e").arg(script).arg(dir.join("titlevalue.js")).output() else {
             eprintln!("node not found: title_value test skipped");
             return;
         };
@@ -3444,8 +3446,7 @@ console.log(out.map(String).join("|"));
         let ini = include_str!("../tests/fixtures/settings-v1.2.3-default.ini");
         let parsed = crate::ini::parse(ini);
         let choices = larp_value("LARP_CHOICE_TEXT");
-        let words: BTreeSet<&str> =
-            parsed.iter().flat_map(|s| s.choices.iter().map(String::as_str)).filter(|w| *w != "default").collect();
+        let words: BTreeSet<&str> = parsed.iter().flat_map(|s| s.choices.iter().map(String::as_str)).filter(|w| *w != "default").collect();
         let mut translated = 0;
         for w in &words {
             if choices["en"].get(*w).is_none() {

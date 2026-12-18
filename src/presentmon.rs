@@ -249,9 +249,8 @@ fn split_csv(line: &str) -> Vec<String> {
 pub fn parse_csv(text: &str) -> Option<FrameTimes> {
     let mut lines = text.lines().map(|l| l.trim_start_matches('\u{feff}')).filter(|l| !l.trim().is_empty() && !l.starts_with("//"));
     let header = split_csv(lines.next()?);
-    let (col, name) = COLUMNS
-        .iter()
-        .find_map(|want| header.iter().position(|h| h.trim().eq_ignore_ascii_case(want)).map(|i| (i, *want)))?;
+    let (col, name) =
+        COLUMNS.iter().find_map(|want| header.iter().position(|h| h.trim().eq_ignore_ascii_case(want)).map(|i| (i, *want)))?;
     let mut times: Vec<f64> = lines
         .filter_map(|l| split_csv(l).get(col).and_then(|v| v.trim().parse::<f64>().ok()))
         .filter(|v| v.is_finite() && *v > 0.0)

@@ -83,7 +83,10 @@ pub fn classify(vid: u16, pid: u16, usage: Option<(u16, u16)>) -> Option<(Kind, 
 /// USB ones start with `\\?\hid#vid_`. None for anything else (virtual devices).
 pub fn connection_from_path(path: &str) -> Option<Connection> {
     let p = path.to_ascii_lowercase();
-    if p.contains("{00001124-0000-1000-8000-00805f9b34fb}") || p.contains("{00001812-0000-1000-8000-00805f9b34fb}") || p.contains("_vid&0002") {
+    if p.contains("{00001124-0000-1000-8000-00805f9b34fb}")
+        || p.contains("{00001812-0000-1000-8000-00805f9b34fb}")
+        || p.contains("_vid&0002")
+    {
         Some(Connection::Bluetooth)
     } else if p.contains("hid#vid_") {
         Some(Connection::Usb)
@@ -149,11 +152,8 @@ pub struct HidDevice {
 /// gamepad collection of a device that is also a keyboard or mouse (some keyboard receivers
 /// carry one) is no pad.
 pub fn pick_hid(devices: &[HidDevice]) -> Vec<Gamepad> {
-    let kbm: std::collections::BTreeSet<(u16, u16)> = devices
-        .iter()
-        .filter(|d| matches!(d.usage, Some((PAGE_GENERIC_DESKTOP, 0x02 | 0x06))))
-        .map(|d| (d.vid, d.pid))
-        .collect();
+    let kbm: std::collections::BTreeSet<(u16, u16)> =
+        devices.iter().filter(|d| matches!(d.usage, Some((PAGE_GENERIC_DESKTOP, 0x02 | 0x06)))).map(|d| (d.vid, d.pid)).collect();
     let mut seen = std::collections::BTreeSet::new();
     let mut out = Vec::new();
     for d in devices {
@@ -249,15 +249,36 @@ mod win {
         fn GetSystemDirectoryW(buffer: *mut u16, size: u32) -> u32;
         fn LoadLibraryExW(name: *const u16, file: Handle, flags: u32) -> Handle;
         fn GetProcAddress(module: Handle, name: *const u8) -> *const c_void;
-        fn CreateFileW(name: *const u16, access: u32, share: u32, security: *const c_void, disposition: u32, flags: u32, template: Handle) -> Handle;
+        fn CreateFileW(
+            name: *const u16,
+            access: u32,
+            share: u32,
+            security: *const c_void,
+            disposition: u32,
+            flags: u32,
+            template: Handle,
+        ) -> Handle;
         fn CloseHandle(handle: Handle) -> i32;
     }
 
     #[link(name = "setupapi")]
     extern "system" {
         fn SetupDiGetClassDevsW(class: *const Guid, enumerator: *const u16, parent: Handle, flags: u32) -> Handle;
-        fn SetupDiEnumDeviceInterfaces(set: Handle, info: *const c_void, class: *const Guid, index: u32, data: *mut DeviceInterfaceData) -> i32;
-        fn SetupDiGetDeviceInterfaceDetailW(set: Handle, data: *const DeviceInterfaceData, detail: *mut c_void, size: u32, required: *mut u32, info: *mut c_void) -> i32;
+        fn SetupDiEnumDeviceInterfaces(
+            set: Handle,
+            info: *const c_void,
+            class: *const Guid,
+            index: u32,
+            data: *mut DeviceInterfaceData,
+        ) -> i32;
+        fn SetupDiGetDeviceInterfaceDetailW(
+            set: Handle,
+            data: *const DeviceInterfaceData,
+            detail: *mut c_void,
+            size: u32,
+            required: *mut u32,
+            info: *mut c_void,
+        ) -> i32;
         fn SetupDiDestroyDeviceInfoList(set: Handle) -> i32;
     }
 
@@ -367,7 +388,12 @@ mod win {
                 return Vec::new();
             }
             for index in 0..256u32 {
-                let mut data = DeviceInterfaceData { size: std::mem::size_of::<DeviceInterfaceData>() as u32, class: Guid::default(), flags: 0, reserved: 0 };
+                let mut data = DeviceInterfaceData {
+                    size: std::mem::size_of::<DeviceInterfaceData>() as u32,
+                    class: Guid::default(),
+                    flags: 0,
+                    reserved: 0,
+                };
                 if SetupDiEnumDeviceInterfaces(set, std::ptr::null(), &guid, index, &mut data) == 0 {
                     break;
                 }
@@ -379,7 +405,9 @@ mod win {
                 // SP_DEVICE_INTERFACE_DETAIL_DATA_W: cbSize (8 on 64-bit, 6 on 32-bit), then the path
                 let mut buf = vec![0u32; (need as usize).div_ceil(4)];
                 buf[0] = if cfg!(target_pointer_width = "64") { 8 } else { 6 };
-                if SetupDiGetDeviceInterfaceDetailW(set, &data, buf.as_mut_ptr().cast(), need, std::ptr::null_mut(), std::ptr::null_mut()) == 0 {
+                if SetupDiGetDeviceInterfaceDetailW(set, &data, buf.as_mut_ptr().cast(), need, std::ptr::null_mut(), std::ptr::null_mut())
+                    == 0
+                {
                     continue;
                 }
                 let words = std::slice::from_raw_parts(buf.as_ptr().cast::<u16>().add(2), (need as usize - 4) / 2);
@@ -452,10 +480,7 @@ mod tests {
             device_key(r"\\?\HID#VID_1234&PID_5678&Col02#7&1A2B&0&0001#{x}")
         );
         // two pads of the same model stay two
-        assert_ne!(
-            device_key(r"\\?\hid#vid_1234&pid_5678#7&1a2b&0&0000#{x}"),
-            device_key(r"\\?\hid#vid_1234&pid_5678#7&3c4d&0&0000#{x}")
-        );
+        assert_ne!(device_key(r"\\?\hid#vid_1234&pid_5678#7&1a2b&0&0000#{x}"), device_key(r"\\?\hid#vid_1234&pid_5678#7&3c4d&0&0000#{x}"));
     }
 
     #[test]
@@ -487,7 +512,8 @@ mod tests {
 
     #[test]
     fn serialized_shape() {
-        let p = Gamepad { kind: Kind::DualsenseEdge, name: "DualSense Edge".into(), connection: Some(Connection::Bluetooth), battery: None };
+        let p =
+            Gamepad { kind: Kind::DualsenseEdge, name: "DualSense Edge".into(), connection: Some(Connection::Bluetooth), battery: None };
         assert_eq!(
             serde_json::to_string(&p).unwrap(),
             r#"{"kind":"dualsense_edge","name":"DualSense Edge","connection":"bluetooth","battery":null}"#

@@ -25,9 +25,9 @@
 //! the free space first (size + 10 %). Only entries under the manifest's subfolders with a safe
 //! relative path are written, never through a link.
 
-use crate::paths::larp_cache_dir;
 use crate::i18n::{tr, trf};
 use crate::install::{fmt_size, is_link, safe_rel};
+use crate::paths::larp_cache_dir;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -146,7 +146,9 @@ pub fn cache_same_as(build_txt: &str) -> Vec<String> {
     rest.split(|c: char| c.is_whitespace() || c == ',')
         .filter(|t| {
             let mut c = t.chars();
-            c.next() == Some('v') && c.next().is_some_and(|d| d.is_ascii_digit()) && t.chars().all(|c| c.is_ascii_alphanumeric() || ".-+".contains(c))
+            c.next() == Some('v')
+                && c.next().is_some_and(|d| d.is_ascii_digit())
+                && t.chars().all(|c| c.is_ascii_alphanumeric() || ".-+".contains(c))
         })
         .map(String::from)
         .collect()
@@ -174,12 +176,7 @@ pub fn larp_id(install: &Path) -> LarpId {
         .or_else(|| release.as_ref().and_then(|r| r.commit.clone()))
         .or_else(|| built_from_commit(&build))
         .map(|c| c.to_ascii_lowercase());
-    LarpId {
-        version: release.map(|r| r.tag),
-        commit,
-        local_build: local.is_some(),
-        cache_same_as: cache_same_as(&build),
-    }
+    LarpId { version: release.map(|r| r.tag), commit, local_build: local.is_some(), cache_same_as: cache_same_as(&build) }
 }
 
 /// The main GPU of this PC with its driver version (DXGI); empty fields when unknown.
@@ -933,7 +930,14 @@ fn fresh_aside(install: &Path, stamp: &str) -> PathBuf {
 
 /// Restores the subfolders `want` of the cache backup `zip` into `<install>\cache` (see the
 /// module docs), with progress and cancel. Subfolders not chosen stay as they are.
-pub fn restore(lang: &str, zip: &Path, install: &Path, want: &[String], stamp: &str, progress: &Progress) -> Result<RestoreOutcome, String> {
+pub fn restore(
+    lang: &str,
+    zip: &Path,
+    install: &Path,
+    want: &[String],
+    stamp: &str,
+    progress: &Progress,
+) -> Result<RestoreOutcome, String> {
     let m = read_backup(lang, zip)?;
     let chosen: Vec<&'static str> = normalize(want).into_iter().filter(|s| m.parts.iter().any(|p| p == s)).collect();
     if chosen.is_empty() {

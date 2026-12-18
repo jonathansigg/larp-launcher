@@ -15,7 +15,10 @@ const TRAINER: &str = "--!strict\n-- VISE example trainer: a showcase of what sc
 fn the_header_gives_the_first_line_and_the_hotkey_lines() {
     let (summary, hotkeys) = parse_header(TRAINER);
     assert_eq!(summary, "VISE example trainer: a showcase of what scripts can do");
-    assert_eq!(hotkeys, ["F4      log player position", "F5      godmode", "F9      nudge +3m up", "F10     teleport to waypoint", "PageUp  speed boost"]);
+    assert_eq!(
+        hotkeys,
+        ["F4      log player position", "F5      godmode", "F9      nudge +3m up", "F10     teleport to waypoint", "PageUp  speed boost"]
+    );
     // a block comment, rules and a script without a comment
     let (s, h) = parse_header("--[[\n  Reminder\n  ========\n  Shows a note every hour. Toggle: F7\n]]\nprint(1)");
     assert_eq!((s.as_str(), h), ("Reminder", vec!["Shows a note every hour. Toggle: F7".to_string()]));
@@ -69,7 +72,11 @@ fn with_scripts(root: &Path, on: &[(&str, &str)], off: &[(&str, &str)]) -> PathB
 #[test]
 fn listing_takes_both_folders_and_only_top_level_scripts() {
     let root = tmp("list");
-    let install = with_scripts(&root, &[("reminder.luau", "-- Reminder\nlocal VK_F7 = 0x76"), ("notes.txt", "x"), (".hidden.luau", "x")], &[("vise_trainer.luau", TRAINER)]);
+    let install = with_scripts(
+        &root,
+        &[("reminder.luau", "-- Reminder\nlocal VK_F7 = 0x76"), ("notes.txt", "x"), (".hidden.luau", "x")],
+        &[("vise_trainer.luau", TRAINER)],
+    );
     let got = list_scripts(&install, &[]);
     let names: Vec<_> = got.iter().map(|s| (s.name.as_str(), s.enabled)).collect();
     assert_eq!(names, [("reminder.luau", true), ("vise_trainer.luau", false)]);
@@ -110,9 +117,16 @@ fn the_switch_moves_between_the_folders_and_never_overwrites() {
     assert_eq!(fs::read(dir.join("vise_trainer.luau")).unwrap(), TRAINER.as_bytes());
     assert_eq!(fs::read(dir.join(".disabled").join("vise_trainer.luau")).unwrap(), b"other");
     // missing, and names that are no top-level script
-    assert_eq!(set_script_enabled("en", &install, "gone.luau", true).unwrap_err(), trf("en", "err.vise_script_missing", &[("file", "bin\\scripts\\.disabled\\gone.luau")]));
+    assert_eq!(
+        set_script_enabled("en", &install, "gone.luau", true).unwrap_err(),
+        trf("en", "err.vise_script_missing", &[("file", "bin\\scripts\\.disabled\\gone.luau")])
+    );
     for bad in ["../x.luau", "lib\\util.luau", "lib/util.luau", ".disabled", "x.lua", ".luau", ""] {
-        assert_eq!(set_script_enabled("en", &install, bad, false).unwrap_err(), trf("en", "err.vise_script_name", &[("name", bad)]), "{bad}");
+        assert_eq!(
+            set_script_enabled("en", &install, bad, false).unwrap_err(),
+            trf("en", "err.vise_script_name", &[("name", bad)]),
+            "{bad}"
+        );
     }
     let _ = fs::remove_dir_all(&root);
 }

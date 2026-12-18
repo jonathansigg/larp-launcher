@@ -92,30 +92,21 @@ fn is_hex_id(s: &str) -> bool {
 /// When the base moved, the new commits come from `git log <base>..<fetched tip>` in the build
 /// folder after a fetch into the private `CHECK_REF` (FETCH_HEAD, branches and HEAD stay as
 /// they are); when that fails, they stay empty with the note `update.commits_unknown`. Err when the remote cannot be asked or the branch is gone.
-pub fn branch_check(
-    lang: &str,
-    git: &dyn Git,
-    src: &Source,
-    local: Option<&LocalBuild>,
-    build_dir: &Path,
-) -> Result<UpdateInfo, String> {
+pub fn branch_check(lang: &str, git: &dyn Git, src: &Source, local: Option<&LocalBuild>, build_dir: &Path) -> Result<UpdateInfo, String> {
     let Some(local) = local else { return Ok(UpdateInfo::unknown()) };
     // (repo, branch, tip) of each extra the build merged
     let (base, extras): (String, Vec<(String, String, String)>) = match &local.base {
         Some(b) => (b.clone(), local.extras.clone()),
         None => match tips_from_merge(git, build_dir, &local.short) {
-            Some((b, tips)) => (
-                b,
-                src.extras.iter().zip(tips).map(|(x, t)| (x.repo.clone(), x.branch.clone(), t)).collect(),
-            ),
+            Some((b, tips)) => (b, src.extras.iter().zip(tips).map(|(x, t)| (x.repo.clone(), x.branch.clone(), t)).collect()),
             None => return Ok(UpdateInfo::unknown()),
         },
     };
     if !is_hex_id(&base) {
         return Ok(UpdateInfo::unknown());
     }
-    let tip = build::remote_tip(lang, git, &src.repo, &src.branch)?
-        .ok_or_else(|| trf(lang, "err.branch_missing", &[("branch", &src.branch)]))?;
+    let tip =
+        build::remote_tip(lang, git, &src.repo, &src.branch)?.ok_or_else(|| trf(lang, "err.branch_missing", &[("branch", &src.branch)]))?;
     let mut info = UpdateInfo::new(UpdateKind::Branch);
     if !same_commit(&tip, &base) {
         info.commits = new_commits(lang, git, src, &base, build_dir).unwrap_or_default();
@@ -173,10 +164,7 @@ mod tests {
 
     impl FakeGit {
         fn new(answers: &[(&str, &str)]) -> FakeGit {
-            FakeGit {
-                answers: answers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
-                calls: RefCell::new(Vec::new()),
-            }
+            FakeGit { answers: answers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), calls: RefCell::new(Vec::new()) }
         }
     }
 
@@ -196,11 +184,7 @@ mod tests {
     }
 
     fn branch_source() -> Source {
-        Source {
-            mode: Mode::Branch,
-            extras: vec![Extra { repo: FORK.into(), branch: "fix/x".into() }],
-            ..Source::default()
-        }
+        Source { mode: Mode::Branch, extras: vec![Extra { repo: FORK.into(), branch: "fix/x".into() }], ..Source::default() }
     }
 
     fn ls(repo: &str, branch: &str) -> String {
@@ -239,9 +223,13 @@ mod tests {
             (ls(FORK, "fix/x"), format!("{fix}	refs/heads/fix/x")),
             (format!("fetch --quiet --no-tags --no-write-fetch-head -- {REPO} +refs/heads/main:{CHECK_REF}"), String::new()),
             (format!("rev-parse --verify {CHECK_REF}^{{commit}}"), tip.clone()),
-            (log, "ccccccc newer
+            (
+                log,
+                "ccccccc newer
 ddddddd new
-".into()),
+"
+                .into(),
+            ),
             (format!("update-ref -d {CHECK_REF}"), String::new()),
         ];
         let refs: Vec<(&str, &str)> = answers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
@@ -259,10 +247,8 @@ ddddddd new
         assert_eq!(info.note, None);
 
         // up to date: the remote tip is the base; only the extra moved
-        let answers = [
-            (ls(REPO, "main"), format!("{base}\trefs/heads/main")),
-            (ls(FORK, "fix/x"), format!("{}\trefs/heads/fix/x", "f".repeat(40))),
-        ];
+        let answers =
+            [(ls(REPO, "main"), format!("{base}\trefs/heads/main")), (ls(FORK, "fix/x"), format!("{}\trefs/heads/fix/x", "f".repeat(40)))];
         let refs: Vec<(&str, &str)> = answers.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
         let git = FakeGit::new(&refs);
         let info = branch_check("en", &git, &branch_source(), Some(&local), &dir).unwrap();
@@ -339,8 +325,16 @@ mod real_git_tests {
 
     fn sh(dir: &Path, args: &[&str]) -> String {
         let mut all = vec![
-            "-c", "user.name=test", "-c", "user.email=test@localhost",
-            "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", "-c", "core.autocrlf=false",
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@localhost",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "init.defaultBranch=main",
+            "-c",
+            "core.autocrlf=false",
         ];
         all.extend_from_slice(args);
         SystemGit.run(dir, &all).unwrap_or_else(|e| panic!("git {args:?}: {e}"))

@@ -143,12 +143,7 @@ pub static CATALOG: &[ModEntry] = &[
         // would load it there on every start), beside larp.exe or into the game folder
         dir: MFG_DIR,
         menu_key: Some("mfg_unlocker"),
-        recipe: Recipe::ZipDll {
-            asset_prefix: "MFGUnlocker-v",
-            dll: "MFGUnlocker.dll",
-            target: "winmm.dll",
-            sums: "SHA256SUMS.txt",
-        },
+        recipe: Recipe::ZipDll { asset_prefix: "MFGUnlocker-v", dll: "MFGUnlocker.dll", target: "winmm.dll", sums: "SHA256SUMS.txt" },
     },
 ];
 
@@ -201,12 +196,7 @@ pub(crate) fn plain_name(name: &str) -> bool {
 }
 
 pub(crate) fn to_asset(a: &RawAsset) -> Asset {
-    Asset {
-        name: a.name.clone(),
-        url: a.browser_download_url.clone(),
-        size: a.size,
-        sha256: sha256_of_digest(a.digest.as_deref()),
-    }
+    Asset { name: a.name.clone(), url: a.browser_download_url.clone(), size: a.size, sha256: sha256_of_digest(a.digest.as_deref()) }
 }
 
 /// Whether the asset name `name` is the one `recipe` installs from.
@@ -313,10 +303,8 @@ pub fn dll_from_zip(lang: &str, zip_path: &Path, dll: &str) -> Result<Vec<u8>, S
     let f = fs::File::open(zip_path).map_err(|e| invalid(&e))?;
     let mut archive = zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| invalid(&e))?;
     let files = crate::install::checked_files(lang, &mut archive)?;
-    let hits: Vec<&(usize, String, u64)> = files
-        .iter()
-        .filter(|(_, name, _)| name.rsplit('/').next().is_some_and(|n| n.eq_ignore_ascii_case(dll)))
-        .collect();
+    let hits: Vec<&(usize, String, u64)> =
+        files.iter().filter(|(_, name, _)| name.rsplit('/').next().is_some_and(|n| n.eq_ignore_ascii_case(dll))).collect();
     let (index, size) = match hits.as_slice() {
         [] => return Err(trf(lang, "err.mod_zip_no_dll", &[("dll", dll)])),
         [one] => (one.0, one.2),
@@ -489,8 +477,7 @@ fn recorded_target<'a>(entry: &ModEntry, rec: Option<&'a ModRecord>) -> Option<&
 /// needs the user's confirmation (`repair`) and keeps it as a backup (`install_downloaded`).
 fn target_needs_replace(install: &Path, entry: &ModEntry, rec: Option<&ModRecord>) -> bool {
     let target = entry_dir(install, entry).join(entry.target());
-    is_plain_file(&target)
-        && recorded_target(entry, rec).is_none_or(|f| sha256_file(&target).ok().as_deref() != Some(f.sha256.as_str()))
+    is_plain_file(&target) && recorded_target(entry, rec).is_none_or(|f| sha256_file(&target).ok().as_deref() != Some(f.sha256.as_str()))
 }
 
 /// Whether the launcher may write `entry`'s target now. A file there that is not recorded as
@@ -593,10 +580,7 @@ pub fn install_downloaded(
     let staged = dir.join(format!("{}.new", entry.target()));
     on_line(&trf(lang, "msg.mod_write", &[("file", &entry.shown_target())]));
     crate::durable::write_atomic(&staged, &bytes).map_err(|e| write_err(lang, &staged, &e))?;
-    let rec = ModRecord {
-        tag: tag.to_string(),
-        files: vec![ModFile { name: entry.target().to_string(), sha256: sha256_hex(&bytes) }],
-    };
+    let rec = ModRecord { tag: tag.to_string(), files: vec![ModFile { name: entry.target().to_string(), sha256: sha256_hex(&bytes) }] };
     if let Err(e) = (recording.save)(Some(&rec)) {
         let _ = fs::remove_file(&staged);
         return Err(e);
@@ -611,7 +595,11 @@ pub fn install_downloaded(
         if let Err(e) = fs::rename(&target, &bak) {
             return undo(write_err(lang, &bak, &e));
         }
-        on_line(&trf(lang, "msg.mod_backup", &[("file", &entry.shown_target()), ("bak", &entry.shown(&bak.file_name().unwrap_or_default().to_string_lossy()))]));
+        on_line(&trf(
+            lang,
+            "msg.mod_backup",
+            &[("file", &entry.shown_target()), ("bak", &entry.shown(&bak.file_name().unwrap_or_default().to_string_lossy()))],
+        ));
         Some(bak)
     } else {
         None

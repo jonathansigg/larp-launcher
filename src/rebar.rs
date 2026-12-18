@@ -195,11 +195,7 @@ pub fn clean_dmi(s: &str) -> String {
 }
 
 fn words_lower(s: &str) -> Vec<String> {
-    s.to_ascii_lowercase()
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .map(String::from)
-        .collect()
+    s.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect()
 }
 
 /// The maker of a board from its manufacturer string ("ASUSTeK COMPUTER INC.",
@@ -347,10 +343,7 @@ pub fn cpu_support(name: &str) -> Possible {
 
 /// The year of a BIOS date such as "05/17/2023" (or "2023-05-17").
 pub fn bios_year(date: &str) -> Option<u32> {
-    date.split(|c: char| !c.is_ascii_digit())
-        .filter(|w| w.len() == 4)
-        .filter_map(|w| w.parse().ok())
-        .find(|y| (1990..2100).contains(y))
+    date.split(|c: char| !c.is_ascii_digit()).filter(|w| w.len() == 4).filter_map(|w| w.parse().ok()).find(|y| (1990..2100).contains(y))
 }
 
 /// Whether ReBAR can be turned on, why (not) and how. Pure: everything comes in.
@@ -405,14 +398,7 @@ pub fn assess(gpu_vendor: Vendor, gpu: &str, cpu: &str, board: &Board, firmware:
     }
     steps.push("rebar.step.save");
     steps.push("rebar.step.check");
-    Assessment {
-        possible,
-        gpu: g,
-        cpu: c,
-        reasons,
-        steps,
-        bios_update_hint: vendor.is_oem() || old_bios || c == Possible::Likely,
-    }
+    Assessment { possible, gpu: g, cpu: c, reasons, steps, bios_update_hint: vendor.is_oem() || old_bios || c == Possible::Likely }
 }
 
 /// The hosts a support link may open.
@@ -464,8 +450,7 @@ pub fn link_allowed_host(url: &str) -> Option<&'static str> {
 
 /// Whether `url` is https to one of `LINK_HOSTS`, without spaces, quotes or control characters.
 pub fn link_allowed(url: &str) -> bool {
-    link_allowed_host(url).is_some()
-        && url.bytes().all(|b| b.is_ascii_graphic() && !b"\"'<>\\`{}|^".contains(&b))
+    link_allowed_host(url).is_some() && url.bytes().all(|b| b.is_ascii_graphic() && !b"\"'<>\\`{}|^".contains(&b))
 }
 
 /// Reads this PC: the status (nvidia-smi for NVIDIA, else D3D12), board, firmware and CPU.
@@ -589,9 +574,8 @@ mod win {
     /// 5 s.
     fn nvidia_smi() -> Option<String> {
         let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-        let pf = std::env::var_os("ProgramW6432")
-            .or_else(|| std::env::var_os("ProgramFiles"))
-            .unwrap_or_else(|| "C:\\Program Files".into());
+        let pf =
+            std::env::var_os("ProgramW6432").or_else(|| std::env::var_os("ProgramFiles")).unwrap_or_else(|| "C:\\Program Files".into());
         let candidates = [
             std::path::Path::new(&root).join("System32").join("nvidia-smi.exe"),
             std::path::Path::new(&pf).join("NVIDIA Corporation").join("NVSMI").join("nvidia-smi.exe"),
@@ -684,10 +668,14 @@ mod tests {
 
     #[test]
     fn bar1_garbage() {
-        for text in ["", "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.",
-            "    BAR1 Memory Usage\n        Total : N/A\n", "    BAR1 Memory Usage\n        Total : 256 GiB\n",
+        for text in [
+            "",
+            "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.",
+            "    BAR1 Memory Usage\n        Total : N/A\n",
+            "    BAR1 Memory Usage\n        Total : 256 GiB\n",
             // a Total of another section is not BAR1's
-            "    FB Memory Usage\n        Total : 8192 MiB\n"] {
+            "    FB Memory Usage\n        Total : 8192 MiB\n",
+        ] {
             assert_eq!(parse_bar1(text), Vec::<u64>::new(), "{text}");
             assert_eq!(bar1_status(&parse_bar1(text)).0, Status::Unknown);
         }
@@ -822,7 +810,14 @@ mod tests {
 
     #[test]
     fn assess_on_has_no_steps() {
-        let a = assess(Vendor::Nvidia, RTX5080, R7800, &board("ASUSTeK COMPUTER INC.", "ROG STRIX X670E-F", "01/01/2024"), Firmware::Uefi, Status::On);
+        let a = assess(
+            Vendor::Nvidia,
+            RTX5080,
+            R7800,
+            &board("ASUSTeK COMPUTER INC.", "ROG STRIX X670E-F", "01/01/2024"),
+            Firmware::Uefi,
+            Status::On,
+        );
         assert_eq!(a.possible, Possible::Yes);
         assert_eq!(a.reasons, vec!["rebar.reason.active"]);
         assert!(a.steps.is_empty());
@@ -834,7 +829,14 @@ mod tests {
 
     #[test]
     fn assess_off_modern_asus() {
-        let a = assess(Vendor::Nvidia, RTX5080, R7800, &board("ASUSTeK COMPUTER INC.", "ROG STRIX X670E-F", "01/01/2024"), Firmware::Uefi, Status::Off);
+        let a = assess(
+            Vendor::Nvidia,
+            RTX5080,
+            R7800,
+            &board("ASUSTeK COMPUTER INC.", "ROG STRIX X670E-F", "01/01/2024"),
+            Firmware::Uefi,
+            Status::Off,
+        );
         assert_eq!(a.possible, Possible::Yes);
         assert!(a.reasons.is_empty(), "{:?}", a.reasons);
         assert_eq!(a.steps, vec!["rebar.step.enter_bios", "rebar.step.asus", "rebar.step.save", "rebar.step.check"]);
@@ -871,18 +873,37 @@ mod tests {
     #[test]
     fn assess_legacy_firmware_adds_csm_steps() {
         let b = board("ASRock", "B560M Pro4", "02/01/2021");
-        let a = assess(Vendor::Intel, "Intel(R) Arc(TM) A770 Graphics", "11th Gen Intel(R) Core(TM) i5-11400F", &b, Firmware::Legacy, Status::Off);
+        let a = assess(
+            Vendor::Intel,
+            "Intel(R) Arc(TM) A770 Graphics",
+            "11th Gen Intel(R) Core(TM) i5-11400F",
+            &b,
+            Firmware::Legacy,
+            Status::Off,
+        );
         assert_eq!(a.possible, Possible::Yes);
         assert_eq!(a.reasons, vec!["rebar.reason.legacy"]);
         assert_eq!(
             a.steps,
-            vec!["rebar.step.enter_bios", "rebar.step.mbr_check", "rebar.step.csm", "rebar.step.asrock", "rebar.step.save", "rebar.step.check"]
+            vec![
+                "rebar.step.enter_bios",
+                "rebar.step.mbr_check",
+                "rebar.step.csm",
+                "rebar.step.asrock",
+                "rebar.step.save",
+                "rebar.step.check"
+            ]
         );
     }
 
     #[test]
     fn assess_oem_old_bios_rtx30_unknown_cpu() {
-        let b = Board { system_manufacturer: "HP".into(), system_product: "OMEN 25L".into(), bios_date: "11/20/2020".into(), ..Board::default() };
+        let b = Board {
+            system_manufacturer: "HP".into(),
+            system_product: "OMEN 25L".into(),
+            bios_date: "11/20/2020".into(),
+            ..Board::default()
+        };
         let a = assess(Vendor::Nvidia, "NVIDIA GeForce RTX 3070", "Intel(R) Xeon(R) W-2245", &b, Firmware::Uefi, Status::Unknown);
         assert_eq!(a.possible, Possible::Unknown);
         assert_eq!(a.reasons, vec!["rebar.reason.cpu_unknown", "rebar.reason.oem", "rebar.reason.bios_old"]);
@@ -917,20 +938,34 @@ mod tests {
             support_link(&board("ASUSTeK COMPUTER INC.", "ROG STRIX B550-F GAMING (WI-FI)", "")).unwrap(),
             "https://www.asus.com/searchresult?searchType=support&searchKey=ROG%20STRIX%20B550-F%20GAMING%20%28WI-FI%29"
         );
-        assert_eq!(support_link(&board("Micro-Star International Co., Ltd.", "MAG B550 TOMAHAWK (MS-7C91)", "")).unwrap(),
-            "https://www.msi.com/search/MAG%20B550%20TOMAHAWK%20%28MS-7C91%29");
-        assert_eq!(support_link(&board("Gigabyte Technology Co., Ltd.", "X570 AORUS ELITE", "")).unwrap(),
-            "https://www.gigabyte.com/Search?kw=X570%20AORUS%20ELITE");
-        assert_eq!(support_link(&board("ASRock", "B650M Pro RS", "")).unwrap(),
-            "https://www.google.com/search?q=ASRock%20B650M%20Pro%20RS%20resizable%20bar%20bios");
+        assert_eq!(
+            support_link(&board("Micro-Star International Co., Ltd.", "MAG B550 TOMAHAWK (MS-7C91)", "")).unwrap(),
+            "https://www.msi.com/search/MAG%20B550%20TOMAHAWK%20%28MS-7C91%29"
+        );
+        assert_eq!(
+            support_link(&board("Gigabyte Technology Co., Ltd.", "X570 AORUS ELITE", "")).unwrap(),
+            "https://www.gigabyte.com/Search?kw=X570%20AORUS%20ELITE"
+        );
+        assert_eq!(
+            support_link(&board("ASRock", "B650M Pro RS", "")).unwrap(),
+            "https://www.google.com/search?q=ASRock%20B650M%20Pro%20RS%20resizable%20bar%20bios"
+        );
         // no board model: the PC's
-        let pc = Board { system_manufacturer: "LENOVO".into(), system_product: "90RC00EGGE".into(), product: "Default string".into(), ..Board::default() };
+        let pc = Board {
+            system_manufacturer: "LENOVO".into(),
+            system_product: "90RC00EGGE".into(),
+            product: "Default string".into(),
+            ..Board::default()
+        };
         assert_eq!(support_link(&pc).unwrap(), "https://www.google.com/search?q=LENOVO%2090RC00EGGE%20resizable%20bar%20bios");
         assert_eq!(support_link(&Board::default()), None);
         // hostile names stay inside the query
         let evil = board("ASRock", "x\" onclick=\"&q=1#/../@evil.com <b>", "");
         let url = support_link(&evil).unwrap();
-        assert!(url.starts_with("https://www.google.com/search?q=ASRock%20x%22%20onclick%3D%22%26q%3D1%23%2F..%2F%40evil.com%20%3Cb%3E"), "{url}");
+        assert!(
+            url.starts_with("https://www.google.com/search?q=ASRock%20x%22%20onclick%3D%22%26q%3D1%23%2F..%2F%40evil.com%20%3Cb%3E"),
+            "{url}"
+        );
         assert!(link_allowed(&url));
         let url = support_link(&board("ASUS", "a/../../evil?x=1", "")).unwrap();
         assert_eq!(link_allowed_host(&url), Some("www.asus.com"));

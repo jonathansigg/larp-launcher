@@ -15,7 +15,13 @@ const JSON: &str = r#"{"mods":[
 ]}"#;
 
 fn entries() -> Vec<Entry> {
-    parse(&JSON.replace("VISE_REPO", crate::bundle::VISE_REPO), &page_images(r#"{"mods":[{"id":"zed","gh":{"image":"https://raw.githubusercontent.com/someone/zed/main/x.png"}},{"id":"a","gh":null}]}"#)).unwrap()
+    parse(
+        &JSON.replace("VISE_REPO", crate::bundle::VISE_REPO),
+        &page_images(
+            r#"{"mods":[{"id":"zed","gh":{"image":"https://raw.githubusercontent.com/someone/zed/main/x.png"}},{"id":"a","gh":null}]}"#,
+        ),
+    )
+    .unwrap()
 }
 
 #[test]
@@ -29,13 +35,23 @@ fn an_entry_says_what_can_be_done_with_it() {
     let all = entries();
     let get = |n: &str| all.iter().find(|e| e.name == n).unwrap();
     let zed = get("Zed Menu");
-    assert_eq!((zed.repo.as_str(), zed.url.as_str(), zed.summary.as_str()), ("someone/zed", "https://github.com/someone/zed", "A menu. With lines."));
+    assert_eq!(
+        (zed.repo.as_str(), zed.url.as_str(), zed.summary.as_str()),
+        ("someone/zed", "https://github.com/someone/zed", "A menu. With lines.")
+    );
     assert!(zed.installable && !zed.curated);
     assert!(!get("Cool Coop").installable);
     assert_eq!(get("New Kind").category, "other");
     assert!(get("VISE").curated);
     // pictures only over https from known hosts, the best first
-    assert_eq!(zed.images, ["https://raw.githubusercontent.com/someone/zed/main/x.png", "https://i.imgur.com/b.png", "https://opengraph.githubassets.com/1/someone/zed"]);
+    assert_eq!(
+        zed.images,
+        [
+            "https://raw.githubusercontent.com/someone/zed/main/x.png",
+            "https://i.imgur.com/b.png",
+            "https://opengraph.githubassets.com/1/someone/zed"
+        ]
+    );
     assert!(get("Cool Coop").images.is_empty());
 }
 

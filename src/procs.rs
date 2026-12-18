@@ -59,11 +59,7 @@ const LARP_IMAGES: [&str; 2] = ["larp.exe", "larp-probe.exe"];
 /// `larp.exe` or `larp-probe.exe`. "INFO: No tasks are running ..." (or its localized
 /// variant) yields false.
 pub fn tasklist_has(out: &str) -> bool {
-    out.lines().any(|l| {
-        l.split_whitespace()
-            .next()
-            .is_some_and(|name| LARP_IMAGES.iter().any(|i| name.eq_ignore_ascii_case(i)))
-    })
+    out.lines().any(|l| l.split_whitespace().next().is_some_and(|name| LARP_IMAGES.iter().any(|i| name.eq_ignore_ascii_case(i))))
 }
 
 /// Whether larp runs, for the UI's poll: a failed tasklist counts as not running.
@@ -108,11 +104,7 @@ pub fn larp_running_strict() -> bool {
 
 #[cfg(windows)]
 fn tasklist() -> io::Result<std::process::Output> {
-    command("tasklist")
-        .args(["/FI", "IMAGENAME eq larp*", "/NH"])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
+    command("tasklist").args(["/FI", "IMAGENAME eq larp*", "/NH"]).stdin(Stdio::null()).stderr(Stdio::null()).output()
 }
 
 /// tasklist's result read: larp listed, or `on_error` when tasklist failed to run or exited
@@ -296,10 +288,14 @@ mod tests {
         assert!(tail_lines(&b""[..], 20, &|_| {}).is_empty());
         // cap 0 keeps nothing, the sink still sees every line
         let seen = std::sync::Mutex::new(Vec::new());
-        let none = tail_lines(&b"a
+        let none = tail_lines(
+            &b"a
 
 b
-"[..], 0, &|l| seen.lock().unwrap().push(l.to_string()));
+"[..],
+            0,
+            &|l| seen.lock().unwrap().push(l.to_string()),
+        );
         assert!(none.is_empty());
         assert_eq!(*seen.lock().unwrap(), ["a", "b"]);
     }
@@ -314,10 +310,7 @@ b
         assert_eq!(play_failure_message("de", Some(3), &[]), "Spiel beendet mit Code 3");
         assert_eq!(play_failure_message("de", None, &[]), "Spiel beendet (abgebrochen)");
         assert_eq!(play_failure_message("en", Some(3), &[]), "Game exited with code 3");
-        assert_eq!(
-            play_failure_message("es", Some(1), &lines[..1]),
-            "Error al iniciar: no game-dir.txt: run configure.cmd first"
-        );
+        assert_eq!(play_failure_message("es", Some(1), &lines[..1]), "Error al iniciar: no game-dir.txt: run configure.cmd first");
     }
 
     #[test]
@@ -328,11 +321,7 @@ b
     #[test]
     fn current_build_reads_prefix_line() {
         let d = temp_dir("build-present");
-        fs::write(
-            d.join("BUILD-LOCAL.txt"),
-            "Gebaut aus git: abc1234 fix stuff\r\nAm: 2026-12-07 10:00\r\n",
-        )
-        .unwrap();
+        fs::write(d.join("BUILD-LOCAL.txt"), "Gebaut aus git: abc1234 fix stuff\r\nAm: 2026-12-07 10:00\r\n").unwrap();
         assert_eq!(current_build(&d), "abc1234 fix stuff");
         let _ = fs::remove_dir_all(&d);
     }

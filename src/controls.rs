@@ -116,8 +116,7 @@ pub const ACTIONS: &[Action] = &[
 
 /// Binding keys larp reads that the F10 tab does not show (`binding_key_names`), with their
 /// `build_bindings` defaults. Profiles remove and set them like the actions.
-const EXTRAS: &[(&str, &str)] =
-    &[("melee", "none"), ("confirm", "Enter"), ("cancel", "Backspace"), ("pause", "P"), ("map", "M")];
+const EXTRAS: &[(&str, &str)] = &[("melee", "none"), ("confirm", "Enter"), ("cancel", "Backspace"), ("pause", "P"), ("map", "M")];
 
 /// mouse.rs `CLASSIC_PRESET`, verbatim.
 pub const CLASSIC: &[(&str, &str)] = &[
@@ -187,15 +186,110 @@ const PRESET_ADDITIONS: &[&str] = &[
 /// The names mouse.rs `vk_name` writes, in its order (A–Z and 0–9 are its single letters and
 /// digits). larp accepts more spellings (`parse_vk`); `canonical_key` maps them to these.
 pub const KEY_NAMES: &[&str] = &[
-    "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S",
-    "T", "U", "V", "W", "X", "Y", "Z", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
-    "Mouse1", "Mouse2", "Mouse3", "Mouse4", "Mouse5", "Space", "Shift", "LShift", "RShift",
-    "Ctrl", "LCtrl", "RCtrl", "Alt", "LAlt", "RAlt", "Tab", "Enter", "Esc", "Backspace", "Up",
-    "Down", "Left", "Right", "CapsLock", "Insert", "Delete", "Home", "End", "PageUp", "PageDown",
-    "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "Num0", "Num1",
-    "Num2", "Num3", "Num4", "Num5", "Num6", "Num7", "Num8", "Num9", "NumMultiply", "NumAdd",
-    "NumSubtract", "NumDecimal", "NumDivide", "Minus", "Equals", "Comma", "Period", "Slash",
-    "Semicolon", "LBracket", "RBracket", "Backslash", "Grave", "Quote",
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G",
+    "H",
+    "I",
+    "J",
+    "K",
+    "L",
+    "M",
+    "N",
+    "O",
+    "P",
+    "Q",
+    "R",
+    "S",
+    "T",
+    "U",
+    "V",
+    "W",
+    "X",
+    "Y",
+    "Z",
+    "0",
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9",
+    "Mouse1",
+    "Mouse2",
+    "Mouse3",
+    "Mouse4",
+    "Mouse5",
+    "Space",
+    "Shift",
+    "LShift",
+    "RShift",
+    "Ctrl",
+    "LCtrl",
+    "RCtrl",
+    "Alt",
+    "LAlt",
+    "RAlt",
+    "Tab",
+    "Enter",
+    "Esc",
+    "Backspace",
+    "Up",
+    "Down",
+    "Left",
+    "Right",
+    "CapsLock",
+    "Insert",
+    "Delete",
+    "Home",
+    "End",
+    "PageUp",
+    "PageDown",
+    "F1",
+    "F2",
+    "F3",
+    "F4",
+    "F5",
+    "F6",
+    "F7",
+    "F8",
+    "F9",
+    "F10",
+    "F11",
+    "F12",
+    "Num0",
+    "Num1",
+    "Num2",
+    "Num3",
+    "Num4",
+    "Num5",
+    "Num6",
+    "Num7",
+    "Num8",
+    "Num9",
+    "NumMultiply",
+    "NumAdd",
+    "NumSubtract",
+    "NumDecimal",
+    "NumDivide",
+    "Minus",
+    "Equals",
+    "Comma",
+    "Period",
+    "Slash",
+    "Semicolon",
+    "LBracket",
+    "RBracket",
+    "Backslash",
+    "Grave",
+    "Quote",
 ];
 
 /// larp's `MIN_SENS` and `MAX_SENS`.
@@ -262,11 +356,21 @@ pub struct ControlsView {
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum ControlOp {
     /// Replaces the action's whole binding list; an empty list unbinds it.
-    SetBinding { action: String, keys: Vec<String> },
-    Unbind { action: String },
-    SetProfile { profile: Profile },
+    SetBinding {
+        action: String,
+        keys: Vec<String>,
+    },
+    Unbind {
+        action: String,
+    },
+    SetProfile {
+        profile: Profile,
+    },
     /// sensitivity, invert_y, wheel_invert, vehicle_auto_center or keyboard_driving.
-    SetOption { key: String, value: String },
+    SetOption {
+        key: String,
+        value: String,
+    },
 }
 
 pub fn action(key: &str) -> Option<&'static Action> {
@@ -473,10 +577,7 @@ fn keys_of(value: &str) -> Option<Vec<String>> {
 
 /// Every binding key with its built-in default: the actions, then the extras.
 fn binding_defaults() -> impl Iterator<Item = (&'static str, &'static [&'static str], &'static str)> {
-    ACTIONS
-        .iter()
-        .map(|a| (a.key, a.aliases, a.default))
-        .chain(EXTRAS.iter().map(|(k, d)| (*k, &[] as &[&str], *d)))
+    ACTIONS.iter().map(|a| (a.key, a.aliases, a.default)).chain(EXTRAS.iter().map(|(k, d)| (*k, &[] as &[&str], *d)))
 }
 
 /// Every controls.ini key that binds a key (larp's `binding_key_names`).
@@ -552,10 +653,7 @@ pub fn load(text: &str) -> ControlsView {
     let e = entries(text);
     let profile = infer_profile(&e);
     let source = if profile == Profile::Classic { classic_entries() } else { e.clone() };
-    let bindings = ACTIONS
-        .iter()
-        .map(|a| Binding { action: a.key, keys: resolve(&source, a.key, a.aliases, a.default) })
-        .collect();
+    let bindings = ACTIONS.iter().map(|a| Binding { action: a.key, keys: resolve(&source, a.key, a.aliases, a.default) }).collect();
     let sensitivity = e
         .get("sensitivity")
         .or_else(|| e.get("mouse_sensitivity"))
@@ -688,11 +786,8 @@ pub fn prepare(text: &str) -> String {
     let mut out = text.to_string();
     if profile == Profile::Classic {
         if matches_classic(&e) {
-            let missing: Vec<(&str, &str)> = CLASSIC
-                .iter()
-                .filter(|(k, _)| PRESET_ADDITIONS.contains(k) && !e.contains_key(*k))
-                .copied()
-                .collect();
+            let missing: Vec<(&str, &str)> =
+                CLASSIC.iter().filter(|(k, _)| PRESET_ADDITIONS.contains(k) && !e.contains_key(*k)).copied().collect();
             out = set(&out, &missing);
         } else {
             out = apply_profile(&out, Profile::Classic);
@@ -957,12 +1052,9 @@ mod tests {
         // some other binding without a profile line: Custom
         assert_eq!(load("jump = G\n").profile, Profile::Custom);
         // profile = classic with older files lacking the additions is still Classic
-        let old: String = CLASSIC
-            .iter()
-            .filter(|(k, _)| !PRESET_ADDITIONS.contains(k))
-            .map(|(k, v)| format!("{k} = {v}\n"))
-            .collect::<String>()
-            + "profile = classic\n";
+        let old: String =
+            CLASSIC.iter().filter(|(k, _)| !PRESET_ADDITIONS.contains(k)).map(|(k, v)| format!("{k} = {v}\n")).collect::<String>()
+                + "profile = classic\n";
         let v = load(&old);
         assert_eq!(v.profile, Profile::Classic);
         assert_eq!(bound(&v, "left_stick_drag"), ["Mouse4"]);
@@ -1076,12 +1168,9 @@ mod tests {
         let modern = apply_profile("", Profile::Modern);
         assert_eq!(prepare(&modern), format!("{modern}keyboard_driving = 0\n"));
         // an old Classic file gets the newer keys, and nothing else changes
-        let old: String = CLASSIC
-            .iter()
-            .filter(|(k, _)| !PRESET_ADDITIONS.contains(k))
-            .map(|(k, v)| format!("{k} = {v}\n"))
-            .collect::<String>()
-            + "keyboard_driving = 1\nprofile = classic\n";
+        let old: String =
+            CLASSIC.iter().filter(|(k, _)| !PRESET_ADDITIONS.contains(k)).map(|(k, v)| format!("{k} = {v}\n")).collect::<String>()
+                + "keyboard_driving = 1\nprofile = classic\n";
         let filled = prepare(&old);
         assert!(filled.starts_with(&old), "{filled}");
         assert!(filled.contains("left_stick_drag = MOUSE4\n") && filled.contains("flight_gear = G\n"));
@@ -1236,8 +1325,7 @@ mod tests {
         for g in &given {
             assert!(KEY_NAMES.contains(&g.as_str()), "{g} is no larp key name");
         }
-        let reached: std::collections::HashSet<String> =
-            given.iter().flat_map(|g| [g.clone(), normalize_key(g).unwrap()]).collect();
+        let reached: std::collections::HashSet<String> = given.iter().flat_map(|g| [g.clone(), normalize_key(g).unwrap()]).collect();
         let missing: Vec<_> = KEY_NAMES.iter().filter(|n| !reached.contains(**n)).collect();
         assert!(missing.is_empty(), "not capturable: {missing:?}");
     }

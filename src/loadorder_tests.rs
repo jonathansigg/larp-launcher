@@ -81,7 +81,10 @@ fn plan_numbers_in_steps_of_ten_and_moves_one_up_or_down() {
     let current = s(&["a.dll", "b.asi", "c.dll"]);
     // c up one place: a, c, b
     let p = plan_renames(&current, &s(&["a.dll", "c.dll", "b.asi"]), &[]).unwrap();
-    assert_eq!(p.renames, vec![("a.dll".into(), "10-a.dll".into()), ("c.dll".into(), "20-c.dll".into()), ("b.asi".into(), "30-b.asi".into())]);
+    assert_eq!(
+        p.renames,
+        vec![("a.dll".into(), "10-a.dll".into()), ("c.dll".into(), "20-c.dll".into()), ("b.asi".into(), "30-b.asi".into())]
+    );
     assert_eq!(p.result, s(&["10-a.dll", "20-c.dll", "30-b.asi"]));
     assert!(p.exact);
     // then a down one place: c, a, b; the old prefixes are replaced, unchanged names stay
@@ -162,7 +165,8 @@ fn a_failed_rename_puts_every_name_back() {
     for n in ["a.dll", "b.dll", "c.dll"] {
         fs::write(dir.join(n), n.as_bytes()).unwrap();
     }
-    let renames = vec![("a.dll".to_string(), "10-a.dll".to_string()), ("b.dll".into(), "20-b.dll".into()), ("c.dll".into(), "30-c.dll".into())];
+    let renames =
+        vec![("a.dll".to_string(), "10-a.dll".to_string()), ("b.dll".into(), "20-b.dll".into()), ("c.dll".into(), "30-c.dll".into())];
     for fail_at in 0..6 {
         let mut n = 0;
         let r = apply_with("en", &dir, &renames, &mut |a, b| {
@@ -207,13 +211,23 @@ fn a_move_renames_the_files_and_updates_records_and_order() {
     custom_mods::set_custom(&mut st, &install, "me/cool", Some(custom("me/cool", vec![cool.clone(), proxy.clone()])));
     put(&install, "hand.dll", b"by hand");
     // a VISE plugin is not in mods\ and not listed
-    custom_mods::set_custom(&mut st, &install, "me/plug", Some(CustomMod { kind: ModKind::VisePlugin, ..custom("me/plug", vec![ModFile { name: "plug.asi".into(), sha256: "x".into() }]) }));
+    custom_mods::set_custom(
+        &mut st,
+        &install,
+        "me/plug",
+        Some(CustomMod { kind: ModKind::VisePlugin, ..custom("me/plug", vec![ModFile { name: "plug.asi".into(), sha256: "x".into() }]) }),
+    );
 
     let v = view(&st, &install, Folder::Mods);
     let rows: Vec<(&str, &str, bool, bool)> = v.rows.iter().map(|r| (r.file.as_str(), r.kind, r.can_up, r.can_down)).collect();
     assert_eq!(
         rows,
-        [("cool.asi", "movable", false, true), ("dxgi.dll", "fixed", false, false), ("hand.dll", "foreign", false, false), ("worldsmith.dll", "movable", true, false)]
+        [
+            ("cool.asi", "movable", false, true),
+            ("dxgi.dll", "fixed", false, false),
+            ("hand.dll", "foreign", false, false),
+            ("worldsmith.dll", "movable", true, false)
+        ]
     );
     assert!(!v.ordered);
     assert_eq!(v.rows[0].title.as_deref(), Some("me/cool"));
@@ -235,14 +249,21 @@ fn a_move_renames_the_files_and_updates_records_and_order() {
     assert_eq!(c.files, vec![ModFile { name: "20-cool.asi".into(), sha256: cool.sha256.clone() }, proxy.clone()]);
     assert_eq!(
         order_of(&st, &install, Folder::Mods),
-        vec![OrderEntry { owner: "mod:worldsmith".into(), base: "worldsmith.dll".into() }, OrderEntry { owner: "custom:me/cool".into(), base: "cool.asi".into() }]
+        vec![
+            OrderEntry { owner: "mod:worldsmith".into(), base: "worldsmith.dll".into() },
+            OrderEntry { owner: "custom:me/cool".into(), base: "cool.asi".into() }
+        ]
     );
     assert_eq!(saved.borrow().as_ref(), Some(&st), "what was saved is the new state");
     // the mods stay installed under their new names (hash check)
     assert!(mods::mod_state(&install, mods::find("worldsmith").unwrap(), Some(&rec)).installed);
     assert!(custom_mods::custom_state(&install, &c).changed.is_empty());
     // and the files list of the Mods card still counts them as managed
-    let managed_names = mods::managed_names(mods::find("worldsmith").unwrap(), &mods::mod_state(&install, mods::find("worldsmith").unwrap(), Some(&rec)), Some(&rec));
+    let managed_names = mods::managed_names(
+        mods::find("worldsmith").unwrap(),
+        &mods::mod_state(&install, mods::find("worldsmith").unwrap(), Some(&rec)),
+        Some(&rec),
+    );
     assert_eq!(managed_names, ["10-worldsmith.dll"]);
 
     // a file that keeps its name cannot be moved
@@ -313,7 +334,8 @@ fn a_curated_update_keeps_its_place_and_drops_the_old_file() {
     let new = mods::install_downloaded("en", &install, entry, "v2", &dl, &recording, &no_line).unwrap();
     let lines = RefCell::new(Vec::new());
     let mut state = st.borrow().clone();
-    let warnings = settle("en", &install, Folder::Mods, (&old.files, &new.files), &mut state, &ok_save, &|l| lines.borrow_mut().push(l.to_string()));
+    let warnings =
+        settle("en", &install, Folder::Mods, (&old.files, &new.files), &mut state, &ok_save, &|l| lines.borrow_mut().push(l.to_string()));
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(files_in(&install.join(MODS_DIR)), ["10-worldsmith.dll", "20-cool.asi"]);
     assert_eq!(fs::read(install.join(MODS_DIR).join("10-worldsmith.dll")).unwrap(), b"ws v2");
@@ -420,7 +442,12 @@ fn vise_plugins_are_ordered_by_file_name_like_vise_loads_them() {
     let rows: Vec<(&str, &str, Option<&str>)> = v.rows.iter().map(|r| (r.file.as_str(), r.kind, r.title.as_deref())).collect();
     assert_eq!(
         rows,
-        [("abc.asi", "movable", Some("me/abc")), ("hand.asi", "foreign", None), ("vise-luau.asi", "fixed", Some("VISE")), ("zed.asi", "movable", Some("me/zed"))]
+        [
+            ("abc.asi", "movable", Some("me/abc")),
+            ("hand.asi", "foreign", None),
+            ("vise-luau.asi", "fixed", Some("VISE")),
+            ("zed.asi", "movable", Some("me/zed"))
+        ]
     );
 
     let exact = move_file("en", &install, Folder::VisePlugins, &mut st, "zed.asi", true, &ok_save).unwrap();
@@ -433,7 +460,10 @@ fn vise_plugins_are_ordered_by_file_name_like_vise_loads_them() {
     assert!(custom_mods::custom_state(&install, &c).installed);
     assert_eq!(
         order_of(&st, &install, Folder::VisePlugins),
-        vec![OrderEntry { owner: "custom:me/zed".into(), base: "zed.asi".into() }, OrderEntry { owner: "custom:me/abc".into(), base: "abc.asi".into() }]
+        vec![
+            OrderEntry { owner: "custom:me/zed".into(), base: "zed.asi".into() },
+            OrderEntry { owner: "custom:me/abc".into(), base: "abc.asi".into() }
+        ]
     );
     assert!(order_of(&st, &install, Folder::Mods).is_empty(), "the mods order is separate");
     assert_eq!(files_in(&install.join(MODS_DIR)), ["cool.dll"]);

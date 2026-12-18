@@ -47,7 +47,12 @@ fn inputs() -> Inputs {
             ..Default::default()
         },
         settings: report_settings(&figures, &BTreeMap::new()),
-        session: session(Some(&LastRun { started_unix: LOG_START - 3, ended_unix: Some(LOG_START + 1155), exit_code: Some(0), frametimes: None }), &figures, LOG_START + 1153, LOG_START + 5000),
+        session: session(
+            Some(&LastRun { started_unix: LOG_START - 3, ended_unix: Some(LOG_START + 1155), exit_code: Some(0), frametimes: None }),
+            &figures,
+            LOG_START + 1153,
+            LOG_START + 5000,
+        ),
         figures,
         crash_entries: 0,
         frametimes: None,
@@ -115,7 +120,8 @@ fn settings_from_the_log_else_settings_ini() {
     assert_eq!(s.ray_tracing, Some(true));
     // no settings line: today's settings.ini, unknown stays unknown
     let none = crate::perf::figures("");
-    let cur: BTreeMap<String, String> = [("resolution".to_string(), "1920x1080".to_string()), ("ray_tracing".to_string(), "off".to_string())].into_iter().collect();
+    let cur: BTreeMap<String, String> =
+        [("resolution".to_string(), "1920x1080".to_string()), ("ray_tracing".to_string(), "off".to_string())].into_iter().collect();
     let s = report_settings(&none, &cur);
     assert_eq!(s.source, "settings.ini");
     assert_eq!(s.resolution.as_deref(), Some("1920x1080"));
@@ -126,7 +132,12 @@ fn settings_from_the_log_else_settings_ini() {
 #[test]
 fn session_from_the_run_record_or_the_log() {
     let f = crate::perf::figures(INWORLD);
-    let run = LastRun { started_unix: LOG_START - 3, ended_unix: Some(LOG_START + 1155), exit_code: Some(-1073741819), frametimes: Some("a.csv".into()) };
+    let run = LastRun {
+        started_unix: LOG_START - 3,
+        ended_unix: Some(LOG_START + 1155),
+        exit_code: Some(-1073741819),
+        frametimes: Some("a.csv".into()),
+    };
     let s = session(Some(&run), &f, LOG_START + 1153, LOG_START + 9000).unwrap();
     assert_eq!((s.start_unix, s.end_unix, s.minutes_source), (LOG_START - 3, LOG_START + 1155, "launcher"));
     assert!((s.minutes.unwrap() - 19.3).abs() < 0.01);
@@ -187,13 +198,39 @@ fn report_values_in_form_order() {
     assert_eq!(
         ids,
         [
-            "build", "launcher", "pc", "resolution", "upscaler", "frame_generation", "frame_rate", "ray_tracing", "stage", "minutes", "crashes",
-            "exit_code", "fps_avg", "fps_low", "fps_low1", "fps_high", "vram", "ram", "vram_full", "ram_full", "hitches", "frametimes", "screenshots"
+            "build",
+            "launcher",
+            "pc",
+            "resolution",
+            "upscaler",
+            "frame_generation",
+            "frame_rate",
+            "ray_tracing",
+            "stage",
+            "minutes",
+            "crashes",
+            "exit_code",
+            "fps_avg",
+            "fps_low",
+            "fps_low1",
+            "fps_high",
+            "vram",
+            "ram",
+            "vram_full",
+            "ram_full",
+            "hitches",
+            "frametimes",
+            "screenshots"
         ]
     );
     let get = |id: &str| v.iter().find(|x| x.id == id).unwrap();
     assert_eq!(get("build").value.as_deref(), Some("v1.3.0 (Release) · v1.3.0 (8c41f0e123)"));
-    assert_eq!(get("pc").value.as_deref(), Some("NVIDIA GeForce RTX 5080 (driver 32.0.15.6636 (NVIDIA 566.36)), AMD Ryzen 9 9950X3D, 64 GB RAM, Windows 11 Pro 26100 (64-bit)"));
+    assert_eq!(
+        get("pc").value.as_deref(),
+        Some(
+            "NVIDIA GeForce RTX 5080 (driver 32.0.15.6636 (NVIDIA 566.36)), AMD Ryzen 9 9950X3D, 64 GB RAM, Windows 11 Pro 26100 (64-bit)"
+        )
+    );
     assert_eq!(get("upscaler").value.as_deref(), Some("dlss · balanced"));
     assert_eq!(get("frame_generation").value.as_deref(), Some("2x (dlss)"));
     assert_eq!(get("ray_tracing").flag, Some(true));
@@ -261,7 +298,10 @@ fn summary_says_how_numbers_were_measured() {
 fn zip_contents_and_redaction() {
     let d = tmp("zip");
     let log = d.join("larp").join("logs").join("play.log");
-    let text = format!("{}\nsettings       C:\\Users\\Jonas\\AppData\\Local\\Larp\\data\\x\\settings.ini on JONAS-PC by Jonas\n", INWORLD.trim_end());
+    let text = format!(
+        "{}\nsettings       C:\\Users\\Jonas\\AppData\\Local\\Larp\\data\\x\\settings.ini on JONAS-PC by Jonas\n",
+        INWORLD.trim_end()
+    );
     write_at(&log, text.as_bytes(), LOG_START + 1153);
     let shots_dir = d.join("Captures");
     write_at(&shots_dir.join("Jonas 1.png"), b"PNG Jonas", LOG_START + 100);

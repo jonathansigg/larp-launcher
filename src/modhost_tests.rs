@@ -85,8 +85,14 @@ fn keys_name_the_host_and_the_page() {
     assert_eq!(hub.url(), "https://github.com/someone/cool-mod");
     // an unknown site shows its address
     assert_eq!(Repo::from_key("codefloe.com/a/b").label(), "codefloe.com");
-    assert_eq!(api_url(&lab, Forge::GitLab).as_deref(), Some("https://gitlab.com/api/v4/projects/Group%2Fsub%2FProject/releases?per_page=50"));
-    assert_eq!(api_url(&Repo::from_key("codefloe.com/a/b"), Forge::Gitea).as_deref(), Some("https://codefloe.com/api/v1/repos/a/b/releases?limit=50"));
+    assert_eq!(
+        api_url(&lab, Forge::GitLab).as_deref(),
+        Some("https://gitlab.com/api/v4/projects/Group%2Fsub%2FProject/releases?per_page=50")
+    );
+    assert_eq!(
+        api_url(&Repo::from_key("codefloe.com/a/b"), Forge::Gitea).as_deref(),
+        Some("https://codefloe.com/api/v1/repos/a/b/releases?limit=50")
+    );
 }
 
 #[test]
@@ -97,13 +103,24 @@ fn the_same_name_on_two_hosts_stays_apart() {
     let install = std::path::Path::new("larp");
     let mut st = crate::paths::LauncherState::default();
     for k in keys {
-        let rec = crate::custom_mods::CustomMod { repo: k.into(), asset: "x.dll".into(), tag: None, files: Vec::new(), kind: Default::default(), forge: None };
+        let rec = crate::custom_mods::CustomMod {
+            repo: k.into(),
+            asset: "x.dll".into(),
+            tag: None,
+            files: Vec::new(),
+            kind: Default::default(),
+            forge: None,
+        };
         crate::custom_mods::set_custom(&mut st, install, k, Some(rec));
     }
     assert_eq!(crate::custom_mods::customs_of(&st, install).len(), keys.len());
     assert_eq!(crate::custom_mods::custom_of(&st, install, "GitLab.com/A/B").unwrap().repo, "gitlab.com/a/b");
     // nor do their cached lists, also with names that look alike
-    let names: std::collections::BTreeSet<String> = ["gitlab.com/a/b--c", "gitlab.com/a--b/c", "gitlab.com/a/b/c", "gitlab.com/a/b_c", "codeberg.org/a/b_c"].iter().map(|k| cache_name(&Repo::from_key(k))).collect();
+    let names: std::collections::BTreeSet<String> =
+        ["gitlab.com/a/b--c", "gitlab.com/a--b/c", "gitlab.com/a/b/c", "gitlab.com/a/b_c", "codeberg.org/a/b_c"]
+            .iter()
+            .map(|k| cache_name(&Repo::from_key(k)))
+            .collect();
     assert_eq!(names.len(), 5, "{names:?}");
     assert!(names.iter().all(|n| crate::install::safe_rel(n)));
 }
@@ -121,7 +138,9 @@ fn the_kind_of_site_is_kept_in_launcher_json() {
 
 #[test]
 fn a_hand_edited_key_is_never_requested() {
-    for key in ["gitlab.com/a", "gitlab.com/a/../b", "gitlab.com/a/b?x", "gitlab.com/", "127.0.0.1/a/b", "nas.local/a/b", "gitlab.com:22/a/b"] {
+    for key in
+        ["gitlab.com/a", "gitlab.com/a/../b", "gitlab.com/a/b?x", "gitlab.com/", "127.0.0.1/a/b", "nas.local/a/b", "gitlab.com:22/a/b"]
+    {
         assert_eq!(releases("en", key, Some(Forge::GitLab), false).unwrap_err(), tr("en", "err.mod_repo"), "{key}");
         assert_eq!(detect("en", key).unwrap_err(), tr("en", "err.mod_repo"), "{key}");
     }
@@ -135,8 +154,33 @@ fn only_public_addresses_are_connected_to() {
         assert!(public_ip(good.parse().unwrap()), "{good}");
     }
     for bad in [
-        "127.0.0.1", "10.0.0.1", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.169.254", "0.0.0.0", "100.64.0.1", "198.18.0.1", "192.0.0.8", "192.0.2.1", "224.0.0.1", "240.0.0.1",
-        "255.255.255.255", "::1", "::", "fe80::1", "fc00::1", "fd12::1", "ff02::1", "::ffff:127.0.0.1", "::ffff:8.8.8.8", "::127.0.0.1", "2001:db8::1", "2001::1", "2002:7f00:1::", "64:ff9b::7f00:1",
+        "127.0.0.1",
+        "10.0.0.1",
+        "172.16.0.1",
+        "172.31.255.255",
+        "192.168.1.1",
+        "169.254.169.254",
+        "0.0.0.0",
+        "100.64.0.1",
+        "198.18.0.1",
+        "192.0.0.8",
+        "192.0.2.1",
+        "224.0.0.1",
+        "240.0.0.1",
+        "255.255.255.255",
+        "::1",
+        "::",
+        "fe80::1",
+        "fc00::1",
+        "fd12::1",
+        "ff02::1",
+        "::ffff:127.0.0.1",
+        "::ffff:8.8.8.8",
+        "::127.0.0.1",
+        "2001:db8::1",
+        "2001::1",
+        "2002:7f00:1::",
+        "64:ff9b::7f00:1",
         "64:ff9b::a9fe:a9fe",
     ] {
         assert!(!public_ip(bad.parse().unwrap()), "{bad}");
@@ -175,9 +219,21 @@ fn a_sites_software_is_found_by_its_api() {
     let repo = Repo::from_key("git.example.org/Some/Mod");
     let found = |repo: &Repo, site: &dyn Fn(&str) -> Result<Answer, String>| detect_with(repo, site);
 
-    let tea = |u: &str| if u == "https://git.example.org/api/v1/repos/Some/Mod" { answer(200, json, r#"{"full_name":"some/mod"}"#) } else { answer(404, json, "{}") };
+    let tea = |u: &str| {
+        if u == "https://git.example.org/api/v1/repos/Some/Mod" {
+            answer(200, json, r#"{"full_name":"some/mod"}"#)
+        } else {
+            answer(404, json, "{}")
+        }
+    };
     assert_eq!(found(&repo, &tea), Ok(Found::Forge(Forge::Gitea)));
-    let lab = |u: &str| if u == "https://git.example.org/api/v4/projects/Some%2FMod" { answer(200, json, r#"{"path_with_namespace":"Some/Mod"}"#) } else { answer(404, json, "{}") };
+    let lab = |u: &str| {
+        if u == "https://git.example.org/api/v4/projects/Some%2FMod" {
+            answer(200, json, r#"{"path_with_namespace":"Some/Mod"}"#)
+        } else {
+            answer(404, json, "{}")
+        }
+    };
     assert_eq!(found(&repo, &lab), Ok(Found::Forge(Forge::GitLab)));
     // a path with a subgroup is never asked of Gitea
     let deep = Repo::from_key("git.example.org/g/s/p");
@@ -194,7 +250,13 @@ fn a_sites_software_is_found_by_its_api() {
     // a redirect is no answer
     assert_eq!(found(&repo, &|_| answer(302, json, r#"{"full_name":"some/mod"}"#)), Ok(Found::Nothing));
     // a plain Git repository
-    let git = |u: &str| if u.ends_with("Mod.git/info/refs?service=git-upload-pack") { answer(200, "application/x-git-upload-pack-advertisement", "") } else { answer(404, "text/html", "") };
+    let git = |u: &str| {
+        if u.ends_with("Mod.git/info/refs?service=git-upload-pack") {
+            answer(200, "application/x-git-upload-pack-advertisement", "")
+        } else {
+            answer(404, "text/html", "")
+        }
+    };
     assert_eq!(found(&repo, &git), Ok(Found::GitOnly));
     // no answer at all is not "no repository"
     assert_eq!(found(&repo, &|_| Err("timed out".into())), Err("timed out".into()));
@@ -224,7 +286,11 @@ fn a_gitlab_release_list_is_read_like_githubs() {
 #[test]
 fn a_gitea_release_list_is_read_like_githubs() {
     let hash = "c".repeat(64);
-    let asset = |name: &str, host: &str| format!(r#"{{"id":1,"name":"{name}","size":7,"download_count":0,"type":"attachment","browser_download_url":"https://{host}/a/b/releases/download/v/{name}"}}"#);
+    let asset = |name: &str, host: &str| {
+        format!(
+            r#"{{"id":1,"name":"{name}","size":7,"download_count":0,"type":"attachment","browser_download_url":"https://{host}/a/b/releases/download/v/{name}"}}"#
+        )
+    };
     let rel = |tag: &str, date: &str, draft: bool, pre: bool| {
         format!(
             r#"{{"id":1,"tag_name":"{tag}","body":"sha256 of cool.dll: {hash}","draft":{draft},"prerelease":{pre},"published_at":"{date}","assets":[{},{},{}]}}"#,
@@ -233,14 +299,22 @@ fn a_gitea_release_list_is_read_like_githubs() {
             asset("away.dll", "evil.com")
         )
     };
-    let json = format!("[{},{},{}]", rel("v3", "2026-12-03T00:00:00Z", true, false), rel("v2", "2026-12-02T00:00:00Z", false, true), rel("v1", "2026-12-01T00:00:00+01:00", false, false));
+    let json = format!(
+        "[{},{},{}]",
+        rel("v3", "2026-12-03T00:00:00Z", true, false),
+        rel("v2", "2026-12-02T00:00:00Z", false, true),
+        rel("v1", "2026-12-01T00:00:00+01:00", false, false)
+    );
     let rs = crate::custom_mods::parse_releases(&github_shape(Forge::Gitea, "codefloe.com", &json).unwrap());
     assert_eq!(rs.iter().map(|r| r.tag.as_str()).collect::<Vec<_>>(), ["v1"]);
     let files: Vec<_> = rs[0].assets.iter().map(|a| (a.name.as_str(), a.size, a.sha256.as_deref())).collect();
     assert_eq!(files, [("cool.dll", 7, Some(hash.as_str())), ("other.zip", 7, None)]);
     // no releases
     let none = github_shape(Forge::Gitea, "codefloe.com", "[]").unwrap();
-    assert_eq!(crate::custom_mods::newest("en", "codefloe.com/a/b", &none).unwrap_err(), trf("en", "err.mod_custom_no_release", &[("repo", "codefloe.com/a/b")]));
+    assert_eq!(
+        crate::custom_mods::newest("en", "codefloe.com/a/b", &none).unwrap_err(),
+        trf("en", "err.mod_custom_no_release", &[("repo", "codefloe.com/a/b")])
+    );
     assert!(github_shape(Forge::Gitea, "codefloe.com", r#"{"message":"not found"}"#).is_err());
 }
 
@@ -256,7 +330,9 @@ fn links_elsewhere_and_upcoming_releases_are_left_out() {
         link("SHA256SUMS", "https://gitlab.com/-/project/1/uploads/x/SHA256SUMS"),
     ]
     .join(",");
-    let rel = |tag: &str, up: bool| format!(r#"{{"tag_name":"{tag}","released_at":"2026-01-01T00:00:00Z","upcoming_release":{up},"assets":{{"links":[{links}]}}}}"#);
+    let rel = |tag: &str, up: bool| {
+        format!(r#"{{"tag_name":"{tag}","released_at":"2026-01-01T00:00:00Z","upcoming_release":{up},"assets":{{"links":[{links}]}}}}"#)
+    };
     let json = github_shape(Forge::GitLab, "gitlab.com", &format!("[{},{}]", rel("v2", true), rel("v1", false))).unwrap();
     let rs = crate::custom_mods::parse_releases(&json);
     assert_eq!(rs.iter().map(|r| r.tag.as_str()).collect::<Vec<_>>(), ["v1"]);
@@ -314,7 +390,8 @@ fn live_sites() {
     let rs = crate::mods::parse_releases(m, &releases("en", m.repo, None, true).unwrap());
     println!("{:?}", rs.first().expect("a release"));
     let d = std::env::temp_dir().join(format!("larp-launcher-modhost-{}", std::process::id()));
-    let readme = crate::releases::Asset { name: "README.md".into(), url: format!("{}/-/raw/main/README.md", m.url()), size: 0, sha256: None };
+    let readme =
+        crate::releases::Asset { name: "README.md".into(), url: format!("{}/-/raw/main/README.md", m.url()), size: 0, sha256: None };
     let dest = d.join("README.md");
     let got = crate::install::download_from("gitlab.com", "en", &readme, &dest, &|_, _| {}, &std::sync::atomic::AtomicBool::new(false));
     println!("download: {got:?}");
@@ -357,7 +434,9 @@ fn a_source_on_an_unknown_site() {
     let gitea = |url: &str| {
         Ok(match url {
             "https://git.example.org/api/v1/repos/larpcity/larp" => json_answer(r#"{"full_name":"larpcity/larp"}"#),
-            "https://git.example.org/api/v1/repos/larpcity/larp/releases?limit=50" => json_answer(&LARP.replace("git.larpcity.xyz", "git.example.org")),
+            "https://git.example.org/api/v1/repos/larpcity/larp/releases?limit=50" => {
+                json_answer(&LARP.replace("git.larpcity.xyz", "git.example.org"))
+            }
             other => panic!("{other}"),
         })
     };
@@ -365,7 +444,11 @@ fn a_source_on_an_unknown_site() {
     // a Git repository without releases
     let git = |url: &str| {
         let hit = url.contains("/info/refs");
-        Ok(Answer { status: if hit { 200 } else { 404 }, content_type: if hit { "application/x-git-upload-pack-advertisement".into() } else { String::new() }, body: String::new() })
+        Ok(Answer {
+            status: if hit { 200 } else { 404 },
+            content_type: if hit { "application/x-git-upload-pack-advertisement".into() } else { String::new() },
+            body: String::new(),
+        })
     };
     assert_eq!(source_list("en", &repo, &git).unwrap(), "[]");
     // nothing there, no answer

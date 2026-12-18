@@ -26,7 +26,10 @@ fn the_files_of_a_commit_are_its_release() {
 
 #[test]
 fn of_several_versions_only_the_newest_is_offered() {
-    let tree: String = ["Lab-v0.9.zip", "Lab-v0.10.zip", "Lab-v0.10.1.zip", "mod-x64.dll", "mod-x86.dll"].iter().map(|n| format!("100644 blob {ID}\t{n}\0")).collect();
+    let tree: String = ["Lab-v0.9.zip", "Lab-v0.10.zip", "Lab-v0.10.1.zip", "mod-x64.dll", "mod-x86.dll"]
+        .iter()
+        .map(|n| format!("100644 blob {ID}\t{n}\0"))
+        .collect();
     let json = shape("2026-12-10 1234567\n", &tree).unwrap();
     let r = crate::custom_mods::newest("en", "a", &json).unwrap();
     assert_eq!(r.assets.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Lab-v0.10.1.zip", "mod-x64.dll", "mod-x86.dll"]);
@@ -80,7 +83,13 @@ fn texts_exist() {
 #[test]
 #[ignore]
 fn live_repositories() {
-    for key in ["git.kernel.org/pub/scm/utils/dash/dash", "git.zx2c4.com/cgit", "git.sr.ht/~sircmpwn/scdoc", "bitbucket.org/snakeyaml/snakeyaml", "codefloe.com/eswrg1243124srg/DriveLab"] {
+    for key in [
+        "git.kernel.org/pub/scm/utils/dash/dash",
+        "git.zx2c4.com/cgit",
+        "git.sr.ht/~sircmpwn/scdoc",
+        "bitbucket.org/snakeyaml/snakeyaml",
+        "codefloe.com/eswrg1243124srg/DriveLab",
+    ] {
         let start = Instant::now();
         println!("{key}: {:?} / {:?} ({:?})", crate::modhost::detect("en", key), files("en", &Repo::from_key(key)), start.elapsed());
     }

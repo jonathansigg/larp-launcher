@@ -237,7 +237,9 @@ mod win {
                 return false;
             }
             let (mut r, mut mi) = (RECT::default(), MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() });
-            if GetWindowRect(hwnd, &mut r).is_err() || !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() {
+            if GetWindowRect(hwnd, &mut r).is_err()
+                || !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool()
+            {
                 return false;
             }
             if (mi.rcMonitor.left, mi.rcMonitor.top) == (screen.x, screen.y) {

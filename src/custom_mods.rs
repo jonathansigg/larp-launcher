@@ -138,11 +138,7 @@ pub fn parse_releases(json: &str) -> Vec<CustomRelease> {
             tag: r.tag_name.clone(),
             published: r.published_at.clone().unwrap_or_default(),
             assets: r.assets.iter().filter(|a| is_mod_asset(&a.name)).map(mods::to_asset).collect(),
-            sums: r
-                .assets
-                .iter()
-                .find(|a| SUMS_NAMES.iter().any(|s| a.name.eq_ignore_ascii_case(s)))
-                .map(mods::to_asset),
+            sums: r.assets.iter().find(|a| SUMS_NAMES.iter().any(|s| a.name.eq_ignore_ascii_case(s))).map(mods::to_asset),
         })
         .collect();
     out.sort_by(|a, b| b.published.cmp(&a.published));
@@ -154,10 +150,7 @@ pub fn parse_releases(json: &str) -> Vec<CustomRelease> {
 /// `err.mod_custom_no_release` without a release, `err.mod_custom_no_asset` when the newest has
 /// no `.dll`, `.asi` or `.zip`.
 pub fn newest(lang: &str, repo: &str, json: &str) -> Result<CustomRelease, String> {
-    let r = parse_releases(json)
-        .into_iter()
-        .next()
-        .ok_or_else(|| trf(lang, "err.mod_custom_no_release", &[("repo", repo)]))?;
+    let r = parse_releases(json).into_iter().next().ok_or_else(|| trf(lang, "err.mod_custom_no_release", &[("repo", repo)]))?;
     if r.assets.is_empty() {
         return Err(trf(lang, "err.mod_custom_no_asset", &[("repo", repo), ("tag", &r.tag)]));
     }
@@ -174,7 +167,8 @@ pub fn asset_pattern(name: &str) -> String {
         if chars[i].is_ascii_digit() {
             // digits, and dots between digits
             let mut j = i;
-            while j < chars.len() && (chars[j].is_ascii_digit() || (chars[j] == '.' && chars.get(j + 1).is_some_and(char::is_ascii_digit))) {
+            while j < chars.len() && (chars[j].is_ascii_digit() || (chars[j] == '.' && chars.get(j + 1).is_some_and(char::is_ascii_digit)))
+            {
                 j += 1;
             }
             out.push('*');
@@ -201,8 +195,10 @@ pub fn asset_pattern_for(name: &str, tag: &str) -> String {
     let bytes = name.as_bytes();
     let alone = |at: usize| {
         let end = at + version.len();
-        let before_ok = at == 0 || !(bytes[at - 1].is_ascii_digit() || (bytes[at - 1] == b'.' && at >= 2 && bytes[at - 2].is_ascii_digit()));
-        let after_ok = end >= bytes.len() || !(bytes[end].is_ascii_digit() || (bytes[end] == b'.' && bytes.get(end + 1).is_some_and(u8::is_ascii_digit)));
+        let before_ok =
+            at == 0 || !(bytes[at - 1].is_ascii_digit() || (bytes[at - 1] == b'.' && at >= 2 && bytes[at - 2].is_ascii_digit()));
+        let after_ok = end >= bytes.len()
+            || !(bytes[end].is_ascii_digit() || (bytes[end] == b'.' && bytes.get(end + 1).is_some_and(u8::is_ascii_digit)));
         before_ok && after_ok
     };
     match name.match_indices(version).map(|(i, _)| i).filter(|&i| alone(i)).last() {
@@ -381,11 +377,8 @@ pub fn files_from_download(lang: &str, path: &Path, asset_name: &str, sums: Opti
     let mut archive = zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| invalid(&e))?;
     let entries = crate::install::checked_files(lang, &mut archive)?;
     // (index, name in the zip, name in the target folder, size)
-    let top: Vec<(usize, String, String, u64)> = entries
-        .iter()
-        .filter(|(_, n, _)| !n.contains('/') && is_program(n))
-        .map(|(i, n, s)| (*i, n.clone(), n.clone(), *s))
-        .collect();
+    let top: Vec<(usize, String, String, u64)> =
+        entries.iter().filter(|(_, n, _)| !n.contains('/') && is_program(n)).map(|(i, n, s)| (*i, n.clone(), n.clone(), *s)).collect();
     let names: Vec<&str> = entries.iter().map(|(_, n, _)| n.as_str()).collect();
     // every file below `root` that `takes` takes, by its name without `root`
     let below = |root: &str, takes: &dyn Fn(&str) -> bool| -> Vec<(usize, String, String, u64)> {
@@ -494,7 +487,11 @@ fn plain_dir(p: &Path) -> bool {
 /// Where the recorded file `name` is now: a switched-off plugin's `.asi` is in `.disabled\`.
 fn current_path(dir: &Path, kind: ModKind, name: &str) -> PathBuf {
     let p = join_rel(dir, name);
-    if switchable(kind, name) && !is_plain_file(&p) && plain_dir(&dir.join(DISABLED_DIR)) && is_plain_file(&dir.join(DISABLED_DIR).join(name)) {
+    if switchable(kind, name)
+        && !is_plain_file(&p)
+        && plain_dir(&dir.join(DISABLED_DIR))
+        && is_plain_file(&dir.join(DISABLED_DIR).join(name))
+    {
         return dir.join(DISABLED_DIR).join(name);
     }
     p
@@ -641,7 +638,13 @@ type Moved = (PathBuf, Option<PathBuf>, bool);
 /// aside); a failure puts everything back and saves `old` again. Recorded files the new version
 /// no longer has are deleted while unchanged. A mod whose new release installs to the other
 /// place is refused while files are recorded (`err.mod_custom_kind_changed`).
-pub fn install_custom(lang: &str, install: &Path, files: &[(String, Vec<u8>)], ci: &CustomInstall, on_line: &dyn Fn(&str)) -> Result<CustomMod, String> {
+pub fn install_custom(
+    lang: &str,
+    install: &Path,
+    files: &[(String, Vec<u8>)],
+    ci: &CustomInstall,
+    on_line: &dyn Fn(&str),
+) -> Result<CustomMod, String> {
     let kind = ci.kind;
     if let Some(old) = ci.old.filter(|o| !o.files.is_empty() && o.kind != kind) {
         return Err(trf(lang, "err.mod_custom_kind_changed", &[("repo", &old.repo)]));
@@ -657,7 +660,8 @@ pub fn install_custom(lang: &str, install: &Path, files: &[(String, Vec<u8>)], c
         ModKind::VisePlugin => (plugins_dir(lang, install)?, install.join(crate::bundle::BIN)),
     };
     // a switched-off plugin stays off: its .asi files go to .disabled\
-    let off = kind == ModKind::VisePlugin && ci.old.is_some_and(|o| o.files.iter().any(|f| switchable(kind, &f.name)) && !plugin_enabled(install, o));
+    let off = kind == ModKind::VisePlugin
+        && ci.old.is_some_and(|o| o.files.iter().any(|f| switchable(kind, &f.name)) && !plugin_enabled(install, o));
     let place = |name: &str| if off && switchable(kind, name) { format!("{DISABLED_DIR}/{name}") } else { name.to_string() };
     // (name, bytes, an existing target to set aside, keep it as a .bak), checked before anything
     // is written; changed files of a plugin that stay
@@ -727,7 +731,12 @@ pub fn install_custom(lang: &str, install: &Path, files: &[(String, Vec<u8>)], c
         tag: Some(ci.tag.to_string()),
         files: files
             .iter()
-            .map(|(n, b)| kept.iter().find(|k| k.name.eq_ignore_ascii_case(n)).cloned().unwrap_or_else(|| ModFile { name: n.clone(), sha256: sha256_hex(b) }))
+            .map(|(n, b)| {
+                kept.iter()
+                    .find(|k| k.name.eq_ignore_ascii_case(n))
+                    .cloned()
+                    .unwrap_or_else(|| ModFile { name: n.clone(), sha256: sha256_hex(b) })
+            })
             .collect(),
         kind,
         forge: ci.old.and_then(|o| o.forge),
@@ -770,7 +779,9 @@ pub fn install_custom(lang: &str, install: &Path, files: &[(String, Vec<u8>)], c
     let rel_of = |p: &Path| p.strip_prefix(&dir).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
     for (target, backup, keep) in &moved {
         match (backup, keep) {
-            (Some(b), true) => on_line(&trf(lang, "msg.mod_backup", &[("file", &shown_in(kind, &rel_of(target))), ("bak", &shown_in(kind, &rel_of(b)))])),
+            (Some(b), true) => {
+                on_line(&trf(lang, "msg.mod_backup", &[("file", &shown_in(kind, &rel_of(target))), ("bak", &shown_in(kind, &rel_of(b)))]))
+            }
             (Some(b), false) => {
                 let _ = fs::remove_file(b);
             }
@@ -850,7 +861,8 @@ pub fn delete_custom(lang: &str, install: &Path, rec: &CustomMod, on_line: &dyn 
 /// it is the user's, and a repair would not replace it.
 pub fn custom_state(install: &Path, rec: &CustomMod) -> mods::ModState {
     let dir = target_dir(install, rec.kind);
-    let present: Vec<&ModFile> = rec.files.iter().filter(|f| name_ok(rec.kind, &f.name) && is_plain_file(&current_path(&dir, rec.kind, &f.name))).collect();
+    let present: Vec<&ModFile> =
+        rec.files.iter().filter(|f| name_ok(rec.kind, &f.name) && is_plain_file(&current_path(&dir, rec.kind, &f.name))).collect();
     // changed files count also while another one is missing: a repair then replaces them
     let changed = present
         .iter()
@@ -868,7 +880,10 @@ pub fn custom_state(install: &Path, rec: &CustomMod) -> mods::ModState {
 /// Always true for a mod in `mods\`.
 pub fn plugin_enabled(install: &Path, rec: &CustomMod) -> bool {
     let dir = target_dir(install, rec.kind);
-    !rec.files.iter().filter(|f| switchable(rec.kind, &f.name) && name_ok(rec.kind, &f.name)).any(|f| current_path(&dir, rec.kind, &f.name) != dir.join(&f.name))
+    !rec.files
+        .iter()
+        .filter(|f| switchable(rec.kind, &f.name) && name_ok(rec.kind, &f.name))
+        .any(|f| current_path(&dir, rec.kind, &f.name) != dir.join(&f.name))
 }
 
 /// The switch of an own VISE plugin: off moves each recorded `plugins\<name>.asi` to
@@ -1038,10 +1053,7 @@ pub fn check_updates(items: &[UpdateItem], fetch: &mut dyn FnMut(&UpdateItem) ->
     items
         .iter()
         .map(|it| {
-            let json = lists
-                .entry(it.repo.to_ascii_lowercase())
-                .or_insert_with(|| fetch(it))
-                .clone();
+            let json = lists.entry(it.repo.to_ascii_lowercase()).or_insert_with(|| fetch(it)).clone();
             let (mut asset, mut unchecked) = (None, false);
             let (latest, error) = match json {
                 Err(e) => (None, Some(e)),

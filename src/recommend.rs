@@ -32,8 +32,8 @@
 
 use crate::hardware::{Hardware, Vendor, VramTier};
 use crate::i18n::trf;
-use crate::settings::{self, AllSettings, Change};
 use crate::ini;
+use crate::settings::{self, AllSettings, Change};
 use crate::stores::{self, Store};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -99,10 +99,8 @@ const PIPELINES: &str = "keep_graphics_pipelines";
 /// to and their values. Both exist since larp v1.2.3 (eb85fe3: `crates/larp-game/src/settings.rs`
 /// "hud_placement"; `crates/larp-hle/src/settings/file.rs` `default_text`, [layer]); a file
 /// written by an older larp can lack them.
-const APPENDABLE: &[(&str, &str, &[&str])] = &[
-    (PICTURE, "hud_placement", &["default", "centered", "screen edges"]),
-    (LAYER, PIPELINES, &["default", "off", "on"]),
-];
+const APPENDABLE: &[(&str, &str, &[&str])] =
+    &[(PICTURE, "hud_placement", &["default", "centered", "screen edges"]), (LAYER, PIPELINES, &["default", "off", "on"])];
 
 fn appendable(key: &str) -> Option<(&'static str, &'static str, &'static [&'static str])> {
     APPENDABLE.iter().find(|(_, k, _)| *k == key).copied()
@@ -121,9 +119,9 @@ pub fn known_values(section: &str, key: &str) -> Option<&'static [&'static str]>
 /// the key in either.
 fn locate<'a>(game: &'a [ini::Setting], rec: &Rec) -> Option<&'a ini::Setting> {
     let pipelines = rec.key == PIPELINES && (rec.section.is_empty() || rec.section == LAYER);
-    game.iter().rev().find(|s| {
-        s.key == rec.key && (s.section == rec.section || (pipelines && (s.section.is_empty() || s.section == LAYER)))
-    })
+    game.iter()
+        .rev()
+        .find(|s| s.key == rec.key && (s.section == rec.section || (pipelines && (s.section.is_empty() || s.section == LAYER))))
 }
 
 /// The setting a Settings recommendation writes: the file's own line, or for an APPENDABLE key
@@ -289,13 +287,9 @@ fn weakens_switch(rec: &Rec, current: &str) -> bool {
 /// older larp. One that would weaken a stronger choice of the user (`satisfied`,
 /// `weakens_switch`) is left out too.
 pub fn preview(all: &AllSettings, recs: Vec<Rec>) -> Vec<Preview> {
-    let game_value = |key: &str| {
-        all.game.iter().rev().find(|s| s.section == PICTURE && s.key == key).map(|s| s.value.as_str())
-    };
-    let generator_kept = recs
-        .iter()
-        .find(|r| r.key == "frame_generator")
-        .is_some_and(|r| game_value("frame_generator") == Some(r.value.as_str()));
+    let game_value = |key: &str| all.game.iter().rev().find(|s| s.section == PICTURE && s.key == key).map(|s| s.value.as_str());
+    let generator_kept =
+        recs.iter().find(|r| r.key == "frame_generator").is_some_and(|r| game_value("frame_generator") == Some(r.value.as_str()));
     recs.into_iter()
         .filter_map(|rec| {
             let (rec, current, label_key) = located(all, rec)?;
@@ -346,15 +340,15 @@ pub struct RecMark {
 /// hardware rules leave out. Callers pass only adapted values that still hold
 /// (`adapted::current`).
 pub fn merge_adapted(recs: Vec<Rec>, adapted: &crate::adapted::AdaptedMap) -> Vec<RecMark> {
-    let same = |r: &Rec, k: &str, a: &crate::adapted::Adapted| r.key == k && r.store == a.store && (r.store != Store::Settings || r.section == a.section);
+    let same = |r: &Rec, k: &str, a: &crate::adapted::Adapted| {
+        r.key == k && r.store == a.store && (r.store != Store::Settings || r.section == a.section)
+    };
     let mut out: Vec<RecMark> = recs
         .into_iter()
         .map(|rec| match adapted.iter().find(|(k, a)| same(&rec, k, a)) {
-            Some((_, a)) => RecMark {
-                hardware: Some(rec.value.clone()),
-                rec: Rec { value: a.value.clone(), ..rec },
-                adapted: Some(a.clone()),
-            },
+            Some((_, a)) => {
+                RecMark { hardware: Some(rec.value.clone()), rec: Rec { value: a.value.clone(), ..rec }, adapted: Some(a.clone()) }
+            }
             None => RecMark { rec, hardware: None, adapted: None },
         })
         .collect();
@@ -394,7 +388,9 @@ pub fn preview_adapted(all: &AllSettings, recs: Vec<Rec>, layer: Option<Layer>) 
     let rows = preview(all, recs);
     let Some(layer) = layer else { return rows };
     let valid = valid_adapted(layer);
-    let same = |rec: &Rec, k: &str, r: &crate::aifix::SettingRef| rec.key == k && rec.store == r.store && (r.store != Store::Settings || rec.section == r.section);
+    let same = |rec: &Rec, k: &str, r: &crate::aifix::SettingRef| {
+        rec.key == k && rec.store == r.store && (r.store != Store::Settings || rec.section == r.section)
+    };
     let mut out = Vec::new();
     for p in rows {
         match valid.iter().find(|(k, _, r)| same(&p.rec, k, r)) {
@@ -473,8 +469,7 @@ pub fn apply(lang: &str, install: &Path, recs: &[Rec], adapted: &[&str]) -> Resu
     }
     let game = if recs.iter().any(|r| r.store == Store::Settings) {
         let path = stores::store_path(install, Store::Settings);
-        let text = stores::read_or_empty(&path)
-            .map_err(|e| stores::file_err(lang, "err.read_file", Store::Settings.file_name(), e))?;
+        let text = stores::read_or_empty(&path).map_err(|e| stores::file_err(lang, "err.read_file", Store::Settings.file_name(), e))?;
         ini::parse(&text)
     } else {
         Vec::new()
@@ -606,7 +601,8 @@ mod tests {
 
     #[test]
     fn intel_unknown_no_fg() {
-        for (name, vendor) in [("Intel Arc A770", Vendor::Intel), ("Some GPU", Vendor::Other), ("NVIDIA GeForce GTX 1080", Vendor::Nvidia)] {
+        for (name, vendor) in [("Intel Arc A770", Vendor::Intel), ("Some GPU", Vendor::Other), ("NVIDIA GeForce GTX 1080", Vendor::Nvidia)]
+        {
             let h = hw(name, vendor, 5.9, 16.0, Some((1920, 1080, false)));
             let recs = recommend(&h, true);
             for key in ["upscaler", "frame_generator", "frame_generation", "reflex"] {
@@ -623,20 +619,14 @@ mod tests {
     fn no_settings_file_drops_settings_recs() {
         let recs = recommend(&rtx5080(), false);
         assert!(recs.iter().all(|x| x.store != Store::Settings), "{recs:?}");
-        assert_eq!(
-            recs.iter().map(|x| x.key.as_str()).collect::<Vec<_>>(),
-            ["console", "stream_budget", "display_mode", "hdr"]
-        );
+        assert_eq!(recs.iter().map(|x| x.key.as_str()).collect::<Vec<_>>(), ["console", "stream_budget", "display_mode", "hdr"]);
     }
 
     #[test]
     fn ram_64_keeps_pipelines() {
         let mut h = rtx5080();
         h.ram_gib = 63.5;
-        assert_eq!(
-            recommend(&h, true).last(),
-            Some(&r(Store::Settings, "layer", "keep_graphics_pipelines", "on"))
-        );
+        assert_eq!(recommend(&h, true).last(), Some(&r(Store::Settings, "layer", "keep_graphics_pipelines", "on")));
         h.ram_gib = 31.9;
         assert_eq!(find(&recommend(&h, true), "keep_graphics_pipelines"), None);
     }
@@ -705,8 +695,7 @@ mod tests {
                             d
                         }
                     };
-                    settings::validate_game_value("en", s, &rec.value)
-                        .unwrap_or_else(|e| panic!("{} {rec:?}: {e}", h.gpu_name));
+                    settings::validate_game_value("en", s, &rec.value).unwrap_or_else(|e| panic!("{} {rec:?}: {e}", h.gpu_name));
                     if text == DEFAULT_SETTINGS {
                         assert!(!s.choices.is_empty(), "{rec:?} has values in larp's file");
                     }
@@ -735,10 +724,8 @@ mod tests {
         fs::write(store_path(&d, Store::Launcher), "hdr = on\n").unwrap();
         let all = settings::load_all("en", &d).unwrap();
         let p = preview(&all, recommend(&rtx5080(), all.game_available));
-        let got: Vec<(&str, &str, &str, &str)> = p
-            .iter()
-            .map(|x| (x.rec.key.as_str(), x.current.as_str(), x.rec.value.as_str(), x.label_key.unwrap_or("")))
-            .collect();
+        let got: Vec<(&str, &str, &str, &str)> =
+            p.iter().map(|x| (x.rec.key.as_str(), x.current.as_str(), x.rec.value.as_str(), x.label_key.unwrap_or(""))).collect();
         // the user's file: frame_rate 60, frame_generation 2x, frame_generator dlss,
         // texture_detail default and keep_graphics_pipelines on (top section) already; no
         // hud_placement key, so it is offered from its default
@@ -768,11 +755,8 @@ mod tests {
         fs::write(store_path(&d, Store::Settings), DEFAULT_SETTINGS).unwrap();
         let all = settings::load_all("en", &d).unwrap();
         let p = preview(&all, recommend(&rtx5080(), true));
-        let settings_keys: Vec<(&str, &str)> = p
-            .iter()
-            .filter(|x| x.rec.store == Store::Settings)
-            .map(|x| (x.rec.section.as_str(), x.rec.key.as_str()))
-            .collect();
+        let settings_keys: Vec<(&str, &str)> =
+            p.iter().filter(|x| x.rec.store == Store::Settings).map(|x| (x.rec.section.as_str(), x.rec.key.as_str())).collect();
         assert_eq!(
             settings_keys,
             [
@@ -797,11 +781,19 @@ mod tests {
     fn recommended_lists_matching_values_too() {
         let d = temp_install("recommended");
         fs::write(store_path(&d, Store::Settings), REAL_SETTINGS).unwrap();
-        fs::write(store_path(&d, Store::Menu), "console = series-x
+        fs::write(
+            store_path(&d, Store::Menu),
+            "console = series-x
 style = classic
-").unwrap();
-        fs::write(store_path(&d, Store::Launcher), "hdr = on
-").unwrap();
+",
+        )
+        .unwrap();
+        fs::write(
+            store_path(&d, Store::Launcher),
+            "hdr = on
+",
+        )
+        .unwrap();
         let all = settings::load_all("en", &d).unwrap();
         let got: Vec<(Store, String, String, String)> = recommended(&all, recommend(&rtx5080(), all.game_available))
             .into_iter()
@@ -832,7 +824,16 @@ style = classic
         let on_top = "; Values: default (off), off, on.\nkeep_graphics_pipelines = on\n";
         let none = "[picture]\n; Values: default, 30, 40, 60.\nframe_rate = 60\n";
         let rec = |t: &str| {
-            let all = AllSettings { start: Vec::new(), game: ini::parse(t), game_available: true, game_defaults: false, first_start_only: Vec::new(), migrated: Vec::new(), migration_error: None, title_values: Default::default() };
+            let all = AllSettings {
+                start: Vec::new(),
+                game: ini::parse(t),
+                game_available: true,
+                game_defaults: false,
+                first_start_only: Vec::new(),
+                migrated: Vec::new(),
+                migration_error: None,
+                title_values: Default::default(),
+            };
             preview(&all, vec![r(Store::Settings, "layer", "keep_graphics_pipelines", "on")])
                 .into_iter()
                 .map(|p| (p.rec.section, p.current))
@@ -857,8 +858,17 @@ style = classic
         assert_eq!(
             keys,
             [
-                "display_mode", "hdr", "resolution", "hud_placement", "frame_rate", "upscaler", "upscaler_mode",
-                "frame_generation", "frame_generator", "reflex", "keep_graphics_pipelines"
+                "display_mode",
+                "hdr",
+                "resolution",
+                "hud_placement",
+                "frame_rate",
+                "upscaler",
+                "upscaler_mode",
+                "frame_generation",
+                "frame_generator",
+                "reflex",
+                "keep_graphics_pipelines"
             ]
         );
         assert!(p.iter().filter(|x| x.rec.store == Store::Settings).all(|x| x.current == "default"));
@@ -878,17 +888,20 @@ style = classic
 
     #[test]
     fn missing_appendable_lists_absent_keys_only() {
-        let keys = |t: &str| {
-            missing_appendable(&ini::parse(t)).into_iter().map(|s| (s.section, s.key, s.value)).collect::<Vec<_>>()
-        };
+        let keys = |t: &str| missing_appendable(&ini::parse(t)).into_iter().map(|s| (s.section, s.key, s.value)).collect::<Vec<_>>();
         // the user's file lacks hud_placement
         assert_eq!(keys(REAL_SETTINGS), [("picture".to_string(), "hud_placement".to_string(), "default".to_string())]);
         assert!(keys(DEFAULT_SETTINGS).is_empty());
         // keep_graphics_pipelines counts in the top section too
-        assert_eq!(keys("keep_graphics_pipelines = on
+        assert_eq!(
+            keys(
+                "keep_graphics_pipelines = on
 [picture]
 hud_placement = centered
-"), []);
+"
+            ),
+            []
+        );
         let all = missing_appendable(&[]);
         assert_eq!(all.len(), 2);
         assert_eq!(all[0].choices, ["default", "centered", "screen edges"]);
@@ -947,8 +960,7 @@ hud_placement = centered
         let d = temp_install("apply-append");
         let path = store_path(&d, Store::Settings);
         fs::write(&path, REAL_SETTINGS).unwrap();
-        apply("en", &d, &[pic("hud_placement", "centered"), r(Store::Settings, "layer", "keep_graphics_pipelines", "off")], &[])
-            .unwrap();
+        apply("en", &d, &[pic("hud_placement", "centered"), r(Store::Settings, "layer", "keep_graphics_pipelines", "off")], &[]).unwrap();
         let text = fs::read_to_string(&path).unwrap();
         let parsed = ini::parse(&text);
         let get = |sec: &str, key: &str| parsed.iter().find(|s| s.section == sec && s.key == key).map(|s| s.value.clone());
@@ -984,10 +996,7 @@ hud_placement = centered
 
     fn preview_keys(d: &Path, h: &Hardware) -> Vec<(String, String, String)> {
         let all = settings::load_all("en", d).unwrap();
-        preview(&all, recommend(h, all.game_available))
-            .into_iter()
-            .map(|p| (p.rec.key, p.current, p.rec.value))
-            .collect()
+        preview(&all, recommend(h, all.game_available)).into_iter().map(|p| (p.rec.key, p.current, p.rec.value)).collect()
     }
 
     fn row<'a>(rows: &'a [(String, String, String)], key: &str) -> Option<(&'a str, &'a str)> {
@@ -1029,7 +1038,9 @@ hud_placement = centered
         fs::write(store_path(&d, Store::Settings), REAL_SETTINGS.replace("frame_generation = 2x", "frame_generation = 3x")).unwrap();
         assert_eq!(row(&preview_keys(&d, &rtx5080()), "frame_generation"), None);
         // another generator: FSR makes one picture whatever the multiplier, so both rows stay
-        let fsr = REAL_SETTINGS.replace("frame_generation = 2x", "frame_generation = 4x").replace("frame_generator = dlss", "frame_generator = fsr");
+        let fsr = REAL_SETTINGS
+            .replace("frame_generation = 2x", "frame_generation = 4x")
+            .replace("frame_generator = dlss", "frame_generator = fsr");
         fs::write(store_path(&d, Store::Settings), fsr).unwrap();
         let rows = preview_keys(&d, &rtx5080());
         assert_eq!(row(&rows, "frame_generation"), Some(("4x", "2x")));
@@ -1129,9 +1140,15 @@ hud_placement = centered
         let mut m = AdaptedMap::new();
         m.insert("upscaler_mode".into(), adapted(Store::Settings, "picture", "performance", Source::Log, now()));
         m.insert("frame_rate".into(), adapted(Store::Settings, "picture", "default", Source::Ai, now()));
-        m.insert("stream_budget".into(), adapted(Store::Menu, "", "2500", Source::Ai, Basis { driver: String::new(), larp: "abc123".into() }));
+        m.insert(
+            "stream_budget".into(),
+            adapted(Store::Menu, "", "2500", Source::Ai, Basis { driver: String::new(), larp: "abc123".into() }),
+        );
         // stale: another driver
-        m.insert("console".into(), adapted(Store::Menu, "", "series-s", Source::Log, Basis { driver: "560.00".into(), larp: "abc123".into() }));
+        m.insert(
+            "console".into(),
+            adapted(Store::Menu, "", "series-s", Source::Log, Basis { driver: "560.00".into(), larp: "abc123".into() }),
+        );
         // invalid: a value the setting does not take; locked: a key waiting for larp's first start
         m.insert("keep_graphics_pipelines".into(), adapted(Store::Settings, "layer", "maybe", Source::Ai, now()));
         m.insert("first_only".into(), adapted(Store::Settings, "picture", "b", Source::Ai, now()));
@@ -1236,7 +1253,10 @@ hud_placement = centered
         let mut m = AdaptedMap::new();
         m.insert("upscaler_mode".into(), adapted(Store::Settings, "picture", "performance", Source::Log, now()));
         m.insert("local_shadow_quality".into(), adapted(Store::Settings, "untested", "medium", Source::Ai, now()));
-        m.insert("texture_detail".into(), adapted(Store::Settings, "picture", "1 level down", Source::Log, Basis { driver: "1.0".into(), larp: String::new() }));
+        m.insert(
+            "texture_detail".into(),
+            adapted(Store::Settings, "picture", "1 level down", Source::Log, Basis { driver: "1.0".into(), larp: String::new() }),
+        );
         let layer = Layer { adapted: &m, refs: &refs, now: &now() };
         let all = settings::load_all("en", &d).unwrap();
         let p = preview_adapted(&all, recommend(&rtx5080(), true), Some(layer));
@@ -1248,11 +1268,13 @@ hud_placement = centered
 
         let pick = |k: &str, v: &str| Pick { key: k.into(), value: v.into() };
         // a stale adapted value refused, nothing written
-        let e = apply_selected("en", &d, &rtx5080(), Some(layer), &[pick("upscaler", "dlss"), pick("texture_detail", "1 level down")]).unwrap_err();
+        let e = apply_selected("en", &d, &rtx5080(), Some(layer), &[pick("upscaler", "dlss"), pick("texture_detail", "1 level down")])
+            .unwrap_err();
         assert!(e.contains("no longer applies"), "{e}");
         assert_eq!(fs::read_to_string(&path).unwrap(), REAL_SETTINGS);
         // the standard of one row, the adapted value of another
-        apply_selected("en", &d, &rtx5080(), Some(layer), &[pick("upscaler_mode", "quality"), pick("local_shadow_quality", "medium")]).unwrap();
+        apply_selected("en", &d, &rtx5080(), Some(layer), &[pick("upscaler_mode", "quality"), pick("local_shadow_quality", "medium")])
+            .unwrap();
         let game = ini::parse(&fs::read_to_string(&path).unwrap());
         let get = |sec: &str, key: &str| game.iter().find(|s| s.section == sec && s.key == key).map(|s| s.value.clone());
         assert_eq!(get("picture", "upscaler_mode").as_deref(), Some("quality"));

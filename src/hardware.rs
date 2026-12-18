@@ -167,13 +167,10 @@ impl Output {
 
 /// The non-software adapter with the most dedicated memory (the first of equals).
 fn main_adapter(adapters: &[Adapter]) -> Option<&Adapter> {
-    adapters
-        .iter()
-        .filter(|a| !a.software)
-        .fold(None, |best: Option<&Adapter>, a| match best {
-            Some(b) if b.vram >= a.vram => Some(b),
-            _ => Some(a),
-        })
+    adapters.iter().filter(|a| !a.software).fold(None, |best: Option<&Adapter>, a| match best {
+        Some(b) if b.vram >= a.vram => Some(b),
+        _ => Some(a),
+    })
 }
 
 /// The output for the monitor facts: the main adapter's primary output (its desktop holds
@@ -189,9 +186,7 @@ fn monitor_output<'a>(adapters: &'a [Adapter], main: Option<&'a Adapter>) -> Opt
 /// later), else the major part of `CurrentVersion` ("6.1" on Windows 7, "6.3" on 8.1; Windows 10
 /// and 11 also keep "6.3" there, but they have the first value). 0 when neither is readable.
 fn windows_major(major_number: Option<u32>, current_version: Option<&str>) -> u32 {
-    major_number
-        .or_else(|| current_version?.split('.').next()?.trim().parse().ok())
-        .unwrap_or(0)
+    major_number.or_else(|| current_version?.split('.').next()?.trim().parse().ok()).unwrap_or(0)
 }
 
 /// "Windows 11 Pro 10.0.26300" from the registry's ProductName, version numbers and build.
@@ -221,15 +216,12 @@ mod win {
     use super::*;
     use windows::core::{Interface, PCWSTR};
     use windows::Win32::Graphics::Dxgi::Common::DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
-    use windows::Win32::Graphics::Dxgi::{
-        CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory1, IDXGIOutput6, DXGI_ADAPTER_FLAG_SOFTWARE,
-    };
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory1, IDXGIOutput6, DXGI_ADAPTER_FLAG_SOFTWARE};
     use windows::Win32::Graphics::Gdi::{EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS};
-    use windows::Win32::System::Registry::{
-        RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
-    };
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ};
     use windows::Win32::System::SystemInformation::{
-        GetNativeSystemInfo, GetPhysicallyInstalledSystemMemory, GlobalMemoryStatusEx, MEMORYSTATUSEX, PROCESSOR_ARCHITECTURE_AMD64, SYSTEM_INFO,
+        GetNativeSystemInfo, GetPhysicallyInstalledSystemMemory, GlobalMemoryStatusEx, MEMORYSTATUSEX, PROCESSOR_ARCHITECTURE_AMD64,
+        SYSTEM_INFO,
     };
 
     pub fn fill(hw: &mut Hardware) {
@@ -243,10 +235,7 @@ mod win {
         hw.monitor = monitor_output(&adapters, main).and_then(monitor);
         hw.ram_gib = ram_gib();
         hw.windows = windows_version();
-        hw.windows_major = super::windows_major(
-            reg_dword("CurrentMajorVersionNumber"),
-            reg_string("CurrentVersion").as_deref(),
-        );
+        hw.windows_major = super::windows_major(reg_dword("CurrentMajorVersionNumber"), reg_string("CurrentVersion").as_deref());
         hw.x64 = x64();
     }
 
@@ -389,15 +378,9 @@ mod win {
 
     fn windows_version() -> String {
         let product = reg_string("ProductName").unwrap_or_default();
-        let major = super::windows_major(
-            reg_dword("CurrentMajorVersionNumber"),
-            reg_string("CurrentVersion").as_deref(),
-        );
+        let major = super::windows_major(reg_dword("CurrentMajorVersionNumber"), reg_string("CurrentVersion").as_deref());
         let minor = reg_dword("CurrentMinorVersionNumber").unwrap_or(0);
-        let build = reg_string("CurrentBuildNumber")
-            .or_else(|| reg_string("CurrentBuild"))
-            .and_then(|b| b.parse().ok())
-            .unwrap_or(0);
+        let build = reg_string("CurrentBuildNumber").or_else(|| reg_string("CurrentBuild")).and_then(|b| b.parse().ok()).unwrap_or(0);
         windows_name(&product, major, minor, build)
     }
 }
@@ -456,8 +439,13 @@ mod tests {
             assert_eq!(rtx_gen(name), None, "{name}");
         }
         // Ada / Blackwell workstation cards
-        for name in ["NVIDIA RTX 5000 Ada Generation", "NVIDIA RTX 2000 Ada Generation", "NVIDIA RTX 4500 Ada Generation",
-            "NVIDIA RTX 5880 Ada Generation", "NVIDIA RTX PRO 6000 Blackwell Workstation Edition"] {
+        for name in [
+            "NVIDIA RTX 5000 Ada Generation",
+            "NVIDIA RTX 2000 Ada Generation",
+            "NVIDIA RTX 4500 Ada Generation",
+            "NVIDIA RTX 5880 Ada Generation",
+            "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+        ] {
             assert_eq!(rtx_gen(name), None, "{name}");
         }
         assert_eq!(rtx_gen("NVIDIA TITAN RTX"), Some(20));

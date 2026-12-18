@@ -329,7 +329,8 @@ pub fn report_values(i: &Inputs) -> Vec<ReportValue> {
 pub const METHOD_FPS: &str = "From larp's own 5-second frame statistics in play.log (\"times between presents …\" and \"N fps, …\" lines), in-world windows only (after larp logs that the title gets its input; without that line, windows not building pipelines). Average: frames of those windows / their time. Lowest and highest: the slowest and the fastest 5-second window. About 1% low: 1000 / the frame-weighted mean of the windows' 99th-percentile frame times. None of these is a per-frame measurement.";
 pub const METHOD_VRAM: &str = "Peak of larp's card-memory lines (\"the card's own in use X MB of a budget of Y MB\", the system's count, every 5 s) over the whole log. Near the budget: a line at 90% of the budget or more, or larp refused streamed memory for the title's budget.";
 pub const METHOD_RAM: &str = "Peak of larp's \"memory: process X MB private and resident\" lines (every 5 s) over the whole log. RAM full: larp warned that Windows' commit headroom is low.";
-pub const METHOD_HITCHES: &str = "In-world 5-second windows whose longest time between presents is at least twice their median and 25 ms more than it.";
+pub const METHOD_HITCHES: &str =
+    "In-world 5-second windows whose longest time between presents is at least twice their median and 25 ms more than it.";
 pub const METHOD_FRAMETIMES: &str = "PresentMon CSV, one row per frame of larp.exe: average = frames / the sum of their times; 1% low = 1000 / the 99th-percentile frame time. The CSV is in the zip for sites that check every frame.";
 pub const METHOD_MINUTES_LAUNCHER: &str = "From the launcher's start to larp's exit (loading included).";
 pub const METHOD_MINUTES_LOG: &str = "From play.log's first to its last timestamp.";
@@ -521,19 +522,25 @@ pub fn summary_md(i: &Inputs) -> String {
     let _ = writeln!(o, "## Settings (from {})", s.source);
     let _ = writeln!(o, "- **Resolution:** {}", or_unknown(s.resolution.clone()));
     let _ = writeln!(o, "- **Upscaler:** {} · mode {}", or_unknown(s.upscaler.clone()), or_unknown(s.upscaler_mode.clone()));
-    let _ = writeln!(o, "- **Frame generation:** {} (by {})", or_unknown(s.frame_generation.clone()), or_unknown(s.frame_generator.clone()));
+    let _ =
+        writeln!(o, "- **Frame generation:** {} (by {})", or_unknown(s.frame_generation.clone()), or_unknown(s.frame_generator.clone()));
     let _ = writeln!(o, "- **Frame rate cap:** {}", or_unknown(s.frame_rate.clone()));
     let _ = writeln!(o, "- **Ray tracing:** {}\n", yes_no(s.ray_tracing));
     let _ = writeln!(o, "## Session");
     match sess {
         Some(x) => {
-            let end = if x.open { "not ended (still running, or the launcher was closed)".to_string() } else { crate::debugmode::utc(x.end_unix) };
+            let end = if x.open {
+                "not ended (still running, or the launcher was closed)".to_string()
+            } else {
+                crate::debugmode::utc(x.end_unix)
+            };
             let _ = writeln!(o, "- **Start:** {}", crate::debugmode::utc(x.start_unix));
             let _ = writeln!(o, "- **End:** {end}");
             let method = if x.minutes_source == "launcher" { METHOD_MINUTES_LAUNCHER } else { METHOD_MINUTES_LOG };
             let _ = writeln!(o, "- **Minutes played:** {} _({method})_", opt1(x.minutes, ""));
             let exit = x.exit_code.map(|c| c.to_string()).unwrap_or_else(|| "unknown".into());
-            let _ = writeln!(o, "- **Crashes:** {} _({METHOD_CRASHES})_ · last exit code {exit}", crash_count(i.crash_entries, x.exit_code));
+            let _ =
+                writeln!(o, "- **Crashes:** {} _({METHOD_CRASHES})_ · last exit code {exit}", crash_count(i.crash_entries, x.exit_code));
         }
         None => {
             let _ = writeln!(o, "- no session found (no play.log timestamps, no run record)");
@@ -564,7 +571,11 @@ pub fn summary_md(i: &Inputs) -> String {
     match &i.frametimes {
         Some(ft) => {
             let _ = writeln!(o, "- **File:** `frametimes/{}` ({} frames, {:.0} s, column {})", ft.file, ft.frames, ft.seconds, ft.column);
-            let _ = writeln!(o, "- **Average:** {:.1} FPS · **1% low:** {:.1} FPS · longest frame {:.1} ms", ft.avg_fps, ft.low1_fps, ft.max_ms);
+            let _ = writeln!(
+                o,
+                "- **Average:** {:.1} FPS · **1% low:** {:.1} FPS · longest frame {:.1} ms",
+                ft.avg_fps, ft.low1_fps, ft.max_ms
+            );
             let _ = writeln!(o, "\n_{METHOD_FRAMETIMES}_");
         }
         None => {

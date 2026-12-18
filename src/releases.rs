@@ -143,10 +143,7 @@ fn find_asset(raw: &[RawAsset], names: &[String]) -> Option<Asset> {
 
 /// The lowercase hex of an API `"digest": "sha256:..."`; None for another algorithm or none.
 pub(crate) fn sha256_of_digest(digest: Option<&str>) -> Option<String> {
-    digest
-        .and_then(|d| d.strip_prefix("sha256:"))
-        .map(|h| h.trim().to_ascii_lowercase())
-        .filter(|h| !h.is_empty())
+    digest.and_then(|d| d.strip_prefix("sha256:")).map(|h| h.trim().to_ascii_lowercase()).filter(|h| !h.is_empty())
 }
 
 /// The notes' `Shader cache impact: FULL` / `NONE` (case-insensitive, `**` tolerated, e.g.
@@ -248,12 +245,7 @@ pub fn choose_package(installed: Option<&str>, target: &Release, visible: &[&Rel
 ///
 /// An unknown step counts as Full (not certain), since the spec says "probably FULL" when the
 /// impact is unknown.
-pub fn path_cache_impact(
-    installed: Option<&str>,
-    target: &Release,
-    all: &[&Release],
-    local_build: bool,
-) -> (CacheImpact, bool) {
+pub fn path_cache_impact(installed: Option<&str>, target: &Release, all: &[&Release], local_build: bool) -> (CacheImpact, bool) {
     let unknown = (CacheImpact::Full, false);
     let Some(installed) = installed.filter(|_| !local_build) else { return unknown };
     let (Some(t), Some(i)) = (position(all, &target.tag), position(all, installed)) else { return unknown };
@@ -316,11 +308,7 @@ pub fn installed_tag(build_txt: Option<&str>, recorded: Option<&str>) -> Option<
 /// The newest release in `visible` that is newer than `installed` (a dotted numeric version,
 /// `v` prefix and `-amd`/`-linux` suffix ignored; `-amd.N` is newer than `-amd`).
 pub fn newer_than<'a>(installed: &str, visible: &[&'a Release]) -> Option<&'a Release> {
-    visible
-        .iter()
-        .copied()
-        .filter(|r| cmp_versions(&r.tag, installed) == Ordering::Greater)
-        .max_by(|a, b| cmp_versions(&a.tag, &b.tag))
+    visible.iter().copied().filter(|r| cmp_versions(&r.tag, installed) == Ordering::Greater).max_by(|a, b| cmp_versions(&a.tag, &b.tag))
 }
 
 // ---------------------------------------------------------------- network and cache
@@ -340,15 +328,14 @@ struct CacheFile {
 
 /// An owner or repo name: `[A-Za-z0-9._-]+`, and not `.` or `..`.
 fn valid_segment(s: &str) -> bool {
-    !s.is_empty()
-        && s != "."
-        && s != ".."
-        && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    !s.is_empty() && s != "." && s != ".." && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
 fn cache_file(dir: &Path, owner: &str, repo: &str) -> PathBuf {
     let clean = |s: &str| -> String {
-        s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c.to_ascii_lowercase() } else { '_' }).collect()
+        s.chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c.to_ascii_lowercase() } else { '_' })
+            .collect()
     };
     dir.join(format!("releases-{}-{}.json", clean(owner), clean(repo)))
 }
@@ -374,10 +361,7 @@ fn write_cache(path: &Path, c: &CacheFile) {
 }
 
 fn now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -479,7 +463,13 @@ fn http_get(lang: &str, owner: &str, repo: &str) -> Result<String, String> {
 
 /// The release list `get` fetches from another `host`, cached as the file `name` by the same
 /// rules.
-pub(crate) fn fetch_list(lang: &str, host: &str, name: &str, refresh: bool, get: &dyn Fn() -> Result<String, String>) -> Result<String, String> {
+pub(crate) fn fetch_list(
+    lang: &str,
+    host: &str,
+    name: &str,
+    refresh: bool,
+    get: &dyn Fn() -> Result<String, String>,
+) -> Result<String, String> {
     let path = crate::paths::cache_dir().map(|d| d.join(name));
     let max_age = if refresh { REFRESH_SECS } else { CACHE_SECS };
     fetch_cached(lang, host, path.as_deref(), now_secs(), max_age, &|| release_list(get()?))
@@ -634,8 +624,21 @@ mod tests {
         };
         let json = format!(
             "[{},{},{}]",
-            rel("v1.4-rc.1", true, &["larp-v1.4-amd-rc.1-windows-amd", "larp-v1.4-arc-rc.1-windows-arc", "larp-v1.4-linux-rc.1-linux", "larp-v1.4-rc.1-windows"]),
-            rel("v1.3.1", false, &["larp-v1.3.1-amd-windows-amd", "larp-v1.3.1-arc-windows-arc", "larp-v1.3.1-linux-linux", "larp-v1.3.1-windows"]),
+            rel(
+                "v1.4-rc.1",
+                true,
+                &[
+                    "larp-v1.4-amd-rc.1-windows-amd",
+                    "larp-v1.4-arc-rc.1-windows-arc",
+                    "larp-v1.4-linux-rc.1-linux",
+                    "larp-v1.4-rc.1-windows"
+                ]
+            ),
+            rel(
+                "v1.3.1",
+                false,
+                &["larp-v1.3.1-amd-windows-amd", "larp-v1.3.1-arc-windows-arc", "larp-v1.3.1-linux-linux", "larp-v1.3.1-windows"]
+            ),
             rel("v1.3.1-linux-rc.4", true, &["larp-v1.3.1-linux-rc.4-linux"]),
         );
         let rs = parse_releases(&json);
@@ -750,11 +753,8 @@ mod tests {
     #[test]
     fn visible_sorts_by_version_not_date() {
         // a hotfix for 1.0.3 was published after 1.0.4
-        let rs = [
-            rel("v1.0.3", "2026-05-03", None, true),
-            rel("v1.0.4", "2026-04-01", None, true),
-            rel("v1.0.2", "2026-02-01", None, true),
-        ];
+        let rs =
+            [rel("v1.0.3", "2026-05-03", None, true), rel("v1.0.4", "2026-04-01", None, true), rel("v1.0.2", "2026-02-01", None, true)];
         let vis = visible(&rs, Line::Nvidia, false);
         let tags: Vec<&str> = vis.iter().map(|r| r.tag.as_str()).collect();
         assert_eq!(tags, ["v1.0.4", "v1.0.3", "v1.0.2"]);

@@ -165,10 +165,7 @@ pub fn set_values(text: &str, changes: &[(String, String, String)]) -> String {
             Line::Section(name) => section = name.to_string(),
             Line::Key(key, after_eq) => {
                 // later changes win; every matching line is rewritten
-                if let Some(idx) = changes
-                    .iter()
-                    .rposition(|(s, k, _)| *s == section && k == key)
-                {
+                if let Some(idx) = changes.iter().rposition(|(s, k, _)| *s == section && k == key) {
                     let body = strip_eol(line);
                     let ws = body[after_eq..].len() - body[after_eq..].trim_start().len();
                     let ending = &line[body.len()..];
@@ -257,12 +254,7 @@ pub fn remove_keys(text: &str, section: &str, keys: &[&str]) -> String {
             remove[start - 1] = true;
         }
     }
-    lines
-        .iter()
-        .zip(&remove)
-        .filter(|(_, r)| !**r)
-        .map(|(l, _)| *l)
-        .collect()
+    lines.iter().zip(&remove).filter(|(_, r)| !**r).map(|(l, _)| *l).collect()
 }
 
 /// `text` without the key lines for which `drop(section, key)` is true. Unlike `remove_keys`,
@@ -342,10 +334,7 @@ nvapi_cvv = on
         let k = find(&s, "keep_graphics_pipelines");
         assert_eq!(k.section, "");
         assert_eq!(k.title, "Keep warmed graphics pipelines resident in system RAM");
-        assert_eq!(
-            k.help,
-            "Enable only on PCs with 64 GB or more of installed system RAM."
-        );
+        assert_eq!(k.help, "Enable only on PCs with 64 GB or more of installed system RAM.");
     }
 
     #[test]
@@ -358,10 +347,7 @@ nvapi_cvv = on
     #[test]
     fn parse_default_paren() {
         let s = parse(SAMPLE);
-        assert_eq!(
-            find(&s, "keep_graphics_pipelines").choices,
-            ["default", "off", "on"]
-        );
+        assert_eq!(find(&s, "keep_graphics_pipelines").choices, ["default", "off", "on"]);
     }
 
     #[test]
@@ -381,20 +367,14 @@ nvapi_cvv = on
         let s = parse(SAMPLE);
         assert_eq!(find(&s, "nvapi_cvv").section, "untested");
         assert_eq!(find(&s, "resolution").section, "picture");
-        assert_eq!(
-            find(&s, "resolution").title,
-            "Untested: settings the title reads whose effect on this host is not known"
-        );
+        assert_eq!(find(&s, "resolution").title, "Untested: settings the title reads whose effect on this host is not known");
     }
 
     #[test]
     fn set_values_keeps_everything_else() {
         for eol in ["\n", "\r\n"] {
             let input = SAMPLE.replace('\n', eol);
-            let out = set_values(
-                &input,
-                &[("picture".into(), "frame_generation".into(), "4x".into())],
-            );
+            let out = set_values(&input, &[("picture".into(), "frame_generation".into(), "4x".into())]);
             assert_eq!(out, input.replace("frame_generation = 2x", "frame_generation = 4x"));
         }
     }

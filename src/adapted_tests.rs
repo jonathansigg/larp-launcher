@@ -24,7 +24,15 @@ fn entry(store: Store, section: &str, value: &str, source: Source, date: &str) -
 fn analysis(windows: usize, findings: Vec<Finding>) -> Analysis {
     Analysis {
         lines: 1000,
-        summary: Some(Summary { windows, avg_fps: 40.0, low1_fps: 20.0, median_ms: 25.0, hitches: 0, target_fps: Some(60.0), series: Vec::new() }),
+        summary: Some(Summary {
+            windows,
+            avg_fps: 40.0,
+            low1_fps: 20.0,
+            median_ms: 25.0,
+            hitches: 0,
+            target_fps: Some(60.0),
+            series: Vec::new(),
+        }),
         findings,
         has_reports: true,
     }
@@ -41,7 +49,13 @@ fn finding(id: &'static str, severity: Severity, evidence: usize, key: &str, val
             Suggestion {
                 id: "set",
                 params: Default::default(),
-                set: Some(SetValue { store: Store::Settings, section: "picture".into(), key: key.into(), value: value.into(), current: "quality".into() }),
+                set: Some(SetValue {
+                    store: Store::Settings,
+                    section: "picture".into(),
+                    key: key.into(),
+                    value: value.into(),
+                    current: "quality".into(),
+                }),
                 jump: Some(format!("g|picture|{key}")),
             },
         ],
@@ -140,17 +154,27 @@ fn newer_findings_win_and_clean_sessions_keep() {
     assert_eq!(m["upscaler_mode"].value, "balanced");
     assert_eq!(m["upscaler_mode"].finding, "low_fps_gpu");
     // a short session counts for nothing
-    assert!(from_analysis(&analysis(MIN_WINDOWS - 1, vec![finding("low_fps_gpu", Severity::Warn, 2, "upscaler_mode", "performance")]), "2026-12-02", &b).is_empty());
+    assert!(from_analysis(
+        &analysis(MIN_WINDOWS - 1, vec![finding("low_fps_gpu", Severity::Warn, 2, "upscaler_mode", "performance")]),
+        "2026-12-02",
+        &b
+    )
+    .is_empty());
     // a clean session (no finding for the key) keeps it
     assert!(!upsert(&mut m, from_analysis(&analysis(40, Vec::new()), "2026-12-05", &b)));
     assert_eq!(m["upscaler_mode"].value, "balanced");
     // a newer finding with another value replaces it
-    let newer = from_analysis(&analysis(40, vec![finding("low_fps_gpu", Severity::Error, 1, "upscaler_mode", "performance")]), "2026-12-09", &b);
+    let newer =
+        from_analysis(&analysis(40, vec![finding("low_fps_gpu", Severity::Error, 1, "upscaler_mode", "performance")]), "2026-12-09", &b);
     assert!(upsert(&mut m, newer));
     assert_eq!((m["upscaler_mode"].value.as_str(), m["upscaler_mode"].date.as_str()), ("performance", "2026-12-09"));
     // and an AI answer after that replaces it too
     let refs = crate::aifix::refs(&all(), &hw(), &AdaptedMap::new());
-    let p = crate::aifix::parse_answer("en", &refs, "```larp-changes\n[{\"key\":\"upscaler_mode\",\"value\":\"balanced\",\"why\":\"Mehr Schärfe\"}]\n```");
+    let p = crate::aifix::parse_answer(
+        "en",
+        &refs,
+        "```larp-changes\n[{\"key\":\"upscaler_mode\",\"value\":\"balanced\",\"why\":\"Mehr Schärfe\"}]\n```",
+    );
     assert!(upsert(&mut m, from_ai(&p.changes, "Gemini CLI", "2026-12-10", &b)));
     let e = &m["upscaler_mode"];
     assert_eq!((e.source, e.value.as_str(), e.agent.as_str(), e.reason.as_str()), (Source::Ai, "balanced", "Gemini CLI", "Mehr Schärfe"));
@@ -180,7 +204,10 @@ fn persists_in_launcher_json() {
     m.insert("upscaler_mode".into(), entry(Store::Settings, "picture", "performance", Source::Ai, "2026-12-09"));
     st.adapted_recs.insert(key.clone(), m.clone());
     let json = serde_json::to_string_pretty(&st).unwrap();
-    assert!(json.contains("\"adapted_recs\"") && json.contains("\"source\": \"ai\"") && json.contains("\"agent\": \"Claude Code\""), "{json}");
+    assert!(
+        json.contains("\"adapted_recs\"") && json.contains("\"source\": \"ai\"") && json.contains("\"agent\": \"Claude Code\""),
+        "{json}"
+    );
     let back = serde_json::from_str::<crate::paths::LauncherState>(&json).unwrap();
     assert_eq!(back.adapted_recs.get(&key), Some(&m));
     // a broken entry for another folder does not lose this one

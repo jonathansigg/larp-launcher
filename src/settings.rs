@@ -63,10 +63,7 @@ pub fn validate_game_value(lang: &str, s: &Setting, value: &str) -> Result<(), S
     if let Some((min, max)) = s.range {
         // as larp's choices are written: "0", or an optional minus and no leading zero
         let digits = value.strip_prefix('-').unwrap_or(value);
-        let integer = value == "0"
-            || (!digits.is_empty()
-                && digits.bytes().all(|b| b.is_ascii_digit())
-                && !digits.starts_with('0'));
+        let integer = value == "0" || (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) && !digits.starts_with('0'));
         return match value.parse::<i64>() {
             Ok(n) if integer && n as f64 >= min && n as f64 <= max => Ok(()),
             _ => Err(trf(
@@ -85,11 +82,7 @@ pub fn validate_game_value(lang: &str, s: &Setting, value: &str) -> Result<(), S
     if s.choices.is_empty() {
         return Ok(());
     }
-    Err(trf(
-        lang,
-        "err.invalid_allowed",
-        &[("key", &s.key), ("value", value), ("allowed", &s.choices.join(", "))],
-    ))
+    Err(trf(lang, "err.invalid_allowed", &[("key", &s.key), ("value", value), ("allowed", &s.choices.join(", "))]))
 }
 
 /// The output sizes larp lists for `resolution` (larp main's `Values:`, the v1 options.ini
@@ -151,10 +144,7 @@ fn read_game(path: &Path) -> std::io::Result<(String, bool)> {
 
 /// The (section, key, value) triples of `changes` for `ini::set_values`.
 fn to_tuples(changes: &[&Change]) -> Vec<(String, String, String)> {
-    changes
-        .iter()
-        .map(|c| (c.section.clone(), c.key.clone(), c.value.clone()))
-        .collect()
+    changes.iter().map(|c| (c.section.clone(), c.key.clone(), c.value.clone())).collect()
 }
 
 /// The new settings.ini text, or None when nothing changes. Only keys the file has are taken.
@@ -264,8 +254,9 @@ pub fn save_with(lang: &str, install: &Path, changes: &[Change], added: &[Settin
             };
             match existing {
                 // larp's own file: its lines are edited in place; a file with a BOM keeps it
-                Some((text, bom)) if !firststart::is_minimal(&text) => prepare_game_with(lang, &text, &mine, added)?
-                    .map(|t| Some(if bom { format!("\u{feff}{t}") } else { t })),
+                Some((text, bom)) if !firststart::is_minimal(&text) => {
+                    prepare_game_with(lang, &text, &mine, added)?.map(|t| Some(if bom { format!("\u{feff}{t}") } else { t }))
+                }
                 // before larp's first start: the launcher's file of just the changed keys
                 other => {
                     let text = other.as_ref().map_or("", |(t, _)| t.as_str());
@@ -451,19 +442,14 @@ mod tests {
 
     #[test]
     fn change_json_shape() {
-        let c: Change =
-            serde_json::from_str(r#"{"store":"menu","key":"controls","value":"pad"}"#).unwrap();
+        let c: Change = serde_json::from_str(r#"{"store":"menu","key":"controls","value":"pad"}"#).unwrap();
         assert_eq!(c, menu("controls", "pad"));
-        let c: Change = serde_json::from_str(
-            r#"{"store":"settings","section":"picture","key":"gamma","value":"3"}"#,
-        )
-        .unwrap();
+        let c: Change = serde_json::from_str(r#"{"store":"settings","section":"picture","key":"gamma","value":"3"}"#).unwrap();
         assert_eq!(c, gchange("picture", "gamma", "3"));
     }
 
     fn temp_larp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir()
-            .join(format!("larp-launcher-settings-{}-{}", name, std::process::id()));
+        let d = std::env::temp_dir().join(format!("larp-launcher-settings-{}-{}", name, std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(d.join("data").join("7952987A")).unwrap();
         d
@@ -478,18 +464,10 @@ mod tests {
         save(
             "de",
             &d,
-            &[
-                launcher("hdr", "on"),
-                launcher("pipeline_wait", "8"),
-                gchange("picture", "gamma", "20"),
-                menu("controls", "pad"),
-            ],
+            &[launcher("hdr", "on"), launcher("pipeline_wait", "8"), gchange("picture", "gamma", "20"), menu("controls", "pad")],
         )
         .unwrap();
-        assert_eq!(
-            fs::read_to_string(store_path(&d, Store::Launcher)).unwrap(),
-            "; mine\r\nhdr = on\r\npipeline_wait = 8\r\n"
-        );
+        assert_eq!(fs::read_to_string(store_path(&d, Store::Launcher)).unwrap(), "; mine\r\nhdr = on\r\npipeline_wait = 8\r\n");
         assert_eq!(
             fs::read_to_string(store_path(&d, Store::Settings)).unwrap(),
             GAME.replace("\r\n", "\n").replace("gamma = default", "gamma = 20")
@@ -697,12 +675,7 @@ mod tests {
         let mtime = |s| fs::metadata(store_path(&d, s)).unwrap().modified().unwrap();
         let before = [mtime(Store::Launcher), mtime(Store::Settings), mtime(Store::Menu)];
         std::thread::sleep(std::time::Duration::from_millis(20));
-        save(
-            "de",
-            &d,
-            &[launcher("hdr", "on"), gchange("picture", "reflex", "boost"), menu("controls", "pad")],
-        )
-        .unwrap();
+        save("de", &d, &[launcher("hdr", "on"), gchange("picture", "reflex", "boost"), menu("controls", "pad")]).unwrap();
         assert_eq!([mtime(Store::Launcher), mtime(Store::Settings), mtime(Store::Menu)], before);
         save("de", &d, &[]).unwrap();
         assert!(!store_path(&d, Store::Controls).exists());
@@ -734,19 +707,10 @@ mod tests {
     #[test]
     fn game_messages_follow_language() {
         let s = setting("gamma", &["default"], Some((0.0, 30.0)));
-        assert_eq!(
-            validate_game_value("de", &s, "99").unwrap_err(),
-            "gamma: „99“ ist ungültig (default, ganze Zahl von 0 bis 30)"
-        );
-        assert_eq!(
-            validate_game_value("en", &s, "99").unwrap_err(),
-            "gamma: “99” is invalid (default, whole number from 0 to 30)"
-        );
+        assert_eq!(validate_game_value("de", &s, "99").unwrap_err(), "gamma: „99“ ist ungültig (default, ganze Zahl von 0 bis 30)");
+        assert_eq!(validate_game_value("en", &s, "99").unwrap_err(), "gamma: “99” is invalid (default, whole number from 0 to 30)");
         let r = setting("reflex", &["off", "on"], None);
-        assert_eq!(
-            validate_game_value("fr", &r, "x").unwrap_err(),
-            "reflex : « x » n’est pas valide (autorisé : off, on)"
-        );
+        assert_eq!(validate_game_value("fr", &r, "x").unwrap_err(), "reflex : « x » n’est pas valide (autorisé : off, on)");
         assert_eq!(
             prepare_game("pt-BR", GAME, &[&gchange("picture", "nope", "1")]).unwrap_err(),
             "Configuração do jogo desconhecida: nope"

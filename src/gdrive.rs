@@ -360,7 +360,13 @@ fn read_head(mut s: &TcpStream) -> String {
 
 /// Waits on `listener` for Google's redirect with `state` until `deadline` or `cancel`: other
 /// requests get a 404 and are ignored; the redirect gets the page and ends the wait.
-pub fn wait_for_code(lang: &str, listener: &TcpListener, state: &str, deadline: Instant, cancel: &AtomicBool) -> Result<String, LoginError> {
+pub fn wait_for_code(
+    lang: &str,
+    listener: &TcpListener,
+    state: &str,
+    deadline: Instant,
+    cancel: &AtomicBool,
+) -> Result<String, LoginError> {
     listener.set_nonblocking(true).map_err(|e| LoginError::Io(e.to_string()))?;
     loop {
         if cancel.load(Ordering::SeqCst) {
@@ -939,7 +945,23 @@ pub fn sanitize_label(s: &str) -> Option<String> {
     let cleaned: String = s
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
-        .filter(|c| !matches!(c, '"' | '\'' | '`' | '\\' | '<' | '>' | '\u{201C}' | '\u{201D}' | '\u{201E}' | '\u{2018}' | '\u{2019}' | '\u{00AB}' | '\u{00BB}'))
+        .filter(|c| {
+            !matches!(
+                c,
+                '"' | '\''
+                    | '`'
+                    | '\\'
+                    | '<'
+                    | '>'
+                    | '\u{201C}'
+                    | '\u{201D}'
+                    | '\u{201E}'
+                    | '\u{2018}'
+                    | '\u{2019}'
+                    | '\u{00AB}'
+                    | '\u{00BB}'
+            )
+        })
         .collect();
     let mut out = String::new();
     for (i, word) in cleaned.split_whitespace().enumerate() {
@@ -1109,7 +1131,8 @@ pub fn ensure_folder(lang: &str, http: &dyn Http, token: &str, known: Option<&st
         return Ok(f.id.clone());
     }
     let meta = serde_json::json!({ "name": FOLDER_NAME, "mimeType": FOLDER_MIME, "appProperties": { APP_KEY: APP_FOLDER } });
-    let r = checked(lang, http.send(Req::new("POST", format!("{DRIVE_API}/files?fields=id")).auth(token).body(Body::Json(meta.to_string()))))?;
+    let r =
+        checked(lang, http.send(Req::new("POST", format!("{DRIVE_API}/files?fields=id")).auth(token).body(Body::Json(meta.to_string()))))?;
     let v: serde_json::Value = serde_json::from_slice(&r.body).map_err(|e| gerr(lang, &e.to_string()))?;
     let id = v.get("id").and_then(|i| i.as_str()).unwrap_or("").to_string();
     id_checked(lang, &id)?;
@@ -1124,7 +1147,15 @@ fn parse_file(lang: &str, r: &Resp) -> Result<DriveFile, String> {
 
 /// Uploads the zip `path` as `name` into `folder` with `props`: multipart up to 5 MiB,
 /// resumable above.
-pub fn upload(lang: &str, http: &dyn Http, token: &str, folder: &str, name: &str, path: &Path, props: &BackupProps) -> Result<DriveFile, String> {
+pub fn upload(
+    lang: &str,
+    http: &dyn Http,
+    token: &str,
+    folder: &str,
+    name: &str,
+    path: &Path,
+    props: &BackupProps,
+) -> Result<DriveFile, String> {
     id_checked(lang, folder)?;
     let size = std::fs::metadata(path).map_err(|e| gerr(lang, &e.to_string()))?.len();
     let meta = file_metadata(name, folder, props).to_string();
@@ -1449,7 +1480,14 @@ fn transient(status: u16) -> bool {
 /// `o.chunk` bytes (`Content-Range`). A dropped connection or a server error asks Drive how far
 /// it got (`bytes */total`) and goes on from there, up to `o.retries` times in a row; a cancel
 /// ends the session at Drive.
-pub fn upload_chunked(lang: &str, http: &dyn Http, token: &str, meta: &serde_json::Value, path: &Path, o: &Chunked) -> Result<DriveFile, String> {
+pub fn upload_chunked(
+    lang: &str,
+    http: &dyn Http,
+    token: &str,
+    meta: &serde_json::Value,
+    path: &Path,
+    o: &Chunked,
+) -> Result<DriveFile, String> {
     use std::io::Seek;
     if o.chunk == 0 || !o.chunk.is_multiple_of(256 * 1024) {
         return Err(gerr(lang, "chunk size"));

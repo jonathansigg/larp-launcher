@@ -90,7 +90,15 @@ fn file(id: &str, name: &str, ours: bool) -> DriveFile {
     if ours {
         app.insert(APP_KEY.to_string(), "backup".to_string());
     }
-    DriveFile { id: id.into(), name: name.into(), size: 10, created_time: String::new(), app_properties: app, trashed: false, parents: Vec::new() }
+    DriveFile {
+        id: id.into(),
+        name: name.into(),
+        size: 10,
+        created_time: String::new(),
+        app_properties: app,
+        trashed: false,
+        parents: Vec::new(),
+    }
 }
 
 /// `f` with the app property `k` = `v`.
@@ -269,13 +277,19 @@ fn listener_reports_denial_timeout_and_cancel() {
 
 #[test]
 fn token_responses() {
-    let t = parse_tokens(r#"{"access_token":"ya29.a","expires_in":3599,"refresh_token":"1//r","scope":"x","token_type":"Bearer","id_token":"h.p.s"}"#).unwrap();
+    let t = parse_tokens(
+        r#"{"access_token":"ya29.a","expires_in":3599,"refresh_token":"1//r","scope":"x","token_type":"Bearer","id_token":"h.p.s"}"#,
+    )
+    .unwrap();
     assert_eq!(t.access_token, "ya29.a");
     assert_eq!(t.expires_in, 3599);
     assert_eq!(t.refresh_token.as_deref(), Some("1//r"));
     let t = parse_tokens(r#"{"access_token":"ya29.b"}"#).unwrap();
     assert_eq!((t.expires_in, t.refresh_token), (3600, None));
-    assert_eq!(parse_tokens(r#"{"error":"invalid_grant","error_description":"Token has been expired or revoked."}"#), Err(TokenError::InvalidGrant));
+    assert_eq!(
+        parse_tokens(r#"{"error":"invalid_grant","error_description":"Token has been expired or revoked."}"#),
+        Err(TokenError::InvalidGrant)
+    );
     assert_eq!(
         parse_tokens(r#"{"error":"invalid_client","error_description":"Unauthorized"}"#),
         Err(TokenError::Other("invalid_client: Unauthorized".into()))
@@ -426,7 +440,8 @@ fn queries_escape_and_find_ours() {
 
 #[test]
 fn retention_keeps_newest_of_ours_only() {
-    let mut files: Vec<DriveFile> = (1..=13).map(|d| file(&format!("id{d}"), &format!("larp-backup-2026-01-{d:02}_120000.zip"), true)).collect();
+    let mut files: Vec<DriveFile> =
+        (1..=13).map(|d| file(&format!("id{d}"), &format!("larp-backup-2026-01-{d:02}_120000.zip"), true)).collect();
     files.push(file("x1", "larp-backup-2025-01-01_120000.zip", false)); // not marked as ours
     files.push(file("x2", "notes.zip", true)); // not our name
     files.push(file("x3", "larp-backup-2025-1-01_120000.zip", true));
@@ -564,7 +579,8 @@ fn list_download_and_prune() {
 
 #[test]
 fn http_errors_read_googles_message() {
-    let r = Resp { status: 403, body: br#"{"error":{"code":403,"message":"Insufficient Permission"}}"#.to_vec(), location: None, range: None };
+    let r =
+        Resp { status: 403, body: br#"{"error":{"code":403,"message":"Insufficient Permission"}}"#.to_vec(), location: None, range: None };
     assert_eq!(http_error(&r), "HTTP 403: Insufficient Permission");
     let r = Resp { status: 502, body: Vec::new(), location: None, range: None };
     assert_eq!(http_error(&r), "HTTP 502");
@@ -631,7 +647,11 @@ fn list_items_read_app_properties() {
 
 #[test]
 fn list_item_json_shape() {
-    let f = with_prop(with_prop(with_prop(file("a1", "larp-backup-2026-01-02_030405.zip", true), "parts", "settings"), "kind", "manual"), "label", "x");
+    let f = with_prop(
+        with_prop(with_prop(file("a1", "larp-backup-2026-01-02_030405.zip", true), "parts", "settings"), "kind", "manual"),
+        "label",
+        "x",
+    );
     let json = serde_json::to_value(item_of(&f)).unwrap();
     assert_eq!(
         json,
@@ -766,7 +786,8 @@ fn delete_only_our_backups_in_our_folder() {
     assert_eq!((seen[1].method, seen[1].url.as_str()), ("PATCH", format!("{DRIVE_API}/files/a1?fields=id").as_str()));
     assert_eq!(seen[1].json.as_deref(), Some(r#"{"trashed":true}"#));
     // a file elsewhere is refused before any change
-    let elsewhere = r#"{"id":"a1","name":"larp-backup-2026-01-02_030405.zip","parents":["OTHER"],"appProperties":{"larpLauncher":"backup"}}"#;
+    let elsewhere =
+        r#"{"id":"a1","name":"larp-backup-2026-01-02_030405.zip","parents":["OTHER"],"appProperties":{"larpLauncher":"backup"}}"#;
     let http = Fake::default().reply(200, elsewhere);
     assert_eq!(delete("en", &http, "T", "F1", "a1").unwrap_err(), tr("en", "err.gdrive_not_found"));
     assert_eq!(http.seen().len(), 1);
@@ -973,7 +994,10 @@ fn cache_backups_are_listed_apart_and_never_pruned() {
     let c = cache_backups(&files);
     assert_eq!(c.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), ["c1", "c2"], "newest first, only ours");
     let it = cache_item_of(&c[0]);
-    assert_eq!((it.gpu.as_deref(), it.driver.as_deref(), it.larp.as_deref(), it.size), (Some("NVIDIA GeForce RTX 5080"), Some("576.80"), Some("v1.2.6"), 900));
+    assert_eq!(
+        (it.gpu.as_deref(), it.driver.as_deref(), it.larp.as_deref(), it.size),
+        (Some("NVIDIA GeForce RTX 5080"), Some("576.80"), Some("v1.2.6"), 900)
+    );
     // the settings list and "Behalten" never see them
     assert!(our_backups(&files).iter().all(|f| f.id.starts_with('s')));
     assert!(to_prune(&files, 1).iter().all(|f| f.id.starts_with('s')));

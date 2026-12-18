@@ -112,9 +112,8 @@ impl Env {
             local: env_dir("LOCALAPPDATA"),
             documents: known_folder(Folder::Documents).or_else(|| profile.as_ref().map(|p| p.join("Documents"))),
             desktop: known_folder(Folder::Desktop).or_else(|| profile.as_ref().map(|p| p.join("Desktop"))),
-            programs: known_folder(Folder::Programs).or_else(|| {
-                appdata.as_ref().map(|a| a.join("Microsoft").join("Windows").join("Start Menu").join("Programs"))
-            }),
+            programs: known_folder(Folder::Programs)
+                .or_else(|| appdata.as_ref().map(|a| a.join("Microsoft").join("Windows").join("Start Menu").join("Programs"))),
             temp: Some(std::env::temp_dir()),
             exe: std::env::current_exe().ok(),
             system: crate::paths::system_dirs(),
@@ -170,14 +169,24 @@ fn known_folder_id(id: &windows::core::GUID) -> Option<PathBuf> {
 #[cfg(windows)]
 fn known_folders() -> Vec<PathBuf> {
     use windows::Win32::UI::Shell::{
-        FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Public, FOLDERID_PublicDesktop,
-        FOLDERID_PublicDocuments, FOLDERID_PublicDownloads, FOLDERID_PublicMusic, FOLDERID_PublicPictures,
-        FOLDERID_PublicVideos, FOLDERID_SavedGames, FOLDERID_SkyDrive, FOLDERID_Videos,
+        FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Public, FOLDERID_PublicDesktop, FOLDERID_PublicDocuments,
+        FOLDERID_PublicDownloads, FOLDERID_PublicMusic, FOLDERID_PublicPictures, FOLDERID_PublicVideos, FOLDERID_SavedGames,
+        FOLDERID_SkyDrive, FOLDERID_Videos,
     };
     let ids = [
-        &FOLDERID_Downloads, &FOLDERID_Music, &FOLDERID_Pictures, &FOLDERID_Videos, &FOLDERID_SavedGames,
-        &FOLDERID_Public, &FOLDERID_PublicDesktop, &FOLDERID_PublicDocuments, &FOLDERID_PublicDownloads,
-        &FOLDERID_PublicMusic, &FOLDERID_PublicPictures, &FOLDERID_PublicVideos, &FOLDERID_SkyDrive,
+        &FOLDERID_Downloads,
+        &FOLDERID_Music,
+        &FOLDERID_Pictures,
+        &FOLDERID_Videos,
+        &FOLDERID_SavedGames,
+        &FOLDERID_Public,
+        &FOLDERID_PublicDesktop,
+        &FOLDERID_PublicDocuments,
+        &FOLDERID_PublicDownloads,
+        &FOLDERID_PublicMusic,
+        &FOLDERID_PublicPictures,
+        &FOLDERID_PublicVideos,
+        &FOLDERID_SkyDrive,
     ];
     let mut out: Vec<PathBuf> = ids.into_iter().filter_map(known_folder_id).collect();
     out.extend(["OneDrive", "OneDriveConsumer", "OneDriveCommercial", "PUBLIC"].into_iter().filter_map(env_dir));
@@ -193,7 +202,9 @@ fn known_folders() -> Vec<PathBuf> {
     let user = ["DOWNLOAD", "MUSIC", "PICTURES", "VIDEOS", "PUBLICSHARE", "TEMPLATES", "PROJECTS"];
     let names = ["Downloads", "Music", "Pictures", "Videos", "Public", "Templates", "Projects"];
     let mut out: Vec<PathBuf> = user.iter().zip(names).filter_map(|(k, d)| linux::user_dir(k, d)).collect();
-    out.extend([linux::config_home(), linux::data_home(), linux::cache_home(), linux::data_root(), linux::cache_root()].into_iter().flatten());
+    out.extend(
+        [linux::config_home(), linux::data_home(), linux::cache_home(), linux::data_root(), linux::cache_root()].into_iter().flatten(),
+    );
     // the mounted drives themselves
     out.extend(["/home", "/mnt", "/media", "/run", "/srv", "/tmp"].map(PathBuf::from));
     out
@@ -647,7 +658,8 @@ fn kept_dirs(larp: &Path) -> impl Iterator<Item = PathBuf> + '_ {
 /// Copies the folder `src` to `dst` (links skipped: their targets are not the saves' own) and
 /// checks every copied file against the original (size and sha256).
 fn copy_verified(lang: &str, src: &Path, dst: &Path) -> Result<(), String> {
-    let werr = |p: &Path, e: &dyn std::fmt::Display| trf(lang, "err.write_file", &[("file", &p.display().to_string()), ("e", &e.to_string())]);
+    let werr =
+        |p: &Path, e: &dyn std::fmt::Display| trf(lang, "err.write_file", &[("file", &p.display().to_string()), ("e", &e.to_string())]);
     fs::create_dir_all(dst).map_err(|e| werr(dst, &e))?;
     let entries = fs::read_dir(src).map_err(|e| werr(src, &e))?;
     for e in entries {
@@ -696,7 +708,8 @@ fn fresh_dest(root: &Path, stamp: &str) -> PathBuf {
 /// the originals are deleted only once every copy is verified.
 pub fn move_saves(lang: &str, sources: &[(PathBuf, String)], root: &Path, stamp: &str) -> Result<PathBuf, String> {
     let dest = fresh_dest(root, stamp);
-    let werr = |p: &Path, e: &dyn std::fmt::Display| trf(lang, "err.write_file", &[("file", &p.display().to_string()), ("e", &e.to_string())]);
+    let werr =
+        |p: &Path, e: &dyn std::fmt::Display| trf(lang, "err.write_file", &[("file", &p.display().to_string()), ("e", &e.to_string())]);
     fs::create_dir_all(&dest).map_err(|e| werr(&dest, &e))?;
     let mut done: Vec<(&Path, PathBuf, Moved)> = Vec::new();
     let mut failed = None;
@@ -962,7 +975,8 @@ pub fn cleanup_script(pid: u32, paths: &[PathBuf], empty_dirs: &[PathBuf]) -> St
         "  $item = Get-Item -LiteralPath $p -Force".to_string(),
         "  if ($null -eq $item) { return }".to_string(),
         "  if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {".to_string(),
-        "    try { if ($item.PSIsContainer) { [System.IO.Directory]::Delete($p, $false) } else { [System.IO.File]::Delete($p) } } catch {}".to_string(),
+        "    try { if ($item.PSIsContainer) { [System.IO.Directory]::Delete($p, $false) } else { [System.IO.File]::Delete($p) } } catch {}"
+            .to_string(),
         "    return".to_string(),
         "  }".to_string(),
         "  if ($item.PSIsContainer) {".to_string(),

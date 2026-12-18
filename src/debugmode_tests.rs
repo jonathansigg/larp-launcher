@@ -306,11 +306,7 @@ fn bundle_lists_the_session_files_and_masks_text() {
     let shot_dir = d.join("Captures");
     write_at(&shot_dir.join("Jonas shot.png"), "PNGDATA Jonas", START + 30);
     write_at(&d.join("Screens").join("Jonas shot.png"), "PNG2", START + 40);
-    let shots = find_screenshots(
-        &[("gamebar".into(), shot_dir), ("screenshots".into(), d.join("Screens"))],
-        START,
-        END,
-    );
+    let shots = find_screenshots(&[("gamebar".into(), shot_dir), ("screenshots".into(), d.join("Screens"))], START, END);
     assert_eq!(shots.len(), 2);
     let session = Session { started_unix: START, ended_unix: Some(END), env: vec![] };
     let mask = |s: &str| crate::aihelp::redact(s, "Jonas", "JONAS-PC", r"C:\Users\Jonas");

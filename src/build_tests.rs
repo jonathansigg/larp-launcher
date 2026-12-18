@@ -15,8 +15,16 @@ fn tmp(name: &str) -> PathBuf {
 /// git for the test setup, with an identity, failing the test on an error.
 fn sh(dir: &Path, args: &[&str]) -> String {
     let mut all = vec![
-        "-c", "user.name=test", "-c", "user.email=test@localhost",
-        "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", "-c", "core.autocrlf=false",
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@localhost",
+        "-c",
+        "commit.gpgsign=false",
+        "-c",
+        "init.defaultBranch=main",
+        "-c",
+        "core.autocrlf=false",
     ];
     all.extend_from_slice(args);
     SystemGit.run(dir, &all).unwrap_or_else(|e| panic!("git {args:?}: {e}"))
@@ -106,7 +114,6 @@ impl Git for Recording {
     }
 }
 
-
 fn refs(dir: &Path) -> String {
     sh(dir, &["for-each-ref", "--format=%(refname) %(objectname)"])
 }
@@ -118,10 +125,7 @@ fn parse_ls_remote_heads_only() {
     let out = format!(
         "{a}\tHEAD\n{a}\trefs/heads/main\n{b}\trefs/heads/fix/ultrawide-cinematic-bars\n{b}\trefs/tags/v1.2.3\n{b}\trefs/tags/v1.2.3^{{}}\n{a}\trefs/pull/1/head\nnot a line\n"
     );
-    assert_eq!(
-        parse_ls_remote(&out),
-        vec![("main".to_string(), a.clone()), ("fix/ultrawide-cinematic-bars".to_string(), b.clone())]
-    );
+    assert_eq!(parse_ls_remote(&out), vec![("main".to_string(), a.clone()), ("fix/ultrawide-cinematic-bars".to_string(), b.clone())]);
     assert!(parse_ls_remote("").is_empty());
 }
 
@@ -131,8 +135,29 @@ fn branch_names_checked() {
         assert!(branch_ok(good), "{good}");
     }
     for bad in [
-        "", "-x", "--upload-pack=evil", "a b", "a\tb", "a..b", "a:b", "a~1", "a^", "a\\b", "a?", "a*", "a[",
-        "/a", "a/", "a//b", "a.", "a.lock", "@", "a@{1}", ".hidden", "a/.b", "a\u{7}b",
+        "",
+        "-x",
+        "--upload-pack=evil",
+        "a b",
+        "a\tb",
+        "a..b",
+        "a:b",
+        "a~1",
+        "a^",
+        "a\\b",
+        "a?",
+        "a*",
+        "a[",
+        "/a",
+        "a/",
+        "a//b",
+        "a.",
+        "a.lock",
+        "@",
+        "a@{1}",
+        ".hidden",
+        "a/.b",
+        "a\u{7}b",
     ] {
         assert!(!branch_ok(bad), "{bad:?}");
     }
@@ -452,8 +477,12 @@ fn interrupted_or_broken_managed_clone_recovers() {
     prepare("en", &SystemGit, &p, None, &on).unwrap();
     assert!(dir.join("a.txt").is_file());
     let parent = dir.parent().unwrap();
-    let aside: Vec<PathBuf> = fs::read_dir(parent).unwrap().flatten().map(|e| e.path())
-        .filter(|q| q.file_name().unwrap().to_string_lossy().starts_with("abc123.broken-")).collect();
+    let aside: Vec<PathBuf> = fs::read_dir(parent)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|q| q.file_name().unwrap().to_string_lossy().starts_with("abc123.broken-"))
+        .collect();
     assert_eq!(aside.len(), 1);
     assert_eq!(fs::read_to_string(aside[0].join("leftover.txt")).unwrap(), "x");
     assert_eq!(lines.borrow().iter().filter(|l| l.contains("moved")).count(), 1, "{:?}", lines.borrow());
@@ -492,8 +521,14 @@ fn stale_fetch_head_is_never_read() {
         }
     }
     let before = head(&w);
-    fs::write(w.join(".git").join("FETCH_HEAD"), format!("{stale}		branch 'old' of x
-")).unwrap();
+    fs::write(
+        w.join(".git").join("FETCH_HEAD"),
+        format!(
+            "{stale}		branch 'old' of x
+"
+        ),
+    )
+    .unwrap();
     let e = prepare("en", &SilentFetch, &plan_for(&w, &remote, &[]), None, &|_| {}).unwrap_err();
     assert!(e.contains("fetch"), "{e}");
     assert_eq!(head(&w), before);
@@ -508,14 +543,25 @@ fn busy_check_runs_before_the_lock_reset() {
     let b = prepare("en", &SystemGit, &plan_for(&w, &remote, &["fix"]), None, &|_| {}).unwrap();
     // at the launcher's own HEAD, a merge in progress with only Cargo.lock changed
     for staged in [false, true] {
-        write(&w, "Cargo.lock", "version = 4
+        write(
+            &w,
+            "Cargo.lock",
+            "version = 4
 # merging
-");
+",
+        );
         if staged {
             sh(&w, &["add", "Cargo.lock"]);
         }
-        fs::write(w.join(".git").join("MERGE_HEAD"), format!("{}
-", tip(&remote, "bad"))).unwrap();
+        fs::write(
+            w.join(".git").join("MERGE_HEAD"),
+            format!(
+                "{}
+",
+                tip(&remote, "bad")
+            ),
+        )
+        .unwrap();
         let e = prepare("en", &SystemGit, &plan_for(&w, &remote, &["fix"]), b.commit.as_deref(), &|_| {}).unwrap_err();
         assert_eq!(e, trf("en", "err.build_busy", &[("dir", &w.display().to_string())]));
         assert!(fs::read_to_string(w.join("Cargo.lock")).unwrap().contains("merging"), "lock kept");
@@ -548,8 +594,10 @@ fn head_is_noted_as_soon_as_it_moves() {
     let w = work(&root, &remote);
     // main moves on, so its new tip is held by no local ref after the fetch
     let seed = root.join("seed");
-    write(&seed, "c.txt", "four
-");
+    write(
+        &seed, "c.txt", "four
+",
+    );
     sh(&seed, &["add", "."]);
     sh(&seed, &["commit", "-qm", "four"]);
     sh(&seed, &["push", "-q", &remote.to_string_lossy(), "main"]);
@@ -570,9 +618,12 @@ fn broken_managed_decision() {
     assert!(broken_managed(true, "fatal: Needed a single revision"));
     assert!(!broken_managed(false, "fatal: not a git repository"), "git itself does not work");
     assert!(!broken_managed(true, "fatal: detected dubious ownership in repository at 'C:/x'"));
-    assert!(!broken_managed(true, "To add an exception for this directory, call:
+    assert!(!broken_managed(
+        true,
+        "To add an exception for this directory, call:
 
-	git config --global --add safe.directory C:/x"));
+	git config --global --add safe.directory C:/x"
+    ));
 }
 
 #[test]
@@ -592,8 +643,12 @@ fn managed_dir_refused_by_git_is_not_moved() {
     }
     let root = tmp("refusedmanaged");
     let dir = root.join("abc123");
-    write(&dir, ".git/HEAD", "ref: refs/heads/main
-");
+    write(
+        &dir,
+        ".git/HEAD",
+        "ref: refs/heads/main
+",
+    );
     for git in [
         Refusing { err: "fatal: detected dubious ownership in repository at 'C:/x'", git_ok: true },
         Refusing { err: "program not found", git_ok: false },
@@ -649,10 +704,14 @@ fn streamed_run_cancel_kills_the_tree() {
 // ---------------------------------------------------------------- copy
 
 fn tree(dir: &Path) -> BTreeMap<String, Vec<u8>> {
-    files_under(dir).unwrap().into_iter().map(|f| {
-        let bytes = fs::read(join_rel(dir, &f)).unwrap();
-        (f, bytes)
-    }).collect()
+    files_under(dir)
+        .unwrap()
+        .into_iter()
+        .map(|f| {
+            let bytes = fs::read(join_rel(dir, &f)).unwrap();
+            (f, bytes)
+        })
+        .collect()
 }
 
 /// A larp folder with the release's larp.exe and shaders, and a build folder with new ones.
@@ -698,11 +757,7 @@ fn copy_outputs_mirrors_and_backs_up() {
     let on = |s: &str| lines.borrow_mut().push(s.to_string());
     copy_outputs("en", &install, &build, &b, &on).unwrap();
     assert_eq!(fs::read_to_string(install.join("bin/larp.exe")).unwrap(), "built exe");
-    assert_eq!(
-        tree(&install.join("bin/shader-replace")),
-        tree(&build.join("target/shader-replace")),
-        "mirrored"
-    );
+    assert_eq!(tree(&install.join("bin/shader-replace")), tree(&build.join("target/shader-replace")), "mirrored");
     assert!(!install.join("bin/shader-replace/gone").exists(), "emptied folder removed");
     assert_eq!(fs::read_to_string(install.join("options.ini")).unwrap(), "mine");
     assert_eq!(fs::read_to_string(install.join("bin/D3D12/D3D12Core.dll")).unwrap(), "dll");
@@ -718,8 +773,7 @@ fn copy_outputs_mirrors_and_backs_up() {
     assert!(install::has_previous(&install) && !install::restore_pending(&install), "committed, not pending");
 
     // the backup lists the replaced, removed and added files
-    let m: install::Manifest =
-        serde_json::from_str(&fs::read_to_string(install.join("bin/previous/manifest.json")).unwrap()).unwrap();
+    let m: install::Manifest = serde_json::from_str(&fs::read_to_string(install.join("bin/previous/manifest.json")).unwrap()).unwrap();
     let mut replaced = m.replaced.clone();
     replaced.sort();
     assert_eq!(
@@ -967,8 +1021,7 @@ fn locale_proof(c_locale: bool, args: &[String]) -> bool {
     let tail: Vec<&str> = rest.collect();
     match cmd {
         // plumbing: machine-readable output
-        "rev-parse" | "symbolic-ref" | "merge-base" | "ls-remote" | "rev-list" | "update-ref" | "config"
-        | "remote" | "--version" => true,
+        "rev-parse" | "symbolic-ref" | "merge-base" | "ls-remote" | "rev-list" | "update-ref" | "config" | "remote" | "--version" => true,
         "status" => tail.contains(&"--porcelain"),
         "log" | "for-each-ref" => tail.iter().any(|a| a.starts_with("--format=")),
         // actions: only their success is read; their messages are shown, never parsed

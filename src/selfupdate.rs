@@ -105,12 +105,7 @@ struct RawRelease {
 }
 
 fn to_asset(a: &RawAsset) -> Asset {
-    Asset {
-        name: a.name.clone(),
-        url: a.browser_download_url.clone(),
-        size: a.size,
-        sha256: sha256_of_digest(a.digest.as_deref()),
-    }
+    Asset { name: a.name.clone(), url: a.browser_download_url.clone(), size: a.size, sha256: sha256_of_digest(a.digest.as_deref()) }
 }
 
 /// The offer for the release list `json`, when its newest stable release is newer than
@@ -125,11 +120,8 @@ pub fn find_offer(
 ) -> Result<Option<Offer>, String> {
     let Some(have) = parse_version(current) else { return Ok(None) };
     let raw: Vec<RawRelease> = serde_json::from_str(json.trim_start_matches('\u{feff}')).unwrap_or_default();
-    let newest = raw
-        .iter()
-        .filter(|r| !r.draft && !r.prerelease)
-        .filter_map(|r| parse_version(&r.tag_name).map(|v| (v, r)))
-        .max_by_key(|(v, _)| *v);
+    let newest =
+        raw.iter().filter(|r| !r.draft && !r.prerelease).filter_map(|r| parse_version(&r.tag_name).map(|v| (v, r))).max_by_key(|(v, _)| *v);
     let Some((v, rel)) = newest.filter(|(v, _)| *v > have) else { return Ok(None) };
     let version = format!("{}.{}.{}", v.0, v.1, v.2);
     let tag = rel.tag_name.clone();
@@ -267,9 +259,7 @@ pub fn apply(
         tag,
         &exe,
         &|| check(lang, false),
-        &|asset, dest, progress| {
-            crate::install::download(lang, asset, dest, progress, &AtomicBool::new(false))
-        },
+        &|asset, dest, progress| crate::install::download(lang, asset, dest, progress, &AtomicBool::new(false)),
         progress,
         running,
         start,

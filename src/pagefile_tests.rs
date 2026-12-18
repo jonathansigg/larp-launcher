@@ -137,7 +137,9 @@ fn script_only_has_validated_values() {
     assert!(build_script(&Op::Manual { drive: 'Z', initial_mib: 1024, max_mib: 1_048_576 }, None).is_ok());
     // the result path only when it is plain
     let ok = PathBuf::from(r"C:\Users\Jo Doe\AppData\Local\Temp\larp-launcher-pagefile-1-2.json");
-    assert!(build_script(&op, Some(&ok)).unwrap().contains(r"$result = 'C:\Users\Jo Doe\AppData\Local\Temp\larp-launcher-pagefile-1-2.json'"));
+    assert!(build_script(&op, Some(&ok))
+        .unwrap()
+        .contains(r"$result = 'C:\Users\Jo Doe\AppData\Local\Temp\larp-launcher-pagefile-1-2.json'"));
     for bad in [
         r"C:\Users\O'Brien\Temp\r.json",
         r"C:\Users\O’Brien\Temp\r.json",
@@ -180,16 +182,53 @@ fn encoded_command_is_utf16_base64() {
 fn ui_keys_exist_in_every_language() {
     let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join("i18n.js")).unwrap();
     for key in [
-        "pagefile.heading", "pagefile.intro", "pagefile.recheck", "pagefile.status_loading", "pagefile.status_ok",
-        "pagefile.status_recommend", "pagefile.status_nospace", "pagefile.status_unknown", "pagefile.status_pending",
-        "pagefile.ram", "pagefile.commit", "pagefile.setting", "pagefile.allocated", "pagefile.drive",
-        "pagefile.verdict_ok", "pagefile.verdict_recommend", "pagefile.verdict_nospace", "pagefile.verdict_unknown",
-        "pagefile.why", "pagefile.nospace_why", "pagefile.pending", "pagefile.warning", "pagefile.warning_paused",
-        "pagefile.apply", "pagefile.automatic", "pagefile.restart", "pagefile.confirm_title", "pagefile.confirm_text",
-        "pagefile.confirm_ok", "pagefile.auto_title", "pagefile.auto_text", "pagefile.auto_ok", "pagefile.restart_title",
-        "pagefile.restart_text", "pagefile.restart_ok", "pagefile.saved", "pagefile.cancelled", "pagefile.failed",
-        "pagefile.set_auto", "pagefile.set_none", "pagefile.set_system", "pagefile.set_manual", "pagefile.privacy",
-        "pagefile.restarting", "pagefile.commit_value", "pagefile.drive_value", "pagefile.allocated_none",
+        "pagefile.heading",
+        "pagefile.intro",
+        "pagefile.recheck",
+        "pagefile.status_loading",
+        "pagefile.status_ok",
+        "pagefile.status_recommend",
+        "pagefile.status_nospace",
+        "pagefile.status_unknown",
+        "pagefile.status_pending",
+        "pagefile.ram",
+        "pagefile.commit",
+        "pagefile.setting",
+        "pagefile.allocated",
+        "pagefile.drive",
+        "pagefile.verdict_ok",
+        "pagefile.verdict_recommend",
+        "pagefile.verdict_nospace",
+        "pagefile.verdict_unknown",
+        "pagefile.why",
+        "pagefile.nospace_why",
+        "pagefile.pending",
+        "pagefile.warning",
+        "pagefile.warning_paused",
+        "pagefile.apply",
+        "pagefile.automatic",
+        "pagefile.restart",
+        "pagefile.confirm_title",
+        "pagefile.confirm_text",
+        "pagefile.confirm_ok",
+        "pagefile.auto_title",
+        "pagefile.auto_text",
+        "pagefile.auto_ok",
+        "pagefile.restart_title",
+        "pagefile.restart_text",
+        "pagefile.restart_ok",
+        "pagefile.saved",
+        "pagefile.cancelled",
+        "pagefile.failed",
+        "pagefile.set_auto",
+        "pagefile.set_none",
+        "pagefile.set_system",
+        "pagefile.set_manual",
+        "pagefile.privacy",
+        "pagefile.restarting",
+        "pagefile.commit_value",
+        "pagefile.drive_value",
+        "pagefile.allocated_none",
         "logs.jump_pagefile",
     ] {
         assert_eq!(text.matches(&format!("    \"{key}\":")).count(), crate::i18n::LANGS.len(), "{key}");

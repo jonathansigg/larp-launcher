@@ -189,9 +189,7 @@ pub fn draft(i: &crate::debugmode::ReportInputs, log: &[String], exit_code: Opti
 /// removals and HRESULTs.
 fn relevant(line: &str) -> bool {
     let l = line.to_ascii_lowercase();
-    ["error", "warn", "panic", "fail", "removed", "dred", "0x887a", "crash", "exception", "fatal"]
-        .iter()
-        .any(|w| l.contains(w))
+    ["error", "warn", "panic", "fail", "removed", "dred", "0x887a", "crash", "exception", "fatal"].iter().any(|w| l.contains(w))
 }
 
 /// The last `n` relevant lines of `log` (`relevant`); when it has none, its last `n` non-empty
@@ -245,7 +243,12 @@ mod tests {
     fn url_names_template_and_fields() {
         let (url, cut) = issue_url(&fields(), URL_MAX);
         assert!(!cut);
-        assert!(url.starts_with("https://git.larpcity.xyz/larpcity/larp/issues/new?template=.github%2FISSUE_TEMPLATE%2Fbug_report.yml&title=%5BBug%5D"), "{url}");
+        assert!(
+            url.starts_with(
+                "https://git.larpcity.xyz/larpcity/larp/issues/new?template=.github%2FISSUE_TEMPLATE%2Fbug_report.yml&title=%5BBug%5D"
+            ),
+            "{url}"
+        );
         assert!(url.contains("&field:version=a1b2c3d%20%C2%B7%20main"));
         assert!(url.contains("&field:summary=Steps%3A%0A1.%20start"));
         assert!(url.contains("&field:settings=LARP_PERF_OVERLAY%3D1"));
@@ -302,7 +305,11 @@ mod tests {
         };
         let f = draft(&i, &["WARN x".into(), "ERROR y".into()], Some(-1073741819));
         assert_eq!(f.title, "[Bug]: larp exited with code -1073741819 (0xC0000005)");
-        assert!(f.version.starts_with("a1b2c3d · main (Release)\nSource: https://github.com/larpcity/larp · release\nlarp Launcher 0.3.2"), "{}", f.version);
+        assert!(
+            f.version.starts_with("a1b2c3d · main (Release)\nSource: https://github.com/larpcity/larp · release\nlarp Launcher 0.3.2"),
+            "{}",
+            f.version
+        );
         assert!(f.hardware.contains("- GPU: RTX 4070 12 GB\n- Driver: unknown"));
         assert!(f.summary.contains("Steps to reproduce:\n1. ") && f.summary.contains("code -1073741819 (0xC0000005)"));
         assert!(f.settings.contains("LARP_* (debug mode): LARP_D3D12_DRED=1") && f.settings.contains("Mods: stock / no mods"));

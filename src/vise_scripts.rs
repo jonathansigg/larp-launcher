@@ -76,7 +76,10 @@ fn key_word(w: &str) -> bool {
         return n.parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)) && !n.starts_with('0');
     }
     ["pageup", "pagedown", "pgup", "pgdn", "insert", "delete"].contains(&lower.as_str())
-        || lower.strip_prefix("numpad").or_else(|| lower.strip_prefix("num")).is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())
+        || lower
+            .strip_prefix("numpad")
+            .or_else(|| lower.strip_prefix("num"))
+            .is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())
 }
 
 fn names_a_key(line: &str) -> bool {
@@ -127,11 +130,8 @@ pub fn parse_header(src: &str) -> (String, Vec<String>) {
             None => break,
         }
     }
-    let clean: Vec<String> = lines
-        .iter()
-        .map(|l| l.trim().trim_start_matches(['-', '=', '*', '#']).trim().to_string())
-        .filter(|l| !l.is_empty())
-        .collect();
+    let clean: Vec<String> =
+        lines.iter().map(|l| l.trim().trim_start_matches(['-', '=', '*', '#']).trim().to_string()).filter(|l| !l.is_empty()).collect();
     let Some((first, rest)) = clean.split_first() else { return (String::new(), Vec::new()) };
     let hotkeys = rest.iter().filter(|l| names_a_key(l)).take(MAX_HOTKEY_LINES).cloned().collect();
     (first.clone(), hotkeys)
