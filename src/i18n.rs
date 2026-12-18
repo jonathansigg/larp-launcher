@@ -1,13 +1,13 @@
 //! Backend texts in the launcher's six languages. The UI's own texts live in ui/i18n.js.
 
 /// The supported language codes, in the order of each row's texts.
-pub const LANGS: [&str; 5] = ["de", "en", "es", "fr", "pt-BR"];
+pub const LANGS: [&str; 6] = ["de", "en", "es", "fr", "pt-BR", "de-CH"];
 
 /// Language used for an unknown or unset code and for an empty text.
 pub const FALLBACK: &str = "en";
 
 /// key, then the text per language in `LANGS` order. `{name}` is a placeholder.
-type Row = (&'static str, [&'static str; 5]);
+type Row = (&'static str, [&'static str; 6]);
 
 static TEXTS: &[Row] = &[
     ("err.internal", [
@@ -16,6 +16,7 @@ static TEXTS: &[Row] = &[
         "Error interno: {e}",
         "Erreur interne : {e}",
         "Erro interno: {e}",
+        "Interne Fähler: {e}",
     ]),
     ("err.app_start", [
         "larp Launcher konnte nicht gestartet werden",
@@ -23,6 +24,7 @@ static TEXTS: &[Row] = &[
         "No se pudo iniciar larp Launcher",
         "Impossible de démarrer larp Launcher",
         "Não foi possível iniciar o larp Launcher",
+        "De larp Launcher hät nöd chöne gstartet werde",
     ]),
     ("err.state_path", [
         "Speicherort für launcher.json unbekannt (%APPDATA% fehlt)",
@@ -30,6 +32,7 @@ static TEXTS: &[Row] = &[
         "Ubicación de launcher.json desconocida (falta %APPDATA%)",
         "Emplacement de launcher.json inconnu (%APPDATA% manquant)",
         "Local do launcher.json desconhecido (falta %APPDATA%)",
+        "Speicherort für launcher.json unbekannt (%APPDATA% fehlt)",
     ]),
     ("err.repo_scheme", [
         "Nur Adressen mit https:// sind erlaubt",
@@ -37,6 +40,7 @@ static TEXTS: &[Row] = &[
         "Solo se permiten direcciones https://",
         "Seules les adresses https:// sont autorisées",
         "Somente endereços https:// são permitidos",
+        "Nur Adresse mit https:// sind erlaubt",
     ]),
     ("err.repo_invalid", [
         "Ungültige Repo-Adresse (ohne Zugangsdaten, Leerzeichen, ? oder #)",
@@ -44,6 +48,7 @@ static TEXTS: &[Row] = &[
         "Dirección de repositorio no válida (sin credenciales, espacios, ? ni #)",
         "Adresse de dépôt invalide (sans identifiants, espaces, ? ni #)",
         "Endereço de repositório inválido (sem credenciais, espaços, ? ou #)",
+        "Ungültigi Repo-Adresse (ohni Zuegangsdate, Leerzeiche, ? oder #)",
     ]),
     ("err.repo_github", [
         "Für Releases wird eine öffentliche Adresse wie https://github.com/<Besitzer>/<Repo> gebraucht",
@@ -51,6 +56,7 @@ static TEXTS: &[Row] = &[
         "Las versiones necesitan una dirección pública como https://github.com/<propietario>/<repo>",
         "Les versions nécessitent une adresse publique comme https://github.com/<propriétaire>/<dépôt>",
         "Os releases precisam de um endereço público como https://github.com/<dono>/<repo>",
+        "Für Releases bruuchts e öffentlichi Adresse wie https://github.com/<Besitzer>/<Repo>",
     ]),
     ("err.mod_repo", [
         "Gib die Adresse eines öffentlichen Git-Projekts ein, zum Beispiel https://github.com/<Besitzer>/<Repo> oder https://gitlab.com/<Gruppe>/<Projekt>",
@@ -58,6 +64,7 @@ static TEXTS: &[Row] = &[
         "Escribe la dirección de un proyecto Git público, por ejemplo https://github.com/<propietario>/<repo> o https://gitlab.com/<grupo>/<proyecto>",
         "Saisissez l’adresse d’un projet Git public, par exemple https://github.com/<propriétaire>/<dépôt> ou https://gitlab.com/<groupe>/<projet>",
         "Digite o endereço de um projeto Git público, por exemplo https://github.com/<dono>/<repo> ou https://gitlab.com/<grupo>/<projeto>",
+        "Gib d Adresse vo me öffentliche Git-Projekt ii, zum Biispiil https://github.com/<Besitzer>/<Repo> oder https://gitlab.com/<Gruppe>/<Projekt>",
     ]),
     ("err.catalog", [
         "Das Mod-Verzeichnis konnte nicht geladen werden: {e}",
@@ -65,6 +72,7 @@ static TEXTS: &[Row] = &[
         "No se pudo cargar el directorio de mods: {e}",
         "Impossible de charger l’annuaire de mods : {e}",
         "Não foi possível carregar o diretório de mods: {e}",
+        "S Mod-Verzeichnis hät nöd chöne glade werde: {e}",
     ]),
     ("err.mod_git_no_files", [
         "{repo} ist ein Git-Repository, enthält aber keine fertige Mod-Datei (.dll, .asi oder .zip), weder in einem Release noch im Repository selbst.",
@@ -72,6 +80,7 @@ static TEXTS: &[Row] = &[
         "{repo} es un repositorio Git, pero no contiene ningún archivo de mod listo (.dll, .asi o .zip), ni en una versión ni en el propio repositorio.",
         "{repo} est un dépôt Git, mais ne contient aucun fichier de mod prêt à l’emploi (.dll, .asi ou .zip), ni dans une version ni dans le dépôt lui-même.",
         "{repo} é um repositório Git, mas não tem nenhum arquivo de mod pronto (.dll, .asi ou .zip), nem em um release nem no próprio repositório.",
+        "{repo} isch es Git-Repository, hät aber kei fertigi Mod-Datei (.dll, .asi oder .zip), weder imene Release no im Repository sälber.",
     ]),
     ("err.mod_git_missing", [
         "{repo} hat keine Releases, die der Launcher lesen kann. Um die Dateien aus dem Repository zu holen, muss git installiert sein.",
@@ -79,6 +88,7 @@ static TEXTS: &[Row] = &[
         "{repo} no tiene versiones que el launcher pueda leer. Para obtener los archivos del repositorio hay que tener git instalado.",
         "{repo} n’a pas de versions que le launcher puisse lire. Pour récupérer les fichiers du dépôt, git doit être installé.",
         "{repo} não tem releases que o launcher consiga ler. Para obter os arquivos do repositório, o git precisa estar instalado.",
+        "{repo} hät kei Releases, wo de Launcher cha läse. Zum d Dateie us em Repository hole, mues git installiert sii.",
     ]),
     ("err.mod_git_read", [
         "Das Git-Repository {repo} konnte nicht gelesen werden: {e}",
@@ -86,6 +96,7 @@ static TEXTS: &[Row] = &[
         "No se pudo leer el repositorio Git {repo}: {e}",
         "Le dépôt Git {repo} n’a pas pu être lu : {e}",
         "Não foi possível ler o repositório Git {repo}: {e}",
+        "S Git-Repository {repo} hät nöd chöne gläse werde: {e}",
     ]),
     ("err.mod_git_bad_file", [
         "{name} im Repository ist keine echte Mod-Datei (vielleicht nur ein Verweis von Git LFS).",
@@ -93,6 +104,7 @@ static TEXTS: &[Row] = &[
         "{name} en el repositorio no es un archivo de mod real (quizá solo un puntero de Git LFS).",
         "{name} dans le dépôt n’est pas un vrai fichier de mod (peut-être un simple pointeur Git LFS).",
         "{name} no repositório não é um arquivo de mod de verdade (talvez só um ponteiro do Git LFS).",
+        "{name} im Repository isch kei echti Mod-Datei (villicht nur en Verwiis vo Git LFS).",
     ]),
     ("err.mod_not_git", [
         "Unter {repo} wurde kein öffentliches Git-Repository gefunden.",
@@ -100,6 +112,7 @@ static TEXTS: &[Row] = &[
         "No se encontró ningún repositorio Git público en {repo}.",
         "Aucun dépôt Git public n’a été trouvé à l’adresse {repo}.",
         "Nenhum repositório Git público foi encontrado em {repo}.",
+        "Under {repo} isch kei öffentlichs Git-Repository gfunde worde.",
     ]),
     ("msg.runtime_file", [
         "{file} installiert, Prüfsumme stimmt",
@@ -107,6 +120,7 @@ static TEXTS: &[Row] = &[
         "{file} instalado, la suma de verificación coincide",
         "{file} installé, la somme de contrôle correspond",
         "{file} instalado, a soma de verificação confere",
+        "{file} installiert, Prüefsumme stimmt",
     ]),
     ("msg.runtime_kept", [
         "Die bisherige {file} bleibt als {bak} erhalten",
@@ -114,6 +128,7 @@ static TEXTS: &[Row] = &[
         "El {file} anterior se conserva como {bak}",
         "L’ancien {file} est conservé sous {bak}",
         "O {file} anterior foi mantido como {bak}",
+        "Di bisherig {file} blibt als {bak} erhalte",
     ]),
     ("msg.mod_sum_from_notes", [
         "{host} nennt selbst keine Prüfsumme – ein Mod {name} wird mit der geprüft, die der Autor in den Release-Notizen angibt",
@@ -121,6 +136,7 @@ static TEXTS: &[Row] = &[
         "{host} no indica ninguna suma de verificación – {name} se comprueba con la que su autor indica en las notas de la versión",
         "{host} ne fournit pas de somme de contrôle – {name} est vérifié avec celle que son auteur indique dans les notes de version",
         "{host} não informa soma de verificação – {name} é verificado com a que o autor indica nas notas do release",
+        "{host} nennt sälber kei Prüefsumme – de Mod {name} wird mit dere prüeft, wo de Autor i de Release-Notize aagit",
     ]),
     ("err.unknown_series", [
         "Unbekannte Konsole: {series}",
@@ -128,6 +144,7 @@ static TEXTS: &[Row] = &[
         "Consola desconocida: {series}",
         "Console inconnue : {series}",
         "Console desconhecido: {series}",
+        "Unbekannti Konsole: {series}",
     ]),
     ("err.save_choice", [
         "Auswahl konnte nicht gespeichert werden: {e}",
@@ -135,6 +152,7 @@ static TEXTS: &[Row] = &[
         "No se pudo guardar la selección: {e}",
         "Impossible d’enregistrer la sélection : {e}",
         "Não foi possível salvar a seleção: {e}",
+        "D Uswahl hät nöd chöne gspeicheret werde: {e}",
     ]),
     ("err.unknown_lang", [
         "Unbekannte Sprache: {lang}",
@@ -142,6 +160,7 @@ static TEXTS: &[Row] = &[
         "Idioma desconocido: {lang}",
         "Langue inconnue : {lang}",
         "Idioma desconhecido: {lang}",
+        "Unbekannti Sprach: {lang}",
     ]),
     ("err.save_lang", [
         "Sprache konnte nicht gespeichert werden: {e}",
@@ -149,6 +168,7 @@ static TEXTS: &[Row] = &[
         "No se pudo guardar el idioma: {e}",
         "Impossible d’enregistrer la langue : {e}",
         "Não foi possível salvar o idioma: {e}",
+        "D Sprach hät nöd chöne gspeicheret werde: {e}",
     ]),
     ("err.dir_not_found", [
         "Ordner nicht gefunden: {p}",
@@ -156,6 +176,7 @@ static TEXTS: &[Row] = &[
         "Carpeta no encontrada: {p}",
         "Dossier introuvable : {p}",
         "Pasta não encontrada: {p}",
+        "Ordner nöd gfunde: {p}",
     ]),
     ("err.not_larp_dir", [
         "Kein larp-Ordner (bin\\larp.exe fehlt): {p}",
@@ -163,6 +184,7 @@ static TEXTS: &[Row] = &[
         "No es una carpeta de larp (falta bin\\larp.exe): {p}",
         "Ce n’est pas un dossier larp (bin\\larp.exe manquant) : {p}",
         "Não é uma pasta do larp (falta bin\\larp.exe): {p}",
+        "Kei larp-Ordner (bin\\larp.exe fehlt): {p}",
     ]),
     ("err.save_dir", [
         "Ordner konnte nicht gespeichert werden: {e}",
@@ -170,6 +192,7 @@ static TEXTS: &[Row] = &[
         "No se pudo guardar la carpeta: {e}",
         "Impossible d’enregistrer le dossier : {e}",
         "Não foi possível salvar a pasta: {e}",
+        "De Ordner hät nöd chöne gspeicheret werde: {e}",
     ]),
     ("err.updating", [
         "Update läuft – bitte warten",
@@ -177,6 +200,7 @@ static TEXTS: &[Row] = &[
         "Actualización en curso – espera, por favor",
         "Mise à jour en cours – veuillez patienter",
         "Atualização em andamento – aguarde",
+        "Update lauft – bitte warte",
     ]),
     ("err.other_launcher", [
         "Ein anderes Launcher-Fenster arbeitet gerade in diesem larp-Ordner – warte, bis es fertig ist, oder schließe es",
@@ -184,6 +208,7 @@ static TEXTS: &[Row] = &[
         "Otra ventana del launcher está trabajando en esta carpeta de larp – espera a que termine o ciérrala",
         "Une autre fenêtre du launcher travaille dans ce dossier larp – attendez qu’elle ait fini ou fermez-la",
         "Outra janela do launcher está trabalhando nesta pasta do larp – aguarde até ela terminar ou feche-a",
+        "Es anders Launcher-Fänster schaffet grad i dem larp-Ordner – wart, bis es fertig isch, oder mach s zue",
     ]),
     ("selfupdate.no_pair", [
         "Launcher {tag}: Programmdatei oder Prüfsummen-Datei fehlt im Release – kein Update angeboten",
@@ -191,6 +216,7 @@ static TEXTS: &[Row] = &[
         "Launcher {tag}: falta el ejecutable o su archivo de suma de verificación en la versión – no se ofrece actualización",
         "Launcher {tag} : l’exécutable ou son fichier de somme de contrôle manque dans la version – aucune mise à jour proposée",
         "Launcher {tag}: o executável ou o arquivo de checksum não está na versão – nenhuma atualização oferecida",
+        "Launcher {tag}: Programmdatei oder Prüefsumme-Datei fehlt im Release – kei Update aabote",
     ]),
     ("selfupdate.sha_mismatch", [
         "Launcher {tag}: Die Prüfsumme passt nicht zur Programmdatei – kein Update angeboten",
@@ -198,6 +224,7 @@ static TEXTS: &[Row] = &[
         "Launcher {tag}: la suma de verificación no coincide con el ejecutable – no se ofrece actualización",
         "Launcher {tag} : la somme de contrôle ne correspond pas à l’exécutable – aucune mise à jour proposée",
         "Launcher {tag}: o checksum não confere com o executável – nenhuma atualização oferecida",
+        "Launcher {tag}: D Prüefsumme passt nöd zur Programmdatei – kei Update aabote",
     ]),
     ("selfupdate.sha_unreadable", [
         "Launcher {tag}: Prüfsumme nicht lesbar ({e}) – kein Update angeboten",
@@ -205,6 +232,7 @@ static TEXTS: &[Row] = &[
         "Launcher {tag}: no se pudo leer la suma de verificación ({e}) – no se ofrece actualización",
         "Launcher {tag} : somme de contrôle illisible ({e}) – aucune mise à jour proposée",
         "Launcher {tag}: não foi possível ler o checksum ({e}) – nenhuma atualização oferecida",
+        "Launcher {tag}: Prüefsumme nöd läsbar ({e}) – kei Update aabote",
     ]),
     ("selfupdate.too_big", [
         "Launcher {tag}: Die Dateigröße im Release ist unplausibel – kein Update angeboten",
@@ -212,6 +240,7 @@ static TEXTS: &[Row] = &[
         "Launcher {tag}: el tamaño del archivo en la versión no es plausible – no se ofrece actualización",
         "Launcher {tag} : la taille du fichier dans la version est invraisemblable – aucune mise à jour proposée",
         "Launcher {tag}: o tamanho do arquivo na versão não é plausível – nenhuma atualização oferecida",
+        "Launcher {tag}: D Dateigrössi im Release isch unplausibel – kei Update aabote",
     ]),
     ("selfupdate.changed", [
         "Inzwischen gibt es eine andere Launcher-Version – bitte erneut nach Updates suchen",
@@ -219,6 +248,7 @@ static TEXTS: &[Row] = &[
         "Ahora hay otra versión del launcher – busca actualizaciones de nuevo, por favor",
         "Une autre version du launcher est disponible – veuillez relancer la recherche de mises à jour",
         "Agora há outra versão do launcher – procure atualizações de novo",
+        "Inzwüsche git s e anderi Launcher-Version – bitte nomal nach Updates sueche",
     ]),
     ("selfupdate.swap_failed", [
         "Der Launcher konnte nicht ausgetauscht werden, die alte Version bleibt: {e}",
@@ -226,6 +256,7 @@ static TEXTS: &[Row] = &[
         "No se pudo reemplazar el launcher, la versión anterior se mantiene: {e}",
         "Le launcher n’a pas pu être remplacé, l’ancienne version reste : {e}",
         "Não foi possível substituir o launcher, a versão antiga permanece: {e}",
+        "De Launcher hät nöd chöne usgwechslet werde, di alt Version blibt: {e}",
     ]),
     ("selfupdate.start_failed", [
         "Der neue Launcher ließ sich nicht starten, die alte Version ist wieder da: {e}",
@@ -233,6 +264,7 @@ static TEXTS: &[Row] = &[
         "No se pudo iniciar el nuevo launcher, la versión anterior está de vuelta: {e}",
         "Le nouveau launcher n’a pas pu démarrer, l’ancienne version est de retour : {e}",
         "Não foi possível iniciar o novo launcher, a versão antiga voltou: {e}",
+        "De neu Launcher hät sich nöd la starte, di alt Version isch wieder da: {e}",
     ]),
     ("selfupdate.exe_unknown", [
         "Der Pfad des Launchers ist unbekannt: {e}",
@@ -240,6 +272,7 @@ static TEXTS: &[Row] = &[
         "Se desconoce la ruta del propio launcher: {e}",
         "Le chemin du launcher est inconnu : {e}",
         "O caminho do próprio launcher é desconhecido: {e}",
+        "De Pfad vom Launcher isch unbekannt: {e}",
     ]),
     ("msg.install_skip_linked", [
         "Übersprungen: {folder} ist eine Verknüpfung (Junction oder Symlink), Dateien darin werden nicht installiert",
@@ -247,6 +280,7 @@ static TEXTS: &[Row] = &[
         "Omitido: {folder} es un enlace (junction o symlink), los archivos que contiene no se instalan",
         "Ignoré : {folder} est un lien (jonction ou lien symbolique), les fichiers qu’il contient ne sont pas installés",
         "Ignorado: {folder} é um link (junção ou symlink), os arquivos dentro dele não são instalados",
+        "Übersprunge: {folder} isch e Verknüpfig (Junction oder Symlink), Dateie drin werded nöd installiert",
     ]),
     ("msg.install_no_checksum", [
         "Für {name} ist keine Prüfsumme angegeben – geprüft wird nur die Größe",
@@ -254,6 +288,7 @@ static TEXTS: &[Row] = &[
         "No se indica suma de comprobación para {name} – solo se comprueba el tamaño",
         "Aucune somme de contrôle n’est fournie pour {name} – seule la taille est vérifiée",
         "Nenhum checksum é informado para {name} – só o tamanho é verificado",
+        "Für {name} isch kei Prüefsumme aagä – prüeft wird nur d Grössi",
     ]),
     ("err.running", [
         "Spiel läuft – erst beenden",
@@ -261,6 +296,7 @@ static TEXTS: &[Row] = &[
         "El juego está en marcha – ciérralo primero",
         "Le jeu est lancé – fermez-le d’abord",
         "O jogo está em execução – feche-o primeiro",
+        "S Spiil lauft – zerscht beände",
     ]),
     ("err.play_start", [
         "Spiel konnte nicht gestartet werden: {e}",
@@ -268,6 +304,7 @@ static TEXTS: &[Row] = &[
         "No se pudo iniciar el juego: {e}",
         "Impossible de lancer le jeu : {e}",
         "Não foi possível iniciar o jogo: {e}",
+        "S Spiil hät nöd chöne gstartet werde: {e}",
     ]),
     ("err.target_not_empty", [
         "In diesem Ordner liegen schon andere Dateien – wähle einen leeren oder neuen Ordner für larp: {p}",
@@ -275,6 +312,7 @@ static TEXTS: &[Row] = &[
         "Esta carpeta ya contiene otros archivos – elige una carpeta vacía o nueva para larp: {p}",
         "Ce dossier contient déjà d’autres fichiers – choisissez un dossier vide ou nouveau pour larp : {p}",
         "Esta pasta já tem outros arquivos – escolha uma pasta vazia ou nova para o larp: {p}",
+        "I dem Ordner häts scho anderi Dateie – wähl en leere oder neue Ordner für larp: {p}",
     ]),
     ("err.target_link", [
         "Dieser Ordner ist eine Verknüpfung (Junction oder Symlink) – wähle einen echten Ordner für larp: {p}",
@@ -282,6 +320,7 @@ static TEXTS: &[Row] = &[
         "Esta carpeta es un enlace (junction o symlink) – elige una carpeta real para larp: {p}",
         "Ce dossier est un lien (jonction ou lien symbolique) – choisissez un vrai dossier pour larp : {p}",
         "Esta pasta é um link (junção ou symlink) – escolha uma pasta real para o larp: {p}",
+        "De Ordner isch e Verknüpfig (Junction oder Symlink) – wähl en echte Ordner für larp: {p}",
     ]),
     ("err.target_system", [
         "larp kann nicht unter „Programme“ oder „Windows“ installiert werden: {p}",
@@ -289,6 +328,7 @@ static TEXTS: &[Row] = &[
         "larp no se puede instalar dentro de Archivos de programa o Windows: {p}",
         "larp ne peut pas être installé dans Program Files ou Windows : {p}",
         "O larp não pode ser instalado em Arquivos de Programas ou Windows: {p}",
+        "larp cha nöd under «Programme» oder «Windows» installiert werde: {p}",
     ]),
     ("err.target_game", [
         "larp gehört nicht in den Spielordner – wähle einen eigenen Ordner: {p}",
@@ -296,6 +336,7 @@ static TEXTS: &[Row] = &[
         "larp no va en la carpeta del juego – elige una carpeta propia: {p}",
         "larp n’a pas sa place dans le dossier du jeu – choisissez un dossier à part : {p}",
         "O larp não deve ficar na pasta do jogo – escolha uma pasta própria: {p}",
+        "larp ghört nöd in Spiilordner – wähl en eigete Ordner: {p}",
     ]),
     ("err.target_relative", [
         "Bitte einen vollständigen Pfad angeben (z. B. C:\\Spiele\\Larp): {p}",
@@ -303,6 +344,7 @@ static TEXTS: &[Row] = &[
         "Indica una ruta completa (por ejemplo C:\\Juegos\\Larp): {p}",
         "Indiquez un chemin complet (par exemple C:\\Jeux\\Larp) : {p}",
         "Informe um caminho completo (por exemplo C:\\Jogos\\Larp): {p}",
+        "Bitte en vollständige Pfad aagä (z. B. C:\\Spiele\\Larp): {p}",
     ]),
     ("err.fresh_needs_full", [
         "Für eine Erstinstallation wird das FULL-Paket gebraucht",
@@ -310,6 +352,7 @@ static TEXTS: &[Row] = &[
         "Una primera instalación necesita el paquete FULL",
         "Une première installation nécessite le paquet FULL",
         "Uma primeira instalação precisa do pacote FULL",
+        "Für e Erschtinstallation bruuchts s FULL-Paket",
     ]),
     ("err.game_dir_no_exe", [
         "In diesem Ordner liegt keine game_scarlett_master.exe: {p}",
@@ -317,6 +360,7 @@ static TEXTS: &[Row] = &[
         "Esta carpeta no contiene game_scarlett_master.exe: {p}",
         "Ce dossier ne contient pas game_scarlett_master.exe : {p}",
         "Esta pasta não contém game_scarlett_master.exe: {p}",
+        "I dem Ordner hät s kei game_scarlett_master.exe: {p}",
     ]),
     ("err.no_run_sh", [
         "Das ist keine Linux-Version von larp: {p} fehlt. Installiere auf der Seite „Quelle“ eine Linux-Version.",
@@ -324,6 +368,7 @@ static TEXTS: &[Row] = &[
         "Esta no es una versión de larp para Linux: falta {p}. Instala una versión para Linux en la página Origen.",
         "Ce n’est pas une version Linux de larp : {p} est absent. Installe une version Linux sur la page Source.",
         "Esta não é uma versão do larp para Linux: {p} está faltando. Instale uma versão para Linux na página Origem.",
+        "Das isch kei Linux-Version vo larp: {p} fehlt. Installier uf de Siite «Quelle» e Linux-Version.",
     ]),
     ("err.no_game_dir", [
         "Kein Spielordner gesetzt – bitte den Ordner mit game_scarlett_master.exe angeben",
@@ -331,6 +376,7 @@ static TEXTS: &[Row] = &[
         "No hay carpeta del juego – indica la carpeta que contiene game_scarlett_master.exe",
         "Aucun dossier du jeu défini – indiquez le dossier qui contient game_scarlett_master.exe",
         "Nenhuma pasta do jogo definida – informe a pasta que contém game_scarlett_master.exe",
+        "Kei Spiilordner gsetzt – bitte de Ordner mit game_scarlett_master.exe aagä",
     ]),
     ("err.game_missing", [
         "Spiel nicht gefunden: {p} – Spielordner prüfen",
@@ -338,6 +384,7 @@ static TEXTS: &[Row] = &[
         "Juego no encontrado: {p} – revisa la carpeta del juego",
         "Jeu introuvable : {p} – vérifiez le dossier du jeu",
         "Jogo não encontrado: {p} – verifique a pasta do jogo",
+        "Spiil nöd gfunde: {p} – Spiilordner prüefe",
     ]),
     ("err.value_newline", [
         "{key}: Wert darf keinen Zeilenumbruch enthalten",
@@ -345,6 +392,7 @@ static TEXTS: &[Row] = &[
         "{key}: el valor no puede contener saltos de línea",
         "{key} : la valeur ne doit pas contenir de saut de ligne",
         "{key}: o valor não pode conter quebra de linha",
+        "{key}: De Wert darf kei Zeileumbruch ha",
     ]),
     ("err.value_empty", [
         "{key}: Wert darf nicht leer sein",
@@ -352,6 +400,7 @@ static TEXTS: &[Row] = &[
         "{key}: el valor no puede estar vacío",
         "{key} : la valeur ne doit pas être vide",
         "{key}: o valor não pode ficar vazio",
+        "{key}: De Wert darf nöd leer sii",
     ]),
     ("err.unknown_option", [
         "Unbekannte Option: {key}",
@@ -359,6 +408,7 @@ static TEXTS: &[Row] = &[
         "Opción desconocida: {key}",
         "Option inconnue : {key}",
         "Opção desconhecida: {key}",
+        "Unbekannti Option: {key}",
     ]),
     ("err.rec_stale", [
         "Die Empfehlung für {key} gilt nicht mehr – bitte die Empfehlungen neu öffnen",
@@ -366,6 +416,7 @@ static TEXTS: &[Row] = &[
         "La recomendación para {key} ya no es válida – vuelve a abrir las recomendaciones",
         "La recommandation pour {key} ne s’applique plus – rouvre les recommandations",
         "A recomendação para {key} não vale mais – abra as recomendações de novo",
+        "D Empfehlig für {key} gilt nümme – bitte d Empfehlige neu uftue",
     ]),
     ("err.unknown_game_setting", [
         "Unbekannte Spiel-Einstellung: {key}",
@@ -373,6 +424,7 @@ static TEXTS: &[Row] = &[
         "Ajuste del juego desconocido: {key}",
         "Paramètre de jeu inconnu : {key}",
         "Configuração do jogo desconhecida: {key}",
+        "Unbekannti Spiil-Iistellig: {key}",
     ]),
     ("err.first_start_only", [
         "{key}: erst nach dem ersten Spielstart einstellbar (settings.ini fehlt noch)",
@@ -380,6 +432,7 @@ static TEXTS: &[Row] = &[
         "{key}: solo se puede ajustar tras el primer inicio (falta settings.ini)",
         "{key} : réglable seulement après le premier lancement (settings.ini manquant)",
         "{key}: só pode ser definido após o primeiro início (falta settings.ini)",
+        "{key}: erscht nach em erschte Spiilstart iistellbar (settings.ini fehlt no)",
     ]),
     ("err.invalid_allowed", [
         "{key}: „{value}“ ist ungültig (erlaubt: {allowed})",
@@ -387,6 +440,7 @@ static TEXTS: &[Row] = &[
         "{key}: «{value}» no es válido (permitido: {allowed})",
         "{key} : « {value} » n’est pas valide (autorisé : {allowed})",
         "{key}: “{value}” é inválido (permitido: {allowed})",
+        "{key}: «{value}» isch ungültig (erlaubt: {allowed})",
     ]),
     // options.ini: the key's words or a number range
     ("err.invalid_words_or_range", [
@@ -395,6 +449,7 @@ static TEXTS: &[Row] = &[
         "{key}: «{value}» no es válido ({words} o de {min} a {max})",
         "{key} : « {value} » n’est pas valide ({words} ou de {min} à {max})",
         "{key}: “{value}” é inválido ({words} ou de {min} a {max})",
+        "{key}: «{value}» isch ungültig ({words} oder {min} bis {max})",
     ]),
     // settings.ini: {words} is the key's choices, each followed by ", " (or empty)
     ("err.invalid_int_range", [
@@ -403,6 +458,7 @@ static TEXTS: &[Row] = &[
         "{key}: «{value}» no es válido ({words}número entero de {min} a {max})",
         "{key} : « {value} » n’est pas valide ({words}nombre entier de {min} à {max})",
         "{key}: “{value}” é inválido ({words}número inteiro de {min} a {max})",
+        "{key}: «{value}» isch ungültig ({words}ganzi Zahl vo {min} bis {max})",
     ]),
     ("err.read_file", [
         "{file} konnte nicht gelesen werden: {e}",
@@ -410,6 +466,7 @@ static TEXTS: &[Row] = &[
         "No se pudo leer {file}: {e}",
         "Impossible de lire {file} : {e}",
         "Não foi possível ler {file}: {e}",
+        "{file} hät nöd chöne gläse werde: {e}",
     ]),
     ("err.write_file", [
         "{file} konnte nicht geschrieben werden: {e}",
@@ -417,6 +474,7 @@ static TEXTS: &[Row] = &[
         "No se pudo escribir {file}: {e}",
         "Impossible d’écrire {file} : {e}",
         "Não foi possível gravar {file}: {e}",
+        "{file} hät nöd chöne gschribe werde: {e}",
     ]),
     ("err.git_missing", [
         "git wurde nicht gefunden",
@@ -424,6 +482,7 @@ static TEXTS: &[Row] = &[
         "No se encontró git",
         "git est introuvable",
         "O git não foi encontrado",
+        "git isch nöd gfunde worde",
     ]),
     ("err.releases_fetch", [
         "Die Release-Liste konnte nicht geladen werden: {e}",
@@ -431,6 +490,7 @@ static TEXTS: &[Row] = &[
         "No se pudo cargar la lista de versiones: {e}",
         "Impossible de charger la liste des versions : {e}",
         "Não foi possível carregar a lista de versões: {e}",
+        "D Release-Lischte hät nöd chöne glade werde: {e}",
     ]),
     ("err.wait_game", [
         "Warten auf das Spiel fehlgeschlagen: {e}",
@@ -438,6 +498,7 @@ static TEXTS: &[Row] = &[
         "Error al esperar al juego: {e}",
         "Échec de l’attente du jeu : {e}",
         "Falha ao aguardar o jogo: {e}",
+        "S Warte uf s Spiil hät nöd funktioniert: {e}",
     ]),
     ("err.start_failed", [
         "Start fehlgeschlagen: {e}",
@@ -445,6 +506,7 @@ static TEXTS: &[Row] = &[
         "Error al iniciar: {e}",
         "Échec du lancement : {e}",
         "Falha ao iniciar: {e}",
+        "Start hät nöd funktioniert: {e}",
     ]),
     ("err.game_exit_code", [
         "Spiel beendet mit Code {code}",
@@ -452,6 +514,7 @@ static TEXTS: &[Row] = &[
         "El juego terminó con el código {code}",
         "Le jeu s’est terminé avec le code {code}",
         "O jogo terminou com o código {code}",
+        "S Spiil isch mit Code {code} beändet worde",
     ]),
     ("err.game_aborted", [
         "Spiel beendet (abgebrochen)",
@@ -459,6 +522,7 @@ static TEXTS: &[Row] = &[
         "El juego terminó (interrumpido)",
         "Le jeu s’est terminé (interrompu)",
         "O jogo terminou (interrompido)",
+        "S Spiil isch beändet worde (abbroche)",
     ]),
     // ---- controls.ini ----
     ("err.unknown_action", [
@@ -467,6 +531,7 @@ static TEXTS: &[Row] = &[
         "Acción desconocida: {action}",
         "Action inconnue : {action}",
         "Ação desconhecida: {action}",
+        "Unbekannti Aktion: {action}",
     ]),
     ("err.invalid_key", [
         "Unbekannte Taste: „{key}“",
@@ -474,6 +539,7 @@ static TEXTS: &[Row] = &[
         "Tecla desconocida: «{key}»",
         "Touche inconnue : « {key} »",
         "Tecla desconhecida: “{key}”",
+        "Unbekannti Taste: «{key}»",
     ]),
     ("err.invalid_decimal_range", [
         "{key}: „{value}“ ist ungültig (eine Zahl von {min} bis {max})",
@@ -481,6 +547,7 @@ static TEXTS: &[Row] = &[
         "{key}: «{value}» no es válido (un número de {min} a {max})",
         "{key} : « {value} » n’est pas valide (un nombre de {min} à {max})",
         "{key}: “{value}” é inválido (um número de {min} a {max})",
+        "{key}: «{value}» isch ungültig (e Zahl vo {min} bis {max})",
     ]),
     ("err.single_key", [
         "{action}: nur eine Taste möglich",
@@ -488,6 +555,7 @@ static TEXTS: &[Row] = &[
         "{action}: solo se admite una tecla",
         "{action} : une seule touche possible",
         "{action}: só é possível uma tecla",
+        "{action}: nur ei Taste möglich",
     ]),
     // ---- crash help (crash.rs, known_crashes.json) ----
     ("msg.crash_prompt_intro", [
@@ -496,6 +564,7 @@ static TEXTS: &[Row] = &[
         "Juego a GTA VI en PC con la capa de compatibilidad larp y se ha cerrado por un fallo; ayúdame paso a paso a encontrar la causa y una solución.",
         "Je joue à GTA VI sur PC via la couche de compatibilité larp, le jeu a planté : aide-moi pas à pas à trouver la cause et une solution.",
         "Eu jogo GTA VI no PC pela camada de compatibilidade larp, o jogo travou e fechou; me ajude passo a passo a encontrar a causa e uma solução.",
+        "Ich spiele s Spiil über d Kompatibilitätsschicht larp am PC, es isch abgstürzt – hilf mir Schritt für Schritt, d Ursach und e Lösig z finde.",
     ]),
     ("err.unknown_chat_site", [
         "Unbekannte Chat-Seite: {site}",
@@ -503,6 +572,7 @@ static TEXTS: &[Row] = &[
         "Sitio de chat desconocido: {site}",
         "Site de chat inconnu : {site}",
         "Site de chat desconhecido: {site}",
+        "Unbekannti Chat-Siite: {site}",
     ]),
     ("err.unknown_link", [
         "Unbekannter Link: {name}",
@@ -510,6 +580,7 @@ static TEXTS: &[Row] = &[
         "Enlace desconocido: {name}",
         "Lien inconnu : {name}",
         "Link desconhecido: {name}",
+        "Unbekannte Link: {name}",
     ]),
     ("err.winget_missing", [
         "winget fehlt – über den Microsoft Store „App Installer“ installieren",
@@ -517,6 +588,7 @@ static TEXTS: &[Row] = &[
         "Falta winget: instala «Instalador de aplicación» desde Microsoft Store",
         "winget manquant – installe « Programme d’installation d’application » depuis le Microsoft Store",
         "winget ausente – instale o “Instalador de Aplicativo” pela Microsoft Store",
+        "winget fehlt – über de Microsoft Store «App Installer» installiere",
     ]),
     ("err.winget_start", [
         "PowerShell-Fenster konnte nicht geöffnet werden: {e}",
@@ -524,6 +596,7 @@ static TEXTS: &[Row] = &[
         "No se pudo abrir la ventana de PowerShell: {e}",
         "Impossible d’ouvrir la fenêtre PowerShell : {e}",
         "Não foi possível abrir a janela do PowerShell: {e}",
+        "S PowerShell-Fänster hät nöd chöne uftaa werde: {e}",
     ]),
     ("err.open_chat", [
         "Browser konnte nicht geöffnet werden: {e}",
@@ -531,6 +604,7 @@ static TEXTS: &[Row] = &[
         "No se pudo abrir el navegador: {e}",
         "Impossible d’ouvrir le navigateur : {e}",
         "Não foi possível abrir o navegador: {e}",
+        "De Browser hät nöd chöne uftaa werde: {e}",
     ]),
     ("err.pagefile_failed", [
         "Auslagerungsdatei konnte nicht geändert werden: {e}",
@@ -538,6 +612,7 @@ static TEXTS: &[Row] = &[
         "No se pudo cambiar el archivo de paginación: {e}",
         "Impossible de modifier le fichier d’échange : {e}",
         "Não foi possível alterar o arquivo de paginação: {e}",
+        "D Uslagerigsdatei hät nöd chöne gänderet werde: {e}",
     ]),
     ("err.pagefile_changed", [
         "Die Werte haben sich inzwischen geändert – bitte erneut prüfen. Nichts wurde geändert.",
@@ -545,6 +620,7 @@ static TEXTS: &[Row] = &[
         "Los valores han cambiado entretanto; vuelve a comprobar. No se cambió nada.",
         "Les valeurs ont changé entre-temps – vérifie à nouveau. Rien n’a été modifié.",
         "Os valores mudaram nesse meio-tempo – verifique de novo. Nada foi alterado.",
+        "D Wert händ sich inzwüsche gänderet – bitte nomal prüefe. Es isch nüt gänderet worde.",
     ]),
     ("err.pagefile_timeout", [
         "Die Änderung der Auslagerungsdatei hat nicht innerhalb von 2 Minuten geantwortet – bitte erneut prüfen.",
@@ -552,6 +628,7 @@ static TEXTS: &[Row] = &[
         "El cambio del archivo de paginación no respondió en 2 minutos; vuelve a comprobar.",
         "La modification du fichier d’échange n’a pas répondu en 2 minutes – vérifie à nouveau.",
         "A alteração do arquivo de paginação não respondeu em 2 minutos – verifique de novo.",
+        "D Änderig vo de Uslagerigsdatei hät nöd innert 2 Minute antwortet – bitte nomal prüefe.",
     ]),
     ("err.pagefile_restart", [
         "Neustart konnte nicht gestartet werden: {e}",
@@ -559,6 +636,7 @@ static TEXTS: &[Row] = &[
         "No se pudo iniciar el reinicio: {e}",
         "Impossible de lancer le redémarrage : {e}",
         "Não foi possível iniciar a reinicialização: {e}",
+        "De Neustart hät nöd chöne gstartet werde: {e}",
     ]),
     ("err.checksum", [
         "Download beschädigt (Größe oder Prüfsumme stimmt nicht) – nichts wurde installiert",
@@ -566,6 +644,7 @@ static TEXTS: &[Row] = &[
         "Descarga dañada (el tamaño o la suma de comprobación no coinciden) – no se instaló nada",
         "Téléchargement endommagé (taille ou somme de contrôle incorrecte) – rien n’a été installé",
         "Download danificado (tamanho ou checksum não confere) – nada foi instalado",
+        "Download kaputt (Grössi oder Prüefsumme stimmt nöd) – es isch nüt installiert worde",
     ]),
     ("err.download", [
         "Download fehlgeschlagen: {e}",
@@ -573,6 +652,7 @@ static TEXTS: &[Row] = &[
         "Error en la descarga: {e}",
         "Échec du téléchargement : {e}",
         "Falha no download: {e}",
+        "Download hät nöd funktioniert: {e}",
     ]),
     ("err.download_unreachable", [
         "Download fehlgeschlagen: {host} ist nicht erreichbar. Entweder ist der Server ausgefallen, oder dein Internet-Anbieter oder ein Webschutz sperrt die Adresse; ob das so ist, zeigt dir die Seite im Browser. ({e})",
@@ -580,6 +660,7 @@ static TEXTS: &[Row] = &[
         "Error en la descarga: no se puede acceder a {host}. O el servidor no funciona, o tu proveedor de internet o un filtro web bloquea la dirección; ábrela en el navegador para comprobarlo. ({e})",
         "Échec du téléchargement : {host} est injoignable. Soit le serveur est en panne, soit ton fournisseur d’accès ou un filtre web bloque l’adresse ; ouvre-la dans le navigateur pour le savoir. ({e})",
         "Falha no download: não foi possível acessar {host}. Ou o servidor está fora do ar, ou seu provedor de internet ou um filtro web bloqueia o endereço; abra-o no navegador para verificar. ({e})",
+        "Download hät nöd funktioniert: {host} isch nöd erreichbar. Entweder isch de Server usgfalle, oder din Internet-Aabieter oder en Webschutz sperrt d Adresse; öb das so isch, zeigt dir d Siite im Browser. ({e})",
     ]),
     ("err.download_host", [
         "Download-Adresse nicht erlaubt: {host}",
@@ -587,6 +668,7 @@ static TEXTS: &[Row] = &[
         "Dirección de descarga no permitida: {host}",
         "Adresse de téléchargement non autorisée : {host}",
         "Endereço de download não permitido: {host}",
+        "Download-Adresse nöd erlaubt: {host}",
     ]),
     ("err.download_cancelled", [
         "Download abgebrochen",
@@ -594,6 +676,7 @@ static TEXTS: &[Row] = &[
         "Descarga cancelada",
         "Téléchargement annulé",
         "Download cancelado",
+        "Download abbroche",
     ]),
     ("err.zip_invalid", [
         "Das Release-Archiv ist ungültig: {e}",
@@ -601,6 +684,7 @@ static TEXTS: &[Row] = &[
         "El archivo de la versión no es válido: {e}",
         "L’archive de la version est invalide : {e}",
         "O arquivo do release é inválido: {e}",
+        "S Release-Archiv isch ungültig: {e}",
     ]),
     ("err.zip_layout", [
         "Das Release-Archiv hat keinen eindeutigen larp-Ordner (bin\\ fehlt oder kommt mehrfach vor)",
@@ -608,6 +692,7 @@ static TEXTS: &[Row] = &[
         "El archivo de la versión no tiene una única carpeta de larp (falta bin\\ o aparece varias veces)",
         "L’archive de la version n’a pas de dossier larp unique (bin\\ manque ou apparaît plusieurs fois)",
         "O arquivo do release não tem uma única pasta do larp (bin\\ falta ou aparece mais de uma vez)",
+        "S Release-Archiv hät kein eidüütige larp-Ordner (bin\\ fehlt oder chunt mehrmals vor)",
     ]),
     ("err.zip_unsafe", [
         "Unsicherer Pfad im Release-Archiv, nichts wurde installiert: {name}",
@@ -615,6 +700,7 @@ static TEXTS: &[Row] = &[
         "Ruta no segura en el archivo de la versión, no se instaló nada: {name}",
         "Chemin non sûr dans l’archive de la version, rien n’a été installé : {name}",
         "Caminho inseguro no arquivo do release, nada foi instalado: {name}",
+        "Unsichere Pfad im Release-Archiv, es isch nüt installiert worde: {name}",
     ]),
     ("err.disk_space", [
         "Nicht genug Speicherplatz: {need} nötig, {free} frei",
@@ -622,6 +708,7 @@ static TEXTS: &[Row] = &[
         "No hay suficiente espacio en disco: se necesitan {need}, hay {free} libres",
         "Espace disque insuffisant : {need} nécessaires, {free} libres",
         "Espaço em disco insuficiente: {need} necessários, {free} livres",
+        "Nöd gnueg Speicherplatz: {need} nötig, {free} frei",
     ]),
     ("err.install_conflict", [
         "{file} kann im larp-Ordner nicht ersetzt werden (ein Ordner oder eine neue Datei ist im Weg)",
@@ -629,6 +716,7 @@ static TEXTS: &[Row] = &[
         "{file} no se puede reemplazar en la carpeta de larp (una carpeta o un archivo nuevo lo impide)",
         "{file} ne peut pas être remplacé dans le dossier larp (un dossier ou un nouveau fichier gêne)",
         "{file} não pode ser substituído na pasta do larp (uma pasta ou um arquivo novo está no caminho)",
+        "{file} cha im larp-Ordner nöd ersetzt werde (en Ordner oder e neui Datei isch im Weg)",
     ]),
     ("err.install_failed", [
         "Installation fehlgeschlagen, die vorherigen Dateien wurden wiederhergestellt: {e}",
@@ -636,6 +724,7 @@ static TEXTS: &[Row] = &[
         "La instalación falló, se restauraron los archivos anteriores: {e}",
         "Échec de l’installation, les fichiers précédents ont été restaurés : {e}",
         "A instalação falhou, os arquivos anteriores foram restaurados: {e}",
+        "Installation hät nöd funktioniert, di vorherige Dateie sind wiederhergstellt worde: {e}",
     ]),
     ("err.install_restore_failed", [
         "Installation fehlgeschlagen ({e}) und die Wiederherstellung war unvollständig ({restore}). Die Sicherung liegt in bin\\previous.",
@@ -643,6 +732,7 @@ static TEXTS: &[Row] = &[
         "La instalación falló ({e}) y la restauración quedó incompleta ({restore}). La copia de seguridad está en bin\\previous.",
         "Échec de l’installation ({e}) et restauration incomplète ({restore}). La sauvegarde se trouve dans bin\\previous.",
         "A instalação falhou ({e}) e a restauração ficou incompleta ({restore}). O backup está em bin\\previous.",
+        "Installation hät nöd funktioniert ({e}) und s Wiederherstelle isch unvollständig gsi ({restore}). D Sicherig isch i bin\\previous.",
     ]),
     ("err.restore_failed", [
         "Wiederherstellen unvollständig, die Sicherung in bin\\previous bleibt erhalten: {e}",
@@ -650,6 +740,7 @@ static TEXTS: &[Row] = &[
         "Restauración incompleta, se conserva la copia de seguridad en bin\\previous: {e}",
         "Restauration incomplète, la sauvegarde dans bin\\previous est conservée : {e}",
         "Restauração incompleta, o backup em bin\\previous foi mantido: {e}",
+        "Wiederherstelle unvollständig, d Sicherig i bin\\previous blibt erhalte: {e}",
     ]),
     ("err.nothing_to_restore", [
         "Es gibt keine vorherige Version zum Wiederherstellen",
@@ -657,6 +748,7 @@ static TEXTS: &[Row] = &[
         "No hay ninguna versión anterior para restaurar",
         "Il n’y a pas de version précédente à restaurer",
         "Não há versão anterior para restaurar",
+        "Es git kei vorherigi Version zum Wiederherstelle",
     ]),
     ("err.linked_folder", [
         "Der Ordner {folder} im larp-Ordner ist eine Verknüpfung (Junction oder Symlink) – dorthin wird nicht geschrieben",
@@ -664,6 +756,7 @@ static TEXTS: &[Row] = &[
         "La carpeta {folder} dentro de la carpeta de larp es un enlace (junction o symlink) – no se escribe a través de ella",
         "Le dossier {folder} du dossier larp est un lien (jonction ou lien symbolique) – rien n’y est écrit",
         "A pasta {folder} dentro da pasta do larp é um link (junção ou symlink) – nada é gravado através dela",
+        "De Ordner {folder} im larp-Ordner isch e Verknüpfig (Junction oder Symlink) – det ane wird nüt gschribe",
     ]),
     ("err.install_commit", [
         "Die Installation ist erfolgreich, aber die ältere Sicherung konnte nicht beiseitegelegt werden ({e}). Weitere Installationen bleiben gesperrt, bis die Sicherung verworfen oder wiederhergestellt wird.",
@@ -671,6 +764,7 @@ static TEXTS: &[Row] = &[
         "La instalación se completó, pero la copia de seguridad anterior no se pudo apartar ({e}). Las siguientes instalaciones quedan bloqueadas hasta que se descarte o restaure la copia.",
         "L’installation a réussi, mais l’ancienne sauvegarde n’a pas pu être mise de côté ({e}). Les prochaines installations restent bloquées jusqu’à ce que la sauvegarde soit abandonnée ou restaurée.",
         "A instalação foi concluída, mas o backup mais antigo não pôde ser posto de lado ({e}). Novas instalações ficam bloqueadas até o backup ser descartado ou restaurado.",
+        "D Installation hät klappet, aber di älter Sicherig hät nöd chöne uf d Siite gleit werde ({e}). Wiiteri Installatione bliibed gsperrt, bis d Sicherig verworfe oder wiederhergstellt wird.",
     ]),
     ("err.backup_commit", [
         "Die neue Sicherung ist angelegt, aber die ältere konnte nicht beiseitegelegt werden ({e}). Es wurde nichts geändert; weitere Installationen bleiben gesperrt, bis die Sicherung verworfen oder wiederhergestellt wird.",
@@ -678,6 +772,7 @@ static TEXTS: &[Row] = &[
         "Se creó la nueva copia de seguridad, pero la anterior no se pudo apartar ({e}). No se cambió nada; las siguientes instalaciones quedan bloqueadas hasta que se descarte o restaure la copia.",
         "La nouvelle sauvegarde a été créée, mais l’ancienne n’a pas pu être mise de côté ({e}). Rien n’a été modifié ; les prochaines installations restent bloquées jusqu’à ce que la sauvegarde soit abandonnée ou restaurée.",
         "O novo backup foi criado, mas o mais antigo não pôde ser posto de lado ({e}). Nada foi alterado; novas instalações ficam bloqueadas até o backup ser descartado ou restaurado.",
+        "D neu Sicherig isch aagleit, aber di älter hät nöd chöne uf d Siite gleit werde ({e}). Es isch nüt gänderet worde; wiiteri Installatione bliibed gsperrt, bis d Sicherig verworfe oder wiederhergstellt wird.",
     ]),
     ("err.restore_pending", [
         "Eine frühere Wiederherstellung ist nicht abgeschlossen – bitte zuerst 'Vorherige Version wiederherstellen'",
@@ -685,6 +780,7 @@ static TEXTS: &[Row] = &[
         "Una restauración anterior no se completó – usa primero 'Restaurar la versión anterior'",
         "Une restauration précédente n’est pas terminée – utilisez d’abord « Restaurer la version précédente »",
         "Uma restauração anterior não foi concluída – use primeiro 'Restaurar versão anterior'",
+        "Es früehers Wiederherstelle isch nöd fertig – bitte zerscht 'Vorherigi Version wiederherstelle'",
     ]),
     ("err.rate_limit", [
         "{host} lässt gerade keine weiteren Abfragen zu (HTTP {code}) – bitte in einer Stunde erneut versuchen",
@@ -692,6 +788,7 @@ static TEXTS: &[Row] = &[
         "{host} no permite más consultas por ahora (HTTP {code}) – vuelve a intentarlo dentro de una hora",
         "{host} n’accepte plus de requêtes pour le moment (HTTP {code}) – réessayez dans une heure",
         "{host} não permite mais consultas agora (HTTP {code}) – tente novamente em uma hora",
+        "{host} laht grad kei wiiteri Abfroge zue (HTTP {code}) – bitte innere Stund nomal probiere",
     ]),
     ("err.not_git", [
         "{p} ist kein git-Ordner (Arbeitskopie)",
@@ -699,6 +796,7 @@ static TEXTS: &[Row] = &[
         "{p} no es una carpeta de git (copia de trabajo)",
         "{p} n’est pas un dossier git (copie de travail)",
         "{p} não é uma pasta do git (cópia de trabalho)",
+        "{p} isch kein git-Ordner (Arbeitskopie)",
     ]),
     ("err.install_interrupted", [
         "Die letzte Installation wurde unterbrochen – bitte wiederherstellen oder Sicherung beiseitelegen",
@@ -706,6 +804,7 @@ static TEXTS: &[Row] = &[
         "La última instalación se interrumpió – restaura o aparta la copia de seguridad",
         "La dernière installation a été interrompue – restaurez ou mettez la sauvegarde de côté",
         "A última instalação foi interrompida – restaure ou ponha o backup de lado",
+        "Di letscht Installation isch unterbroche worde – bitte wiederherstelle oder d Sicherig uf d Siite lege",
     ]),
     ("err.branch_missing", [
         "Den Branch {branch} gibt es im Repository nicht (mehr)",
@@ -713,6 +812,7 @@ static TEXTS: &[Row] = &[
         "La rama {branch} no existe (ya) en el repositorio",
         "La branche {branch} n’existe pas (ou plus) dans le dépôt",
         "O branch {branch} não existe (mais) no repositório",
+        "De Branch {branch} git s im Repository nöd (meh)",
     ]),
     ("err.release_not_found", [
         "Release {tag} nicht gefunden",
@@ -720,6 +820,7 @@ static TEXTS: &[Row] = &[
         "No se encontró la versión {tag}",
         "Version {tag} introuvable",
         "Versão {tag} não encontrada",
+        "Release {tag} nöd gfunde",
     ]),
     ("err.cargo_missing", [
         "cargo (Rust) wurde nicht gefunden – bitte über rustup.rs installieren",
@@ -727,6 +828,7 @@ static TEXTS: &[Row] = &[
         "No se encontró cargo (Rust) – instálalo desde rustup.rs",
         "cargo (Rust) est introuvable – installez-le depuis rustup.rs",
         "O cargo (Rust) não foi encontrado – instale-o pelo rustup.rs",
+        "cargo (Rust) isch nöd gfunde worde – bitte über rustup.rs installiere",
     ]),
     ("err.msvc_missing", [
         "Die MSVC Build Tools (C++) fehlen – bitte die Visual Studio Build Tools mit „Desktopentwicklung mit C++“ installieren",
@@ -734,6 +836,7 @@ static TEXTS: &[Row] = &[
         "Faltan las herramientas de compilación MSVC (C++) – instala Visual Studio Build Tools con «Desarrollo para el escritorio con C++»",
         "Les outils de build MSVC (C++) manquent – installez les Visual Studio Build Tools avec « Développement Desktop en C++ »",
         "Faltam as ferramentas de build MSVC (C++) – instale o Visual Studio Build Tools com “Desenvolvimento para desktop com C++”",
+        "D MSVC Build Tools (C++) fehled – bitte d Visual Studio Build Tools mit «Desktopentwicklung mit C++» installiere",
     ]),
     ("err.open_folder", [
         "Ordner konnte nicht geöffnet werden: {e}",
@@ -741,6 +844,7 @@ static TEXTS: &[Row] = &[
         "No se pudo abrir la carpeta: {e}",
         "Impossible d’ouvrir le dossier : {e}",
         "Não foi possível abrir a pasta: {e}",
+        "De Ordner hät nöd chöne uftaa werde: {e}",
     ]),
     ("msg.install_download", [
         "Lade {name} herunter …",
@@ -748,6 +852,7 @@ static TEXTS: &[Row] = &[
         "Descargando {name} …",
         "Téléchargement de {name} …",
         "Baixando {name} …",
+        "Lade {name} abe …",
     ]),
     ("msg.install_cached", [
         "{name} ist schon heruntergeladen und geprüft",
@@ -755,6 +860,7 @@ static TEXTS: &[Row] = &[
         "{name} ya está descargado y verificado",
         "{name} est déjà téléchargé et vérifié",
         "{name} já foi baixado e verificado",
+        "{name} isch scho abeglade und prüeft",
     ]),
     ("msg.install_done", [
         "Fertig – {tag} ist installiert",
@@ -762,6 +868,7 @@ static TEXTS: &[Row] = &[
         "Listo – {tag} está instalado",
         "Terminé – {tag} est installé",
         "Pronto – {tag} está instalado",
+        "Fertig – {tag} isch installiert",
     ]),
     ("msg.build_without", [
         "Gebaut ohne {branch}",
@@ -769,6 +876,7 @@ static TEXTS: &[Row] = &[
         "Compilado sin {branch}",
         "Compilé sans {branch}",
         "Compilado sem {branch}",
+        "Baut ohni {branch}",
     ]),
     ("err.restore_older_kept", [
         "Die vorherige Version ist wiederhergestellt, aber die ältere Sicherung konnte nicht zurückgelegt werden ({e}). Sie bleibt in bin\\previous.old; die nächste Wiederherstellung holt das nach.",
@@ -776,6 +884,7 @@ static TEXTS: &[Row] = &[
         "Se restauró la versión anterior, pero la copia de seguridad más antigua no se pudo devolver a su sitio ({e}). Queda en bin\\previous.old; la próxima restauración lo completa.",
         "La version précédente est restaurée, mais l’ancienne sauvegarde n’a pas pu être remise en place ({e}). Elle reste dans bin\\previous.old ; la prochaine restauration s’en charge.",
         "A versão anterior foi restaurada, mas o backup mais antigo não pôde ser devolvido ({e}). Ele fica em bin\\previous.old; a próxima restauração conclui isso.",
+        "Di vorherig Version isch wiederhergstellt, aber di älter Sicherig hät nöd chöne zruggleit werde ({e}). Si blibt i bin\\previous.old; s nächscht Wiederherstelle holt das nache.",
     ]),
     ("msg.install_fresh", [
         "Neue Installation in {p}",
@@ -783,6 +892,7 @@ static TEXTS: &[Row] = &[
         "Instalación nueva en {p}",
         "Nouvelle installation dans {p}",
         "Nova instalação em {p}",
+        "Neui Installation i {p}",
     ]),
     ("msg.install_extract", [
         "Entpacke das Release …",
@@ -790,6 +900,7 @@ static TEXTS: &[Row] = &[
         "Descomprimiendo la versión …",
         "Extraction de la version …",
         "Extraindo o release …",
+        "Pack s Release uus …",
     ]),
     ("msg.install_backup", [
         "Sichere die bisherigen Dateien in bin\\previous …",
@@ -797,6 +908,7 @@ static TEXTS: &[Row] = &[
         "Guardando una copia de los archivos actuales en bin\\previous …",
         "Sauvegarde des fichiers actuels dans bin\\previous …",
         "Fazendo backup dos arquivos atuais em bin\\previous …",
+        "Sichere di bisherige Dateie i bin\\previous …",
     ]),
     ("msg.install_apply", [
         "Installiere die neuen Dateien …",
@@ -804,6 +916,7 @@ static TEXTS: &[Row] = &[
         "Instalando los archivos nuevos …",
         "Installation des nouveaux fichiers …",
         "Instalando os arquivos novos …",
+        "Installiere di neue Dateie …",
     ]),
     ("msg.install_restoring", [
         "Fehler – stelle die vorherigen Dateien wieder her …",
@@ -811,6 +924,7 @@ static TEXTS: &[Row] = &[
         "Error – restaurando los archivos anteriores …",
         "Erreur – restauration des fichiers précédents …",
         "Erro – restaurando os arquivos anteriores …",
+        "Fähler – stelle di vorherige Dateie wieder her …",
     ]),
     ("err.build_dirty", [
         "Der Build-Ordner {dir} hat ungesicherte Änderungen oder neue Dateien. Bitte erst committen, stashen oder entfernen; es wurde nichts geändert: {files}",
@@ -818,6 +932,7 @@ static TEXTS: &[Row] = &[
         "La carpeta de build {dir} tiene cambios sin confirmar o archivos sin seguimiento. Confírmalos, guárdalos con stash o elimínalos primero; no se cambió nada: {files}",
         "Le dossier de build {dir} contient des modifications non validées ou des fichiers non suivis. Validez-les, mettez-les de côté (stash) ou supprimez-les d’abord ; rien n’a été modifié : {files}",
         "A pasta de build {dir} tem alterações não commitadas ou arquivos não rastreados. Faça commit, stash ou remova-os primeiro; nada foi alterado: {files}",
+        "De Build-Ordner {dir} hät ungsichereti Änderige oder neui Dateie. Bitte zerscht committe, stashe oder entferne; es isch nüt gänderet worde: {files}",
     ]),
     ("err.build_dirty_lock", [
         "Der Build-Ordner {dir} hat ungesicherte Änderungen, darunter Cargo.lock (cargo schreibt die Datei beim Bauen neu). Bitte erst committen, stashen oder verwerfen (z. B. git checkout -- Cargo.lock); es wurde nichts geändert: {files}",
@@ -825,6 +940,7 @@ static TEXTS: &[Row] = &[
         "La carpeta de build {dir} tiene cambios sin confirmar, entre ellos Cargo.lock (cargo lo reescribe al compilar). Confírmalos, guárdalos con stash o descártalos primero (p. ej. git checkout -- Cargo.lock); no se cambió nada: {files}",
         "Le dossier de build {dir} contient des modifications non validées, dont Cargo.lock (cargo le réécrit pendant la compilation). Validez-les, mettez-les de côté (stash) ou annulez-les d’abord (p. ex. git checkout -- Cargo.lock) ; rien n’a été modifié : {files}",
         "A pasta de build {dir} tem alterações não commitadas, entre elas o Cargo.lock (o cargo o reescreve ao compilar). Faça commit, stash ou descarte-as primeiro (por ex. git checkout -- Cargo.lock); nada foi alterado: {files}",
+        "De Build-Ordner {dir} hät ungsichereti Änderige, drunder Cargo.lock (cargo schriibt d Datei bim Baue neu). Bitte zerscht committe, stashe oder verwerfe (z. B. git checkout -- Cargo.lock); es isch nüt gänderet worde: {files}",
     ]),
     ("err.build_orphans", [
         "Im Build-Ordner {dir} gibt es Commits, die auf keinem Branch liegen – erst sichern (z. B. git branch <name>)",
@@ -832,6 +948,7 @@ static TEXTS: &[Row] = &[
         "La carpeta de build {dir} tiene commits que no están en ninguna rama – guárdalos primero (p. ej. git branch <nombre>)",
         "Le dossier de build {dir} contient des commits qui ne sont sur aucune branche – sauvegardez-les d’abord (p. ex. git branch <nom>)",
         "A pasta de build {dir} tem commits que não estão em nenhum branch – salve-os primeiro (por ex. git branch <nome>)",
+        "Im Build-Ordner {dir} git s Commits, wo uf keim Branch lieged – zerscht sichere (z. B. git branch <name>)",
     ]),
     ("msg.build_lock_reset", [
         "Cargo.lock wurde vom letzten Build geändert – setze die Datei zurück",
@@ -839,6 +956,7 @@ static TEXTS: &[Row] = &[
         "Cargo.lock fue modificado por la última compilación – restableciéndolo",
         "Cargo.lock a été modifié par la dernière compilation – réinitialisation",
         "O Cargo.lock foi alterado pela última compilação – restaurando-o",
+        "Cargo.lock isch vom letschte Build gänderet worde – setze d Datei zrugg",
     ]),
     ("msg.build_broken_moved", [
         "Der verwaltete Build-Ordner war unvollständig und wurde nach {dir} verschoben; klone neu",
@@ -846,6 +964,7 @@ static TEXTS: &[Row] = &[
         "La carpeta de build administrada estaba incompleta y se movió a {dir}; clonando de nuevo",
         "Le dossier de build géré était incomplet et a été déplacé vers {dir} ; nouveau clonage",
         "A pasta de build gerenciada estava incompleta e foi movida para {dir}; clonando de novo",
+        "De verwaltet Build-Ordner isch unvollständig gsi und isch nach {dir} verschobe worde; klone neu",
     ]),
     ("err.build_busy", [
         "Im Build-Ordner {dir} läuft gerade ein Merge, Rebase, Cherry-Pick oder Bisect. Bitte erst abschließen oder abbrechen.",
@@ -853,6 +972,7 @@ static TEXTS: &[Row] = &[
         "Hay una fusión, un rebase, un cherry-pick o un bisect en curso en la carpeta de build {dir}. Termínalo o cancélalo primero.",
         "Une fusion, un rebase, un cherry-pick ou un bisect est en cours dans le dossier de build {dir}. Terminez-le ou annulez-le d’abord.",
         "Há um merge, rebase, cherry-pick ou bisect em andamento na pasta de build {dir}. Conclua ou cancele primeiro.",
+        "Im Build-Ordner {dir} lauft grad en Merge, Rebase, Cherry-Pick oder Bisect. Bitte zerscht fertig mache oder abbräche.",
     ]),
     ("err.build_not_repo", [
         "Der Build-Ordner {dir} ist nicht der oberste Ordner eines git-Arbeitsverzeichnisses",
@@ -860,6 +980,7 @@ static TEXTS: &[Row] = &[
         "La carpeta de build {dir} no es la carpeta raíz de un árbol de trabajo de git",
         "Le dossier de build {dir} n’est pas le dossier racine d’un arbre de travail git",
         "A pasta de build {dir} não é a pasta raiz de uma árvore de trabalho do git",
+        "De Build-Ordner {dir} isch nöd de oberscht Ordner vo me git-Arbeitsverzeichnis",
     ]),
     ("err.branch_invalid", [
         "Ungültiger Branch-Name: {branch}",
@@ -867,6 +988,7 @@ static TEXTS: &[Row] = &[
         "Nombre de rama no válido: {branch}",
         "Nom de branche invalide : {branch}",
         "Nome de branch inválido: {branch}",
+        "Ungültige Branch-Name: {branch}",
     ]),
     ("err.build_git", [
         "git {step} ist fehlgeschlagen: {e}",
@@ -874,6 +996,7 @@ static TEXTS: &[Row] = &[
         "git {step} falló: {e}",
         "git {step} a échoué : {e}",
         "git {step} falhou: {e}",
+        "git {step} hät nöd funktioniert: {e}",
     ]),
     ("err.merge_abort", [
         "Nach dem abgebrochenen Merge von {branch} ist der Build-Ordner nicht sauber: {e}",
@@ -881,6 +1004,7 @@ static TEXTS: &[Row] = &[
         "Al cancelar la fusión de {branch}, la carpeta de build no quedó limpia: {e}",
         "L’annulation de la fusion de {branch} n’a pas laissé le dossier de build propre : {e}",
         "Cancelar o merge de {branch} não deixou a pasta de build limpa: {e}",
+        "Nach em abbrochne Merge vo {branch} isch de Build-Ordner nöd suuber: {e}",
     ]),
     ("err.cargo_start", [
         "cargo konnte nicht gestartet werden: {e}",
@@ -888,6 +1012,7 @@ static TEXTS: &[Row] = &[
         "No se pudo iniciar cargo: {e}",
         "Impossible de lancer cargo : {e}",
         "Não foi possível iniciar o cargo: {e}",
+        "cargo hät nöd chöne gstartet werde: {e}",
     ]),
     // the build's own failure; `build::cargo_build` adds `err.larp_unchanged` for a plain build
     ("err.cargo_failed", [
@@ -896,6 +1021,7 @@ static TEXTS: &[Row] = &[
         "La compilación falló (código de salida de cargo {code}).",
         "La compilation a échoué (code de sortie de cargo {code}).",
         "A compilação falhou (código de saída do cargo {code}).",
+        "De Build hät nöd funktioniert (cargo-Code {code}).",
     ]),
     // the cancel alone; `build::cancelled_text` adds `err.larp_unchanged`
     ("err.build_cancelled", [
@@ -904,6 +1030,7 @@ static TEXTS: &[Row] = &[
         "Compilación cancelada.",
         "Compilation annulée.",
         "Compilação cancelada.",
+        "Build abbroche.",
     ]),
     ("err.larp_unchanged", [
         "Am larp-Ordner wurde nichts geändert.",
@@ -911,6 +1038,7 @@ static TEXTS: &[Row] = &[
         "No se cambió nada en la carpeta de larp.",
         "Rien n’a été modifié dans le dossier larp.",
         "Nada foi alterado na pasta do larp.",
+        "Am larp-Ordner isch nüt gänderet worde.",
     ]),
     ("err.build_output_missing", [
         "Das Build-Ergebnis fehlt: {file}",
@@ -918,6 +1046,7 @@ static TEXTS: &[Row] = &[
         "Falta el resultado de la compilación: {file}",
         "Le résultat de la compilation est introuvable : {file}",
         "O resultado da compilação está faltando: {file}",
+        "S Build-Resultat fehlt: {file}",
     ]),
     ("msg.build_clone", [
         "Klone {repo} in den Build-Ordner (einmalig, dauert etwas) …",
@@ -925,6 +1054,7 @@ static TEXTS: &[Row] = &[
         "Clonando {repo} en la carpeta de build (una sola vez, tarda un poco) …",
         "Clonage de {repo} dans le dossier de build (une seule fois, cela prend un moment) …",
         "Clonando {repo} na pasta de build (só uma vez, demora um pouco) …",
+        "Klone {repo} in Build-Ordner (eimalig, gaht e Wiili) …",
     ]),
     ("msg.build_fetch", [
         "Hole den neuesten Stand von {branch} …",
@@ -932,6 +1062,7 @@ static TEXTS: &[Row] = &[
         "Obteniendo lo último de {branch} …",
         "Récupération de la dernière version de {branch} …",
         "Buscando a versão mais recente de {branch} …",
+        "Hole de neuscht Stand vo {branch} …",
     ]),
     ("msg.build_extra_merged", [
         "{branch} ist dazugemischt",
@@ -939,6 +1070,7 @@ static TEXTS: &[Row] = &[
         "{branch} fusionada",
         "{branch} fusionnée",
         "{branch} mesclada",
+        "{branch} isch dezuegmischt",
     ]),
     ("msg.build_extra_included", [
         "{branch} ist schon enthalten",
@@ -946,6 +1078,7 @@ static TEXTS: &[Row] = &[
         "{branch} ya está incluida",
         "{branch} est déjà incluse",
         "{branch} já está incluída",
+        "{branch} isch scho drin",
     ]),
     ("msg.build_extra_conflict", [
         "Warnung: {branch} passt nicht sauber dazu; gebaut wird ohne diesen Branch",
@@ -953,6 +1086,7 @@ static TEXTS: &[Row] = &[
         "Aviso: {branch} no se fusiona limpiamente; se compila sin ella",
         "Avertissement : {branch} ne fusionne pas proprement ; compilation sans elle",
         "Aviso: {branch} não mescla de forma limpa; compilando sem ela",
+        "Warnig: {branch} passt nöd suuber dezue; baut wird ohni dä Branch",
     ]),
     ("msg.build_extra_fetch_failed", [
         "Warnung: {branch} konnte nicht geholt werden ({e}); gebaut wird ohne diesen Branch",
@@ -960,6 +1094,7 @@ static TEXTS: &[Row] = &[
         "Aviso: no se pudo obtener {branch} ({e}); se compila sin ella",
         "Avertissement : impossible de récupérer {branch} ({e}) ; compilation sans elle",
         "Aviso: não foi possível buscar {branch} ({e}); compilando sem ela",
+        "Warnig: {branch} hät nöd chöne gholt werde ({e}); baut wird ohni dä Branch",
     ]),
     ("msg.build_head", [
         "Stand: {commit}",
@@ -967,6 +1102,7 @@ static TEXTS: &[Row] = &[
         "Versión: {commit}",
         "Version : {commit}",
         "Versão: {commit}",
+        "Stand: {commit}",
     ]),
     ("msg.build_cargo", [
         "Baue larp (dauert ein paar Minuten) …",
@@ -974,6 +1110,7 @@ static TEXTS: &[Row] = &[
         "Compilando larp (tarda unos minutos) …",
         "Compilation de larp (quelques minutes) …",
         "Compilando o larp (leva alguns minutos) …",
+        "Baue larp (gaht es paar Minute) …",
     ]),
     ("msg.build_copy", [
         "Kopiere das Ergebnis in den larp-Ordner …",
@@ -981,6 +1118,7 @@ static TEXTS: &[Row] = &[
         "Copiando el resultado en la carpeta de larp …",
         "Copie du résultat dans le dossier larp …",
         "Copiando o resultado para a pasta do larp …",
+        "Kopiere s Resultat in larp-Ordner …",
     ]),
     ("msg.build_done", [
         "Fertig: larp ist jetzt auf {commit}",
@@ -988,6 +1126,7 @@ static TEXTS: &[Row] = &[
         "Listo: larp está ahora en {commit}",
         "Terminé : larp est maintenant à {commit}",
         "Pronto: o larp agora está em {commit}",
+        "Fertig: larp isch jetzt uf {commit}",
     ]),
     ("msg.first_branch_base", [
         "Schritt 1 von 2: Grunddateien aus Release {tag} installieren …",
@@ -995,6 +1134,7 @@ static TEXTS: &[Row] = &[
         "Paso 1 de 2: instalando los archivos base de la versión {tag} …",
         "Étape 1 sur 2 : installation des fichiers de base de la version {tag} …",
         "Etapa 1 de 2: instalando os arquivos base da versão {tag} …",
+        "Schritt 1 vo 2: Grunddateie us em Release {tag} installiere …",
     ]),
     ("msg.first_branch_build", [
         "Schritt 2 von 2: Branch {branch} bauen und darüber installieren …",
@@ -1002,6 +1142,7 @@ static TEXTS: &[Row] = &[
         "Paso 2 de 2: compilando la rama {branch} e instalándola encima …",
         "Étape 2 sur 2 : compilation de la branche {branch} et installation par-dessus …",
         "Etapa 2 de 2: compilando o branch {branch} e instalando por cima …",
+        "Schritt 2 vo 2: Branch {branch} baue und drüber installiere …",
     ]),
     ("msg.first_branch_done", [
         "{build} (Grunddateien aus Release {tag})",
@@ -1009,6 +1150,7 @@ static TEXTS: &[Row] = &[
         "{build} (archivos base de la versión {tag})",
         "{build} (fichiers de base de la version {tag})",
         "{build} (arquivos base da versão {tag})",
+        "{build} (Grunddateie us em Release {tag})",
     ]),
     ("err.first_branch_failed", [
         "larp ist als Release {tag} installiert, aber der Branch-Build ist fehlgeschlagen; unter „Branch“ kannst du „Bauen & installieren“ erneut starten. Grund: {e}",
@@ -1016,6 +1158,7 @@ static TEXTS: &[Row] = &[
         "larp está instalado como versión {tag}, pero la compilación de la rama falló; en «Rama» puedes iniciar «Compilar e instalar» de nuevo. Motivo: {e}",
         "larp est installé en version {tag}, mais la compilation de la branche a échoué ; dans « Branche », vous pouvez relancer « Compiler et installer ». Raison : {e}",
         "O larp está instalado como versão {tag}, mas a compilação do branch falhou; em “Branch” você pode iniciar “Compilar e instalar” de novo. Motivo: {e}",
+        "larp isch als Release {tag} installiert, aber de Branch-Build hät nöd funktioniert; under «Branch» chasch «Baue & installiere» nomal starte. Grund: {e}",
     ]),
     ("err.first_branch_cancelled", [
         "larp ist als Release {tag} installiert; der Branch-Build wurde abgebrochen. Unter „Branch“ kannst du „Bauen & installieren“ erneut starten.",
@@ -1023,6 +1166,7 @@ static TEXTS: &[Row] = &[
         "larp está instalado como versión {tag}; la compilación de la rama se canceló. En «Rama» puedes iniciar «Compilar e instalar» de nuevo.",
         "larp est installé en version {tag} ; la compilation de la branche a été annulée. Dans « Branche », vous pouvez relancer « Compiler et installer ».",
         "O larp está instalado como versão {tag}; a compilação do branch foi cancelada. Em “Branch” você pode iniciar “Compilar e instalar” de novo.",
+        "larp isch als Release {tag} installiert; de Branch-Build isch abbroche worde. Under «Branch» chasch «Baue & installiere» nomal starte.",
     ]),
     ("err.no_base_release", [
         "Kein {line}-Release gefunden, aus dem die Grunddateien kommen könnten",
@@ -1030,6 +1174,7 @@ static TEXTS: &[Row] = &[
         "No se encontró ninguna versión {line} de la que tomar los archivos base",
         "Aucune version {line} trouvée pour les fichiers de base",
         "Nenhuma versão {line} encontrada para os arquivos base",
+        "Kein {line}-Release gfunde, wo d Grunddateie chönnted her cho",
     ]),
     ("crash.ttdb.title", [
         "Textur-Datenbank fehlt",
@@ -1037,6 +1182,7 @@ static TEXTS: &[Row] = &[
         "Falta el archivo de base de datos de texturas",
         "Fichier de base de données de textures manquant",
         "Arquivo do banco de dados de texturas ausente",
+        "Textur-Datebank fehlt",
     ]),
     ("crash.ttdb.fix", [
         "Im Spielordner fehlt data\\ttdb\\graphics\\ttdb_graphics.ttpf (34.411.776 Bytes); unvollständigen Spielkopien fehlt oft der Ordner graphics. Stelle die Datei aus einer vollständigen Kopie wieder her und prüfe, dass der Spielordner des Launchers auf diese Kopie zeigt.",
@@ -1044,6 +1190,7 @@ static TEXTS: &[Row] = &[
         "En la carpeta del juego falta data\\ttdb\\graphics\\ttdb_graphics.ttpf (34.411.776 bytes); a las copias incompletas les suele faltar la carpeta graphics. Restaura el archivo desde una copia completa y comprueba que la carpeta del juego del launcher apunte a esa copia.",
         "Il manque data\\ttdb\\graphics\\ttdb_graphics.ttpf (34 411 776 octets) dans le dossier du jeu ; les copies incomplètes n’ont souvent pas le dossier graphics. Restaure le fichier depuis une copie complète et vérifie que le dossier du jeu du launcher pointe vers cette copie.",
         "Falta data\\ttdb\\graphics\\ttdb_graphics.ttpf (34.411.776 bytes) na pasta do jogo; cópias incompletas costumam não ter a pasta graphics. Restaure o arquivo de uma cópia completa e verifique se a pasta do jogo no launcher aponta para essa cópia.",
+        "Im Spiilordner fehlt data\\ttdb\\graphics\\ttdb_graphics.ttpf (34.411.776 Bytes); unvollständige Spiilkopie fehlt oft de Ordner graphics. Stell d Datei us ere vollständige Kopie wieder her und prüef, dass de Spiilordner vom Launcher uf die Kopie zeigt.",
     ]),
     ("crash.resolution.title", [
         "Auflösung nicht unterstützt (Absturz beim Start)",
@@ -1051,6 +1198,7 @@ static TEXTS: &[Row] = &[
         "Resolución no compatible (fallo al iniciar)",
         "Résolution non prise en charge (plantage au démarrage)",
         "Resolução não suportada (falha ao iniciar)",
+        "Uflösig nöd unterstützt (Absturz bim Start)",
     ]),
     ("crash.resolution.fix", [
         "Aktualisiere larp auf einen aktuellen Stand. Bis dahin eine unterstützte Auflösung wählen (2560x1440, 1920x1080, 1664x936, 1280x720, 3440x1440 oder 5120x1440) oder die Auflösung auf default zurücksetzen.",
@@ -1058,6 +1206,7 @@ static TEXTS: &[Row] = &[
         "Actualiza larp a una versión reciente. Mientras tanto, elige una resolución compatible (2560x1440, 1920x1080, 1664x936, 1280x720, 3440x1440 o 5120x1440) o vuelve a poner la resolución en default.",
         "Mets larp à jour. En attendant, choisis une résolution prise en charge (2560x1440, 1920x1080, 1664x936, 1280x720, 3440x1440 ou 5120x1440) ou remets la résolution sur default.",
         "Atualize o larp para uma versão recente. Até lá, escolha uma resolução suportada (2560x1440, 1920x1080, 1664x936, 1280x720, 3440x1440 ou 5120x1440) ou volte a resolução para default.",
+        "Aktualisier larp uf en aktuelle Stand. Bis dänn e unterstützti Uflösig wähle (2560x1440, 1920x1080, 1664x936, 1280x720, 3440x1440 oder 5120x1440) oder d Uflösig uf default zruggsetze.",
     ]),
     ("crash.series_s_native.title", [
         "Series S kann kein natives 1080p (DLAA)",
@@ -1065,6 +1214,7 @@ static TEXTS: &[Row] = &[
         "Series S no admite 1080p nativo (DLAA)",
         "La Series S ne prend pas en charge le 1080p natif (DLAA)",
         "O Series S não suporta 1080p nativo (DLAA)",
+        "Series S cha kei natives 1080p (DLAA)",
     ]),
     ("crash.series_s_native.fix", [
         "Stelle den Upscaler-Modus auf Qualität oder Leistung statt Nativ, oder wähle als Konsole Series X.",
@@ -1072,6 +1222,7 @@ static TEXTS: &[Row] = &[
         "Pon el modo del escalador en calidad o rendimiento en lugar de nativo, o elige Series X como consola.",
         "Règle le mode de l’upscaler sur qualité ou performance au lieu de natif, ou choisis la Series X comme console.",
         "Coloque o modo do upscaler em qualidade ou desempenho em vez de nativo, ou escolha o Series X como console.",
+        "Stell de Upscaler-Modus uf Qualität oder Leistig statt Nativ, oder wähl als Konsole Series X.",
     ]),
     ("crash.package_mount.title", [
         "Spielarchive konnten nicht geöffnet werden",
@@ -1079,6 +1230,7 @@ static TEXTS: &[Row] = &[
         "No se pudieron abrir los archivos del juego",
         "Impossible d’ouvrir les archives du jeu",
         "Não foi possível abrir os arquivos do jogo",
+        "Spiilarchiv händ nöd chöne uftaa werde",
     ]),
     ("crash.package_mount.fix", [
         "appdata0.rpf fehlt, ist beschädigt oder umbenannt (z. B. appdata0 (1).rpf), oder game_scarlett_master.exe liegt nicht im selben Ordner wie die .rpf-Dateien. Lege die exe neben appdata0.rpf und die anderen Archive und wähle den Spielordner neu.",
@@ -1086,6 +1238,7 @@ static TEXTS: &[Row] = &[
         "Falta appdata0.rpf, está dañado o se ha renombrado (p. ej. appdata0 (1).rpf), o game_scarlett_master.exe no está en la misma carpeta que los archivos .rpf. Deja el exe junto a appdata0.rpf y los demás archivos y vuelve a elegir la carpeta del juego.",
         "appdata0.rpf manque, est endommagé ou renommé (par ex. appdata0 (1).rpf), ou game_scarlett_master.exe n’est pas dans le même dossier que les fichiers .rpf. Place l’exe à côté d’appdata0.rpf et des autres archives, puis choisis à nouveau le dossier du jeu.",
         "appdata0.rpf está ausente, danificado ou renomeado (por ex. appdata0 (1).rpf), ou game_scarlett_master.exe não está na mesma pasta que os arquivos .rpf. Deixe o exe ao lado de appdata0.rpf e dos outros arquivos e escolha a pasta do jogo de novo.",
+        "appdata0.rpf fehlt, isch kaputt oder umbenannt (z. B. appdata0 (1).rpf), oder game_scarlett_master.exe isch nöd im gliiche Ordner wie d .rpf-Dateie. Leg d exe näbe appdata0.rpf und di andere Archiv und wähl de Spiilordner neu.",
     ]),
     ("crash.rpf_damaged.title", [
         "Beschädigte Spielarchive",
@@ -1093,6 +1246,7 @@ static TEXTS: &[Row] = &[
         "Archivos del juego dañados",
         "Archives du jeu endommagées",
         "Arquivos do jogo danificados",
+        "Kaputti Spiilarchiv",
     ]),
     ("crash.rpf_damaged.fix", [
         "Eine .rpf-Datei ist abgeschnitten oder mit Nullen gefüllt (oft story000_restofworld.rpf oder levels.rpf nach einem abgebrochenen Kopieren), auch wenn die Größe stimmt. Prüfe die Dateien und kopiere beschädigte erneut aus deiner Originalsicherung.",
@@ -1100,6 +1254,7 @@ static TEXTS: &[Row] = &[
         "Un archivo .rpf está truncado o lleno de ceros (a menudo story000_restofworld.rpf o levels.rpf tras una copia interrumpida), aunque su tamaño parezca correcto. Comprueba los archivos y vuelve a copiar los dañados desde tu copia de seguridad original.",
         "Un fichier .rpf est tronqué ou rempli de zéros (souvent story000_restofworld.rpf ou levels.rpf après une copie interrompue), même si sa taille semble correcte. Vérifie les fichiers et recopie ceux qui sont endommagés depuis ta sauvegarde d’origine.",
         "Um arquivo .rpf está truncado ou preenchido com zeros (muitas vezes story000_restofworld.rpf ou levels.rpf após uma cópia interrompida), mesmo que o tamanho pareça certo. Verifique os arquivos e copie de novo os danificados do seu backup original.",
+        "E .rpf-Datei isch abgschnitte oder mit Nulle gfüllt (oft story000_restofworld.rpf oder levels.rpf nach emene abbrochne Kopiere), au wänn d Grössi stimmt. Prüef d Dateie und kopier kaputti nomal us dinere Originalsicherig.",
     ]),
     ("crash.audio.title", [
         "Keine nutzbare Audioausgabe",
@@ -1107,6 +1262,7 @@ static TEXTS: &[Row] = &[
         "No hay salida de audio utilizable",
         "Aucune sortie audio utilisable",
         "Nenhuma saída de áudio utilizável",
+        "Kei bruuchbari Audiousgab",
     ]),
     ("crash.audio.fix", [
         "Das Spiel konnte das Standard-Wiedergabegerät nicht einrichten. Aktualisiere larp (aktuelle Stände laufen ohne Ton weiter). Es kann helfen, beim Standardgerät einmal Raumklang auf Windows Sonic für Kopfhörer zu stellen (Einstellungen > System > Sound) und danach wieder auf Aus.",
@@ -1114,6 +1270,7 @@ static TEXTS: &[Row] = &[
         "El juego no pudo configurar el dispositivo de reproducción predeterminado. Actualiza larp (las versiones recientes siguen sin sonido). Puede ayudar poner una vez el sonido espacial del dispositivo predeterminado en Windows Sonic para auriculares (Configuración > Sistema > Sonido) y luego volver a Desactivado.",
         "Le jeu n’a pas pu configurer le périphérique de lecture par défaut. Mets larp à jour (les versions récentes continuent sans son). Il peut aider de régler une fois le son spatial du périphérique par défaut sur Windows Sonic pour casque (Paramètres > Système > Son), puis de le remettre sur Désactivé.",
         "O jogo não conseguiu configurar o dispositivo de reprodução padrão. Atualize o larp (versões recentes continuam sem som). Pode ajudar definir uma vez o som espacial do dispositivo padrão como Windows Sonic para fones de ouvido (Configurações > Sistema > Som) e depois voltar para Desativado.",
+        "S Spiil hät s Standard-Wiedergabegrät nöd chöne iirichte. Aktualisier larp (aktuelli Ständ laufed ohni Ton wiiter). Es cha hälfe, bim Standardgrät eimal Ruumklang uf Windows Sonic für Kopfhörer z stelle (Einstellungen > System > Sound) und dänach wieder uf Aus.",
     ]),
     ("crash.watchdog.title", [
         "Spiel hing 30 Sekunden",
@@ -1121,6 +1278,7 @@ static TEXTS: &[Row] = &[
         "El juego se colgó durante 30 segundos",
         "Le jeu a gelé pendant 30 secondes",
         "O jogo travou por 30 segundos",
+        "S Spiil isch 30 Sekunde ghanget",
     ]),
     ("crash.watchdog.fix", [
         "Der Hänger-Wächter des Spiels hat ausgelöst, meist bei der ersten Shader-Kompilierung oder einem Festplatten-Stau. Einfach neu starten: bereits kompilierte Shader bleiben im Cache.",
@@ -1128,6 +1286,7 @@ static TEXTS: &[Row] = &[
         "Saltó el vigilante de bloqueos del juego, normalmente durante la primera compilación de shaders o un atasco del disco. Vuelve a iniciar: los shaders ya compilados se quedan en la caché.",
         "Le chien de garde du jeu s’est déclenché, en général pendant la première compilation des shaders ou un blocage du disque. Relance simplement : les shaders déjà compilés restent dans le cache.",
         "O vigia de travamentos do jogo disparou, geralmente durante a primeira compilação de shaders ou uma lentidão do disco. Basta iniciar de novo: os shaders já compilados ficam no cache.",
+        "De Hänger-Wächter vom Spiil hät uusglöst, meistens bi de erschte Shader-Kompilierig oder emene Festplatte-Stau. Eifach neu starte: Shader, wo scho kompiliert sind, bliibed im Cache.",
     ]),
     ("crash.assert.title", [
         "Assertion im Spiel (Haltepunkt)",
@@ -1135,6 +1294,7 @@ static TEXTS: &[Row] = &[
         "Aserción del juego (punto de interrupción)",
         "Assertion du jeu (point d’arrêt)",
         "Asserção do jogo (ponto de interrupção)",
+        "Assertion im Spiil (Haltepunkt)",
     ]),
     ("crash.assert.fix", [
         "Schlage den +0x…-Offset am Ende von data\\7952987A\\crashes.log in larps Anleitung zur Fehlersuche nach. Häufig: fehlende ttdb_graphics.ttpf oder eine eigene Auflösung in settings.ini.",
@@ -1142,6 +1302,7 @@ static TEXTS: &[Row] = &[
         "Busca el desplazamiento +0x… del final de data\\7952987A\\crashes.log en la guía de solución de problemas de larp. Causas habituales: falta ttdb_graphics.ttpf o hay una resolución personalizada en settings.ini.",
         "Cherche le décalage +0x… à la fin de data\\7952987A\\crashes.log dans le guide de dépannage de larp. Causes fréquentes : ttdb_graphics.ttpf manquant ou résolution personnalisée dans settings.ini.",
         "Procure o deslocamento +0x… no fim de data\\7952987A\\crashes.log no guia de solução de problemas do larp. Causas comuns: falta o ttdb_graphics.ttpf ou há uma resolução personalizada no settings.ini.",
+        "Lueg de +0x…-Offset am Änd vo data\\7952987A\\crashes.log i de Aaleitig zur Fählersuechi vo larp nache. Hüüfig: fehlendi ttdb_graphics.ttpf oder e eigeti Uflösig i settings.ini.",
     ]),
     ("crash.water_target.title", [
         "Falsche Grafikkarte oder zu wenig Videospeicher (WaterTarget)",
@@ -1149,6 +1310,7 @@ static TEXTS: &[Row] = &[
         "GPU incorrecta o memoria de vídeo insuficiente (WaterTarget)",
         "Mauvais GPU ou mémoire vidéo insuffisante (WaterTarget)",
         "GPU errada ou memória de vídeo insuficiente (WaterTarget)",
+        "Falschi Grafikcharte oder z wenig Videospeicher (WaterTarget)",
     ]),
     ("crash.water_target.fix", [
         "Stelle unter Einstellungen > System > Bildschirm > Grafik die Datei larp\\bin\\larp.exe auf Hohe Leistung (hilft bei Laptops und PCs mit integrierter Grafik). Bei 6–8 GB: Series S wählen und das Streaming-Budget auf 2000 setzen. Auslagerungsdatei vom System verwalten lassen und speicherhungrige Programme schließen.",
@@ -1156,6 +1318,7 @@ static TEXTS: &[Row] = &[
         "En Configuración > Sistema > Pantalla > Gráficos, pon larp\\bin\\larp.exe en Alto rendimiento (soluciona portátiles y PC con gráficos integrados). Con 6–8 GB elige Series S y pon el presupuesto de streaming en 2000. Deja que Windows administre el archivo de paginación y cierra las aplicaciones que usan mucha VRAM.",
         "Dans Paramètres > Système > Écran > Graphiques, règle larp\\bin\\larp.exe sur Performances élevées (corrige les portables et PC à graphiques intégrés). Avec 6–8 Go, choisis la Series S et règle le budget de streaming sur 2000. Laisse Windows gérer le fichier d’échange et ferme les applications gourmandes en VRAM.",
         "Em Configurações > Sistema > Tela > Gráficos, defina larp\\bin\\larp.exe como Alto desempenho (resolve notebooks e PCs com gráficos integrados). Com 6–8 GB escolha o Series S e defina o orçamento de streaming como 2000. Deixe o Windows gerenciar o arquivo de paginação e feche apps que usam muita VRAM.",
+        "Stell under Einstellungen > System > Bildschirm > Grafik d Datei larp\\bin\\larp.exe uf Hohe Leistung (hilft bi Laptops und PCs mit integrierter Grafik). Bi 6–8 GB: Series S wähle und s Streaming-Budget uf 2000 setze. D Uslagerigsdatei vom System verwalte lah und speicherhungrigi Programm zuemache.",
     ]),
     ("crash.device_removed.title", [
         "Grafikkarte entfernt (Treiber-Reset)",
@@ -1163,6 +1326,7 @@ static TEXTS: &[Row] = &[
         "Dispositivo GPU eliminado (reinicio del controlador)",
         "Périphérique GPU retiré (réinitialisation du pilote)",
         "Dispositivo GPU removido (reinício do driver)",
+        "Grafikcharte entfernt (Treiber-Reset)",
     ]),
     ("crash.device_removed_nvidia.fix", [
         "Meist läuft NVIDIAs 512-MB-Shader-Heap voll. Führe in PowerShell als Administrator im bin-Ordner von larp aus: .\\larp.exe nv-profile --mb 2048 (1024 bei 8-GB-Karten). Aktiviere außerdem Resizable BAR und die hardwarebeschleunigte GPU-Planung.",
@@ -1170,6 +1334,7 @@ static TEXTS: &[Row] = &[
         "Normalmente se llena el heap de shaders de 512 MB de NVIDIA. En PowerShell como administrador, en la carpeta bin de larp, ejecuta: .\\larp.exe nv-profile --mb 2048 (1024 en tarjetas de 8 GB). Activa también Resizable BAR y la programación de GPU acelerada por hardware.",
         "En général, le tas de shaders de 512 Mo de NVIDIA est plein. Dans PowerShell en administrateur, dans le dossier bin de larp, lance : .\\larp.exe nv-profile --mb 2048 (1024 sur les cartes de 8 Go). Active aussi Resizable BAR et la planification GPU à accélération matérielle.",
         "Geralmente o heap de shaders de 512 MB da NVIDIA enche. No PowerShell como administrador, na pasta bin do larp, execute: .\\larp.exe nv-profile --mb 2048 (1024 em placas de 8 GB). Ative também o Resizable BAR e o agendamento de GPU acelerado por hardware.",
+        "Meistens lauft de 512-MB-Shader-Heap vo NVIDIA voll. Füehr i PowerShell als Administrator im bin-Ordner vo larp uus: .\\larp.exe nv-profile --mb 2048 (1024 bi 8-GB-Charte). Aktivier usserdem Resizable BAR und di hardwarebeschleunigti GPU-Planig.",
     ]),
     ("crash.heap_small.fix", [
         "Meist läuft NVIDIAs Shader-Heap voll; bei diesem Lauf waren es nur {mb} MB. Beende das Spiel, öffne PowerShell als Administrator und führe den Befehl unten aus. Aktiviere außerdem Resizable BAR und die hardwarebeschleunigte GPU-Planung.",
@@ -1177,6 +1342,7 @@ static TEXTS: &[Row] = &[
         "Normalmente se llena el heap de shaders de NVIDIA; en esta partida era de solo {mb} MB. Cierra el juego, abre PowerShell como administrador y ejecuta el comando de abajo. Activa también Resizable BAR y la programación de GPU acelerada por hardware.",
         "En général, le tas de shaders de NVIDIA est plein ; il ne faisait que {mb} Mo pour ce lancement. Ferme le jeu, ouvre PowerShell en administrateur et lance la commande ci-dessous. Active aussi Resizable BAR et la planification GPU à accélération matérielle.",
         "Geralmente o heap de shaders da NVIDIA enche; nesta execução ele tinha só {mb} MB. Feche o jogo, abra o PowerShell como administrador e execute o comando abaixo. Ative também o Resizable BAR e o agendamento de GPU acelerado por hardware.",
+        "Meistens lauft de Shader-Heap vo NVIDIA voll; bi dem Lauf sind s nur {mb} MB gsi. Beänd s Spiil, mach PowerShell als Administrator uf und füehr de Befehl unde uus. Aktivier usserdem Resizable BAR und di hardwarebeschleunigti GPU-Planig.",
     ]),
     ("crash.heap_foreign.fix", [
         "Meist läuft NVIDIAs Shader-Heap voll; bei diesem Lauf waren es nur {mb} MB. Beende das Spiel, öffne PowerShell als Administrator und führe den Befehl unten aus. larp.exe gehört im NVIDIA-Treiber schon zum Profil „{profile}“, deshalb der Zusatz --allow-existing-profile: Die Änderung gilt für alle Programme in diesem Profil, und nv-profile --remove nimmt sie nicht zurück (das geht mit NVIDIA Profile Inspector).",
@@ -1184,6 +1350,7 @@ static TEXTS: &[Row] = &[
         "Normalmente se llena el heap de shaders de NVIDIA; en esta partida era de solo {mb} MB. Cierra el juego, abre PowerShell como administrador y ejecuta el comando de abajo. En el controlador de NVIDIA, larp.exe ya pertenece al perfil «{profile}», de ahí --allow-existing-profile: el cambio vale para todos los programas de ese perfil y nv-profile --remove no lo deshace (se puede con NVIDIA Profile Inspector).",
         "En général, le tas de shaders de NVIDIA est plein ; il ne faisait que {mb} Mo pour ce lancement. Ferme le jeu, ouvre PowerShell en administrateur et lance la commande ci-dessous. Dans le pilote NVIDIA, larp.exe appartient déjà au profil « {profile} », d’où --allow-existing-profile : le changement vaut pour tous les programmes de ce profil et nv-profile --remove ne l’annule pas (NVIDIA Profile Inspector le peut).",
         "Geralmente o heap de shaders da NVIDIA enche; nesta execução ele tinha só {mb} MB. Feche o jogo, abra o PowerShell como administrador e execute o comando abaixo. No driver da NVIDIA, o larp.exe já pertence ao perfil “{profile}”, por isso --allow-existing-profile: a mudança vale para todos os programas desse perfil e nv-profile --remove não a desfaz (o NVIDIA Profile Inspector consegue).",
+        "Meistens lauft de Shader-Heap vo NVIDIA voll; bi dem Lauf sind s nur {mb} MB gsi. Beänd s Spiil, mach PowerShell als Administrator uf und füehr de Befehl unde uus. larp.exe ghört im NVIDIA-Treiber scho zum Profil «{profile}», drum de Zuesatz --allow-existing-profile: D Änderig gilt für alli Programm i dem Profil, und nv-profile --remove nimmt si nöd zrugg (das gaht mit NVIDIA Profile Inspector).",
     ]),
     ("crash.heap_by_path.fix", [
         "Meist läuft NVIDIAs Shader-Heap voll; bei diesem Lauf waren es nur {mb} MB. larps eigener Befehl erreicht das Treiberprofil dieser larp.exe nicht. Suche in NVIDIA Profile Inspector das Profil mit dem Pfad dieser larp.exe und stelle dort den Shader-Heap (0x001ABC0F) auf 2048 MB, bei 8-GB-Karten auf 1024 MB.",
@@ -1191,6 +1358,7 @@ static TEXTS: &[Row] = &[
         "Normalmente se llena el heap de shaders de NVIDIA; en esta partida era de solo {mb} MB. El comando de larp no llega al perfil del controlador de este larp.exe. En NVIDIA Profile Inspector busca el perfil con la ruta de este larp.exe y pon el heap de shaders (0x001ABC0F) en 2048 MB, o 1024 MB en tarjetas de 8 GB.",
         "En général, le tas de shaders de NVIDIA est plein ; il ne faisait que {mb} Mo pour ce lancement. La commande de larp n’atteint pas le profil du pilote de ce larp.exe. Dans NVIDIA Profile Inspector, cherche le profil avec le chemin de ce larp.exe et règle le tas de shaders (0x001ABC0F) sur 2048 Mo, ou 1024 Mo sur les cartes de 8 Go.",
         "Geralmente o heap de shaders da NVIDIA enche; nesta execução ele tinha só {mb} MB. O comando do larp não alcança o perfil do driver deste larp.exe. No NVIDIA Profile Inspector, procure o perfil com o caminho deste larp.exe e defina o heap de shaders (0x001ABC0F) como 2048 MB, ou 1024 MB em placas de 8 GB.",
+        "Meistens lauft de Shader-Heap vo NVIDIA voll; bi dem Lauf sind s nur {mb} MB gsi. De eiget Befehl vo larp erreicht s Treiberprofil vo dere larp.exe nöd. Suech in NVIDIA Profile Inspector s Profil mit em Pfad vo dere larp.exe und stell det de Shader-Heap (0x001ABC0F) uf 2048 MB, bi 8-GB-Charte uf 1024 MB.",
     ]),
     ("crash.heap_enough.fix", [
         "NVIDIAs Shader-Heap war mit {mb} MB schon groß genug und ist hier vermutlich nicht die Ursache. Probiere es ohne Raytracing, mit Series S oder einem kleineren Streaming-Budget. Stürzt es wieder ab, schalte im Debug-Modus D3D12 DRED ein: Dann nennt das Log den letzten Befehl der Grafikkarte.",
@@ -1198,6 +1366,7 @@ static TEXTS: &[Row] = &[
         "El heap de shaders de NVIDIA ya era suficiente con {mb} MB, así que probablemente no es la causa. Prueba sin trazado de rayos, con Series S o con un presupuesto de streaming menor. Si vuelve a fallar, activa D3D12 DRED en el Modo de depuración: el registro indicará el último comando de la tarjeta gráfica.",
         "Le tas de shaders de NVIDIA était déjà assez grand avec {mb} Mo, ce n’est donc sans doute pas la cause. Essaie sans ray tracing, avec la Series S ou un budget de streaming plus faible. Si le jeu plante encore, active D3D12 DRED dans le Mode débogage : le journal indiquera la dernière commande de la carte graphique.",
         "O heap de shaders da NVIDIA já era grande o bastante com {mb} MB, então provavelmente não é a causa. Tente sem ray tracing, com o Series S ou com um orçamento de streaming menor. Se travar de novo, ative o D3D12 DRED no Modo de depuração: o log mostrará o último comando da placa de vídeo.",
+        "De Shader-Heap vo NVIDIA isch mit {mb} MB scho gross gnueg gsi und isch da vermuetlich nöd d Ursach. Probier s ohni Raytracing, mit Series S oder emene chlinere Streaming-Budget. Stürzt s wieder ab, schalt im Debug-Modus D3D12 DRED ii: Dänn nennt s Log de letscht Befehl vo de Grafikcharte.",
     ]),
     ("crash.device_removed.fix", [
         "Wähle Series S, setze das Streaming-Budget auf 2500 (Karten mit 8–12 GB) und lösche den cache-Ordner von larp nach Treiber- oder larp-Updates.",
@@ -1205,6 +1374,7 @@ static TEXTS: &[Row] = &[
         "Elige Series S, pon el presupuesto de streaming en 2500 (tarjetas de 8–12 GB) y borra la carpeta cache de larp tras actualizar el controlador o larp.",
         "Choisis la Series S, règle le budget de streaming sur 2500 (cartes de 8–12 Go) et supprime le dossier cache de larp après une mise à jour du pilote ou de larp.",
         "Escolha o Series S, defina o orçamento de streaming como 2500 (placas de 8–12 GB) e apague a pasta cache do larp após atualizar o driver ou o larp.",
+        "Wähl Series S, setz s Streaming-Budget uf 2500 (Charte mit 8–12 GB) und lösch de cache-Ordner vo larp nach Treiber- oder larp-Updates.",
     ]),
     ("crash.device_hung.title", [
         "Grafikkarte hängt",
@@ -1212,6 +1382,7 @@ static TEXTS: &[Row] = &[
         "La GPU se colgó",
         "Le GPU s’est bloqué",
         "A GPU travou",
+        "Grafikcharte hanget",
     ]),
     ("crash.device_hung.fix", [
         "Wie bei einer entfernten Grafikkarte: bei NVIDIA den Shader-Heap vergrößern (larp.exe nv-profile --mb 2048 als Administrator), sonst Series S und ein kleineres Streaming-Budget wählen. Für einen Fehlerbericht play.log mit dem Grund beilegen.",
@@ -1219,6 +1390,7 @@ static TEXTS: &[Row] = &[
         "Trátalo como una GPU eliminada: en NVIDIA aumenta el heap de shaders (larp.exe nv-profile --mb 2048 como administrador); si no, elige Series S y un presupuesto de streaming menor. Para un informe de errores, adjunta play.log con el motivo.",
         "Traite-le comme un GPU retiré : sur NVIDIA, agrandis le tas de shaders (larp.exe nv-profile --mb 2048 en administrateur), sinon choisis la Series S et un budget de streaming plus faible. Pour un rapport de bug, joins play.log avec la raison.",
         "Trate como uma GPU removida: na NVIDIA aumente o heap de shaders (larp.exe nv-profile --mb 2048 como administrador); caso contrário, escolha o Series S e um orçamento de streaming menor. Para um relatório de erro, anexe o play.log com o motivo.",
+        "Wie bi ere entfernte Grafikcharte: bi NVIDIA de Shader-Heap vergrössere (larp.exe nv-profile --mb 2048 als Administrator), susch Series S und es chliners Streaming-Budget wähle. Für en Fählerbricht play.log mit em Grund biilege.",
     ]),
     ("crash.amd_shader.title", [
         "Absturz im AMD-Shader-Compiler (amdxc64.dll)",
@@ -1226,6 +1398,7 @@ static TEXTS: &[Row] = &[
         "Fallo del compilador de shaders de AMD (amdxc64.dll)",
         "Plantage du compilateur de shaders AMD (amdxc64.dll)",
         "Falha do compilador de shaders da AMD (amdxc64.dll)",
+        "Absturz im AMD-Shader-Compiler (amdxc64.dll)",
     ]),
     ("crash.amd_shader.fix", [
         "Installiere die neueste Vorabversion „AMD Radeon [Test]“ von larp von der Releases-Seite, lösche den ganzen cache-Ordner von larp (unbedingt nötig) und starte dann mit Series S.",
@@ -1233,6 +1406,7 @@ static TEXTS: &[Row] = &[
         "Instala la versión preliminar más reciente AMD Radeon [Test] de larp desde la página Releases, borra toda la carpeta cache de larp (obligatorio) y luego inicia con Series S.",
         "Installe la dernière préversion AMD Radeon [Test] de larp depuis la page Releases, supprime tout le dossier cache de larp (obligatoire), puis lance avec la Series S.",
         "Instale a pré-versão mais recente AMD Radeon [Test] do larp na página Releases, apague a pasta cache inteira do larp (obrigatório) e depois inicie com o Series S.",
+        "Installier di neuscht Vorabversion «AMD Radeon [Test]» vo larp vo de Releases-Siite, lösch de ganz cache-Ordner vo larp (unbedingt nötig) und start dänn mit Series S.",
     ]),
     ("crash.no_raytracing.title", [
         "Grafikkarte ohne DirectX-Raytracing",
@@ -1240,6 +1414,7 @@ static TEXTS: &[Row] = &[
         "GPU sin trazado de rayos de DirectX",
         "GPU sans ray tracing DirectX",
         "GPU sem ray tracing do DirectX",
+        "Grafikcharte ohni DirectX-Raytracing",
     ]),
     ("crash.no_raytracing.fix", [
         "larp braucht eine Grafikkarte mit DirectX-Raytracing (GTX 10 und älter werden nicht unterstützt). Mit LARP_ALLOW_NO_RT=1 startet es trotzdem, stürzt aber in 3D-Szenen ab.",
@@ -1247,6 +1422,7 @@ static TEXTS: &[Row] = &[
         "larp necesita una GPU con trazado de rayos de DirectX (las GTX 10 y anteriores no son compatibles). Con LARP_ALLOW_NO_RT=1 arranca igualmente, pero se cerrará en escenas 3D.",
         "larp a besoin d’un GPU avec ray tracing DirectX (les GTX 10 et plus anciennes ne sont pas prises en charge). Avec LARP_ALLOW_NO_RT=1, il démarre quand même, mais plantera dans les scènes 3D.",
         "O larp precisa de uma GPU com ray tracing do DirectX (GTX 10 e anteriores não são suportadas). Com LARP_ALLOW_NO_RT=1 ele inicia mesmo assim, mas vai travar em cenas 3D.",
+        "larp bruucht e Grafikcharte mit DirectX-Raytracing (GTX 10 und älter werded nöd unterstützt). Mit LARP_ALLOW_NO_RT=1 startet s glich, stürzt aber i 3D-Szene ab.",
     ]),
     ("err.mod_unknown", [
         "Unbekannter Mod: {id}",
@@ -1254,6 +1430,7 @@ static TEXTS: &[Row] = &[
         "Mod desconocido: {id}",
         "Mod inconnu : {id}",
         "Mod desconhecido: {id}",
+        "Unbekannte Mod: {id}",
     ]),
     ("err.mod_nvidia_only", [
         "{name} läuft nur mit NVIDIA-Grafikkarten",
@@ -1261,6 +1438,7 @@ static TEXTS: &[Row] = &[
         "{name} solo funciona con tarjetas gráficas NVIDIA",
         "{name} ne fonctionne qu’avec les cartes graphiques NVIDIA",
         "{name} só funciona com placas de vídeo NVIDIA",
+        "{name} lauft nur mit NVIDIA-Grafikcharte",
     ]),
     ("err.mod_no_release", [
         "Kein Release von {name} mit der passenden Datei gefunden",
@@ -1268,6 +1446,7 @@ static TEXTS: &[Row] = &[
         "No se encontró ninguna versión de {name} con el archivo adecuado",
         "Aucune version de {name} avec le fichier attendu n’a été trouvée",
         "Nenhum release de {name} com o arquivo certo foi encontrado",
+        "Kei Release vo {name} mit de passende Datei gfunde",
     ]),
     ("err.mod_release_not_found", [
         "{name} {tag} ist nicht in der Release-Liste",
@@ -1275,6 +1454,7 @@ static TEXTS: &[Row] = &[
         "{name} {tag} no está en la lista de versiones",
         "{name} {tag} n’est pas dans la liste des versions",
         "{name} {tag} não está na lista de releases",
+        "{name} {tag} isch nöd i de Release-Lischte",
     ]),
     ("err.mod_no_checksum", [
         "Für {name} ist keine Prüfsumme angegeben – ein Mod wird ohne sha256 nicht installiert",
@@ -1282,6 +1462,7 @@ static TEXTS: &[Row] = &[
         "No se indica ninguna suma de comprobación para {name} – un mod no se instala sin sha256",
         "Aucune somme de contrôle n’est indiquée pour {name} – un mod n’est pas installé sans sha256",
         "Não há checksum informado para {name} – um mod não é instalado sem sha256",
+        "Für {name} isch kei Prüefsumme aagä – en Mod wird ohni sha256 nöd installiert",
     ]),
     ("err.mod_sums", [
         "{name} passt nicht zu SHA256SUMS.txt des Releases – nichts wurde installiert",
@@ -1289,6 +1470,7 @@ static TEXTS: &[Row] = &[
         "{name} no coincide con el SHA256SUMS.txt de la versión – no se instaló nada",
         "{name} ne correspond pas au SHA256SUMS.txt de la version – rien n’a été installé",
         "{name} não confere com o SHA256SUMS.txt do release – nada foi instalado",
+        "{name} passt nöd zu SHA256SUMS.txt vom Release – es isch nüt installiert worde",
     ]),
     ("err.mod_zip_no_dll", [
         "{dll} fehlt im Zip des Mods",
@@ -1296,6 +1478,7 @@ static TEXTS: &[Row] = &[
         "Falta {dll} en el zip del mod",
         "{dll} est absent du zip du mod",
         "{dll} está faltando no zip do mod",
+        "{dll} fehlt im Zip vom Mod",
     ]),
     ("err.mod_zip_many", [
         "Das Zip des Mods enthält {dll} mehrfach – unklar, welche Datei gemeint ist",
@@ -1303,6 +1486,7 @@ static TEXTS: &[Row] = &[
         "El zip del mod contiene {dll} más de una vez – no está claro cuál usar",
         "Le zip du mod contient {dll} plusieurs fois – impossible de savoir lequel utiliser",
         "O zip do mod contém {dll} mais de uma vez – não dá para saber qual usar",
+        "S Zip vom Mod hät {dll} mehrmals – unklar, weli Datei gmeint isch",
     ]),
     ("err.mod_too_big", [
         "{dll} im Zip ist ungewöhnlich groß – abgebrochen",
@@ -1310,6 +1494,7 @@ static TEXTS: &[Row] = &[
         "{dll} en el zip es inusualmente grande – cancelado",
         "{dll} dans le zip est anormalement gros – arrêté",
         "{dll} no zip é grande demais – cancelado",
+        "{dll} im Zip isch ungwöhnlich gross – abbroche",
     ]),
     ("err.mod_foreign_file", [
         "{file} gehört nicht zu diesem Mod (anderer Mod oder von Hand ersetzt) – wird nicht überschrieben. Entferne oder benenne die Datei selbst um, wenn du sie nicht brauchst.",
@@ -1317,6 +1502,7 @@ static TEXTS: &[Row] = &[
         "{file} no pertenece a este mod (otro mod o reemplazado a mano) – no se sobrescribe. Elimina o renombra el archivo tú mismo si no lo necesitas.",
         "{file} n’appartient pas à ce mod (un autre mod, ou remplacé à la main) – il n’est pas écrasé. Supprimez ou renommez le fichier vous-même si vous n’en avez pas besoin.",
         "{file} não pertence a este mod (outro mod ou substituído à mão) – não é sobrescrito. Remova ou renomeie o arquivo você mesmo se não precisar dele.",
+        "{file} ghört nöd zu dem Mod (andere Mod oder vo Hand ersetzt) – wird nöd überschribe. Entfern d Datei oder nenn si sälber um, wänn du si nöd bruuchsch.",
     ]),
     ("err.mod_dir", [
         "Der Mod-Ordner ist kein normaler Ordner (Verknüpfung oder Datei): {p}",
@@ -1324,6 +1510,7 @@ static TEXTS: &[Row] = &[
         "La carpeta del mod no es una carpeta normal (un enlace o un archivo): {p}",
         "Le dossier du mod n’est pas un dossier normal (un lien ou un fichier) : {p}",
         "A pasta do mod não é uma pasta comum (um link ou um arquivo): {p}",
+        "De Mod-Ordner isch kein normale Ordner (Verknüpfig oder Datei): {p}",
     ]),
     ("err.mod_not_installed", [
         "{name} ist nicht installiert",
@@ -1331,6 +1518,7 @@ static TEXTS: &[Row] = &[
         "{name} no está instalado",
         "{name} n’est pas installé",
         "{name} não está instalado",
+        "{name} isch nöd installiert",
     ]),
     ("msg.mod_download", [
         "Lade {name} herunter …",
@@ -1338,6 +1526,7 @@ static TEXTS: &[Row] = &[
         "Descargando {name} …",
         "Téléchargement de {name} …",
         "Baixando {name} …",
+        "Lade {name} abe …",
     ]),
     ("msg.mod_sums_ok", [
         "{name} passt zu SHA256SUMS.txt",
@@ -1345,6 +1534,7 @@ static TEXTS: &[Row] = &[
         "{name} coincide con SHA256SUMS.txt",
         "{name} correspond à SHA256SUMS.txt",
         "{name} confere com o SHA256SUMS.txt",
+        "{name} passt zu SHA256SUMS.txt",
     ]),
     ("msg.mod_extract", [
         "Entnehme {dll} dem Zip und speichere sie als {file}",
@@ -1352,6 +1542,7 @@ static TEXTS: &[Row] = &[
         "Tomando {dll} del zip, como {file}",
         "Extraction de {dll} du zip, sous le nom {file}",
         "Tirando {dll} do zip, como {file}",
+        "Nimm {dll} us em Zip und speichere si als {file}",
     ]),
     ("msg.mod_write", [
         "Schreibe {file}",
@@ -1359,6 +1550,7 @@ static TEXTS: &[Row] = &[
         "Escribiendo {file}",
         "Écriture de {file}",
         "Gravando {file}",
+        "Schriibe {file}",
     ]),
     ("msg.mod_backup", [
         "{file} gesichert als {bak}",
@@ -1366,6 +1558,7 @@ static TEXTS: &[Row] = &[
         "{file} guardado como {bak}",
         "{file} conservé sous {bak}",
         "{file} guardado como {bak}",
+        "{file} gsicheret als {bak}",
     ]),
     ("err.mod_manual_delete", [
         "{file} wurde nicht vom Launcher installiert und wird nicht gelöscht. Lösche die Datei selbst, wenn du sie nicht mehr brauchst.",
@@ -1373,6 +1566,7 @@ static TEXTS: &[Row] = &[
         "{file} no lo instaló el launcher y no se elimina. Elimina el archivo tú mismo si ya no lo necesitas.",
         "{file} n’a pas été installé par le launcher et n’est pas supprimé. Supprimez le fichier vous-même si vous n’en avez plus besoin.",
         "{file} não foi instalado pelo launcher e não é excluído. Exclua o arquivo você mesmo se não precisar mais dele.",
+        "{file} isch nöd vom Launcher installiert worde und wird nöd glöscht. Lösch d Datei sälber, wänn du si nümme bruuchsch.",
     ]),
     ("msg.mod_installed", [
         "{name} {tag} installiert",
@@ -1380,6 +1574,7 @@ static TEXTS: &[Row] = &[
         "{name} {tag} instalado",
         "{name} {tag} installé",
         "{name} {tag} instalado",
+        "{name} {tag} installiert",
     ]),
     ("msg.mod_removed", [
         "Gelöscht: {file}",
@@ -1387,6 +1582,7 @@ static TEXTS: &[Row] = &[
         "Eliminado: {file}",
         "Supprimé : {file}",
         "Excluído: {file}",
+        "Glöscht: {file}",
     ]),
     ("msg.mod_kept", [
         "Behalten: {file} wurde seit der Installation geändert",
@@ -1394,6 +1590,7 @@ static TEXTS: &[Row] = &[
         "Conservado: {file} cambió desde la instalación",
         "Conservé : {file} a été modifié depuis l’installation",
         "Mantido: {file} foi alterado desde a instalação",
+        "Bhalte: {file} isch sit de Installation gänderet worde",
     ]),
     ("err.order_too_many", [
         "Mehr als {n} Mod-Dateien lassen sich nicht ordnen",
@@ -1401,6 +1598,7 @@ static TEXTS: &[Row] = &[
         "No se pueden ordenar más de {n} archivos de mods",
         "Impossible d’ordonner plus de {n} fichiers de mods",
         "Não é possível ordenar mais de {n} arquivos de mods",
+        "Meh als {n} Mod-Dateie lönd sich nöd ordne",
     ]),
     ("err.order_taken", [
         "{file} gibt es schon – nichts wurde umbenannt",
@@ -1408,6 +1606,7 @@ static TEXTS: &[Row] = &[
         "{file} ya existe: no se renombró nada",
         "{file} existe déjà – rien n’a été renommé",
         "{file} já existe – nada foi renomeado",
+        "{file} git s scho – es isch nüt umbenannt worde",
     ]),
     ("err.order_rename", [
         "{file} konnte nicht umbenannt werden ({e}) – alle Namen sind wie vorher",
@@ -1415,6 +1614,7 @@ static TEXTS: &[Row] = &[
         "No se pudo renombrar {file} ({e}): todos los nombres siguen como antes",
         "Impossible de renommer {file} ({e}) – tous les noms sont comme avant",
         "Não foi possível renomear {file} ({e}) – todos os nomes estão como antes",
+        "{file} hät nöd chöne umbenannt werde ({e}) – alli Näme sind wie vorher",
     ]),
     ("err.order_fixed", [
         "{file} behält seinen Namen und lässt sich nicht verschieben",
@@ -1422,6 +1622,7 @@ static TEXTS: &[Row] = &[
         "{file} conserva su nombre y no se puede mover",
         "{file} garde son nom et ne peut pas être déplacé",
         "{file} mantém o nome e não pode ser movido",
+        "{file} bhaltet sin Name und laht sich nöd verschiebe",
     ]),
     ("err.mod_custom_curated", [
         "{name} steht schon in der Liste oben – installiere es dort.",
@@ -1429,6 +1630,7 @@ static TEXTS: &[Row] = &[
         "{name} ya está en la lista de arriba: instálalo allí.",
         "{name} est déjà dans la liste ci-dessus – installez-le là.",
         "{name} já está na lista acima – instale-o lá.",
+        "{name} staht scho i de Lischte obe – installier en det.",
     ]),
     ("err.mod_custom_exists", [
         "{repo} ist schon als eigener Mod in der Liste.",
@@ -1436,6 +1638,7 @@ static TEXTS: &[Row] = &[
         "{repo} ya está en la lista como mod propio.",
         "{repo} est déjà dans la liste comme mod personnel.",
         "{repo} já está na lista como mod próprio.",
+        "{repo} isch scho als eigete Mod i de Lischte.",
     ]),
     ("err.mod_custom_unknown", [
         "{repo} ist kein eigener Mod in dieser Liste.",
@@ -1443,6 +1646,7 @@ static TEXTS: &[Row] = &[
         "{repo} no es un mod propio de esta lista.",
         "{repo} n’est pas un mod personnel de cette liste.",
         "{repo} não é um mod próprio desta lista.",
+        "{repo} isch kein eigete Mod i dere Lischte.",
     ]),
     ("err.mod_custom_no_release", [
         "{repo} hat kein Release (Vorabversionen zählen nicht).",
@@ -1450,6 +1654,7 @@ static TEXTS: &[Row] = &[
         "{repo} no tiene ninguna versión (las preliminares no cuentan).",
         "{repo} n’a aucune version (les préversions ne comptent pas).",
         "{repo} não tem nenhum release (pré-releases não contam).",
+        "{repo} hät kei Release (Vorabversione zelled nöd).",
     ]),
     ("err.mod_custom_no_asset", [
         "Das neueste Release von {repo} ({tag}) hat keine .dll-, .asi- oder .zip-Datei.",
@@ -1457,6 +1662,7 @@ static TEXTS: &[Row] = &[
         "La versión más reciente de {repo} ({tag}) no tiene ningún archivo .dll, .asi ni .zip.",
         "La dernière version de {repo} ({tag}) n’a aucun fichier .dll, .asi ou .zip.",
         "O release mais recente de {repo} ({tag}) não tem nenhum arquivo .dll, .asi ou .zip.",
+        "S neuscht Release vo {repo} ({tag}) hät kei .dll-, .asi- oder .zip-Datei.",
     ]),
     ("err.mod_custom_asset_gone", [
         "{asset} ist nicht im Release {tag}.",
@@ -1464,6 +1670,7 @@ static TEXTS: &[Row] = &[
         "{asset} no está en la versión {tag}.",
         "{asset} n’est pas dans la version {tag}.",
         "{asset} não está no release {tag}.",
+        "{asset} isch nöd im Release {tag}.",
     ]),
     ("err.mod_custom_zip_empty", [
         "In der Zip-Datei ist an keiner bekannten Stelle eine .dll- oder .asi-Datei (oberste Ebene, mods-Ordner oder plugins-Ordner). Inhalt: {files}",
@@ -1471,6 +1678,7 @@ static TEXTS: &[Row] = &[
         "El zip no tiene ningún archivo .dll ni .asi en un lugar conocido (nivel superior, carpeta mods o carpeta plugins). Contenido: {files}",
         "Le zip n’a aucun fichier .dll ou .asi à un endroit connu (racine, dossier mods ou dossier plugins). Contenu : {files}",
         "O zip não tem nenhum arquivo .dll ou .asi em um lugar conhecido (nível superior, pasta mods ou pasta plugins). Conteúdo: {files}",
+        "I de Zip-Datei isch a keinere bekannte Stell e .dll- oder .asi-Datei (oberschti Ebeni, mods-Ordner oder plugins-Ordner). Inhalt: {files}",
     ]),
     ("err.mod_custom_untrusted", [
         "{name} hat keine Prüfsumme und lässt sich nicht prüfen – installiert wird nur, wenn du „Ich vertraue diesem Mod“ ankreuzt.",
@@ -1478,6 +1686,7 @@ static TEXTS: &[Row] = &[
         "{name} no tiene suma de verificación y no se puede comprobar: solo se instala si marcas «Confío en este mod».",
         "{name} n’a pas de somme de contrôle et ne peut pas être vérifié – il n’est installé que si vous cochez « Je fais confiance à ce mod ».",
         "{name} não tem soma de verificação e não pode ser verificado – só é instalado se você marcar “Confio neste mod”.",
+        "{name} hät kei Prüefsumme und laht sich nöd prüefe – installiert wird nur, wänn du «Ich vertrau dem Mod» aachrüüzlisch.",
     ]),
     ("msg.mod_custom_unchecked", [
         "{name} ohne Prüfsumme installiert (du vertraust diesem Mod)",
@@ -1485,6 +1694,7 @@ static TEXTS: &[Row] = &[
         "{name} instalado sin suma de verificación (confías en este mod)",
         "{name} installé sans somme de contrôle (vous faites confiance à ce mod)",
         "{name} instalado sem soma de verificação (você confia neste mod)",
+        "{name} ohni Prüefsumme installiert (du vertrausch dem Mod)",
     ]),
     ("err.mod_vise_plugin_no_vise", [
         "Dieser Mod ist ein VISE-Plugin. Installiere zuerst VISE (weiter oben auf dieser Seite).",
@@ -1492,6 +1702,7 @@ static TEXTS: &[Row] = &[
         "Este mod es un plugin de VISE. Instala primero VISE (más arriba en esta página).",
         "Ce mod est un plugin VISE. Installez d’abord VISE (plus haut sur cette page).",
         "Este mod é um plugin do VISE. Instale primeiro o VISE (mais acima nesta página).",
+        "De Mod isch es VISE-Plugin. Installier zerscht VISE (wiiter obe uf dere Siite).",
     ]),
     ("err.mod_custom_kind_changed", [
         "{repo}: Das neue Release installiert an einen anderen Ort als das bisherige (mods\\ bzw. bin\\plugins\\). Lösche den Mod zuerst, dann installiere ihn neu.",
@@ -1499,6 +1710,7 @@ static TEXTS: &[Row] = &[
         "{repo}: la nueva versión se instala en otro lugar que la instalada (mods\\ o bin\\plugins\\). Elimina primero el mod y luego instálalo de nuevo.",
         "{repo} : la nouvelle version s’installe ailleurs que celle installée (mods\\ ou bin\\plugins\\). Supprimez d’abord le mod, puis réinstallez-le.",
         "{repo}: o novo release instala em outro lugar que o instalado (mods\\ ou bin\\plugins\\). Exclua o mod primeiro e depois instale-o de novo.",
+        "{repo}: S neu Release installiert anen andere Ort als s bisherig (mods\\ bzw. bin\\plugins\\). Lösch de Mod zerscht, dänn installier en neu.",
     ]),
     ("err.mod_custom_pick", [
         "{repo}: Das Release hat mehrere Dateien. Gib die Adresse oben unter „Eigenen Mod hinzufügen“ noch einmal ein und wähle die Datei.",
@@ -1506,6 +1718,7 @@ static TEXTS: &[Row] = &[
         "{repo}: la versión tiene varios archivos. Vuelve a introducir la dirección en «Añadir tu propio mod» y elige el archivo.",
         "{repo} : la version contient plusieurs fichiers. Saisissez à nouveau l’adresse sous « Ajouter votre propre mod » et choisissez le fichier.",
         "{repo}: o release tem vários arquivos. Digite o endereço de novo em “Adicionar seu próprio mod” e escolha o arquivo.",
+        "{repo}: S Release hät mehreri Dateie. Gib d Adresse obe under «Eigete Mod dezuefüege» nomal ii und wähl d Datei.",
     ]),
     ("err.mod_plugin_switch", [
         "Das VISE-Plugin lässt sich nicht umschalten: {file} ist schon belegt oder eine Datei des Plugins fehlt.",
@@ -1513,6 +1726,7 @@ static TEXTS: &[Row] = &[
         "No se puede cambiar el plugin de VISE: {file} ya está ocupado o falta un archivo del plugin.",
         "Impossible de basculer le plugin VISE : {file} est déjà pris ou un fichier du plugin manque.",
         "Não é possível alternar o plugin do VISE: {file} já está ocupado ou falta um arquivo do plugin.",
+        "S VISE-Plugin laht sich nöd umschalte: {file} isch scho bsetzt oder e Datei vom Plugin fehlt.",
     ]),
     ("msg.mod_vise_plugin", [
         "{name} ist ein VISE-Plugin: der Inhalt seines plugins-Ordners kommt nach bin\\plugins\\",
@@ -1520,6 +1734,7 @@ static TEXTS: &[Row] = &[
         "{name} es un plugin de VISE: el contenido de su carpeta plugins va a bin\\plugins\\",
         "{name} est un plugin VISE : le contenu de son dossier plugins va dans bin\\plugins\\",
         "{name} é um plugin do VISE: o conteúdo da pasta plugins vai para bin\\plugins\\",
+        "{name} isch es VISE-Plugin: de Inhalt vo sim plugins-Ordner chunt nach bin\\plugins\\",
     ]),
     ("msg.mod_vise_plugin_skipped", [
         "Nicht installiert (gehört nicht zu den Dateien für das Spiel): {files}",
@@ -1527,6 +1742,7 @@ static TEXTS: &[Row] = &[
         "No instalado (no forma parte de los archivos para el juego): {files}",
         "Non installé (ne fait pas partie des fichiers pour le jeu) : {files}",
         "Não instalado (não faz parte dos arquivos para o jogo): {files}",
+        "Nöd installiert (ghört nöd zu de Dateie für s Spiil): {files}",
     ]),
 
     ("err.vise_no_release", [
@@ -1535,6 +1751,7 @@ static TEXTS: &[Row] = &[
         "No se encontró ninguna versión de VISE adecuada (zip del paquete con SHA256SUMS.txt).",
         "Aucune version de VISE adaptée trouvée (zip du paquet avec SHA256SUMS.txt).",
         "Nenhum release adequado do VISE encontrado (zip do pacote com SHA256SUMS.txt).",
+        "Kei passends VISE-Release gfunde (Bundle-Zip mit SHA256SUMS.txt).",
     ]),
     ("err.vise_layout", [
         "Das VISE-Paket hat nicht den erwarteten Aufbau (ein Ordner mit vise-bundle.json, SHA256SUMS.txt, xinput1_4.dll und vise_core.dll).",
@@ -1542,6 +1759,7 @@ static TEXTS: &[Row] = &[
         "El paquete de VISE no tiene la estructura esperada (una carpeta con vise-bundle.json, SHA256SUMS.txt, xinput1_4.dll y vise_core.dll).",
         "Le paquet VISE n’a pas la structure attendue (un dossier avec vise-bundle.json, SHA256SUMS.txt, xinput1_4.dll et vise_core.dll).",
         "O pacote do VISE não tem a estrutura esperada (uma pasta com vise-bundle.json, SHA256SUMS.txt, xinput1_4.dll e vise_core.dll).",
+        "S VISE-Paket hät nöd de erwartet Ufbau (en Ordner mit vise-bundle.json, SHA256SUMS.txt, xinput1_4.dll und vise_core.dll).",
     ]),
     ("err.vise_schema", [
         "Unbekanntes VISE-Paketformat ({schema}) – diese Launcher-Version kann es nicht installieren.",
@@ -1549,6 +1767,7 @@ static TEXTS: &[Row] = &[
         "Formato de paquete de VISE desconocido ({schema}): esta versión del launcher no puede instalarlo.",
         "Format de paquet VISE inconnu ({schema}) – cette version du launcher ne peut pas l’installer.",
         "Formato de pacote do VISE desconhecido ({schema}) – esta versão do launcher não pode instalá-lo.",
+        "Unbekannts VISE-Paketformat ({schema}) – die Launcher-Version chas nöd installiere.",
     ]),
     ("err.vise_sums", [
         "{file} im VISE-Paket passt nicht zu seiner SHA256SUMS.txt – nichts wurde installiert.",
@@ -1556,6 +1775,7 @@ static TEXTS: &[Row] = &[
         "{file} del paquete de VISE no coincide con su SHA256SUMS.txt: no se instaló nada.",
         "{file} dans le paquet VISE ne correspond pas à son SHA256SUMS.txt – rien n’a été installé.",
         "{file} no pacote do VISE não confere com seu SHA256SUMS.txt – nada foi instalado.",
+        "{file} im VISE-Paket passt nöd zu sinere SHA256SUMS.txt – es isch nüt installiert worde.",
     ]),
     ("err.vise_proxy_foreign", [
         "In bin\\ liegt schon eine xinput1_4.dll, die nicht vom Launcher stammt. Bestätige, dass sie als xinput1_4.dll.pre-vise.bak beiseitegelegt wird.",
@@ -1563,6 +1783,7 @@ static TEXTS: &[Row] = &[
         "bin\\ ya tiene un xinput1_4.dll que no es del launcher. Confirma que se aparte como xinput1_4.dll.pre-vise.bak.",
         "bin\\ contient déjà un xinput1_4.dll qui ne vient pas du launcher. Confirmez qu’il soit mis de côté en xinput1_4.dll.pre-vise.bak.",
         "bin\\ já tem um xinput1_4.dll que não é do launcher. Confirme que ele seja guardado como xinput1_4.dll.pre-vise.bak.",
+        "I bin\\ hät s scho e xinput1_4.dll, wo nöd vom Launcher chunt. Bestätig, dass si als xinput1_4.dll.pre-vise.bak uf d Siite gleit wird.",
     ]),
     ("err.vise_switch_foreign", [
         "VISE lässt sich nicht einschalten: In bin\\ liegt inzwischen eine andere xinput1_4.dll (nicht von VISE). Verschiebe oder lösche sie zuerst – der Launcher überschreibt sie nicht.",
@@ -1570,6 +1791,7 @@ static TEXTS: &[Row] = &[
         "No se puede activar VISE: bin\\ tiene ahora otro xinput1_4.dll (no de VISE). Muévelo o elimínalo primero; el launcher no lo sobrescribe.",
         "Impossible d’activer VISE : bin\\ contient maintenant un autre xinput1_4.dll (pas de VISE). Déplacez-le ou supprimez-le d’abord – le launcher ne l’écrase pas.",
         "Não é possível ligar o VISE: bin\\ agora tem outro xinput1_4.dll (não do VISE). Mova ou exclua-o primeiro – o launcher não o sobrescreve.",
+        "VISE laht sich nöd iischalte: I bin\\ hät s inzwüsche e anderi xinput1_4.dll (nöd vo VISE). Verschieb oder lösch si zerscht – de Launcher überschriibt si nöd.",
     ]),
     ("err.vise_switch", [
         "VISE lässt sich nicht umschalten: bin\\xinput1_4.dll ist nicht die vom Launcher installierte Datei.",
@@ -1577,6 +1799,7 @@ static TEXTS: &[Row] = &[
         "No se puede cambiar VISE: bin\\xinput1_4.dll no es el archivo que instaló el launcher.",
         "Impossible de basculer VISE : bin\\xinput1_4.dll n’est pas le fichier installé par le launcher.",
         "Não é possível alternar o VISE: bin\\xinput1_4.dll não é o arquivo que o launcher instalou.",
+        "VISE laht sich nöd umschalte: bin\\xinput1_4.dll isch nöd d Datei, wo de Launcher installiert hät.",
     ]),
     ("err.vise_script_exists", [
         "Skript nicht umgeschaltet: {file} gibt es schon. Benenne oder lösche eine der beiden Dateien zuerst – der Launcher überschreibt nichts.",
@@ -1584,6 +1807,7 @@ static TEXTS: &[Row] = &[
         "Script no cambiado: {file} ya existe. Renombra o elimina primero uno de los dos archivos; el launcher no sobrescribe nada.",
         "Script non basculé : {file} existe déjà. Renommez ou supprimez d’abord l’un des deux fichiers – le launcher n’écrase rien.",
         "Script não alternado: {file} já existe. Renomeie ou exclua um dos dois arquivos primeiro – o launcher não sobrescreve nada.",
+        "Skript nöd umgschaltet: {file} git s scho. Nenn eini vo de beide Dateie um oder lösch si zerscht – de Launcher überschriibt nüt.",
     ]),
     ("err.vise_script_missing", [
         "Skript nicht gefunden: {file}",
@@ -1591,6 +1815,7 @@ static TEXTS: &[Row] = &[
         "Script no encontrado: {file}",
         "Script introuvable : {file}",
         "Script não encontrado: {file}",
+        "Skript nöd gfunde: {file}",
     ]),
     ("err.vise_script_name", [
         "Kein Skript in bin\\scripts\\: {name}",
@@ -1598,6 +1823,7 @@ static TEXTS: &[Row] = &[
         "No es un script de bin\\scripts\\: {name}",
         "Pas un script de bin\\scripts\\ : {name}",
         "Não é um script de bin\\scripts\\: {name}",
+        "Kei Skript i bin\\scripts\\: {name}",
     ]),
     ("msg.vise_proxy_restored", [
         "Vorherige {file} wiederhergestellt",
@@ -1605,6 +1831,7 @@ static TEXTS: &[Row] = &[
         "{file} anterior restaurado",
         "{file} précédent restauré",
         "{file} anterior restaurado",
+        "Vorherigi {file} wiederhergstellt",
     ]),
     ("msg.mod_deleted", [
         "{name} gelöscht",
@@ -1612,6 +1839,7 @@ static TEXTS: &[Row] = &[
         "{name} eliminado",
         "{name} supprimé",
         "{name} excluído",
+        "{name} glöscht",
     ]),
     ("msg.mod_option_on", [
         "menu_style.ini: {key} = 1 gesetzt (F10 → Start → MFG Unlocker), damit larp den Mod lädt",
@@ -1619,6 +1847,7 @@ static TEXTS: &[Row] = &[
         "menu_style.ini: {key} = 1 activado (F10 → Start → MFG Unlocker), para que larp cargue el mod",
         "menu_style.ini : {key} = 1 défini (F10 → Start → MFG Unlocker), pour que larp charge le mod",
         "menu_style.ini: {key} = 1 definido (F10 → Start → MFG Unlocker), para que o larp carregue o mod",
+        "menu_style.ini: {key} = 1 gsetzt (F10 → Start → MFG Unlocker), damit larp de Mod ladt",
     ]),
     ("msg.mod_option_was_on", [
         "menu_style.ini: {key} ist schon 1 (F10 → Start → MFG Unlocker)",
@@ -1626,6 +1855,7 @@ static TEXTS: &[Row] = &[
         "menu_style.ini: {key} ya está en 1 (F10 → Start → MFG Unlocker)",
         "menu_style.ini : {key} est déjà sur 1 (F10 → Start → MFG Unlocker)",
         "menu_style.ini: {key} já está em 1 (F10 → Start → MFG Unlocker)",
+        "menu_style.ini: {key} isch scho 1 (F10 → Start → MFG Unlocker)",
     ]),
     ("msg.mod_option_not_set", [
         "larp läuft: menu_style.ini {key} wurde nicht gesetzt. Schalte in larp F10 → Start → MFG Unlocker ein, sonst lädt larp den Mod nicht.",
@@ -1633,6 +1863,7 @@ static TEXTS: &[Row] = &[
         "larp se está ejecutando: no se cambió {key} en menu_style.ini. Activa F10 → Start → MFG Unlocker en larp; si no, larp no carga el mod.",
         "larp est en cours d’exécution : {key} n’a pas été défini dans menu_style.ini. Activez F10 → Start → MFG Unlocker dans larp, sinon larp ne charge pas le mod.",
         "O larp está em execução: {key} não foi definido no menu_style.ini. Ative F10 → Start → MFG Unlocker no larp; senão o larp não carrega o mod.",
+        "larp lauft: menu_style.ini {key} isch nöd gsetzt worde. Schalt i larp F10 → Start → MFG Unlocker ii, susch ladt larp de Mod nöd.",
     ]),
     ("msg.mod_mfg_deleted_hint", [
         "Die Option F10 → Start → MFG Unlocker bleibt, wie sie ist. Auf RTX 40/50 arbeitet larps eingebauter Unlocker weiter; auf RTX 20/30 nutzt Frame Generation wieder larps eigenen Weg.",
@@ -1640,6 +1871,7 @@ static TEXTS: &[Row] = &[
         "La opción F10 → Start → MFG Unlocker se queda como está. En RTX 40/50 el desbloqueador integrado de larp sigue funcionando; en RTX 20/30 la generación de fotogramas vuelve a la vía propia de larp.",
         "L’option F10 → Start → MFG Unlocker reste telle quelle. Sur RTX 40/50, le déverrouilleur intégré de larp continue de fonctionner ; sur RTX 20/30, la génération d’images revient à la voie propre de larp.",
         "A opção F10 → Start → MFG Unlocker fica como está. Nas RTX 40/50 o desbloqueador embutido do larp continua funcionando; nas RTX 20/30 a geração de quadros volta ao caminho próprio do larp.",
+        "D Option F10 → Start → MFG Unlocker blibt, wie si isch. Uf RTX 40/50 schaffet de iibaut Unlocker vo larp wiiter; uf RTX 20/30 nimmt Frame Generation wieder de eiget Weg vo larp.",
     ]),
     ("err.uninst_link", [
         "{p} ist eine Verknüpfung (Junction oder Symlink) – der Launcher folgt ihr nicht und löscht sie nicht; bitte von Hand prüfen",
@@ -1647,6 +1879,7 @@ static TEXTS: &[Row] = &[
         "{p} es un enlace (junction o symlink) – el launcher no lo sigue ni lo borra; revísalo a mano",
         "{p} est un lien (jonction ou lien symbolique) – le launcher ne le suit pas et ne le supprime pas ; vérifiez-le à la main",
         "{p} é um link (junction ou symlink) – o launcher não o segue nem o apaga; verifique-o manualmente",
+        "{p} isch e Verknüpfig (Junction oder Symlink) – de Launcher folgt ere nöd und löscht si nöd; bitte vo Hand prüefe",
     ]),
     ("err.uninst_protected", [
         "{p} ist ein geschützter Ordner (Laufwerk, Benutzerordner, Windows oder Programme) und wird nicht gelöscht",
@@ -1654,6 +1887,7 @@ static TEXTS: &[Row] = &[
         "{p} es una carpeta protegida (unidad, carpeta de usuario, Windows o Archivos de programa) y no se borra",
         "{p} est un dossier protégé (lecteur, dossier utilisateur, Windows ou Programmes) et n’est pas supprimé",
         "{p} é uma pasta protegida (unidade, pasta do usuário, Windows ou Arquivos de Programas) e não é apagada",
+        "{p} isch en gschützte Ordner (Laufwerk, Benutzerordner, Windows oder Programme) und wird nöd glöscht",
     ]),
     ("err.uninst_game", [
         "{p} enthält das Spiel oder gehört zum Spielordner – wird nicht gelöscht",
@@ -1661,6 +1895,7 @@ static TEXTS: &[Row] = &[
         "{p} contiene el juego o pertenece a la carpeta del juego – no se borra",
         "{p} contient le jeu ou fait partie du dossier du jeu – pas supprimé",
         "{p} contém o jogo ou faz parte da pasta do jogo – não é apagada",
+        "{p} hät s Spiil drin oder ghört zum Spiilordner – wird nöd glöscht",
     ]),
     ("err.uninst_unknown", [
         "{p} wird nicht als larp-Ordner erkannt und deshalb nicht gelöscht",
@@ -1668,6 +1903,7 @@ static TEXTS: &[Row] = &[
         "{p} no se reconoce como carpeta de larp, así que no se borra",
         "{p} n’est pas reconnu comme dossier larp, il n’est donc pas supprimé",
         "{p} não é reconhecida como pasta do larp, por isso não é apagada",
+        "{p} wird nöd als larp-Ordner erkännt und drum nöd glöscht",
     ]),
     ("err.uninst_in_use", [
         "In Benutzung oder kein Zugriff ({e})",
@@ -1675,6 +1911,7 @@ static TEXTS: &[Row] = &[
         "En uso o acceso denegado ({e})",
         "En cours d’utilisation ou accès refusé ({e})",
         "Em uso ou acesso negado ({e})",
+        "In Bruuch oder kein Zuegriff ({e})",
     ]),
     ("err.uninst_remove", [
         "Löschen fehlgeschlagen ({e})",
@@ -1682,6 +1919,7 @@ static TEXTS: &[Row] = &[
         "No se pudo borrar ({e})",
         "Suppression impossible ({e})",
         "Não foi possível apagar ({e})",
+        "Lösche hät nöd funktioniert ({e})",
     ]),
     ("err.uninst_verify", [
         "Die Kopie von {file} stimmt nicht mit dem Original überein",
@@ -1689,6 +1927,7 @@ static TEXTS: &[Row] = &[
         "La copia de {file} no coincide con el original",
         "La copie de {file} ne correspond pas à l’original",
         "A cópia de {file} não confere com o original",
+        "D Kopie vo {file} stimmt nöd mit em Original überii",
     ]),
     ("err.uninst_saves", [
         "Die Spielstände konnten nicht verschoben werden, deshalb wurde nichts gelöscht: {e}",
@@ -1696,6 +1935,7 @@ static TEXTS: &[Row] = &[
         "No se pudieron mover las partidas guardadas, así que no se borró nada: {e}",
         "Les sauvegardes n’ont pas pu être déplacées, rien n’a donc été supprimé : {e}",
         "Os saves não puderam ser movidos, por isso nada foi apagado: {e}",
+        "D Spiilständ händ nöd chöne verschobe werde, drum isch nüt glöscht worde: {e}",
     ]),
     ("err.uninst_saves_kept", [
         "{e} – ein Teil der Spielstände liegt schon in {p}",
@@ -1703,6 +1943,7 @@ static TEXTS: &[Row] = &[
         "{e} – parte de las partidas ya está en {p}",
         "{e} – une partie des sauvegardes se trouve déjà dans {p}",
         "{e} – parte dos saves já está em {p}",
+        "{e} – en Teil vo de Spiilständ isch scho i {p}",
     ]),
     ("err.uninst_no_documents", [
         "Der Ordner „Dokumente“ wurde nicht gefunden",
@@ -1710,6 +1951,7 @@ static TEXTS: &[Row] = &[
         "No se encontró la carpeta Documentos",
         "Le dossier Documents est introuvable",
         "A pasta Documentos não foi encontrada",
+        "De Ordner «Dokumente» isch nöd gfunde worde",
     ]),
     ("err.uninst_script", [
         "Das Aufräumen nach dem Schließen konnte nicht gestartet werden ({e}) – bitte von Hand löschen",
@@ -1717,6 +1959,7 @@ static TEXTS: &[Row] = &[
         "No se pudo iniciar la limpieza al cerrar ({e}) – bórralo a mano",
         "Le nettoyage après la fermeture n’a pas pu démarrer ({e}) – supprimez-le à la main",
         "Não foi possível iniciar a limpeza ao fechar ({e}) – apague manualmente",
+        "S Ufruume nach em Zuemache hät nöd chöne gstartet werde ({e}) – bitte vo Hand lösche",
     ]),
     ("err.uninst_no_saves", [
         "Es wurden keine Spielstände gesichert",
@@ -1724,6 +1967,7 @@ static TEXTS: &[Row] = &[
         "No se guardó ninguna partida",
         "Aucune sauvegarde n’a été conservée",
         "Nenhum save foi guardado",
+        "Es sind kei Spiilständ gsicheret worde",
     ]),
     ("msg.uninst_saves", [
         "Verschiebe die Spielstände nach {p} …",
@@ -1731,6 +1975,7 @@ static TEXTS: &[Row] = &[
         "Moviendo las partidas a {p} …",
         "Déplacement des sauvegardes vers {p} …",
         "Movendo os saves para {p} …",
+        "Verschiebe d Spiilständ nach {p} …",
     ]),
     ("msg.uninst_saves_done", [
         "Spielstände gesichert in {p}",
@@ -1738,6 +1983,7 @@ static TEXTS: &[Row] = &[
         "Partidas guardadas en {p}",
         "Sauvegardes conservées dans {p}",
         "Saves guardados em {p}",
+        "Spiilständ gsicheret i {p}",
     ]),
     ("msg.uninst_removing", [
         "Lösche {p} …",
@@ -1745,6 +1991,7 @@ static TEXTS: &[Row] = &[
         "Borrando {p} …",
         "Suppression de {p} …",
         "Apagando {p} …",
+        "Lösche {p} …",
     ]),
     ("msg.uninst_removed", [
         "Gelöscht: {p}",
@@ -1752,6 +1999,7 @@ static TEXTS: &[Row] = &[
         "Borrado: {p}",
         "Supprimé : {p}",
         "Apagado: {p}",
+        "Glöscht: {p}",
     ]),
     ("msg.uninst_failed", [
         "Nicht gelöscht: {p} – {e}",
@@ -1759,6 +2007,7 @@ static TEXTS: &[Row] = &[
         "No borrado: {p} – {e}",
         "Non supprimé : {p} – {e}",
         "Não apagado: {p} – {e}",
+        "Nöd glöscht: {p} – {e}",
     ]),
     ("msg.uninst_later", [
         "Wird gelöscht, sobald der Launcher geschlossen ist: {p}",
@@ -1766,6 +2015,7 @@ static TEXTS: &[Row] = &[
         "Se borra cuando el launcher se haya cerrado: {p}",
         "Supprimé dès que le launcher est fermé : {p}",
         "Apagado assim que o launcher fechar: {p}",
+        "Wird glöscht, sobald de Launcher zue isch: {p}",
     ]),
     ("msg.uninst_kept", [
         "Bleibt: {p} ({e})",
@@ -1773,6 +2023,7 @@ static TEXTS: &[Row] = &[
         "Se queda: {p} ({e})",
         "Reste : {p} ({e})",
         "Fica: {p} ({e})",
+        "Blibt: {p} ({e})",
     ]),
     ("err.uninst_foreign", [
         "gehört nicht zu larp",
@@ -1780,6 +2031,7 @@ static TEXTS: &[Row] = &[
         "no forma parte de larp",
         "ne fait pas partie de larp",
         "não faz parte do larp",
+        "ghört nöd zu larp",
     ]),
     ("err.uninst_kept_state", [
         "kann zu einer portablen Einrichtung oder einem anderen Programm gehören; die Einstellungen des Launchers liegen in %APPDATA%\\larp-launcher",
@@ -1787,12 +2039,14 @@ static TEXTS: &[Row] = &[
         "puede ser de una instalación portátil o de otro programa; los ajustes del launcher están en %APPDATA%\\larp-launcher",
         "peut appartenir à une installation portable ou à un autre programme ; les réglages du launcher sont dans %APPDATA%\\larp-launcher",
         "pode pertencer a uma instalação portátil ou a outro programa; as configurações do launcher ficam em %APPDATA%\\larp-launcher",
+        "chan zu ere portable Iirichtig oder emene andere Programm ghöre; d Iistellige vom Launcher sind i %APPDATA%\\larp-launcher",
     ]),    ("err.backup_no_parts", [
         "Nichts ausgewählt – wähle Einstellungen, Spielstände oder beides",
         "Nothing selected – choose settings, saves or both",
         "No hay nada seleccionado: elige ajustes, partidas o ambos",
         "Rien n’est sélectionné – choisissez les réglages, les sauvegardes ou les deux",
         "Nada selecionado – escolha configurações, saves ou ambos",
+        "Nüt usgwählt – wähl Iistellige, Spiilständ oder beides",
     ]),
     ("err.backup_empty", [
         "Nichts zu sichern: Es gibt noch keine Einstellungen und keine Spielstände",
@@ -1800,6 +2054,7 @@ static TEXTS: &[Row] = &[
         "Nada que guardar: todavía no hay ajustes ni partidas",
         "Rien à sauvegarder : il n’y a encore ni réglages ni sauvegardes",
         "Nada para fazer backup: ainda não há configurações nem saves",
+        "Nüt zum Sichere: Es git no kei Iistellige und kei Spiilständ",
     ]),
     ("err.backup_too_big", [
         "Zu groß für eine Sicherung: {name}",
@@ -1807,6 +2062,7 @@ static TEXTS: &[Row] = &[
         "Demasiado grande para una copia de seguridad: {name}",
         "Trop volumineux pour une sauvegarde : {name}",
         "Grande demais para um backup: {name}",
+        "Z gross für e Sicherig: {name}",
     ]),
     ("err.backup_invalid", [
         "Keine gültige Sicherungsdatei (Zip): {e}",
@@ -1814,6 +2070,7 @@ static TEXTS: &[Row] = &[
         "No es un archivo de copia de seguridad válido (zip): {e}",
         "Ce n’est pas un fichier de sauvegarde valide (zip) : {e}",
         "Não é um arquivo de backup válido (zip): {e}",
+        "Kei gültigi Sicherigsdatei (Zip): {e}",
     ]),
     ("err.backup_unsafe", [
         "Unsicherer Eintrag in der Sicherung, nichts wurde geändert: {name}",
@@ -1821,6 +2078,7 @@ static TEXTS: &[Row] = &[
         "Entrada no segura en la copia de seguridad, no se cambió nada: {name}",
         "Entrée dangereuse dans la sauvegarde, rien n’a été modifié : {name}",
         "Entrada insegura no backup, nada foi alterado: {name}",
+        "Unsichere Iitrag i de Sicherig, es isch nüt gänderet worde: {name}",
     ]),
     ("err.backup_no_manifest", [
         "Keine Sicherung des larp Launchers: manifest.json fehlt",
@@ -1828,6 +2086,7 @@ static TEXTS: &[Row] = &[
         "No es una copia de seguridad de larp Launcher: falta manifest.json",
         "Ce n’est pas une sauvegarde du larp Launcher : manifest.json manque",
         "Não é um backup do larp Launcher: falta o manifest.json",
+        "Kei Sicherig vom larp Launcher: manifest.json fehlt",
     ]),
     ("err.backup_bad_manifest", [
         "manifest.json der Sicherung ist beschädigt: {e}",
@@ -1835,6 +2094,7 @@ static TEXTS: &[Row] = &[
         "El manifest.json de la copia de seguridad está dañado: {e}",
         "Le manifest.json de la sauvegarde est endommagé : {e}",
         "O manifest.json do backup está danificado: {e}",
+        "manifest.json vo de Sicherig isch kaputt: {e}",
     ]),
     ("err.backup_format", [
         "Diese Sicherung stammt von einem neueren Launcher (Format {v}) – aktualisiere zuerst den Launcher",
@@ -1842,6 +2102,7 @@ static TEXTS: &[Row] = &[
         "Esta copia de seguridad es de un launcher más nuevo (formato {v}): actualiza primero el launcher",
         "Cette sauvegarde vient d’un launcher plus récent (format {v}) – mettez d’abord le launcher à jour",
         "Este backup é de um launcher mais novo (formato {v}) – atualize o launcher primeiro",
+        "Die Sicherig chunt vo me neuere Launcher (Format {v}) – aktualisier zerscht de Launcher",
     ]),
     ("err.backup_entry", [
         "Unerwartete Datei in der Sicherung, nichts wurde geändert: {name}",
@@ -1849,6 +2110,7 @@ static TEXTS: &[Row] = &[
         "Archivo inesperado en la copia de seguridad, no se cambió nada: {name}",
         "Fichier inattendu dans la sauvegarde, rien n’a été modifié : {name}",
         "Arquivo inesperado no backup, nada foi alterado: {name}",
+        "Unerwarteti Datei i de Sicherig, es isch nüt gänderet worde: {name}",
     ]),
     ("err.backup_missing", [
         "Die Sicherung ist unvollständig, es fehlt: {name}",
@@ -1856,6 +2118,7 @@ static TEXTS: &[Row] = &[
         "La copia de seguridad está incompleta, falta: {name}",
         "La sauvegarde est incomplète, il manque : {name}",
         "O backup está incompleto, falta: {name}",
+        "D Sicherig isch unvollständig, es fehlt: {name}",
     ]),
     ("err.backup_hash", [
         "Die Sicherung ist beschädigt (Prüfsumme stimmt nicht): {name}",
@@ -1863,6 +2126,7 @@ static TEXTS: &[Row] = &[
         "La copia de seguridad está dañada (la suma de comprobación no coincide): {name}",
         "La sauvegarde est endommagée (somme de contrôle incorrecte) : {name}",
         "O backup está danificado (a soma de verificação não confere): {name}",
+        "D Sicherig isch kaputt (Prüefsumme stimmt nöd): {name}",
     ]),
     ("err.backup_link", [
         "Ein Ordner im larp-Ordner ist eine Verknüpfung, dorthin wird nichts geschrieben: {p}",
@@ -1870,6 +2134,7 @@ static TEXTS: &[Row] = &[
         "Una carpeta dentro de la carpeta de larp es un enlace, no se escribe nada allí: {p}",
         "Un dossier du dossier larp est un lien, rien n’y est écrit : {p}",
         "Uma pasta dentro da pasta do larp é um link, nada é gravado lá: {p}",
+        "En Ordner im larp-Ordner isch e Verknüpfig, det ane wird nüt gschribe: {p}",
     ]),
     ("err.backup_restored", [
         "Import fehlgeschlagen, der vorherige Stand ist wiederhergestellt: {e}. Sicherung davor: {p}",
@@ -1877,6 +2142,7 @@ static TEXTS: &[Row] = &[
         "La importación falló, se restauró el estado anterior: {e}. Copia de antes: {p}",
         "L’importation a échoué, l’état précédent a été restauré : {e}. Sauvegarde d’avant : {p}",
         "A importação falhou, o estado anterior foi restaurado: {e}. Backup de antes: {p}",
+        "Import hät nöd funktioniert, de vorherig Stand isch wiederhergstellt: {e}. Sicherig dävor: {p}",
     ]),
     ("err.backup_rollback", [
         "Import fehlgeschlagen, und der vorherige Stand ließ sich nicht ganz zurückholen: {e}. Importiere {p}, um ihn wiederherzustellen",
@@ -1884,6 +2150,7 @@ static TEXTS: &[Row] = &[
         "La importación falló y no se pudo recuperar del todo el estado anterior: {e}. Importa {p} para restaurarlo",
         "L’importation a échoué et l’état précédent n’a pas pu être entièrement rétabli : {e}. Importez {p} pour le restaurer",
         "A importação falhou e o estado anterior não pôde ser totalmente recuperado: {e}. Importe {p} para restaurá-lo",
+        "Import hät nöd funktioniert, und de vorherig Stand hät sich nöd ganz zrugghole lah: {e}. Importier {p}, zum en wiederherstelle",
     ]),
     ("err.backup_auto_missing", [
         "Automatische Sicherung übersprungen: Der Ordner {p} ist nicht erreichbar",
@@ -1891,6 +2158,7 @@ static TEXTS: &[Row] = &[
         "Copia automática omitida: la carpeta {p} no está disponible",
         "Sauvegarde automatique ignorée : le dossier {p} n’est pas accessible",
         "Backup automático ignorado: a pasta {p} não está disponível",
+        "Automatischi Sicherig übersprunge: De Ordner {p} isch nöd erreichbar",
     ]),
     ("err.backup_exists", [
         "Die Datei gibt es schon, sie bleibt unverändert: {p}",
@@ -1898,6 +2166,7 @@ static TEXTS: &[Row] = &[
         "El archivo ya existe y no se modifica: {p}",
         "Le fichier existe déjà et reste inchangé : {p}",
         "O arquivo já existe e não foi alterado: {p}",
+        "D Datei git s scho, si blibt unveränderet: {p}",
     ]),
     ("err.backup_auto_busy", [
         "Automatische Sicherung übersprungen: Der Launcher arbeitet gerade im larp-Ordner",
@@ -1905,6 +2174,7 @@ static TEXTS: &[Row] = &[
         "Copia automática omitida: el launcher está trabajando en la carpeta de larp",
         "Sauvegarde automatique ignorée : le launcher travaille dans le dossier larp",
         "Backup automático ignorado: o launcher está trabalhando na pasta do larp",
+        "Automatischi Sicherig übersprunge: De Launcher schaffet grad im larp-Ordner",
     ]),
     ("err.backup_no_dir", [
         "Wähle zuerst einen Ordner für die automatische Sicherung",
@@ -1912,6 +2182,7 @@ static TEXTS: &[Row] = &[
         "Elige primero una carpeta para la copia automática",
         "Choisissez d’abord un dossier pour la sauvegarde automatique",
         "Escolha primeiro uma pasta para o backup automático",
+        "Wähl zerscht en Ordner für di automatisch Sicherig",
     ]),
     ("msg.backup_source_skipped", [
         "Die Installationsquelle aus der Sicherung wurde nicht übernommen: {e}",
@@ -1919,6 +2190,7 @@ static TEXTS: &[Row] = &[
         "No se aplicó el origen de instalación de la copia: {e}",
         "La source d’installation de la sauvegarde n’a pas été reprise : {e}",
         "A fonte de instalação do backup não foi aplicada: {e}",
+        "D Installationsquelle us de Sicherig isch nöd übernoh worde: {e}",
     ]),
     ("err.gdrive_unavailable", [
         "Google Drive ist in dieser Version nicht verfügbar",
@@ -1926,6 +2198,7 @@ static TEXTS: &[Row] = &[
         "Google Drive no está disponible en esta versión",
         "Google Drive n’est pas disponible dans cette version",
         "O Google Drive não está disponível nesta versão",
+        "Google Drive isch i dere Version nöd verfüegbar",
     ]),
     ("err.gdrive_busy", [
         "Die Anmeldung bei Google läuft schon – schau in deinen Browser",
@@ -1933,6 +2206,7 @@ static TEXTS: &[Row] = &[
         "El inicio de sesión con Google ya está en curso: mira tu navegador",
         "La connexion à Google est déjà en cours – regarde ton navigateur",
         "O login no Google já está em andamento – veja o seu navegador",
+        "D Aamäldig bi Google lauft scho – lueg i din Browser",
     ]),
     ("err.gdrive_listen", [
         "Die Anmeldung bei Google konnte nicht gestartet werden: {e}",
@@ -1940,6 +2214,7 @@ static TEXTS: &[Row] = &[
         "No se pudo iniciar el inicio de sesión con Google: {e}",
         "Impossible de lancer la connexion à Google : {e}",
         "Não foi possível iniciar o login no Google: {e}",
+        "D Aamäldig bi Google hät nöd chöne gstartet werde: {e}",
     ]),
     ("err.gdrive_browser", [
         "Der Browser für die Google-Anmeldung konnte nicht geöffnet werden: {e}",
@@ -1947,6 +2222,7 @@ static TEXTS: &[Row] = &[
         "No se pudo abrir el navegador para iniciar sesión con Google: {e}",
         "Impossible d’ouvrir le navigateur pour la connexion à Google : {e}",
         "Não foi possível abrir o navegador para o login no Google: {e}",
+        "De Browser für d Google-Aamäldig hät nöd chöne uftaa werde: {e}",
     ]),
     ("err.gdrive_denied", [
         "Die Anmeldung bei Google wurde abgelehnt – es wurde nichts verbunden",
@@ -1954,6 +2230,7 @@ static TEXTS: &[Row] = &[
         "Se rechazó el inicio de sesión con Google: no se conectó nada",
         "La connexion à Google a été refusée – rien n’a été connecté",
         "O login no Google foi recusado – nada foi conectado",
+        "D Aamäldig bi Google isch abglehnt worde – es isch nüt verbunde worde",
     ]),
     ("err.gdrive_timeout", [
         "Die Anmeldung bei Google hat zu lange gedauert (5 Minuten) – bitte noch einmal versuchen",
@@ -1961,6 +2238,7 @@ static TEXTS: &[Row] = &[
         "El inicio de sesión con Google tardó demasiado (5 minutos): inténtalo de nuevo",
         "La connexion à Google a pris trop de temps (5 minutes) – réessaie",
         "O login no Google demorou demais (5 minutos) – tente de novo",
+        "D Aamäldig bi Google hät z lang dauret (5 Minute) – bitte nomal probiere",
     ]),
     ("err.gdrive_cancelled", [
         "Anmeldung bei Google abgebrochen",
@@ -1968,6 +2246,7 @@ static TEXTS: &[Row] = &[
         "Inicio de sesión con Google cancelado",
         "Connexion à Google annulée",
         "Login no Google cancelado",
+        "Aamäldig bi Google abbroche",
     ]),
     ("err.gdrive_no_refresh", [
         "Google hat keine dauerhafte Anmeldung geliefert – bitte abmelden und noch einmal anmelden",
@@ -1975,6 +2254,7 @@ static TEXTS: &[Row] = &[
         "Google no concedió un inicio de sesión duradero: cierra sesión y vuelve a iniciarla",
         "Google n’a pas accordé de connexion durable – déconnecte-toi puis reconnecte-toi",
         "O Google não concedeu um login duradouro – saia e entre de novo",
+        "Google hät kei dauerhafti Aamäldig glieferet – bitte abmälde und nomal aamälde",
     ]),
     ("err.gdrive_scope", [
         "Ohne Zugriff auf Google Drive geht es nicht – bitte bei der Anmeldung das Häkchen für Google Drive setzen",
@@ -1982,6 +2262,7 @@ static TEXTS: &[Row] = &[
         "No funciona sin acceso a Google Drive: marca la casilla de Google Drive al iniciar sesión",
         "Impossible sans accès à Google Drive – coche la case Google Drive lors de la connexion",
         "Não funciona sem acesso ao Google Drive – marque a caixa do Google Drive ao entrar",
+        "Ohni Zuegriff uf Google Drive gaht s nöd – bitte bi de Aamäldig s Häkli für Google Drive setze",
     ]),
     ("err.gdrive_keyring", [
         "Die Anmeldung konnte nicht im Schlüsselbund (KWallet, GNOME-Schlüsselbund) gespeichert werden: {e}",
@@ -1989,6 +2270,7 @@ static TEXTS: &[Row] = &[
         "No se pudo guardar el inicio de sesión en el depósito de claves (KWallet, GNOME Keyring): {e}",
         "Impossible d’enregistrer la connexion dans le trousseau (KWallet, GNOME Keyring) : {e}",
         "Não foi possível salvar o login no chaveiro (KWallet, GNOME Keyring): {e}",
+        "D Aamäldig hät nöd chöne im Schlüsselbund (KWallet, GNOME-Schlüsselbund) gspeicheret werde: {e}",
     ]),
     ("err.gdrive_cred", [
         "Die Anmeldung konnte nicht in der Windows-Anmeldeinformationsverwaltung gespeichert werden: {e}",
@@ -1996,6 +2278,7 @@ static TEXTS: &[Row] = &[
         "No se pudo guardar el inicio de sesión en el Administrador de credenciales de Windows: {e}",
         "Impossible d’enregistrer la connexion dans le Gestionnaire d’identification de Windows : {e}",
         "Não foi possível salvar o login no Gerenciador de Credenciais do Windows: {e}",
+        "D Aamäldig hät nöd chöne i de Windows-Anmeldeinformationsverwaltung gspeicheret werde: {e}",
     ]),
     ("err.gdrive_not_connected", [
         "Nicht mit Google verbunden – bitte zuerst anmelden",
@@ -2003,6 +2286,7 @@ static TEXTS: &[Row] = &[
         "No conectado a Google: inicia sesión primero",
         "Pas connecté à Google – connecte-toi d’abord",
         "Não conectado ao Google – entre primeiro",
+        "Nöd mit Google verbunde – bitte zerscht aamälde",
     ]),
     ("err.gdrive_expired", [
         "Die Google-Anmeldung ist abgelaufen oder wurde widerrufen – bitte neu anmelden",
@@ -2010,6 +2294,7 @@ static TEXTS: &[Row] = &[
         "El inicio de sesión con Google caducó o fue revocado: vuelve a iniciar sesión",
         "La connexion à Google a expiré ou a été révoquée – reconnecte-toi",
         "O login no Google expirou ou foi revogado – entre de novo",
+        "D Google-Aamäldig isch abgloffe oder widerrüefe worde – bitte neu aamälde",
     ]),
     ("err.gdrive_http", [
         "Google Drive: {e}",
@@ -2017,6 +2302,7 @@ static TEXTS: &[Row] = &[
         "Error de Google Drive: {e}",
         "Erreur Google Drive : {e}",
         "Erro do Google Drive: {e}",
+        "Google Drive: {e}",
     ]),
     ("err.gdrive_not_found", [
         "Diese Sicherung gibt es in Google Drive nicht mehr – bitte die Liste neu laden",
@@ -2024,6 +2310,7 @@ static TEXTS: &[Row] = &[
         "Esta copia ya no está en Google Drive: vuelve a cargar la lista",
         "Cette sauvegarde n’est plus dans Google Drive – recharge la liste",
         "Este backup não está mais no Google Drive – recarregue a lista",
+        "Die Sicherig git s in Google Drive nümme – bitte d Lischte neu lade",
     ]),
     ("msg.gdrive_page_ok", [
         "Angemeldet – du kannst dieses Fenster schließen und zum larp Launcher zurückkehren.",
@@ -2031,6 +2318,7 @@ static TEXTS: &[Row] = &[
         "Sesión iniciada: puedes cerrar esta ventana y volver a larp Launcher.",
         "Connecté – tu peux fermer cette fenêtre et revenir au larp Launcher.",
         "Login feito – você pode fechar esta janela e voltar ao larp Launcher.",
+        "Aagmäldet – du chasch das Fänster zuemache und zum larp Launcher zrugg gah.",
     ]),
     ("msg.gdrive_page_fail", [
         "Nicht angemeldet – du kannst dieses Fenster schließen.",
@@ -2038,6 +2326,7 @@ static TEXTS: &[Row] = &[
         "No se inició sesión: puedes cerrar esta ventana.",
         "Non connecté – tu peux fermer cette fenêtre.",
         "Login não feito – você pode fechar esta janela.",
+        "Nöd aagmäldet – du chasch das Fänster zuemache.",
     ]),
     ("err.cache_none_chosen", [
         "Kein Cache-Ordner gewählt",
@@ -2045,6 +2334,7 @@ static TEXTS: &[Row] = &[
         "No se eligió ninguna carpeta de caché",
         "Aucun dossier de cache choisi",
         "Nenhuma pasta de cache escolhida",
+        "Kein Cache-Ordner gwählt",
     ]),
     ("err.cache_empty", [
         "In den gewählten Cache-Ordnern ist nichts zu sichern",
@@ -2052,6 +2342,7 @@ static TEXTS: &[Row] = &[
         "No hay nada que guardar en las carpetas de caché elegidas",
         "Il n’y a rien à sauvegarder dans les dossiers de cache choisis",
         "Não há nada para salvar nas pastas de cache escolhidas",
+        "I de gwählte Cache-Ordner isch nüt zum Sichere",
     ]),
     ("err.cache_invalid", [
         "Keine gültige Cache-Sicherung: {e}",
@@ -2059,6 +2350,7 @@ static TEXTS: &[Row] = &[
         "No es una copia de caché válida: {e}",
         "Pas une sauvegarde de cache valide : {e}",
         "Não é um backup de cache válido: {e}",
+        "Kei gültigi Cache-Sicherig: {e}",
     ]),
     ("err.cache_format", [
         "Diese Cache-Sicherung hat das Format {v}, das dieser Launcher noch nicht kennt – bitte den Launcher aktualisieren",
@@ -2066,6 +2358,7 @@ static TEXTS: &[Row] = &[
         "Esta copia de caché tiene el formato {v}, que este launcher aún no conoce: actualiza el launcher",
         "Cette sauvegarde de cache a le format {v}, que ce launcher ne connaît pas encore – mets le launcher à jour",
         "Este backup de cache tem o formato {v}, que este launcher ainda não conhece – atualize o launcher",
+        "Die Cache-Sicherig hät s Format {v}, wo dä Launcher no nöd kennt – bitte de Launcher aktualisiere",
     ]),
     ("err.cache_entry", [
         "Unerwarteter Eintrag in der Cache-Sicherung: {name}",
@@ -2073,6 +2366,7 @@ static TEXTS: &[Row] = &[
         "Entrada inesperada en la copia de caché: {name}",
         "Entrée inattendue dans la sauvegarde de cache : {name}",
         "Entrada inesperada no backup de cache: {name}",
+        "Unerwartete Iitrag i de Cache-Sicherig: {name}",
     ]),
     ("err.cache_crc", [
         "Prüfsumme stimmt nicht (Datei beschädigt?): {name}",
@@ -2080,6 +2374,7 @@ static TEXTS: &[Row] = &[
         "La suma de comprobación no coincide (¿archivo dañado?): {name}",
         "La somme de contrôle ne correspond pas (fichier endommagé ?) : {name}",
         "A soma de verificação não confere (arquivo danificado?): {name}",
+        "Prüefsumme stimmt nöd (Datei kaputt?): {name}",
     ]),
     ("err.cache_missing", [
         "In der Cache-Sicherung fehlt eine Datei: {name}",
@@ -2087,6 +2382,7 @@ static TEXTS: &[Row] = &[
         "Falta un archivo en la copia de caché: {name}",
         "Il manque un fichier dans la sauvegarde de cache : {name}",
         "Falta um arquivo no backup de cache: {name}",
+        "I de Cache-Sicherig fehlt e Datei: {name}",
     ]),
     ("err.cache_space", [
         "Zu wenig freier Speicher auf {p}: {need} nötig (mit 10 % Reserve), {free} frei",
@@ -2094,6 +2390,7 @@ static TEXTS: &[Row] = &[
         "No hay suficiente espacio libre en {p}: se necesitan {need} (con un 10 % de reserva), libres {free}",
         "Pas assez d’espace libre sur {p} : {need} nécessaires (avec 10 % de marge), {free} libres",
         "Espaço livre insuficiente em {p}: {need} necessários (com 10 % de reserva), {free} livres",
+        "Z wenig freie Speicher uf {p}: {need} nötig (mit 10 % Reserve), {free} frei",
     ]),
     ("err.cache_cancelled", [
         "Abgebrochen",
@@ -2101,6 +2398,7 @@ static TEXTS: &[Row] = &[
         "Cancelado",
         "Annulé",
         "Cancelado",
+        "Abbroche",
     ]),
     ("err.cache_link", [
         "{p} ist eine Verknüpfung – der Launcher schreibt nicht hindurch",
@@ -2108,6 +2406,7 @@ static TEXTS: &[Row] = &[
         "{p} es un enlace: el launcher no escribe a través de él",
         "{p} est un lien – le launcher n’écrit pas à travers",
         "{p} é um link – o launcher não grava através dele",
+        "{p} isch e Verknüpfig – de Launcher schriibt nöd dur si dure",
     ]),
     ("err.cache_restored", [
         "Wiederherstellen nicht fertig ({e}) – der bisherige Cache ist wieder da",
@@ -2115,6 +2414,7 @@ static TEXTS: &[Row] = &[
         "Restauración no terminada ({e}): la caché anterior ha vuelto",
         "Restauration non terminée ({e}) – le cache précédent est revenu",
         "Restauração não concluída ({e}) – o cache anterior voltou",
+        "Wiederherstelle nöd fertig ({e}) – de bisherig Cache isch wieder da",
     ]),
     ("err.cache_rollback", [
         "Wiederherstellen fehlgeschlagen ({e}); der bisherige Cache liegt noch in {p}",
@@ -2122,6 +2422,7 @@ static TEXTS: &[Row] = &[
         "La restauración falló ({e}); la caché anterior sigue en {p}",
         "La restauration a échoué ({e}) ; le cache précédent est encore dans {p}",
         "A restauração falhou ({e}); o cache anterior ainda está em {p}",
+        "Wiederherstelle hät nöd funktioniert ({e}); de bisherig Cache isch no i {p}",
     ]),
     ("err.cache_drive_too_big", [
         "Nicht in Google Drive hochgeladen – zu groß: {size} (Grenze {limit})",
@@ -2129,6 +2430,7 @@ static TEXTS: &[Row] = &[
         "No se subió a Google Drive: demasiado grande, {size} (límite {limit})",
         "Pas envoyé dans Google Drive – trop gros : {size} (limite {limit})",
         "Não enviado ao Google Drive – grande demais: {size} (limite {limit})",
+        "Nöd in Google Drive uegladet – z gross: {size} (Gränze {limit})",
     ]),
     ("err.cache_drive_full", [
         "Nicht in Google Drive hochgeladen – zu wenig Platz: {size} nötig, {free} frei",
@@ -2136,6 +2438,7 @@ static TEXTS: &[Row] = &[
         "No se subió a Google Drive: no hay espacio, se necesitan {size}, libres {free}",
         "Pas envoyé dans Google Drive – pas assez de place : {size} nécessaires, {free} libres",
         "Não enviado ao Google Drive – espaço insuficiente: {size} necessários, {free} livres",
+        "Nöd in Google Drive uegladet – z wenig Platz: {size} nötig, {free} frei",
     ]),
     // ---- installations (installs.rs)
     ("inst.name_release", [
@@ -2144,6 +2447,7 @@ static TEXTS: &[Row] = &[
         "larp {tag}",
         "larp {tag}",
         "larp {tag}",
+        "Release {tag}",
     ]),
     ("inst.name_release_any", [
         "Neuestes Release",
@@ -2151,6 +2455,7 @@ static TEXTS: &[Row] = &[
         "Última versión",
         "Dernière version",
         "Versão mais recente",
+        "Neuschts Release",
     ]),
     ("inst.name_extra_one", [
         " + 1 Erweiterung",
@@ -2158,6 +2463,7 @@ static TEXTS: &[Row] = &[
         " + 1 extensión",
         " + 1 extension",
         " + 1 extensão",
+        " + 1 Erwiiterig",
     ]),
     ("inst.name_extras", [
         " + {n} Erweiterungen",
@@ -2165,6 +2471,7 @@ static TEXTS: &[Row] = &[
         " + {n} extensiones",
         " + {n} extensions",
         " + {n} extensões",
+        " + {n} Erwiiterige",
     ]),
     ("err.inst_unknown", [
         "Diese Installation gibt es nicht mehr ({id}) – lade die Seite neu",
@@ -2172,6 +2479,7 @@ static TEXTS: &[Row] = &[
         "Esta instalación ya no existe ({id}) – recarga la página",
         "Cette installation n’existe plus ({id}) – rechargez la page",
         "Esta instalação não existe mais ({id}) – recarregue a página",
+        "Die Installation git s nümme ({id}) – lad d Siite neu",
     ]),
     ("err.inst_name_empty", [
         "Gib der Installation einen Namen",
@@ -2179,6 +2487,7 @@ static TEXTS: &[Row] = &[
         "Ponle un nombre a la instalación",
         "Donnez un nom à l’installation",
         "Dê um nome à instalação",
+        "Gib de Installation en Name",
     ]),
     ("err.inst_name_long", [
         "Der Name darf höchstens {n} Zeichen lang sein",
@@ -2186,6 +2495,7 @@ static TEXTS: &[Row] = &[
         "El nombre puede tener como máximo {n} caracteres",
         "Le nom ne peut pas dépasser {n} caractères",
         "O nome pode ter no máximo {n} caracteres",
+        "De Name darf höchstens {n} Zeiche lang sii",
     ]),
     ("err.inst_name_control", [
         "Der Name darf keine Steuerzeichen enthalten",
@@ -2193,6 +2503,7 @@ static TEXTS: &[Row] = &[
         "El nombre no puede contener caracteres de control",
         "Le nom ne doit pas contenir de caractères de contrôle",
         "O nome não pode conter caracteres de controle",
+        "De Name darf kei Steuerzeiche ha",
     ]),
     ("err.inst_dup_dir", [
         "Dieser Ordner gehört schon zur Installation „{name}“: {p}",
@@ -2200,6 +2511,7 @@ static TEXTS: &[Row] = &[
         "Esta carpeta ya pertenece a la instalación «{name}»: {p}",
         "Ce dossier appartient déjà à l’installation « {name} » : {p}",
         "Esta pasta já pertence à instalação “{name}”: {p}",
+        "De Ordner ghört scho zur Installation «{name}»: {p}",
     ]),
     ("err.inst_last", [
         "Die letzte Installation kann nicht entfernt werden – zum Entfernen von larp dient „Deinstallieren“ auf der System-Seite",
@@ -2207,6 +2519,7 @@ static TEXTS: &[Row] = &[
         "La última instalación no se puede quitar – para quitar larp usa «Desinstalar» en la página Sistema",
         "La dernière installation ne peut pas être retirée – pour supprimer larp, utilisez « Désinstaller » sur la page Système",
         "A última instalação não pode ser removida – para remover o larp, use “Desinstalar” na página Sistema",
+        "Di letscht Installation cha nöd entfernt werde – zum larp entferne gits «Deinstalliere» uf de System-Siite",
     ]),
     ("err.inst_override", [
         "LARP_LAUNCHER_DIR legt den larp-Ordner fest – Installationen können so nicht gewechselt oder geändert werden",
@@ -2214,6 +2527,7 @@ static TEXTS: &[Row] = &[
         "LARP_LAUNCHER_DIR fija la carpeta de larp – mientras esté definida no se pueden cambiar las instalaciones",
         "LARP_LAUNCHER_DIR impose le dossier larp – tant qu’elle est définie, les installations ne peuvent pas être changées",
         "LARP_LAUNCHER_DIR define a pasta do larp – enquanto estiver definida, as instalações não podem ser trocadas",
+        "LARP_LAUNCHER_DIR legt de larp-Ordner fescht – Installatione chönd so nöd gwechslet oder gänderet werde",
     ]),
     ("err.inst_not_larp", [
         "{p} wird nicht als larp-Ordner erkannt und deshalb nicht gelöscht – entferne die Installation nur aus der Liste",
@@ -2221,6 +2535,7 @@ static TEXTS: &[Row] = &[
         "{p} no se reconoce como carpeta de larp, así que no se borra – quita la instalación solo de la lista",
         "{p} n’est pas reconnu comme dossier larp, il n’est donc pas supprimé – retirez l’installation de la liste seulement",
         "{p} não é reconhecida como pasta do larp, por isso não é apagada – remova a instalação só da lista",
+        "{p} wird nöd als larp-Ordner erkännt und drum nöd glöscht – entfern d Installation nur us de Lischte",
     ]),
     ("msg.inst_copied", [
         "{n} Dateien mit Einstellungen und Spielständen übernommen aus {p}",
@@ -2228,6 +2543,7 @@ static TEXTS: &[Row] = &[
         "Se copiaron {n} archivos de ajustes y partidas desde {p}",
         "{n} fichiers de paramètres et de sauvegardes repris de {p}",
         "{n} arquivos de configurações e jogos salvos copiados de {p}",
+        "{n} Dateie mit Iistellige und Spiilständ übernoh us {p}",
     ]),
     ("err.inst_copy", [
         "Einstellungen und Spielstände aus {p} konnten nicht übernommen werden: {e}",
@@ -2235,6 +2551,7 @@ static TEXTS: &[Row] = &[
         "No se pudieron copiar los ajustes y partidas de {p}: {e}",
         "Impossible de reprendre les paramètres et sauvegardes de {p} : {e}",
         "Não foi possível copiar as configurações e jogos salvos de {p}: {e}",
+        "Iistellige und Spiilständ us {p} händ nöd chöne übernoh werde: {e}",
     ]),
     ("msg.inst_cache_copying", [
         "Shader- & Pipeline-Cache wird aus {p} kopiert …",
@@ -2242,6 +2559,7 @@ static TEXTS: &[Row] = &[
         "Copiando la caché de shaders y pipelines desde {p} …",
         "Copie du cache de shaders et de pipelines depuis {p} …",
         "Copiando o cache de shaders e pipelines de {p} …",
+        "Shader- & Pipeline-Cache wird us {p} kopiert …",
     ]),
     ("msg.inst_cache_copied", [
         "Shader- & Pipeline-Cache übernommen aus {p}: {n} Dateien, {size}",
@@ -2249,6 +2567,7 @@ static TEXTS: &[Row] = &[
         "Se copió la caché de shaders y pipelines desde {p}: {n} archivos, {size}",
         "Cache de shaders et de pipelines repris de {p} : {n} fichiers, {size}",
         "Cache de shaders e pipelines copiado de {p}: {n} arquivos, {size}",
+        "Shader- & Pipeline-Cache übernoh us {p}: {n} Dateie, {size}",
     ]),
     ("msg.inst_cache_kept", [
         "Die neue Installation hat schon einen Shader- & Pipeline-Cache – aus {p} wurde nichts kopiert",
@@ -2256,6 +2575,7 @@ static TEXTS: &[Row] = &[
         "La nueva instalación ya tiene una caché de shaders y pipelines: no se copió nada de {p}",
         "La nouvelle installation a déjà un cache de shaders et de pipelines – rien n’a été copié de {p}",
         "A nova instalação já tem um cache de shaders e pipelines – nada foi copiado de {p}",
+        "Di neu Installation hät scho en Shader- & Pipeline-Cache – us {p} isch nüt kopiert worde",
     ]),
     ("msg.inst_cache_skip_driver", [
         "Shader- & Pipeline-Cache nicht kopiert: er wurde mit Treiber {from} erstellt, dieser PC hat {to} – larp würde ihn nicht verwenden",
@@ -2263,6 +2583,7 @@ static TEXTS: &[Row] = &[
         "No se copió la caché de shaders y pipelines: se creó con el controlador {from} y este PC tiene {to}; larp no la usaría",
         "Cache de shaders et de pipelines non copié : il a été créé avec le pilote {from}, ce PC a {to} – larp ne l’utiliserait pas",
         "Cache de shaders e pipelines não copiado: foi criado com o driver {from}, este PC tem {to} – o larp não o usaria",
+        "Shader- & Pipeline-Cache nöd kopiert: er isch mit Treiber {from} erstellt worde, dä PC hät {to} – larp würd en nöd bruuche",
     ]),
     ("msg.inst_cache_skip_larp", [
         "Shader- & Pipeline-Cache nicht kopiert: er gehört zu larp {from}, die neue Installation hat {to} – die Versionen teilen den Cache nicht, der erste Start baut ihn neu auf",
@@ -2270,6 +2591,7 @@ static TEXTS: &[Row] = &[
         "No se copió la caché de shaders y pipelines: pertenece a larp {from} y la nueva instalación tiene {to}; estas versiones no comparten la caché, el primer inicio la vuelve a generar",
         "Cache de shaders et de pipelines non copié : il appartient à larp {from}, la nouvelle installation a {to} – ces versions ne partagent pas le cache, le premier lancement le reconstruit",
         "Cache de shaders e pipelines não copiado: pertence ao larp {from}, a nova instalação tem {to} – essas versões não compartilham o cache, o primeiro início o recria",
+        "Shader- & Pipeline-Cache nöd kopiert: er ghört zu larp {from}, di neu Installation hät {to} – d Versione teiled de Cache nöd, de erscht Start baut en neu uf",
     ]),
     ("msg.inst_cache_unknown", [
         "unbekannt",
@@ -2277,6 +2599,7 @@ static TEXTS: &[Row] = &[
         "desconocido",
         "inconnu",
         "desconhecido",
+        "unbekannt",
     ]),
     ("err.inst_cache_copy", [
         "Shader- & Pipeline-Cache aus {p} konnte nicht kopiert werden: {e} – nichts halb Kopiertes bleibt zurück, der erste Start baut ihn neu auf",
@@ -2284,6 +2607,7 @@ static TEXTS: &[Row] = &[
         "No se pudo copiar la caché de shaders y pipelines de {p}: {e}; no queda nada copiado a medias, el primer inicio la vuelve a generar",
         "Impossible de copier le cache de shaders et de pipelines de {p} : {e} – rien de copié à moitié ne reste, le premier lancement le reconstruit",
         "Não foi possível copiar o cache de shaders e pipelines de {p}: {e} – nada copiado pela metade fica para trás, o primeiro início o recria",
+        "Shader- & Pipeline-Cache us {p} hät nöd chöne kopiert werde: {e} – es blibt nüt halb Kopierts zrugg, de erscht Start baut en neu uf",
     ]),
     ("err.dbg_no_session", [
         "Noch keine Debug-Sitzung – Debug-Modus einschalten und mit PLAY starten",
@@ -2291,6 +2615,7 @@ static TEXTS: &[Row] = &[
         "Aún no hay sesión de depuración: activa el modo de depuración e inicia con PLAY",
         "Pas encore de session de débogage – active le mode débogage et lance avec PLAY",
         "Ainda não há sessão de depuração – ative o modo de depuração e inicie com PLAY",
+        "No kei Debug-Sitzig – Debug-Modus iischalte und mit PLAY starte",
     ]),
     ("err.dbg_bundle", [
         "Debug-Paket konnte nicht geschrieben werden: {e}",
@@ -2298,6 +2623,7 @@ static TEXTS: &[Row] = &[
         "No se pudo escribir el paquete de depuración: {e}",
         "Impossible d’écrire le paquet de débogage : {e}",
         "Não foi possível gravar o pacote de depuração: {e}",
+        "S Debug-Paket hät nöd chöne gschribe werde: {e}",
     ]),
     ("err.diag_no_log", [
         "Noch keine Sitzung: play.log fehlt – zuerst mit PLAY spielen",
@@ -2305,6 +2631,7 @@ static TEXTS: &[Row] = &[
         "Aún no hay sesión: falta play.log; juega primero con PLAY",
         "Pas encore de session : play.log manque – joue d’abord avec PLAY",
         "Ainda não há sessão: falta o play.log – jogue primeiro com PLAY",
+        "No kei Sitzig: play.log fehlt – zerscht mit PLAY spiele",
     ]),
     ("err.diag_export", [
         "Diagnose-Zip konnte nicht geschrieben werden: {e}",
@@ -2312,6 +2639,7 @@ static TEXTS: &[Row] = &[
         "No se pudo escribir el zip de diagnóstico: {e}",
         "Impossible d’écrire le zip de diagnostic : {e}",
         "Não foi possível gravar o zip de diagnóstico: {e}",
+        "S Diagnose-Zip hät nöd chöne gschribe werde: {e}",
     ]),
     ("err.pm_missing", [
         "PresentMon fehlt oder wurde verändert – Frame-Zeit-Aufzeichnung aus- und wieder einschalten",
@@ -2319,6 +2647,7 @@ static TEXTS: &[Row] = &[
         "Falta PresentMon o fue modificado: desactiva y vuelve a activar la grabación de tiempos de fotograma",
         "PresentMon manque ou a été modifié – désactive puis réactive l’enregistrement des temps d’image",
         "O PresentMon falta ou foi alterado – desative e ative de novo a gravação dos tempos de quadro",
+        "PresentMon fehlt oder isch veränderet worde – Frame-Ziit-Ufzeichnig ab- und wieder iischalte",
     ]),
     ("err.pm_hash", [
         "PresentMon-Download abgelehnt: die Prüfsumme (SHA-256) stimmt nicht – nichts wurde gespeichert",
@@ -2326,6 +2655,7 @@ static TEXTS: &[Row] = &[
         "Descarga de PresentMon rechazada: la suma de comprobación (SHA-256) no coincide; no se guardó nada",
         "Téléchargement de PresentMon refusé : la somme de contrôle (SHA-256) ne correspond pas – rien n’a été enregistré",
         "Download do PresentMon recusado: a soma de verificação (SHA-256) não confere – nada foi salvo",
+        "PresentMon-Download abglehnt: d Prüefsumme (SHA-256) stimmt nöd – es isch nüt gspeicheret worde",
     ]),
     ("err.pm_download", [
         "PresentMon konnte nicht geladen werden: {e}",
@@ -2333,6 +2663,7 @@ static TEXTS: &[Row] = &[
         "No se pudo descargar PresentMon: {e}",
         "Impossible de télécharger PresentMon : {e}",
         "Não foi possível baixar o PresentMon: {e}",
+        "PresentMon hät nöd chöne glade werde: {e}",
     ]),
     ("err.issue_not_official", [
         "Nur für das offizielle Repository (larpcity/larp) – die Quelle dieses larp-Ordners ist {repo}",
@@ -2340,6 +2671,7 @@ static TEXTS: &[Row] = &[
         "Solo para el repositorio oficial (larpcity/larp): el origen de esta carpeta de larp es {repo}",
         "Uniquement pour le dépôt officiel (larpcity/larp) – la source de ce dossier larp est {repo}",
         "Somente para o repositório oficial (larpcity/larp) – a origem desta pasta do larp é {repo}",
+        "Nur für s offiziell Repository (larpcity/larp) – d Quelle vo dem larp-Ordner isch {repo}",
     ]),
     ("ai.none_enabled", [
         "Kein KI-Assistent eingeschaltet – unter System → KI-Assistenten einen verwenden",
@@ -2347,6 +2679,7 @@ static TEXTS: &[Row] = &[
         "Ningún asistente de IA activado: activa uno en Sistema → Asistentes de IA",
         "Aucun assistant IA activé – active-en un dans Système → Assistants IA",
         "Nenhum assistente de IA ativado – ative um em Sistema → Assistentes de IA",
+        "Kein KI-Assistent iigschaltet – under System → KI-Assistente eine bruuche",
     ]),
     ("ai.not_found", [
         "{name} wurde auf diesem PC nicht gefunden",
@@ -2354,6 +2687,7 @@ static TEXTS: &[Row] = &[
         "No se encontró {name} en este PC",
         "{name} est introuvable sur ce PC",
         "{name} não foi encontrado neste PC",
+        "{name} isch uf dem PC nöd gfunde worde",
     ]),
     ("ai.help_failed", [
         "{name} antwortet nicht auf --help – ist es richtig installiert?",
@@ -2361,6 +2695,7 @@ static TEXTS: &[Row] = &[
         "{name} no responde a --help: ¿está bien instalado?",
         "{name} ne répond pas à --help – est-il bien installé ?",
         "{name} não responde a --help – está instalado corretamente?",
+        "{name} antwortet nöd uf --help – isch es richtig installiert?",
     ]),
     ("ai.flags_unknown", [
         "Diese Version von {name} kennt die nötigen Schalter für einen schreibgeschützten Lauf nicht ({flags}) – bitte {name} aktualisieren",
@@ -2368,6 +2703,7 @@ static TEXTS: &[Row] = &[
         "Esta versión de {name} no tiene las opciones necesarias para una ejecución de solo lectura ({flags}): actualiza {name}",
         "Cette version de {name} n’a pas les options nécessaires pour une exécution en lecture seule ({flags}) – mets {name} à jour",
         "Esta versão de {name} não tem as opções necessárias para uma execução somente leitura ({flags}) – atualize o {name}",
+        "Die Version vo {name} kennt di nötige Schalter für en schriibgschützte Lauf nöd ({flags}) – bitte {name} aktualisiere",
     ]),
     ("ai.busy", [
         "Es läuft schon eine KI-Analyse",
@@ -2375,6 +2711,7 @@ static TEXTS: &[Row] = &[
         "Ya hay un análisis de IA en curso",
         "Une analyse IA est déjà en cours",
         "Já há uma análise de IA em andamento",
+        "Es lauft scho e KI-Analyse",
     ]),
     ("ai.spawn_failed", [
         "KI-Assistent konnte nicht gestartet werden: {e}",
@@ -2382,6 +2719,7 @@ static TEXTS: &[Row] = &[
         "No se pudo iniciar el asistente de IA: {e}",
         "Impossible de démarrer l’assistant IA : {e}",
         "Não foi possível iniciar o assistente de IA: {e}",
+        "De KI-Assistent hät nöd chöne gstartet werde: {e}",
     ]),
     ("ai.cancelled", [
         "KI-Analyse abgebrochen",
@@ -2389,6 +2727,7 @@ static TEXTS: &[Row] = &[
         "Análisis de IA cancelado",
         "Analyse IA annulée",
         "Análise de IA cancelada",
+        "KI-Analyse abbroche",
     ]),
     ("ai.timeout", [
         "KI-Analyse nach {min} Minuten abgebrochen",
@@ -2396,6 +2735,7 @@ static TEXTS: &[Row] = &[
         "Análisis de IA detenido tras {min} minutos",
         "Analyse IA arrêtée après {min} minutes",
         "Análise de IA interrompida após {min} minutos",
+        "KI-Analyse nach {min} Minute abbroche",
     ]),
     ("ai.exit_code", [
         "{name} wurde mit Code {code} beendet – ist es angemeldet? (einmal im Terminal starten)",
@@ -2403,6 +2743,7 @@ static TEXTS: &[Row] = &[
         "{name} terminó con el código {code}: ¿has iniciado sesión? (ábrelo una vez en una terminal)",
         "{name} s’est terminé avec le code {code} – es-tu connecté ? (lance-le une fois dans un terminal)",
         "{name} terminou com o código {code} – você está conectado? (abra-o uma vez em um terminal)",
+        "{name} isch mit Code {code} beändet worde – isch es aagmäldet? (eimal im Terminal starte)",
     ]),
     ("ai.no_answer", [
         "Der KI-Assistent hat keine Antwort geliefert",
@@ -2410,6 +2751,7 @@ static TEXTS: &[Row] = &[
         "El asistente de IA no dio respuesta",
         "L’assistant IA n’a donné aucune réponse",
         "O assistente de IA não deu resposta",
+        "De KI-Assistent hät kei Antwort glieferet",
     ]),
     ("ai.failed", [
         "Die KI-Analyse ist fehlgeschlagen",
@@ -2417,6 +2759,7 @@ static TEXTS: &[Row] = &[
         "El análisis de IA falló",
         "L’analyse IA a échoué",
         "A análise de IA falhou",
+        "D KI-Analyse hät nöd funktioniert",
     ]),
     ("ai.no_play_log", [
         "Noch kein play.log – erst einmal spielen",
@@ -2424,6 +2767,7 @@ static TEXTS: &[Row] = &[
         "Aún no hay play.log: juega una vez primero",
         "Pas encore de play.log – joue d’abord une fois",
         "Ainda não há play.log – jogue uma vez primeiro",
+        "No kei play.log – zerscht eimal spiele",
     ]),
     ("aifix.drop_unknown", [
         "unbekannte Einstellung",
@@ -2431,6 +2775,7 @@ static TEXTS: &[Row] = &[
         "ajuste desconocido",
         "réglage inconnu",
         "configuração desconhecida",
+        "unbekannti Iistellig",
     ]),
     ("aifix.drop_locked", [
         "darf nicht von der KI geändert werden (freier Text, Pfad oder erst nach dem ersten Start)",
@@ -2438,6 +2783,7 @@ static TEXTS: &[Row] = &[
         "la IA no puede cambiarlo (texto libre, una ruta o solo tras el primer inicio)",
         "l’IA ne peut pas le modifier (texte libre, chemin ou seulement après le premier lancement)",
         "a IA não pode alterá-la (texto livre, caminho ou só após a primeira inicialização)",
+        "darf nöd vo de KI gänderet werde (freie Text, Pfad oder erscht nach em erschte Start)",
     ]),
     ("aifix.drop_unchanged", [
         "hat diesen Wert schon",
@@ -2445,6 +2791,7 @@ static TEXTS: &[Row] = &[
         "ya tiene este valor",
         "a déjà cette valeur",
         "já tem esse valor",
+        "hät dä Wert scho",
     ]),
     ("aifix.drop_duplicate", [
         "doppelt vorgeschlagen",
@@ -2452,6 +2799,7 @@ static TEXTS: &[Row] = &[
         "propuesto dos veces",
         "proposé deux fois",
         "proposta duas vezes",
+        "doppelt vorgschlage",
     ]),
     ("aifix.drop_too_many", [
         "mehr als {n} Änderungen",
@@ -2459,6 +2807,7 @@ static TEXTS: &[Row] = &[
         "más de {n} cambios",
         "plus de {n} modifications",
         "mais de {n} alterações",
+        "meh als {n} Änderige",
     ]),
     ("aifix.drop_item", [
         "Eintrag ohne Schlüssel oder Wert",
@@ -2466,6 +2815,7 @@ static TEXTS: &[Row] = &[
         "entrada sin clave o valor",
         "entrée sans clé ni valeur",
         "entrada sem chave ou valor",
+        "Iitrag ohni Schlüssel oder Wert",
     ]),
     ("aifix.bad_json", [
         "Der Block mit den vorgeschlagenen Änderungen ist kein gültiges JSON ({e}) – nichts übernommen",
@@ -2473,6 +2823,7 @@ static TEXTS: &[Row] = &[
         "El bloque de cambios propuestos no es JSON válido ({e}): no se tomó nada",
         "Le bloc des modifications proposées n’est pas du JSON valide ({e}) – rien n’a été repris",
         "O bloco de alterações propostas não é um JSON válido ({e}) – nada foi aproveitado",
+        "De Block mit de vorgschlagne Änderige isch kei gültigs JSON ({e}) – nüt übernoh",
     ]),
 ];
 
