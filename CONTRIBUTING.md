@@ -25,9 +25,20 @@ All launcher texts live in `ui/i18n.js` (interface) and `src/i18n.rs` (messages 
 
 1. Fork the repo and create a branch from `master`.
 2. Build with `cargo build --release` (stable Rust, no npm, no tauri-cli). The UI is plain HTML/JS under `ui/`.
-3. Add or update tests for what you change, and run `cargo test`. CI runs the same on Windows and Linux.
+3. Add or update tests for what you change, and run `cargo test`, `cargo fmt` and `cargo clippy --all-targets -- -D warnings`. CI runs the same on Windows and Linux.
 4. Keep changes focused: one feature or fix per pull request.
-5. Open a pull request that says what changed and how you tested it. Screenshots help for UI changes.
+5. Open a pull request that says what changed and how you tested it. Screenshots help for UI changes. Its title follows the commit message rules below.
+
+## Commit messages
+
+Commit messages and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): description`, the scope is optional.
+
+- Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`. A `!` after the type marks a breaking change.
+- Scope, lower case: the part of the launcher, e.g. `mods`, `backup`, `linux`, `i18n`.
+- Description: short, no full stop, at most 100 characters for the whole line.
+- Examples: `feat(screen): choose the screen the game opens on`, `fix(mods): keep data files on update`, `docs(status): PortWatch waits for review [skip ci]`.
+
+Pull requests are merged with squash, so the title becomes the commit on `master`; CI checks it (`tools/ci/conventional.py`).
 
 House rules for the code:
 

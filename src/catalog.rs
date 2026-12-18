@@ -118,8 +118,11 @@ fn parse(json: &str, pages: &BTreeMap<String, String>) -> Result<Vec<Entry>, Str
         }
         let mut images: Vec<String> = Vec::new();
         // the picture GitHub makes of every project comes last
-        let card = (!repo.split('/').next().unwrap_or_default().contains('.')).then(|| format!("https://opengraph.githubassets.com/1/{repo}"));
-        for url in r.banner_url.into_iter().chain(pages.get(&r.id).cloned()).chain(r.gallery.into_iter().take(1)).chain(r.icon_url).chain(card) {
+        let card =
+            (!repo.split('/').next().unwrap_or_default().contains('.')).then(|| format!("https://opengraph.githubassets.com/1/{repo}"));
+        for url in
+            r.banner_url.into_iter().chain(pages.get(&r.id).cloned()).chain(r.gallery.into_iter().take(1)).chain(r.icon_url).chain(card)
+        {
             if image_ok(&url) && !images.contains(&url) {
                 images.push(url);
             }

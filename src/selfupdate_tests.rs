@@ -284,9 +284,18 @@ fn writable_probe() {
 fn ui_keys_exist_in_every_language() {
     let text = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join("i18n.js")).unwrap();
     for key in [
-        "selfupdate.check", "selfupdate.confirm_ok", "selfupdate.checking", "selfupdate.available", "selfupdate.apply",
-        "selfupdate.confirm_title", "selfupdate.confirm_text", "selfupdate.notes", "selfupdate.current",
-        "selfupdate.check_failed", "selfupdate.downloading", "selfupdate.page_opened",
+        "selfupdate.check",
+        "selfupdate.confirm_ok",
+        "selfupdate.checking",
+        "selfupdate.available",
+        "selfupdate.apply",
+        "selfupdate.confirm_title",
+        "selfupdate.confirm_text",
+        "selfupdate.notes",
+        "selfupdate.current",
+        "selfupdate.check_failed",
+        "selfupdate.downloading",
+        "selfupdate.page_opened",
     ] {
         assert_eq!(text.matches(&format!("    \"{key}\":")).count(), crate::i18n::LANGS.len(), "{key}");
     }
@@ -317,13 +326,7 @@ impl Applying {
         Applying { dir, exe, downloads: Cell::new(0), starts: Cell::new(0) }
     }
 
-    fn run(
-        &self,
-        tag: &str,
-        checked: LauncherCheck,
-        running: &dyn Fn() -> Option<String>,
-        exe: &Path,
-    ) -> Result<Applied, String> {
+    fn run(&self, tag: &str, checked: LauncherCheck, running: &dyn Fn() -> Option<String>, exe: &Path) -> Result<Applied, String> {
         apply_with(
             "en",
             tag,
@@ -415,13 +418,17 @@ fn apply_falls_back_to_the_browser_when_the_folder_is_not_writable() {
 fn a_failed_download_leaves_nothing_behind() {
     let a = Applying::new("apply-dl-fail");
     let r = apply_with(
-        "en", "v0.4.0", &a.exe,
+        "en",
+        "v0.4.0",
+        &a.exe,
         &|| Ok(found("v0.4.0")),
         &|_, dest, _| {
             fs::write(dest, "half").unwrap();
             Err("network".into())
         },
-        &|_, _| {}, &|| None, &|_| Ok(()),
+        &|_, _| {},
+        &|| None,
+        &|_| Ok(()),
     );
     assert_eq!(r, Err("network".to_string()));
     assert!(a.untouched());

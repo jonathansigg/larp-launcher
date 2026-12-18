@@ -131,9 +131,8 @@ pub fn validate_name(lang: &str, name: &str) -> Result<String, String> {
 /// `wanted`, or `wanted (2)`, `wanted (3)`, ... when another installation (not `except`) has
 /// that name already (case ignored). The suffix fits within `NAME_MAX`.
 pub fn unique_name(st: &LauncherState, wanted: &str, except: Option<&str>) -> String {
-    let taken = |n: &str| {
-        st.installations.iter().any(|i| Some(i.id.as_str()) != except && i.name.trim().to_lowercase() == n.to_lowercase())
-    };
+    let taken =
+        |n: &str| st.installations.iter().any(|i| Some(i.id.as_str()) != except && i.name.trim().to_lowercase() == n.to_lowercase());
     if !taken(wanted) {
         return wanted.to_string();
     }
@@ -656,7 +655,13 @@ pub async fn suggest_installation(name: Option<String>, source: Option<Source>, 
 /// pipeline cache when `copy_cache`, `pending_cache`), and makes it the current installation.
 /// The UI then starts the install or build job. Its id.
 #[tauri::command]
-pub async fn create_installation(name: String, dir: String, source: Option<Source>, copy_data: bool, copy_cache: Option<bool>) -> Result<String, String> {
+pub async fn create_installation(
+    name: String,
+    dir: String,
+    source: Option<Source>,
+    copy_data: bool,
+    copy_cache: Option<bool>,
+) -> Result<String, String> {
     crate::blocking(move || {
         let _l = crate::lock(&crate::STATE_LOCK);
         let (mut st, current) = load_ensured();

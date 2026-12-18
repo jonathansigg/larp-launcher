@@ -293,10 +293,7 @@ fn refuses_a_folder_with_the_game_and_protected_folders() {
 
 /// Makes a junction `link` → `target`; false when mklink is not available.
 fn junction(link: &Path, target: &Path) -> bool {
-    std::process::Command::new("cmd")
-        .args(["/C", "mklink", "/J", &shown(link), &shown(target)])
-        .output()
-        .is_ok_and(|o| o.status.success())
+    std::process::Command::new("cmd").args(["/C", "mklink", "/J", &shown(link), &shown(target)]).output().is_ok_and(|o| o.status.success())
 }
 
 #[cfg(windows)]
@@ -405,7 +402,8 @@ fn a_larp_folder_with_the_users_own_files_keeps_them_and_itself() {
     assert!(unlocked);
     assert!(out.failures.is_empty(), "{:?}", out.failures);
     // larp's entries are gone, the user's own and the folder stay
-    let mut left: Vec<String> = fs::read_dir(&env.larp_dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    let mut left: Vec<String> =
+        fs::read_dir(&env.larp_dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     left.sort();
     assert_eq!(left, ["Steuer", "Urlaub.jpg", "backup-fotos.cmd"]);
     assert_eq!(fs::read(env.larp_dir.join("Steuer").join("2025.pdf")).unwrap(), b"pdf");
@@ -617,11 +615,8 @@ fn lnk_target_reads_the_local_path() {
 /// A real shortcut made by Windows Script Host; false when PowerShell cannot make one.
 fn wsh_shortcut(lnk: &Path, target: &Path) -> bool {
     let q = |p: &Path| shown(p).replace('\'', "''");
-    let cmd = format!(
-        "$s = (New-Object -ComObject WScript.Shell).CreateShortcut('{}'); $s.TargetPath = '{}'; $s.Save()",
-        q(lnk),
-        q(target)
-    );
+    let cmd =
+        format!("$s = (New-Object -ComObject WScript.Shell).CreateShortcut('{}'); $s.TargetPath = '{}'; $s.Save()", q(lnk), q(target));
     std::process::Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", &cmd])
         .output()

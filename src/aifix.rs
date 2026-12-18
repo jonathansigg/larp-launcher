@@ -118,7 +118,10 @@ pub fn refs(all: &AllSettings, hw: &[Rec], adapted: &AdaptedMap) -> Vec<SettingR
             range: s.range,
             value: s.value.clone(),
             changeable: (!s.choices.is_empty() || s.range.is_some()) && adaptable_key(&s.key) && !first_start,
-            hardware: hw.iter().find(|r| r.store == store && r.key == s.key && (store != Store::Settings || r.section == section)).map(|r| r.value.clone()),
+            hardware: hw
+                .iter()
+                .find(|r| r.store == store && r.key == s.key && (store != Store::Settings || r.section == section))
+                .map(|r| r.value.clone()),
             adapted: adapted.get(&s.key).filter(|a| a.store == store && (store != Store::Settings || a.section == section)).cloned(),
         });
     };
@@ -134,7 +137,14 @@ pub fn refs(all: &AllSettings, hw: &[Rec], adapted: &AdaptedMap) -> Vec<SettingR
 
 /// The setting `key` (of `store`/`section` when given) and `value` as it is written (a listed
 /// value in the schema's spelling, else a whole number in range). Err: why not, in `lang`.
-pub fn check_value<'a>(lang: &str, refs: &'a [SettingRef], store: Option<Store>, section: Option<&str>, key: &str, value: &str) -> Result<(&'a SettingRef, String), String> {
+pub fn check_value<'a>(
+    lang: &str,
+    refs: &'a [SettingRef],
+    store: Option<Store>,
+    section: Option<&str>,
+    key: &str,
+    value: &str,
+) -> Result<(&'a SettingRef, String), String> {
     let r = refs
         .iter()
         .rev()
@@ -179,7 +189,9 @@ pub fn cap_user(text: &str) -> String {
 
 fn adapted_note(a: &Adapted) -> String {
     let from = match a.source {
-        adapted::Source::Log => format!("from play.log of {}{}", a.date, if a.finding.is_empty() { String::new() } else { format!(", finding {}", a.finding) }),
+        adapted::Source::Log => {
+            format!("from play.log of {}{}", a.date, if a.finding.is_empty() { String::new() } else { format!(", finding {}", a.finding) })
+        }
         adapted::Source::Ai => format!("from an AI analysis ({}) of {}", if a.agent.is_empty() { "AI" } else { &a.agent }, a.date),
     };
     let why = if a.reason.trim().is_empty() { String::new() } else { format!(": {}", a.reason.trim().replace('\n', " ")) };
@@ -298,7 +310,9 @@ pub fn parse_block(block: &str) -> Result<(Vec<RawChange>, usize), String> {
     let v: serde_json::Value = serde_json::from_str(block.trim()).map_err(|e| e.to_string())?;
     let items = match v {
         serde_json::Value::Array(a) => a,
-        serde_json::Value::Object(ref o) if o.get("changes").is_some_and(|c| c.is_array()) => o["changes"].as_array().cloned().unwrap_or_default(),
+        serde_json::Value::Object(ref o) if o.get("changes").is_some_and(|c| c.is_array()) => {
+            o["changes"].as_array().cloned().unwrap_or_default()
+        }
         o @ serde_json::Value::Object(_) => vec![o],
         _ => return Err("not an array".into()),
     };

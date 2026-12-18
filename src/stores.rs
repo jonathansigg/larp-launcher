@@ -81,44 +81,14 @@ pub const START_OPTIONS: &[StartOption] = &[
     // ---- Menu: menu_style.ini, as F10 keeps it ----
     StartOption { key: "console", store: Store::Menu, values: &["series-x", "series-s"], range: None, default: "series-x" },
     StartOption { key: "controls", store: Store::Menu, values: &["auto", "mnk", "pad"], range: None, default: "auto" },
-    StartOption {
-        key: "prompts",
-        store: Store::Menu,
-        values: &["auto", "xbox", "playstation", "keys"],
-        range: None,
-        default: "auto",
-    },
+    StartOption { key: "prompts", store: Store::Menu, values: &["auto", "xbox", "playstation", "keys"], range: None, default: "auto" },
     StartOption { key: "ds_triggers", store: Store::Menu, values: &["auto", "1", "0"], range: None, default: "auto" },
-    StartOption {
-        key: "display_mode",
-        store: Store::Menu,
-        values: &["windowed", "borderless"],
-        range: None,
-        default: "windowed",
-    },
-    StartOption {
-        key: "stream_budget",
-        store: Store::Menu,
-        values: &["default"],
-        range: Some((1, MAX_BUDGET_MB)),
-        default: "default",
-    },
+    StartOption { key: "display_mode", store: Store::Menu, values: &["windowed", "borderless"], range: None, default: "windowed" },
+    StartOption { key: "stream_budget", store: Store::Menu, values: &["default"], range: Some((1, MAX_BUDGET_MB)), default: "default" },
     // ---- Launcher: launcher-options.ini; the rules of the v1 options.ini (options.rs) ----
     StartOption { key: "hdr", store: Store::Launcher, values: &["off", "on"], range: None, default: "off" },
-    StartOption {
-        key: "hdr_max_nits",
-        store: Store::Launcher,
-        values: &["default"],
-        range: Some((200, 10000)),
-        default: "default",
-    },
-    StartOption {
-        key: "hdr_paper_white",
-        store: Store::Launcher,
-        values: &["default"],
-        range: Some((80, 500)),
-        default: "default",
-    },
+    StartOption { key: "hdr_max_nits", store: Store::Launcher, values: &["default"], range: Some((200, 10000)), default: "default" },
+    StartOption { key: "hdr_paper_white", store: Store::Launcher, values: &["default"], range: Some((80, 500)), default: "default" },
     StartOption { key: "pipeline_wait", store: Store::Launcher, values: &["off"], range: Some((1, 99)), default: "off" },
     StartOption { key: "intro", store: Store::Launcher, values: &["off", "on"], range: None, default: "off" },
 ];
@@ -144,31 +114,16 @@ pub fn validate_start(lang: &str, key: &str, value: &str) -> Result<(), String> 
         return Err(trf(
             lang,
             "err.invalid_words_or_range",
-            &[
-                ("key", o.key),
-                ("value", value),
-                ("words", &words),
-                ("min", &min.to_string()),
-                ("max", &max.to_string()),
-            ],
+            &[("key", o.key), ("value", value), ("words", &words), ("min", &min.to_string()), ("max", &max.to_string())],
         ));
     }
-    Err(trf(
-        lang,
-        "err.invalid_allowed",
-        &[("key", o.key), ("value", value), ("allowed", &words)],
-    ))
+    Err(trf(lang, "err.invalid_allowed", &[("key", o.key), ("value", value), ("allowed", &words)]))
 }
 
 /// The value of `key` in a sectionless store file: its last line wins, and an empty value
 /// counts as unset (as larp's `menu_values` reads it).
 fn plain_value(parsed: &[Setting], key: &str) -> Option<String> {
-    parsed
-        .iter()
-        .rev()
-        .find(|s| s.section.is_empty() && s.key == key)
-        .map(|s| s.value.clone())
-        .filter(|v| !v.is_empty())
+    parsed.iter().rev().find(|s| s.section.is_empty() && s.key == key).map(|s| s.value.clone()).filter(|v| !v.is_empty())
 }
 
 /// A start option as loaded, with the store it is kept in.
@@ -198,9 +153,7 @@ pub fn file_err(lang: &str, key: &str, file: &str, e: io::Error) -> String {
 /// Every start option with its value from its file (the default for a missing file or key).
 pub fn load_start(lang: &str, install: &Path) -> Result<Vec<StartSetting>, String> {
     let read = |s: Store| {
-        read_or_empty(&store_path(install, s))
-            .map(|t| ini::parse(&t))
-            .map_err(|e| file_err(lang, "err.read_file", s.file_name(), e))
+        read_or_empty(&store_path(install, s)).map(|t| ini::parse(&t)).map_err(|e| file_err(lang, "err.read_file", s.file_name(), e))
     };
     let menu = read(Store::Menu)?;
     let launcher = read(Store::Launcher)?;
@@ -334,8 +287,7 @@ pub fn migrate_options(install: &Path) -> Result<Option<Vec<String>>, String> {
     let backup = install.join(OPTIONS_BACKUP);
     let first = !backup.exists();
     // per store: (section, key, value) to add
-    let mut to: Vec<(Store, Vec<Entry>)> =
-        vec![(Store::Settings, Vec::new()), (Store::Menu, Vec::new()), (Store::Launcher, Vec::new())];
+    let mut to: Vec<(Store, Vec<Entry>)> = vec![(Store::Settings, Vec::new()), (Store::Menu, Vec::new()), (Store::Launcher, Vec::new())];
     let mut add = |store: Store, key: &str, value: String| {
         let section = if store == Store::Settings { PICTURE } else { "" };
         if let Some((_, list)) = to.iter_mut().find(|(s, _)| *s == store) {
@@ -377,15 +329,11 @@ pub fn migrate_options(install: &Path) -> Result<Option<Vec<String>>, String> {
             let larps_own = !crate::firststart::is_minimal(&old);
             list.iter()
                 .filter(|(sec, key, v)| {
-                    current
-                        .iter()
-                        .rev()
-                        .find(|s| &s.section == sec && &s.key == key)
-                        .is_none_or(|s| {
-                            // the stock frame_rate wins as launch.ps1 made it (once, `first`)
-                            ((larps_own && key == "frame_rate") || s.value.trim().eq_ignore_ascii_case("default"))
-                                && crate::settings::validate_game_value(lang, s, v).is_ok()
-                        })
+                    current.iter().rev().find(|s| &s.section == sec && &s.key == key).is_none_or(|s| {
+                        // the stock frame_rate wins as launch.ps1 made it (once, `first`)
+                        ((larps_own && key == "frame_rate") || s.value.trim().eq_ignore_ascii_case("default"))
+                            && crate::settings::validate_game_value(lang, s, v).is_ok()
+                    })
                 })
                 .cloned()
                 .collect()
@@ -432,9 +380,8 @@ pub fn larp_has_run(install: &Path) -> bool {
     }
     // the launcher's own files, and the temp file of its atomic write
     let own = [Store::Settings.file_name(), Store::Menu.file_name(), "settings.ini.tmp", "menu_style.ini.tmp"];
-    std::fs::read_dir(title_dir(install)).is_ok_and(|mut d| {
-        d.any(|e| e.is_ok_and(|e| !own.iter().any(|o| e.file_name().to_string_lossy().eq_ignore_ascii_case(o))))
-    })
+    std::fs::read_dir(title_dir(install))
+        .is_ok_and(|mut d| d.any(|e| e.is_ok_and(|e| !own.iter().any(|o| e.file_name().to_string_lossy().eq_ignore_ascii_case(o)))))
 }
 
 /// Notes in launcher-options.ini that the launcher started larp (once; later calls change nothing).
@@ -446,8 +393,7 @@ pub fn record_larp_start(install: &Path) -> Result<(), String> {
         return Ok(());
     }
     let new = ini::set_values(&old, &[(String::new(), STARTED_MARKER.to_string(), "true".to_string())]);
-    crate::durable::write_atomic(&path, new.as_bytes())
-        .map_err(|e| file_err(lang, "err.write_file", Store::Launcher.file_name(), e))
+    crate::durable::write_atomic(&path, new.as_bytes()).map_err(|e| file_err(lang, "err.write_file", Store::Launcher.file_name(), e))
 }
 
 /// Marker in launcher-options.ini: the stock frame rate was looked at (`copy_stock_frame_rate`).
@@ -477,17 +423,12 @@ pub fn copy_stock_frame_rate(install: &Path) -> Result<bool, String> {
         return Ok(false);
     }
     let launcher_path = store_path(install, Store::Launcher);
-    let launcher_old = read_or_empty(&launcher_path)
-        .map_err(|e| file_err(lang, "err.read_file", Store::Launcher.file_name(), e))?;
+    let launcher_old = read_or_empty(&launcher_path).map_err(|e| file_err(lang, "err.read_file", Store::Launcher.file_name(), e))?;
     if plain_value(&ini::parse(&launcher_old), FRAME_RATE_MARKER).is_some() {
         return Ok(false);
     }
-    let settings_old = read_or_empty(&settings_path)
-        .map_err(|e| file_err(lang, "err.read_file", Store::Settings.file_name(), e))?;
-    let current = ini::parse(&settings_old)
-        .into_iter()
-        .rev()
-        .find(|s| s.section == PICTURE && s.key == "frame_rate");
+    let settings_old = read_or_empty(&settings_path).map_err(|e| file_err(lang, "err.read_file", Store::Settings.file_name(), e))?;
+    let current = ini::parse(&settings_old).into_iter().rev().find(|s| s.section == PICTURE && s.key == "frame_rate");
     let is_default = current.as_ref().is_none_or(|s| s.value.trim().eq_ignore_ascii_case("default"));
 
     let mut copied = false;
@@ -502,14 +443,9 @@ pub fn copy_stock_frame_rate(install: &Path) -> Result<bool, String> {
                 .map(|s| s.value.trim().to_lowercase())
                 .filter(|v| options::validate_option(lang, "frame_rate", v).is_ok())
                 .unwrap_or_else(|| "60".to_string());
-            let ok = current
-                .as_ref()
-                .is_none_or(|s| crate::settings::validate_game_value(lang, s, &value).is_ok());
+            let ok = current.as_ref().is_none_or(|s| crate::settings::validate_game_value(lang, s, &value).is_ok());
             if ok {
-                let new = ini::set_values(
-                    &settings_old,
-                    &[(PICTURE.to_string(), "frame_rate".to_string(), value)],
-                );
+                let new = ini::set_values(&settings_old, &[(PICTURE.to_string(), "frame_rate".to_string(), value)]);
                 if new != settings_old {
                     crate::durable::write_atomic(&settings_path, new.as_bytes())
                         .map_err(|e| file_err(lang, "err.write_file", Store::Settings.file_name(), e))?;
@@ -519,10 +455,7 @@ pub fn copy_stock_frame_rate(install: &Path) -> Result<bool, String> {
         }
     }
     // the marker last: a failed settings write retries the whole check
-    let marked = ini::set_values(
-        &launcher_old,
-        &[(String::new(), FRAME_RATE_MARKER.to_string(), "true".to_string())],
-    );
+    let marked = ini::set_values(&launcher_old, &[(String::new(), FRAME_RATE_MARKER.to_string(), "true".to_string())]);
     crate::durable::write_atomic(&launcher_path, marked.as_bytes())
         .map_err(|e| file_err(lang, "err.write_file", Store::Launcher.file_name(), e))?;
     Ok(copied)
@@ -534,8 +467,7 @@ mod tests {
     use std::fs;
 
     fn temp_install(name: &str) -> PathBuf {
-        let d = std::env::temp_dir()
-            .join(format!("larp-launcher-stores-{}-{}", name, std::process::id()));
+        let d = std::env::temp_dir().join(format!("larp-launcher-stores-{}-{}", name, std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(title_dir(&d)).unwrap();
         d
@@ -600,24 +532,19 @@ mod tests {
         assert!(validate_start("de", "intro", "yes").is_err());
         assert!(validate_start("de", "controls", "auto\nprompts = keys").is_err());
         assert_eq!(validate_start("en", "upscaler", "dlss").unwrap_err(), "Unknown option: upscaler");
-        assert_eq!(
-            validate_start("en", "controls", "mouse").unwrap_err(),
-            "controls: “mouse” is invalid (allowed: auto, mnk, pad)"
-        );
+        assert_eq!(validate_start("en", "controls", "mouse").unwrap_err(), "controls: “mouse” is invalid (allowed: auto, mnk, pad)");
     }
 
     /// The Launcher store keeps the v1 options.ini rules for HDR and pipeline wait.
     #[test]
     fn launcher_rules_match_v1() {
-        let samples = ["", "default", "off", "on", "0", "1", "08", "79", "80", "99", "100", "199", "200",
-            "500", "501", "10000", "10001", "abc", "on\n"];
+        let samples = [
+            "", "default", "off", "on", "0", "1", "08", "79", "80", "99", "100", "199", "200", "500", "501", "10000", "10001", "abc",
+            "on\n",
+        ];
         for key in ["hdr", "hdr_max_nits", "hdr_paper_white", "pipeline_wait"] {
             for v in samples {
-                assert_eq!(
-                    validate_start("de", key, v),
-                    options::validate_option("de", key, v),
-                    "{key} = {v:?}"
-                );
+                assert_eq!(validate_start("de", key, v), options::validate_option("de", key, v), "{key} = {v:?}");
             }
         }
     }
@@ -661,11 +588,8 @@ mod tests {
                 intro: false,
             }
         );
-        fs::write(
-            store_path(&d, Store::Launcher),
-            "hdr = on\nhdr_max_nits = 1000\nhdr_paper_white = 5\npipeline_wait = 1\nintro = on\n",
-        )
-        .unwrap();
+        fs::write(store_path(&d, Store::Launcher), "hdr = on\nhdr_max_nits = 1000\nhdr_paper_white = 5\npipeline_wait = 1\nintro = on\n")
+            .unwrap();
         let o = load_launcher_options(&d);
         assert!(o.hdr && o.intro);
         assert_eq!(o.hdr_max_nits, "1000");
@@ -784,10 +708,7 @@ desired_fps = default
         fs::write(store_path(&d, Store::Menu), REAL_MENU).unwrap();
 
         let moved = migrate_options(&d).unwrap().unwrap();
-        assert_eq!(
-            moved,
-            ["pipeline_wait", "resolution", "display_mode", "hud_placement", "hdr", "hdr_max_nits", "hdr_paper_white"]
-        );
+        assert_eq!(moved, ["pipeline_wait", "resolution", "display_mode", "hud_placement", "hdr", "hdr_max_nits", "hdr_paper_white"]);
         // the backup is the original, byte for byte
         assert_eq!(fs::read_to_string(d.join("options.ini.bak")).unwrap(), real_options());
         // options.ini keeps only frame_rate and stream_budget, with their comments, CRLF
@@ -903,16 +824,10 @@ desired_fps = default
         assert_eq!(pic("resolution").as_deref(), Some("default"));
         assert_eq!(pic("hud_placement").as_deref(), Some("screen edges"));
         assert_eq!(pic("frame_rate").as_deref(), Some("40"));
-        assert_eq!(
-            fs::read_to_string(store_path(&d, Store::Menu)).unwrap(),
-            "console = series-x\nstyle = classic\nstream_budget = 3000\n"
-        );
+        assert_eq!(fs::read_to_string(store_path(&d, Store::Menu)).unwrap(), "console = series-x\nstyle = classic\nstream_budget = 3000\n");
         // an invalid value is not carried over; an unknown key stays in options.ini
         assert!(!store_path(&d, Store::Launcher).exists());
-        assert_eq!(
-            fs::read_to_string(opts_path(&d)).unwrap(),
-            "frame_rate = 40\nstream_budget = 3000\nunknown_key = 1\n"
-        );
+        assert_eq!(fs::read_to_string(opts_path(&d)).unwrap(), "frame_rate = 40\nstream_budget = 3000\nunknown_key = 1\n");
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -940,10 +855,7 @@ desired_fps = default
 
         assert_eq!(migrate_options(&d).unwrap().unwrap(), ["hdr", "display_mode"]);
         // the first-run copies still happen on the retry
-        assert_eq!(
-            fs::read_to_string(&menu).unwrap(),
-            "style = classic\ndisplay_mode = borderless\nstream_budget = 3000\n"
-        );
+        assert_eq!(fs::read_to_string(&menu).unwrap(), "style = classic\ndisplay_mode = borderless\nstream_budget = 3000\n");
         let parsed = ini::parse(&fs::read_to_string(store_path(&d, Store::Settings)).unwrap());
         assert_eq!(parsed.iter().find(|s| s.key == "frame_rate").unwrap().value, "40");
         assert_eq!(fs::read_to_string(d.join("options.ini.bak")).unwrap(), opts);

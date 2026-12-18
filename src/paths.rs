@@ -1,6 +1,6 @@
-use crate::i18n;
 use crate::bundle::BundleRecord;
 use crate::custom_mods::CustomMod;
+use crate::i18n;
 use crate::mods::ModRecord;
 use crate::source::Source;
 use serde::{Deserialize, Serialize};
@@ -52,8 +52,7 @@ pub struct PackageItem {
 
 /// What a larp package needs: `bin\larp.exe` (a file) and the shader-replace, DLSS and FSR
 /// folders beside it.
-const PACKAGE_PARTS: &[(&str, bool)] =
-    &[("larp.exe", true), ("shader-replace", false), ("dlss", false), ("fsr", false)];
+const PACKAGE_PARTS: &[(&str, bool)] = &[("larp.exe", true), ("shader-replace", false), ("dlss", false), ("fsr", false)];
 
 /// Which parts of a larp package `install` has.
 pub fn package_check(install: &Path) -> Vec<PackageItem> {
@@ -77,9 +76,7 @@ pub fn default_larp_dir() -> PathBuf {
     if let Some(home) = crate::linux::home() {
         return default_larp_dir_linux(&home);
     }
-    let local = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_default();
+    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default();
     default_larp_dir_in(&local)
 }
 
@@ -88,19 +85,17 @@ pub fn default_larp_dir() -> PathBuf {
 fn default_larp_dir_linux(home: &Path) -> PathBuf {
     let games = home.join("Games");
     let all = [games.join(FRESH_DIR_NAME), games.join("larp"), home.join(FRESH_DIR_NAME), home.join("larp")];
-    all.iter()
-        .find(|d| is_larp_dir(d))
-        .cloned()
-        .unwrap_or_else(|| if games.is_dir() { games.join(FRESH_DIR_NAME) } else { home.join(FRESH_DIR_NAME) })
+    all.iter().find(|d| is_larp_dir(d)).cloned().unwrap_or_else(|| {
+        if games.is_dir() {
+            games.join(FRESH_DIR_NAME)
+        } else {
+            home.join(FRESH_DIR_NAME)
+        }
+    })
 }
 
 fn default_larp_dir_in(local: &Path) -> PathBuf {
-    let packaged = local
-        .join("Packages")
-        .join(STORE_PACKAGE)
-        .join("LocalCache")
-        .join("Local")
-        .join(LARP_DIR_NAME);
+    let packaged = local.join("Packages").join(STORE_PACKAGE).join("LocalCache").join("Local").join(LARP_DIR_NAME);
     let old = [packaged, local.join(LARP_DIR_NAME)];
     old.iter()
         .find(|d| is_larp_dir(d))
@@ -134,9 +129,7 @@ fn launcher_own(name: &std::ffi::OsStr) -> bool {
 pub fn is_fresh_dir(p: &Path) -> bool {
     match std::fs::symlink_metadata(p) {
         Err(e) => e.kind() == std::io::ErrorKind::NotFound,
-        Ok(m) if m.is_dir() => {
-            std::fs::read_dir(p).is_ok_and(|mut es| es.all(|e| e.is_ok_and(|e| launcher_own(&e.file_name()))))
-        }
+        Ok(m) if m.is_dir() => std::fs::read_dir(p).is_ok_and(|mut es| es.all(|e| e.is_ok_and(|e| launcher_own(&e.file_name())))),
         Ok(_) => false,
     }
 }
@@ -165,9 +158,7 @@ pub(crate) fn system_dirs() -> Vec<PathBuf> {
 pub(crate) fn in_game_dir(p: &Path) -> bool {
     p.ancestors().any(|a| {
         !a.as_os_str().is_empty()
-            && [a.to_path_buf(), a.join("game"), a.join("Content")]
-                .iter()
-                .any(|d| d.join(crate::launch::GAME_EXE).is_file())
+            && [a.to_path_buf(), a.join("game"), a.join("Content")].iter().any(|d| d.join(crate::launch::GAME_EXE).is_file())
     })
 }
 
@@ -237,10 +228,7 @@ where
 {
     let raw = serde_json::Value::deserialize(d)?;
     let serde_json::Value::Object(map) = raw else { return Ok(BTreeMap::new()) };
-    Ok(map
-        .into_iter()
-        .filter_map(|(k, v)| serde_json::from_value::<Source>(v).ok().map(|s| (k, s)))
-        .collect())
+    Ok(map.into_iter().filter_map(|(k, v)| serde_json::from_value::<Source>(v).ok().map(|s| (k, s))).collect())
 }
 
 /// The mods the launcher installed, per larp folder: the entries that parse are kept, like
@@ -255,10 +243,8 @@ where
         .into_iter()
         .filter_map(|(k, v)| {
             let serde_json::Value::Object(per) = v else { return None };
-            let recs: BTreeMap<String, ModRecord> = per
-                .into_iter()
-                .filter_map(|(id, r)| serde_json::from_value::<ModRecord>(r).ok().map(|r| (id, r)))
-                .collect();
+            let recs: BTreeMap<String, ModRecord> =
+                per.into_iter().filter_map(|(id, r)| serde_json::from_value::<ModRecord>(r).ok().map(|r| (id, r))).collect();
             Some((k, recs))
         })
         .collect())
@@ -407,9 +393,7 @@ impl LauncherState {
     }
 
     pub(crate) fn parse(text: &str) -> Self {
-        serde_json::from_str::<LauncherState>(text)
-            .map(LauncherState::normalized)
-            .unwrap_or_default()
+        serde_json::from_str::<LauncherState>(text).map(LauncherState::normalized).unwrap_or_default()
     }
 }
 
@@ -547,17 +531,13 @@ pub fn load_state() -> LauncherState {
     if let (Some(new), Some(old)) = (&path, exe_state_path()) {
         let _ = migrate_state(&old, new);
     }
-    path.and_then(|p| std::fs::read_to_string(p).ok())
-        .map(|t| LauncherState::parse(t.trim_start_matches('\u{feff}')))
-        .unwrap_or_default()
+    path.and_then(|p| std::fs::read_to_string(p).ok()).map(|t| LauncherState::parse(t.trim_start_matches('\u{feff}'))).unwrap_or_default()
 }
 
 /// Saves launcher.json atomically (`save_state_to`). The caller holds main's `STATE_LOCK` around
 /// its load-modify-save.
 pub fn save_state(state: &LauncherState) -> std::io::Result<()> {
-    let path = state_path().ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::NotFound, i18n::tr(state.lang(), "err.state_path"))
-    })?;
+    let path = state_path().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, i18n::tr(state.lang(), "err.state_path")))?;
     save_state_to(&path, state)
 }
 
@@ -567,8 +547,7 @@ fn save_state_to(path: &Path, state: &LauncherState) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let json = serde_json::to_string_pretty(state)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    let json = serde_json::to_string_pretty(state).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
     crate::durable::write_atomic(path, json.as_bytes())
 }
 
@@ -607,12 +586,7 @@ mod tests {
         let shown = |n: &str| format!("bin{}{n}", std::path::MAIN_SEPARATOR);
         assert_eq!(
             ok(&package_check(&d)),
-            [
-                (shown("larp.exe"), false),
-                (shown("shader-replace"), false),
-                (shown("dlss"), true),
-                (shown("fsr"), false),
-            ]
+            [(shown("larp.exe"), false), (shown("shader-replace"), false), (shown("dlss"), true), (shown("fsr"), false),]
         );
         std::fs::write(d.join("bin").join("larp.exe"), "").unwrap();
         std::fs::create_dir_all(d.join("bin").join("shader-replace")).unwrap();
@@ -625,10 +599,7 @@ mod tests {
     #[test]
     fn build_src_reads_line() {
         let script = "# comment\n$src = 'C:\\Users\\example\\source\\larp-daily'\n$x = 1\n";
-        assert_eq!(
-            build_src(script).as_deref(),
-            Some(r"C:\Users\example\source\larp-daily")
-        );
+        assert_eq!(build_src(script).as_deref(), Some(r"C:\Users\example\source\larp-daily"));
     }
 
     #[test]
@@ -675,7 +646,8 @@ mod tests {
             sources: BTreeMap::new(),
             mods: BTreeMap::new(),
             ..Default::default()
-        }.normalized();
+        }
+        .normalized();
         assert_eq!(s.series, "x");
         let s = LauncherState {
             larp_dir: None,
@@ -684,7 +656,8 @@ mod tests {
             sources: BTreeMap::new(),
             mods: BTreeMap::new(),
             ..Default::default()
-        }.normalized();
+        }
+        .normalized();
         assert_eq!(s.series, "x");
         let s = LauncherState {
             larp_dir: None,
@@ -693,7 +666,8 @@ mod tests {
             sources: BTreeMap::new(),
             mods: BTreeMap::new(),
             ..Default::default()
-        }.normalized();
+        }
+        .normalized();
         assert_eq!(s.series, "s");
     }
 
@@ -886,10 +860,7 @@ mod tests {
         // the real environment's folders, without writing anything there
         let Some(pf) = std::env::var_os("ProgramFiles").map(PathBuf::from) else { return };
         let p = pf.join(format!("larp-launcher-test-{}", std::process::id()));
-        assert_eq!(
-            check_target("en", &p),
-            Err(i18n::trf("en", "err.target_system", &[("p", &p.display().to_string())]))
-        );
+        assert_eq!(check_target("en", &p), Err(i18n::trf("en", "err.target_system", &[("p", &p.display().to_string())])));
         assert!(!p.exists());
     }
 

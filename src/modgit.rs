@@ -204,7 +204,19 @@ fn with_clone<T>(lang: &str, repo: &Repo, cancel: &AtomicBool, then: &dyn Fn(&Gi
         fs::create_dir_all(&no_hooks).map_err(|e| fail(Failed::Other(e.to_string())))?;
         let git = Git { dir: &temp.0, settings: settings(&repo.host, &addresses, &no_hooks), cancel };
         let url = format!("{}{suffix}", repo.url());
-        let args = ["clone", "--quiet", "--bare", "--depth=1", "--single-branch", "--no-tags", "--filter=blob:none", "--template=", "--", &url, "repo"];
+        let args = [
+            "clone",
+            "--quiet",
+            "--bare",
+            "--depth=1",
+            "--single-branch",
+            "--no-tags",
+            "--filter=blob:none",
+            "--template=",
+            "--",
+            &url,
+            "repo",
+        ];
         match git.run(&args, &temp.0.join("stdout.txt")) {
             Ok(()) => return then(&git).map_err(fail),
             Err(f @ (Failed::Missing | Failed::Cancelled)) => return Err(fail(f)),
@@ -258,10 +270,16 @@ fn shape(head: &str, tree: &str) -> Option<String> {
     if files.is_empty() {
         return None;
     }
-    let assets: Vec<_> = files.iter().map(|(name, id)| serde_json::json!({ "name": name, "size": 0, "browser_download_url": format!("{BLOB}{id}"), "digest": null })).collect();
+    let assets: Vec<_> = files
+        .iter()
+        .map(|(name, id)| serde_json::json!({ "name": name, "size": 0, "browser_download_url": format!("{BLOB}{id}"), "digest": null }))
+        .collect();
     // never reads as a version number (`custom_mods::is_newer`): any other commit is an update
     let tag = format!("{date}-{commit}");
-    serde_json::to_string(&serde_json::json!([{ "tag_name": tag, "draft": false, "prerelease": false, "published_at": date, "assets": assets }])).ok()
+    serde_json::to_string(
+        &serde_json::json!([{ "tag_name": tag, "draft": false, "prerelease": false, "published_at": date, "assets": assets }]),
+    )
+    .ok()
 }
 
 /// The numbers in a file name that holds a version (`1.2`, so not the 64 of `x64`).

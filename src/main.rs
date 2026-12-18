@@ -7,26 +7,26 @@ mod aiagents;
 mod aifix;
 mod aihelp;
 mod backup;
-mod cachebackup;
-mod controls;
 mod build;
 mod bundle;
-mod crash;
+mod cachebackup;
 mod catalog;
+mod controls;
+mod crash;
 mod custom_mods;
 mod debugmode;
 mod diag;
 mod durable;
 mod firststart;
-mod gamepads;
 mod gamedir;
+mod gamepads;
 mod gdrive;
 mod hardware;
 mod i18n;
+mod ini;
 mod install;
 mod installs;
 mod issue;
-mod ini;
 mod joblock;
 mod launch;
 #[cfg(target_os = "linux")]
@@ -39,16 +39,16 @@ mod mods;
 mod nvheap;
 mod options;
 mod pagefile;
-mod prepare;
-mod presentmon;
 mod paths;
 mod perf;
+mod prepare;
+mod presentmon;
 mod procs;
 mod rebar;
-mod runtimes;
-mod screen;
 mod recommend;
 mod releases;
+mod runtimes;
+mod screen;
 mod selfupdate;
 mod settings;
 mod source;
@@ -58,8 +58,8 @@ mod uninstall;
 mod update;
 mod vise_scripts;
 
-use serde::Serialize;
 use i18n::{tr, trf};
+use serde::Serialize;
 use settings::{AllSettings, Change};
 use source::{Git, Source, SystemGit, UiGit};
 use std::collections::BTreeMap;
@@ -119,9 +119,7 @@ fn need_no_job(lang: &str) -> Result<(), String> {
 
 /// Runs blocking work off the async runtime.
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f)
-        .await
-        .map_err(|e| trf(&lang(), "err.internal", &[("e", &e.to_string())]))
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| trf(&lang(), "err.internal", &[("e", &e.to_string())]))
 }
 
 #[derive(Serialize)]
@@ -404,9 +402,8 @@ fn tidy_new(lang: &str, dir: &Path) -> bool {
 /// Whether `dir` has a staging folder or a `bin\previous.trash-*` folder.
 fn has_leftovers(dir: &Path) -> bool {
     std::fs::symlink_metadata(dir.join(install::STAGING)).is_ok()
-        || std::fs::read_dir(dir.join("bin")).is_ok_and(|es| {
-            es.flatten().any(|e| e.file_name().to_string_lossy().to_lowercase().starts_with("previous.trash-"))
-        })
+        || std::fs::read_dir(dir.join("bin"))
+            .is_ok_and(|es| es.flatten().any(|e| e.file_name().to_string_lossy().to_lowercase().starts_with("previous.trash-")))
 }
 
 /// Deletes the `bin\previous.trash-*` folders. `previous.abandoned-*` folders are the user's
@@ -525,8 +522,7 @@ async fn set_source(source: Source) -> Result<SourceInfo, String> {
                 return Err(trf(&lang, "err.dir_not_found", &[("p", d)]));
             }
             // without git the build refuses anyway; the prerequisites row says why
-            if build::check_prereqs(false).git
-                && SystemGit.run(p, &["rev-parse", "--is-inside-work-tree"]).ok().as_deref() != Some("true")
+            if build::check_prereqs(false).git && SystemGit.run(p, &["rev-parse", "--is-inside-work-tree"]).ok().as_deref() != Some("true")
             {
                 return Err(trf(&lang, "err.not_git", &[("p", d)]));
             }
@@ -780,16 +776,12 @@ struct JobOk {
 
 /// Runs `f`; a panic becomes `Err(err.internal)` in `lang`.
 fn run_caught<T>(lang: &str, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
-        .unwrap_or_else(|p| Err(trf(lang, "err.internal", &[("e", &panic_text(&*p))])))
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|p| Err(trf(lang, "err.internal", &[("e", &panic_text(&*p))])))
 }
 
 /// The text of a panic payload.
 fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
-    p.downcast_ref::<&str>()
-        .map(|s| s.to_string())
-        .or_else(|| p.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "panic".into())
+    p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| "panic".into())
 }
 
 /// Runs `job` on the blocking pool and reports it as `job-done`. A failed job that left a
@@ -898,8 +890,7 @@ fn run_install(
     fresh: Option<&SharedLock>,
 ) -> Result<JobOk, String> {
     let dl = paths::cache_dir().ok_or_else(|| tr(lang, "err.state_path").to_string())?.join("dl");
-    std::fs::create_dir_all(&dl)
-        .map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
+    std::fs::create_dir_all(&dl).map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
     let zip = dl.join(&asset.name);
     // a zip verified by an earlier, failed install is used again
     let reuse = zip.is_file() && install::verify_file(lang, &zip, asset.size, asset.sha256.as_deref()).is_ok();
@@ -956,11 +947,7 @@ fn run_install(
     if let Err(e) = recorded {
         warnings.push(e);
     }
-    Ok(JobOk {
-        msg: trf(lang, "msg.install_done", &[("tag", &release.tag)]),
-        warnings,
-        commit_warning: manifest.commit_warning,
-    })
+    Ok(JobOk { msg: trf(lang, "msg.install_done", &[("tag", &release.tag)]), warnings, commit_warning: manifest.commit_warning })
 }
 
 /// Installs the release `tag` into the current larp folder as a job (`job-line`,
@@ -1092,8 +1079,7 @@ fn run_build(lang: &str, dir: &Path, src: &Source, r: &BuildRun) -> Result<JobOk
     }
     (r.copying)();
     let commit_warning = build::copy_outputs(lang, dir, &plan.dir, &built, r.on_line)?;
-    let mut warnings: Vec<String> =
-        built.skipped.iter().map(|b| trf(lang, "msg.build_without", &[("branch", b)])).collect();
+    let mut warnings: Vec<String> = built.skipped.iter().map(|b| trf(lang, "msg.build_without", &[("branch", b)])).collect();
     warnings.extend(commit_warning.iter().cloned());
     let commit = format!("{} {}", built.short, built.subject);
     Ok(JobOk { msg: trf(lang, "msg.build_done", &[("commit", commit.trim())]), warnings, commit_warning })
@@ -1440,7 +1426,13 @@ async fn list_mods() -> Result<ModsInfo, String> {
             })
             .collect();
         // the files of own mods are managed too (custom_mods.rs)
-        managed.extend(custom_mods::customs_of(&st, &dir).into_iter().filter(|c| c.kind == custom_mods::ModKind::Mods).flat_map(|c| c.files).map(|f| f.name));
+        managed.extend(
+            custom_mods::customs_of(&st, &dir)
+                .into_iter()
+                .filter(|c| c.kind == custom_mods::ModKind::Mods)
+                .flat_map(|c| c.files)
+                .map(|f| f.name),
+        );
         Ok(ModsInfo { mods: rows, others: mods::other_mod_files(&dir, &managed) })
     })
     .await?
@@ -1510,8 +1502,7 @@ fn run_mod_install(
     repair: bool,
 ) -> Result<JobOk, String> {
     let dl = paths::cache_dir().ok_or_else(|| tr(lang, "err.state_path").to_string())?.join("dl");
-    std::fs::create_dir_all(&dl)
-        .map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
+    std::fs::create_dir_all(&dl).map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
     let host = entry.project().host;
     let file = mod_download(app, lang, &host, &dl, entry.id, &release.asset)?;
     let sums = match &release.sums {
@@ -1538,7 +1529,14 @@ fn run_mod_install(
     let _ = std::fs::remove_file(&file);
     let mut warnings = Vec::new();
     if entry.dir == mods::MODS_DIR {
-        warnings.extend(settle_load_order(app, lang, dir, loadorder::Folder::Mods, rec.as_ref().map_or(&[][..], |r| &r.files), &new_rec.files));
+        warnings.extend(settle_load_order(
+            app,
+            lang,
+            dir,
+            loadorder::Folder::Mods,
+            rec.as_ref().map_or(&[][..], |r| &r.files),
+            &new_rec.files,
+        ));
     }
     // larp loads the external DLL only while its start option is on (F10's own write); only a
     // first install turns it on: after Update, Reinstall or an older version it stays as the user
@@ -1622,8 +1620,7 @@ async fn start_mod_delete(app: AppHandle, id: String) -> Result<bool, String> {
                 return Err(e);
             }
         };
-        let mut warnings: Vec<String> =
-            done.kept.iter().map(|f| trf(&lang, "msg.mod_kept", &[("file", &entry.shown(f))])).collect();
+        let mut warnings: Vec<String> = done.kept.iter().map(|f| trf(&lang, "msg.mod_kept", &[("file", &entry.shown(f))])).collect();
         if rec.is_some() {
             if let Err(e) = save_mod_record(&lang, &dir, entry.id, None) {
                 warnings.push(e);
@@ -1665,7 +1662,8 @@ async fn list_runtimes() -> Result<RuntimeList, String> {
         if !paths::is_larp_dir(&dir) {
             return Err(trf(&lang, "err.not_larp_dir", &[("p", &dir.display().to_string())]));
         }
-        let mfg_unlocker = ["mfg/winmm.dll", "mfg/MFGUnlocker.dll", "bin/mfg/winmm.dll", "bin/mfg/MFGUnlocker.dll"].iter().any(|f| dir.join(f).is_file());
+        let mfg_unlocker =
+            ["mfg/winmm.dll", "mfg/MFGUnlocker.dll", "bin/mfg/winmm.dll", "bin/mfg/MFGUnlocker.dll"].iter().any(|f| dir.join(f).is_file());
         Ok(RuntimeList { runtimes: runtimes::list(&dir, known_vendor()), mfg_unlocker })
     })
     .await?
@@ -1715,7 +1713,11 @@ async fn start_runtime_install(app: AppHandle, id: String) -> Result<bool, Strin
             },
         };
         runtimes::install(&lang, &dir, rt, &dl, &hooks)?;
-        Ok(JobOk { msg: trf(&lang, "msg.mod_installed", &[("name", rt.name), ("tag", rt.version)]), warnings: Vec::new(), commit_warning: None })
+        Ok(JobOk {
+            msg: trf(&lang, "msg.mod_installed", &[("name", rt.name), ("tag", rt.version)]),
+            warnings: Vec::new(),
+            commit_warning: None,
+        })
     });
     Ok(true)
 }
@@ -1831,7 +1833,14 @@ fn save_state_locked(lang: &str, st: &paths::LauncherState) -> Result<(), String
 
 /// After a mod install into `mods\` or an own VISE plugin's install (inside its job):
 /// `loadorder::settle`. Warnings only.
-fn settle_load_order(app: &AppHandle, lang: &str, dir: &Path, folder: loadorder::Folder, old: &[mods::ModFile], new: &[mods::ModFile]) -> Vec<String> {
+fn settle_load_order(
+    app: &AppHandle,
+    lang: &str,
+    dir: &Path,
+    folder: loadorder::Folder,
+    old: &[mods::ModFile],
+    new: &[mods::ModFile],
+) -> Vec<String> {
     let _l = lock(&STATE_LOCK);
     let mut st = paths::load_state();
     loadorder::settle(lang, dir, folder, (old, new), &mut st, &|s| save_state_locked(lang, s), &|l| emit_line(app, l))
@@ -2092,8 +2101,7 @@ fn run_custom_install(
     (repair, picked): (bool, bool),
 ) -> Result<JobOk, String> {
     let dl = paths::cache_dir().ok_or_else(|| tr(lang, "err.state_path").to_string())?.join("dl");
-    std::fs::create_dir_all(&dl)
-        .map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
+    std::fs::create_dir_all(&dl).map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
     // no host and no project path holds a "+", so two projects cannot collide
     let id = format!("custom-{}", repo.replace('/', "+"));
     let host = modhost::Repo::from_key(repo).host;
@@ -2150,11 +2158,24 @@ fn run_custom_install(
         // put back what was there (an add that failed leaves no entry)
         None => save_custom(lang, dir, repo, None),
     };
-    let ci = custom_mods::CustomInstall { repo, pattern: &pattern, tag: &release.tag, old: old.as_ref(), repair, save: &save, kind: download.kind, protected: &protected };
+    let ci = custom_mods::CustomInstall {
+        repo,
+        pattern: &pattern,
+        tag: &release.tag,
+        old: old.as_ref(),
+        repair,
+        save: &save,
+        kind: download.kind,
+        protected: &protected,
+    };
     let rec = custom_mods::install_custom(lang, dir, &download.files, &ci, &|l| emit_line(app, l))?;
     let _ = std::fs::remove_file(&file);
     // a VISE plugin's files the user changed stay: named
-    let mut warnings: Vec<String> = custom_mods::custom_state(dir, &rec).changed.iter().map(|f| trf(lang, "msg.mod_kept", &[("file", &custom_mods::shown_in(rec.kind, f))])).collect();
+    let mut warnings: Vec<String> = custom_mods::custom_state(dir, &rec)
+        .changed
+        .iter()
+        .map(|f| trf(lang, "msg.mod_kept", &[("file", &custom_mods::shown_in(rec.kind, f))]))
+        .collect();
     let folder = match rec.kind {
         custom_mods::ModKind::Mods => loadorder::Folder::Mods,
         custom_mods::ModKind::VisePlugin => loadorder::Folder::VisePlugins,
@@ -2169,7 +2190,13 @@ fn run_custom_install(
 /// pattern (update or reinstall of a listed one). `trust`: the user ticked "Ich vertraue diesem
 /// Mod" for an asset that cannot be checked. `repair`: replace recorded files changed since.
 #[tauri::command]
-async fn start_custom_mod_install(app: AppHandle, repo: String, asset: Option<String>, trust: Option<bool>, repair: Option<bool>) -> Result<bool, String> {
+async fn start_custom_mod_install(
+    app: AppHandle,
+    repo: String,
+    asset: Option<String>,
+    trust: Option<bool>,
+    repair: Option<bool>,
+) -> Result<bool, String> {
     let (trust, repair) = (trust.unwrap_or(false), repair.unwrap_or(false));
     let (dir, lang) = blocking(current).await?;
     let (d, l) = (dir.clone(), lang.clone());
@@ -2209,7 +2236,9 @@ async fn start_custom_mod_install(app: AppHandle, repo: String, asset: Option<St
     })
     .await??;
     let _ = app.emit("job-cancellable", true);
-    spawn_job(app, guard, lang.clone(), dir.clone(), move |app| run_custom_install(app, &lang, &dir, &repo, &release, &chosen, (repair, picked)));
+    spawn_job(app, guard, lang.clone(), dir.clone(), move |app| {
+        run_custom_install(app, &lang, &dir, &repo, &release, &chosen, (repair, picked))
+    });
 
     Ok(true)
 }
@@ -2225,7 +2254,8 @@ async fn start_custom_mod_delete(app: AppHandle, repo: String, forget: bool) -> 
     let (d, l) = (dir.clone(), lang.clone());
     let entry = blocking(move || {
         job_precheck(&l, &d, false)?;
-        custom_mods::custom_of(&paths::load_state(), &d, repo.trim()).ok_or_else(|| trf(&l, "err.mod_custom_unknown", &[("repo", repo.trim())]))
+        custom_mods::custom_of(&paths::load_state(), &d, repo.trim())
+            .ok_or_else(|| trf(&l, "err.mod_custom_unknown", &[("repo", repo.trim())]))
     })
     .await??;
     let _ = app.emit("job-cancellable", false);
@@ -2310,7 +2340,13 @@ async fn check_mod_updates() -> Result<Vec<custom_mods::UpdateRow>, String> {
             let rec = paths::mod_record(&st, &dir, m.id);
             let state = mods::mod_state(&dir, m, rec.as_ref());
             if state.installed {
-                items.push(custom_mods::UpdateItem { id: m.id.into(), repo: m.repo.into(), forge: None, installed: state.tag, rule: custom_mods::Rule::Curated(m) });
+                items.push(custom_mods::UpdateItem {
+                    id: m.id.into(),
+                    repo: m.repo.into(),
+                    forge: None,
+                    installed: state.tag,
+                    rule: custom_mods::Rule::Curated(m),
+                });
             }
         }
         // every listed own mod: one deleted or missing a file gets its newest release too, so
@@ -2319,7 +2355,13 @@ async fn check_mod_updates() -> Result<Vec<custom_mods::UpdateRow>, String> {
         let rec = bundle::record_of(&st, &dir);
         let vs = bundle::bundle_state(&dir, rec.as_ref());
         if vs.installed {
-            items.push(custom_mods::UpdateItem { id: bundle::VISE_ID.into(), repo: bundle::VISE_REPO.into(), forge: None, installed: vs.tag, rule: custom_mods::Rule::Bundle });
+            items.push(custom_mods::UpdateItem {
+                id: bundle::VISE_ID.into(),
+                repo: bundle::VISE_REPO.into(),
+                forge: None,
+                installed: vs.tag,
+                rule: custom_mods::Rule::Bundle,
+            });
         }
         Ok(custom_mods::check_updates(&items, &mut |it| match it.rule {
             custom_mods::Rule::Custom(_) => modhost::releases_or_files(&lang, &it.repo, it.forge, true),
@@ -2346,20 +2388,26 @@ fn vise_releases(lang: &str, refresh: bool) -> Result<Vec<bundle::BundleRelease>
 async fn vise_release(refresh: bool) -> Result<Option<ViseRelease>, String> {
     blocking(move || {
         let lang = lang();
-        Ok(vise_releases(&lang, refresh)?
-            .into_iter()
-            .next()
-            .map(|r| ViseRelease { tag: r.tag, published: r.published, size: r.asset.size }))
+        Ok(vise_releases(&lang, refresh)?.into_iter().next().map(|r| ViseRelease {
+            tag: r.tag,
+            published: r.published,
+            size: r.asset.size,
+        }))
     })
     .await?
 }
 
 /// The VISE install job: download zip and SHA256SUMS.txt, check (`bundle::prepare`), write and
 /// record under `bin\`.
-fn run_vise_install(app: &AppHandle, lang: &str, dir: &Path, release: &bundle::BundleRelease, confirm_proxy: bool) -> Result<JobOk, String> {
+fn run_vise_install(
+    app: &AppHandle,
+    lang: &str,
+    dir: &Path,
+    release: &bundle::BundleRelease,
+    confirm_proxy: bool,
+) -> Result<JobOk, String> {
     let dl = paths::cache_dir().ok_or_else(|| tr(lang, "err.state_path").to_string())?.join("dl");
-    std::fs::create_dir_all(&dl)
-        .map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
+    std::fs::create_dir_all(&dl).map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
     let file = mod_download(app, lang, modhost::GITHUB, &dl, bundle::VISE_ID, &release.asset)?;
     let p = mod_download(app, lang, modhost::GITHUB, &dl, bundle::VISE_ID, &release.sums)?;
     let sums = std::fs::read_to_string(&p).map_err(|e| trf(lang, "err.download", &[("e", &e.to_string())]))?;
@@ -2378,8 +2426,13 @@ fn run_vise_install(app: &AppHandle, lang: &str, dir: &Path, release: &bundle::B
     let inst = bundle::Install { tag: &release.tag, old: old.as_ref(), confirm_proxy, save: &save };
     let done = bundle::install_bundle(lang, dir, &prep, &inst, &|l| emit_line(app, l))?;
     let _ = std::fs::remove_file(&file);
-    let warnings = done.kept.iter().map(|f| trf(lang, "msg.mod_kept", &[("file", &format!("{}\\{}", bundle::BIN, f.replace('/', "\\")))])).collect();
-    Ok(JobOk { msg: trf(lang, "msg.mod_installed", &[("name", bundle::VISE_NAME), ("tag", &done.record.tag)]), warnings, commit_warning: None })
+    let warnings =
+        done.kept.iter().map(|f| trf(lang, "msg.mod_kept", &[("file", &format!("{}\\{}", bundle::BIN, f.replace('/', "\\")))])).collect();
+    Ok(JobOk {
+        msg: trf(lang, "msg.mod_installed", &[("name", bundle::VISE_NAME), ("tag", &done.record.tag)]),
+        warnings,
+        commit_warning: None,
+    })
 }
 
 /// Installs or updates VISE (its newest release) as a job. `confirm_proxy`: the user confirmed
@@ -2449,7 +2502,8 @@ async fn set_vise_enabled(on: bool) -> Result<(), String> {
         if procs::larp_running_strict() {
             return Err(tr(&lang, "err.running").to_string());
         }
-        let rec = bundle::record_of(&paths::load_state(), &dir).ok_or_else(|| trf(&lang, "err.mod_not_installed", &[("name", bundle::VISE_NAME)]))?;
+        let rec = bundle::record_of(&paths::load_state(), &dir)
+            .ok_or_else(|| trf(&lang, "err.mod_not_installed", &[("name", bundle::VISE_NAME)]))?;
         bundle::set_enabled(&lang, &dir, &rec, on)
     })
     .await?
@@ -2537,7 +2591,8 @@ fn start_larp(app: AppHandle, no_mods: bool, no_safe: bool, prepare: bool) -> Re
         auto_backup_after_run(&ended_app, &ended);
         logs::after_run(&ended_app, &ended);
     };
-    let mode = launch::Mode { no_mods, prepare, frames: if prepare { None } else { frame_recorder(&st) }, screen: game_screen(&st, prepare) };
+    let mode =
+        launch::Mode { no_mods, prepare, frames: if prepare { None } else { frame_recorder(&st) }, screen: game_screen(&st, prepare) };
     // held until the preparation is noted, so its end (on another thread) finds it
     let mut preparing = lock(&PREPARING);
     let failed_app = app.clone();
@@ -2697,11 +2752,7 @@ fn frame_recorder(st: &paths::LauncherState) -> Option<Result<PathBuf, String>> 
     if !st.presentmon {
         return None;
     }
-    Some(
-        presentmon::tools_dir()
-            .and_then(|d| presentmon::checked_exe(&d))
-            .ok_or_else(|| tr(st.lang(), "err.pm_missing").to_string()),
-    )
+    Some(presentmon::tools_dir().and_then(|d| presentmon::checked_exe(&d)).ok_or_else(|| tr(st.lang(), "err.pm_missing").to_string()))
 }
 
 // ---------------------------------------------------------------- PresentMon and the export
@@ -2844,7 +2895,13 @@ struct DiagDone {
 /// The current settings.ini values the report takes when play.log has no settings line.
 fn current_report_settings(lang: &str, dir: &Path) -> BTreeMap<String, String> {
     settings::load_all(lang, dir)
-        .map(|a| a.game.into_iter().filter(|s| diag::SETTING_KEYS.contains(&s.key.as_str()) || s.key == "ray_tracing").map(|s| (s.key, s.value)).collect())
+        .map(|a| {
+            a.game
+                .into_iter()
+                .filter(|s| diag::SETTING_KEYS.contains(&s.key.as_str()) || s.key == "ray_tracing")
+                .map(|s| (s.key, s.value))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -3108,7 +3165,14 @@ async fn debug_state() -> Result<DebugState, String> {
             enabled: f.config.enabled,
             options: debugmode::OPTIONS
                 .iter()
-                .map(|o| DebugOptionView { id: o.id, env: o.env, on: f.config.is_on(o), default_on: o.default_on, slow: o.slow, cache_neutral: o.cache_neutral })
+                .map(|o| DebugOptionView {
+                    id: o.id,
+                    env: o.env,
+                    on: f.config.is_on(o),
+                    default_on: o.default_on,
+                    slow: o.slow,
+                    cache_neutral: o.cache_neutral,
+                })
                 .collect(),
             session: f.session.as_ref().map(|s| DebugSessionView {
                 started_unix: s.started_unix,
@@ -3119,7 +3183,12 @@ async fn debug_state() -> Result<DebugState, String> {
             screenshots,
             issue_allowed: issue::is_official_repo(&repo),
             repo,
-            bundle_default: uninstall::Env::real(dir.clone()).documents.map(|d| d.join(&name)).unwrap_or_else(|| PathBuf::from(&name)).display().to_string(),
+            bundle_default: uninstall::Env::real(dir.clone())
+                .documents
+                .map(|d| d.join(&name))
+                .unwrap_or_else(|| PathBuf::from(&name))
+                .display()
+                .to_string(),
         }
     })
     .await
@@ -3147,9 +3216,11 @@ fn debug_inputs(st: &paths::LauncherState, dir: &Path, session: Option<debugmode
         .map(|m| format!("{}x{} @ {} Hz, HDR {}", m.width, m.height, m.refresh_hz, if m.hdr_on { "on" } else { "off" }))
         .unwrap_or_default();
     let src = paths::source_for(st, dir).unwrap_or_default();
-    let release = std::fs::read(dir.join("BUILD.txt")).ok().and_then(|b| source::parse_build_txt(&String::from_utf8_lossy(&b))).map(|r| match r.commit {
-        Some(c) => format!("{} ({})", r.tag, &c[..c.len().min(10)]),
-        None => r.tag,
+    let release = std::fs::read(dir.join("BUILD.txt")).ok().and_then(|b| source::parse_build_txt(&String::from_utf8_lossy(&b))).map(|r| {
+        match r.commit {
+            Some(c) => format!("{} ({})", r.tag, &c[..c.len().min(10)]),
+            None => r.tag,
+        }
     });
     let mode = match src.mode {
         source::Mode::Release => format!("release{}", src.release_tag.as_deref().map(|t| format!(" {t}")).unwrap_or_default()),
@@ -3243,7 +3314,8 @@ async fn debug_bundle(path: String, screenshots: Vec<String>) -> Result<BundleDo
         let mut inputs = debug_inputs(&st, &dir, Some(session), &log);
         inputs.screenshots = entries.iter().filter_map(|e| e.name.strip_prefix("screenshots/")).map(str::to_string).collect();
         inputs.files = std::iter::once("report.md".to_string()).chain(entries.iter().map(|e| e.name.clone())).collect();
-        let mut all = vec![debugmode::Entry { name: "report.md".into(), content: debugmode::Content::Made(debugmode::render_report(&inputs)) }];
+        let mut all =
+            vec![debugmode::Entry { name: "report.md".into(), content: debugmode::Content::Made(debugmode::render_report(&inputs)) }];
         all.extend(entries);
         let mut target = PathBuf::from(&path);
         if !target.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
@@ -3281,7 +3353,9 @@ async fn issue_draft(exit_code: Option<i32>) -> Result<issue::IssueFields, Strin
                 (Some(s), p)
             }
             // a crash right after a debug session's start: its end was noted moments ago
-            (Some(s), Some(_)) if s.ended_unix.is_some_and(|e| launch::unix_now().saturating_sub(e) < 600) => (Some(s), dir.join("logs").join("play.log")),
+            (Some(s), Some(_)) if s.ended_unix.is_some_and(|e| launch::unix_now().saturating_sub(e) < 600) => {
+                (Some(s), dir.join("logs").join("play.log"))
+            }
             _ => (None, dir.join("logs").join("play.log")),
         };
         let log = read_log(&log_path);
@@ -4062,7 +4136,9 @@ fn drive_token(lang: &str, http: &dyn gdrive::Http) -> Result<String, String> {
     let mut expired = false;
     let r = gdrive::access_token(lang, http, c, &gdrive::CredStore, &mut expired);
     if expired {
-        let _ = update_drive(lang, |g| *g = gdrive::DriveState { parts: g.parts, keep: g.keep, cache_limit_mb: g.cache_limit_mb, ..Default::default() });
+        let _ = update_drive(lang, |g| {
+            *g = gdrive::DriveState { parts: g.parts, keep: g.keep, cache_limit_mb: g.cache_limit_mb, ..Default::default() }
+        });
     }
     r
 }
@@ -4099,7 +4175,13 @@ struct DriveBackupDone {
 }
 
 /// Writes the backup of `parts` to a temp zip (`backup::export`, the automatic backup's name).
-fn drive_export(lang: &str, dir: &Path, parts: backup::Parts, prefs: &backup::LauncherPrefs, sub: &str) -> Result<(PathBuf, usize), String> {
+fn drive_export(
+    lang: &str,
+    dir: &Path,
+    parts: backup::Parts,
+    prefs: &backup::LauncherPrefs,
+    sub: &str,
+) -> Result<(PathBuf, usize), String> {
     let (_, stamp, created) = backup::now_stamps();
     let zip = drive_tmp(lang, sub)?.join(backup::auto_name(&stamp));
     let out = backup::export(lang, dir, parts, Some(prefs), &created, &zip)?;
@@ -4138,8 +4220,8 @@ fn drive_backup_after_run(app: &AppHandle, dir: &Path) {
     let lang = st.lang().to_string();
     let prefs = backup::prefs_of(&st, dir);
     let parts = st.google_drive.parts;
-    let result = with_backup_slot(&lang, dir, || run_caught(&lang, || drive_export(&lang, dir, parts, &prefs, "auto")))
-        .and_then(|(zip, files)| {
+    let result =
+        with_backup_slot(&lang, dir, || run_caught(&lang, || drive_export(&lang, dir, parts, &prefs, "auto"))).and_then(|(zip, files)| {
             let props = gdrive::BackupProps { parts, auto: true, label: None };
             run_caught(&lang, || drive_send(&lang, &zip, files, &props))
         });
@@ -4204,7 +4286,8 @@ async fn gdrive_sign_in() -> Result<DriveInfo, String> {
             return Err(tr(&lang, "err.gdrive_scope").to_string());
         }
         let rt = t.refresh_token.clone().ok_or_else(|| tr(&lang, "err.gdrive_no_refresh").to_string())?;
-        gdrive::Secrets::write(&gdrive::CredStore, &rt).map_err(|e| trf(&lang, if cfg!(target_os = "linux") { "err.gdrive_keyring" } else { "err.gdrive_cred" }, &[("e", &e)]))?;
+        gdrive::Secrets::write(&gdrive::CredStore, &rt)
+            .map_err(|e| trf(&lang, if cfg!(target_os = "linux") { "err.gdrive_keyring" } else { "err.gdrive_cred" }, &[("e", &e)]))?;
         gdrive::remember_access(&t);
         let email = gdrive::account_email(&http, &t).unwrap_or_else(|| "Google".to_string());
         // another account may have another folder
@@ -4242,7 +4325,9 @@ async fn gdrive_sign_out() -> Result<DriveInfo, String> {
     blocking(|| {
         let lang = lang();
         forget_google_sign_in();
-        let st = update_drive(&lang, |g| *g = gdrive::DriveState { parts: g.parts, keep: g.keep, cache_limit_mb: g.cache_limit_mb, ..Default::default() })?;
+        let st = update_drive(&lang, |g| {
+            *g = gdrive::DriveState { parts: g.parts, keep: g.keep, cache_limit_mb: g.cache_limit_mb, ..Default::default() }
+        })?;
         Ok(drive_info_of(&st))
     })
     .await?
@@ -4492,14 +4577,12 @@ fn cache_upload(app: &AppHandle, lang: &str, zip: &Path, m: &cachebackup::CacheM
     } else {
         cachebackup::default_name(&m.gpu, &m.larp, m.created.get(..10).unwrap_or(""))
     };
-    let props = gdrive::CacheProps {
-        gpu: m.gpu.name.clone(),
-        driver: m.gpu.driver.clone(),
-        larp: m.larp.version.clone().unwrap_or_default(),
-    };
+    let props =
+        gdrive::CacheProps { gpu: m.gpu.name.clone(), driver: m.gpu.driver.clone(), larp: m.larp.version.clone().unwrap_or_default() };
     let meta = gdrive::cache_metadata(&name, &folder, &props);
     let report = cache_reporter(app.clone(), "upload");
-    let opts = gdrive::Chunked { chunk: gdrive::CACHE_CHUNK, retries: 5, progress: &report, cancel: &CACHE_CANCEL, pause: &gdrive::backoff };
+    let opts =
+        gdrive::Chunked { chunk: gdrive::CACHE_CHUNK, retries: 5, progress: &report, cancel: &CACHE_CANCEL, pause: &gdrive::backoff };
     let up = gdrive::upload_chunked(lang, &http, &token, &meta, zip, &opts)?;
     // the quota changed
     *lock(&DRIVE_QUOTA) = None;
@@ -4587,7 +4670,15 @@ async fn cache_restore_start(app: AppHandle, path: String, parts: Vec<String>) -
                 if is_cache_download(&zip) {
                     let _ = std::fs::remove_file(&zip);
                 }
-                CacheDone { ok: true, op: "restore", path: Some(path), files: out.files, bytes: out.bytes, parts: out.parts, ..Default::default() }
+                CacheDone {
+                    ok: true,
+                    op: "restore",
+                    path: Some(path),
+                    files: out.files,
+                    bytes: out.bytes,
+                    parts: out.parts,
+                    ..Default::default()
+                }
             }
             Err(msg) => CacheDone { ok: false, op: "restore", msg, ..Default::default() },
         };
@@ -4673,11 +4764,9 @@ fn pending_cache(app: &AppHandle, lang: &str, dir: &Path) -> Option<String> {
     let _ = app.emit("job-cancellable", false);
     Some(match result {
         Ok(out) if out.files == 0 => trf(lang, "msg.inst_cache_kept", &[("p", &shown)]),
-        Ok(out) => trf(
-            lang,
-            "msg.inst_cache_copied",
-            &[("n", &out.files.to_string()), ("size", &install::fmt_size(out.bytes)), ("p", &shown)],
-        ),
+        Ok(out) => {
+            trf(lang, "msg.inst_cache_copied", &[("n", &out.files.to_string()), ("size", &install::fmt_size(out.bytes)), ("p", &shown)])
+        }
         Err(e) => trf(lang, "err.inst_cache_copy", &[("p", &shown), ("e", &e)]),
     })
 }
@@ -4884,7 +4973,6 @@ fn main() {
             set_vise_script_enabled,
             set_custom_plugin_enabled,
             open_vise_link,
-
             play,
             prepare_start,
             prepare_status,
@@ -5020,12 +5108,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("bin")).unwrap();
         std::fs::write(d.join("bin").join("larp.exe"), b"").unwrap();
-        let change = Change {
-            store: stores::Store::Settings,
-            section: "picture".into(),
-            key: "reflex".into(),
-            value: "on".into(),
-        };
+        let change = Change { store: stores::Store::Settings, section: "picture".into(), key: "reflex".into(), value: "on".into() };
         let e = save_settings_in("en", &d, &[change], true).unwrap_err();
         assert_eq!(e, tr("en", "err.running"));
         assert!(!stores::store_path(&d, stores::Store::Settings).exists());
@@ -5215,8 +5298,16 @@ mod tests {
     /// git for a test setup, with an identity.
     fn sh(dir: &Path, args: &[&str]) -> String {
         let mut all = vec![
-            "-c", "user.name=test", "-c", "user.email=test@localhost",
-            "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", "-c", "core.autocrlf=false",
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@localhost",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "init.defaultBranch=main",
+            "-c",
+            "core.autocrlf=false",
         ];
         all.extend_from_slice(args);
         SystemGit.run(dir, &all).unwrap_or_else(|e| panic!("git {args:?}: {e}"))

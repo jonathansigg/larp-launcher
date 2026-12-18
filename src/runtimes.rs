@@ -386,7 +386,11 @@ fn install_with(lang: &str, install: &Path, rt: &Runtime, dl: &Path, hooks: &Hoo
     let news: Vec<PathBuf> = ready.iter().map(|(f, _)| dir.join(format!("{}.new", f.name))).collect();
     for ((f, from), new) in ready.iter().zip(&news) {
         let copied = fs::copy(from, new).map_err(|e| write_err(lang, new, &e)).and_then(|_| {
-            if official(new, f) { Ok(()) } else { Err(tr(lang, "err.checksum").to_string()) }
+            if official(new, f) {
+                Ok(())
+            } else {
+                Err(tr(lang, "err.checksum").to_string())
+            }
         });
         if let Err(e) = copied {
             news.iter().for_each(|n| drop(fs::remove_file(n)));

@@ -230,7 +230,15 @@ mod tests {
 
     #[test]
     fn language_line_follows_the_ui() {
-        for (lang, name) in [("de", "German"), ("en", "English"), ("es", "Spanish"), ("fr", "French"), ("pt-BR", "Brazilian Portuguese"), ("de-CH", "Swiss German (Zurich dialect)"), ("xx", "English")] {
+        for (lang, name) in [
+            ("de", "German"),
+            ("en", "English"),
+            ("es", "Spanish"),
+            ("fr", "French"),
+            ("pt-BR", "Brazilian Portuguese"),
+            ("de-CH", "Swiss German (Zurich dialect)"),
+            ("xx", "English"),
+        ] {
             let p = build_prompt(&HelpInputs { lang: lang.into(), ..inputs() });
             assert_eq!(p.lines().next().unwrap(), format!("Please answer in {name}."));
         }

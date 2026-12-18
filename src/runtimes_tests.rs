@@ -12,7 +12,12 @@ fn tmp(name: &str) -> PathBuf {
 /// A runtime of two small files, as single downloads or in a zip.
 fn small(archive: Option<&[u8]>, included: bool) -> Runtime {
     let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
-    let file = |name: &'static str, text: &str| File { name, size: text.len() as u64, sha256: leak(sha256_hex(text.as_bytes())), path: leak(format!("x/{name}")) };
+    let file = |name: &'static str, text: &str| File {
+        name,
+        size: text.len() as u64,
+        sha256: leak(sha256_hex(text.as_bytes())),
+        path: leak(format!("x/{name}")),
+    };
     Runtime {
         id: "small",
         name: "Small",
@@ -65,7 +70,9 @@ fn the_table_is_sound() {
         match r.from {
             From::Archive { url, size, sha256 } => assert!(url.starts_with("https://") && size > 0 && sum(sha256)),
             // a fixed commit, never a branch
-            From::Files { base } => assert!(base.starts_with("https://raw.githubusercontent.com/") && base.split('/').any(|p| p.len() == 40), "{base}"),
+            From::Files { base } => {
+                assert!(base.starts_with("https://raw.githubusercontent.com/") && base.split('/').any(|p| p.len() == 40), "{base}")
+            }
         }
         for f in r.files {
             assert!(f.name.ends_with(".dll") && !f.name.contains('/') && f.size > 0 && sum(f.sha256), "{}", f.name);

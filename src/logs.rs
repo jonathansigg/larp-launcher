@@ -102,11 +102,7 @@ fn entry(install: &Path, path: &Path, kind: &'static str) -> LogEntry {
         Ok(r) => Path::new("data").join(r),
         Err(_) => path.strip_prefix(install).unwrap_or(path).to_path_buf(),
     };
-    let id = rel
-        .components()
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-        .collect::<Vec<_>>()
-        .join("/");
+    let id = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
     LogEntry {
         id,
         kind,
@@ -162,13 +158,8 @@ pub fn list(install: &Path) -> Vec<LogEntry> {
     if stalls.is_file() {
         out.push(entry(install, &stalls, "stalls"));
     }
-    let mut titles: Vec<PathBuf> = fs::read_dir(&data)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .map(|e| e.path())
-        .collect();
+    let mut titles: Vec<PathBuf> =
+        fs::read_dir(&data).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect();
     titles.sort();
     for title in titles {
         let crashes = title.join("crashes.log");
@@ -425,7 +416,8 @@ pub async fn logs_read(id: String, end: Option<u64>, live: bool, mask: bool) -> 
     crate::blocking(move || {
         let (dir, lang) = crate::current();
         let e = readable(&lang, &dir, &id)?;
-        let mut c = read_tail(Path::new(&e.path), end, CHUNK_BYTES, live).map_err(|err| stores::file_err(&lang, "err.read_file", &e.name, err))?;
+        let mut c =
+            read_tail(Path::new(&e.path), end, CHUNK_BYTES, live).map_err(|err| stores::file_err(&lang, "err.read_file", &e.name, err))?;
         c.text = masked(c.text, mask);
         Ok(c)
     })

@@ -158,10 +158,8 @@ mod tests {
         // a child process holds the lock; once it is killed, the lock is free again
         let d = tmp_dir("proc");
         let path = d.join(LOCK_FILE);
-        let script = format!(
-            "$f = [System.IO.File]::Open('{}', 'OpenOrCreate', 'ReadWrite', 'None'); Start-Sleep -Seconds 30",
-            path.display()
-        );
+        let script =
+            format!("$f = [System.IO.File]::Open('{}', 'OpenOrCreate', 'ReadWrite', 'None'); Start-Sleep -Seconds 30", path.display());
         let mut child = std::process::Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
             .stdin(std::process::Stdio::null())

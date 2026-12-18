@@ -189,18 +189,19 @@ pub fn prepare(lang: &str, zip_path: &Path, asset_name: &str, outer_sums: &str) 
         return Err(layout());
     }
     let prefix = format!("{root}/");
-    let read = |archive: &mut zip::ZipArchive<std::io::BufReader<fs::File>>, index: usize, size: u64, name: &str| -> Result<Vec<u8>, String> {
-        if size > MAX_FILE {
-            return Err(trf(lang, "err.mod_too_big", &[("dll", name)]));
-        }
-        let entry = archive.by_index(index).map_err(|e| invalid(&e))?;
-        let mut bytes = Vec::with_capacity(size as usize);
-        entry.take(MAX_FILE + 1).read_to_end(&mut bytes).map_err(|e| invalid(&e))?;
-        if bytes.len() as u64 != size {
-            return Err(invalid(&"size mismatch"));
-        }
-        Ok(bytes)
-    };
+    let read =
+        |archive: &mut zip::ZipArchive<std::io::BufReader<fs::File>>, index: usize, size: u64, name: &str| -> Result<Vec<u8>, String> {
+            if size > MAX_FILE {
+                return Err(trf(lang, "err.mod_too_big", &[("dll", name)]));
+            }
+            let entry = archive.by_index(index).map_err(|e| invalid(&e))?;
+            let mut bytes = Vec::with_capacity(size as usize);
+            entry.take(MAX_FILE + 1).read_to_end(&mut bytes).map_err(|e| invalid(&e))?;
+            if bytes.len() as u64 != size {
+                return Err(invalid(&"size mismatch"));
+            }
+            Ok(bytes)
+        };
     let find = |rel: &str| entries.iter().find(|(_, n, _)| n.get(prefix.len()..).is_some_and(|r| r.eq_ignore_ascii_case(rel)));
     let (mi, _, ms) = find(MANIFEST_FILE).ok_or_else(layout)?;
     let manifest_bytes = read(&mut archive, *mi, (*ms).min(MAX_FILE), MANIFEST_FILE)?;
@@ -413,7 +414,10 @@ fn is_file(p: &Path) -> bool {
 /// `scripts/.disabled/<name>.luau` for a top-level script `scripts/<name>.luau`, else None.
 pub fn script_off_rel(rel: &str) -> Option<String> {
     let (dir, name) = rel.split_once('/')?;
-    let script = dir.eq_ignore_ascii_case("scripts") && !name.contains('/') && !name.starts_with('.') && name.to_ascii_lowercase().ends_with(".luau");
+    let script = dir.eq_ignore_ascii_case("scripts")
+        && !name.contains('/')
+        && !name.starts_with('.')
+        && name.to_ascii_lowercase().ends_with(".luau");
     script.then(|| format!("{dir}/{SCRIPTS_OFF}/{name}"))
 }
 
@@ -469,7 +473,14 @@ pub fn bundle_state(install: &Path, rec: Option<&BundleRecord>) -> BundleState {
         .collect();
     changed.sort();
     let disabled = installed && proxy_off(&bin, rec);
-    BundleState { installed, tag: Some(r.tag.clone()), enabled: installed && is_file(&on) && !proxy_foreign, changed, proxy_foreign, disabled }
+    BundleState {
+        installed,
+        tag: Some(r.tag.clone()),
+        enabled: installed && is_file(&on) && !proxy_foreign,
+        changed,
+        proxy_foreign,
+        disabled,
+    }
 }
 
 // ---------------------------------------------------------------- install
@@ -743,7 +754,8 @@ pub fn install_bundle(lang: &str, install: &Path, prep: &Prepared, i: &Install, 
     }
     // files of the old version the new one no longer has
     if let Some(old) = i.old {
-        for f in old.files.iter().filter(|f| safe_recorded(&f.path) && !prep.files.iter().any(|(r, _, _)| r.eq_ignore_ascii_case(&f.path))) {
+        for f in old.files.iter().filter(|f| safe_recorded(&f.path) && !prep.files.iter().any(|(r, _, _)| r.eq_ignore_ascii_case(&f.path)))
+        {
             let p = current_path(&bin, &f.path, i.old);
             if !is_file(&p) {
                 continue;
@@ -849,7 +861,8 @@ pub fn remove_bundle(lang: &str, install: &Path, rec: &BundleRecord, on_line: &d
 pub fn set_enabled(lang: &str, install: &Path, rec: &BundleRecord, on: bool) -> Result<(), String> {
     let bin = bin_of(install);
     let (dll, off) = (bin.join(PROXY), bin.join(PROXY_OFF));
-    let ours = |p: &Path| is_file(p) && recorded(Some(rec), PROXY).is_some_and(|f| sha256_file(p).ok().as_deref() == Some(f.sha256.as_str()));
+    let ours =
+        |p: &Path| is_file(p) && recorded(Some(rec), PROXY).is_some_and(|f| sha256_file(p).ok().as_deref() == Some(f.sha256.as_str()));
     let refuse = || Err(tr(lang, "err.vise_switch").to_string());
     let (from, to) = if on { (&off, &dll) } else { (&dll, &off) };
     if ours(to) && fs::symlink_metadata(from).is_err() {

@@ -184,10 +184,7 @@ fn line_unix(line: &str) -> Option<u64> {
 
 /// The number at the start of `s` (digits, one dot, a leading minus).
 fn lead_num(s: &str) -> Option<(f64, &str)> {
-    let end = s
-        .char_indices()
-        .find(|&(i, c)| !(c.is_ascii_digit() || c == '.' || (i == 0 && c == '-')))
-        .map_or(s.len(), |(i, _)| i);
+    let end = s.char_indices().find(|&(i, c)| !(c.is_ascii_digit() || c == '.' || (i == 0 && c == '-'))).map_or(s.len(), |(i, _)| i);
     let n = s[..end].trim_end_matches('.');
     Some((n.parse().ok()?, &s[end..]))
 }
@@ -202,11 +199,7 @@ fn num_after<'a>(s: &'a str, key: &str) -> Option<(f64, &'a str)> {
 fn num_before(s: &str, key: &str) -> Option<f64> {
     let at = s.find(key)?;
     let head = &s[..at];
-    let start = head
-        .char_indices()
-        .rev()
-        .find(|&(_, c)| !(c.is_ascii_digit() || c == '.'))
-        .map_or(0, |(i, c)| i + c.len_utf8());
+    let start = head.char_indices().rev().find(|&(_, c)| !(c.is_ascii_digit() || c == '.')).map_or(0, |(i, c)| i + c.len_utf8());
     head[start..].parse().ok()
 }
 
@@ -229,9 +222,8 @@ fn parse_presents(text: &str) -> Option<Window> {
     let (_, rest) = num_after(rest, "95th percentile ")?;
     let (p99, rest) = num_after(rest, "99th ")?;
     let (longest, rest) = num_after(rest, "longest ")?;
-    let (step_p95, _) = num_after(rest, "change from one to the next: median ")
-        .and_then(|(_, r)| num_after(r, "95th percentile "))
-        .unwrap_or((0.0, ""));
+    let (step_p95, _) =
+        num_after(rest, "change from one to the next: median ").and_then(|(_, r)| num_after(r, "95th percentile ")).unwrap_or((0.0, ""));
     Some(Window { frames, median, p99, longest, step_p95, ..Window::default() })
 }
 
@@ -258,13 +250,7 @@ fn parse_card_mem(text: &str) -> Option<(f64, f64)> {
 /// The options larp says it read from settings.ini ("… options set: key=value, …").
 fn parse_settings_line(text: &str) -> Option<BTreeMap<String, String>> {
     let at = text.find(" options set: ")? + " options set: ".len();
-    Some(
-        text[at..]
-            .split(", ")
-            .filter_map(|kv| kv.split_once('='))
-            .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
-            .collect(),
-    )
+    Some(text[at..].split(", ").filter_map(|kv| kv.split_once('=')).map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).collect())
 }
 
 /// A hitch: the window's longest time between presents is at least twice its median and 25 ms
@@ -422,7 +408,9 @@ fn scan(lines: &[&str]) -> Scan {
                 .map(|at| &text[at + " adapter=".len()..])
                 .map(|r| r.find(" vendor=").map_or(r, |e| &r[..e]).trim().to_string())
                 .filter(|a| !a.is_empty());
-        } else if let Some(mb) = text.find("memory: process ").and_then(|at| lead_num(&text[at + "memory: process ".len()..]).map(|(n, _)| n)) {
+        } else if let Some(mb) =
+            text.find("memory: process ").and_then(|at| lead_num(&text[at + "memory: process ".len()..]).map(|(n, _)| n))
+        {
             s.proc_mem.push((n, mb));
         } else if text.contains("host ray tracing: on") {
             s.ray_tracing = Some(true);
@@ -433,9 +421,8 @@ fn scan(lines: &[&str]) -> Scan {
         } else if let Some(rest) = text.strip_prefix("build ").filter(|_| parse_line(raw).time.is_none()) {
             s.build = Some(rest.trim().to_string()).filter(|b| !b.is_empty());
         } else if text.contains("host pipeline workers: started") {
-            s.ram_gib = field(text, "ram_gib")
-                .and_then(|v| v.strip_prefix("Some(").map(|v| v.trim_end_matches(')')))
-                .and_then(|v| v.parse().ok());
+            s.ram_gib =
+                field(text, "ram_gib").and_then(|v| v.strip_prefix("Some(").map(|v| v.trim_end_matches(')'))).and_then(|v| v.parse().ok());
         } else if text.contains("frame generation by DLSS available") || text.contains("frame generation by FSR available") {
             s.fg_available = true;
         }
@@ -723,11 +710,7 @@ pub fn analyze(text: &str, ctx: &Context) -> Analysis {
             out.push(Finding {
                 id,
                 severity: Severity::Warn,
-                params: params(&[
-                    ("avg", f0(sum.avg_fps)),
-                    ("target", f0(target)),
-                    ("busy", mean_busy.map(f0).unwrap_or_default()),
-                ]),
+                params: params(&[("avg", f0(sum.avg_fps)), ("target", f0(target)), ("busy", mean_busy.map(f0).unwrap_or_default())]),
                 evidence: worst.map(|w| vec![ev(w.frame_line.max(w.line))]).unwrap_or_default(),
                 suggestions: sug,
             });
@@ -736,7 +719,8 @@ pub fn analyze(text: &str, ctx: &Context) -> Analysis {
 
     // pipelines made while playing
     if !s.pipeline_waits.is_empty() || !s.still_waiting.is_empty() {
-        let max = s.pipeline_waits.iter().map(|w| w.1).fold(0.0, f64::max).max(s.still_waiting.iter().map(|w| w.1 * 1000.0).fold(0.0, f64::max));
+        let max =
+            s.pipeline_waits.iter().map(|w| w.1).fold(0.0, f64::max).max(s.still_waiting.iter().map(|w| w.1 * 1000.0).fold(0.0, f64::max));
         let n = s.pipeline_waits.len() + s.still_waiting.len();
         let mut sug = Vec::new();
         if ram.is_some_and(|r| r >= 63.5) && s.keep_pipelines != Some(true) {
@@ -878,11 +862,7 @@ pub fn analyze(text: &str, ctx: &Context) -> Analysis {
         if paused || s.keep_pipelines == Some(true) {
             sug.extend(set(ctx, "keep_pipelines_off", "keep_graphics_pipelines", "off", &[]));
         }
-        let headroom = lines
-            .get(s.commit_low[0].0 - 1)
-            .and_then(|l| field_num(l, "headroom_mib"))
-            .map(f0)
-            .unwrap_or_default();
+        let headroom = lines.get(s.commit_low[0].0 - 1).and_then(|l| field_num(l, "headroom_mib")).map(f0).unwrap_or_default();
         out.push(Finding {
             id: "commit_low",
             severity: if paused { Severity::Warn } else { Severity::Info },
@@ -957,7 +937,12 @@ mod tests {
             game: vec![
                 setting("picture", "frame_rate", "60", &["default", "30", "40", "60"]),
                 setting("picture", "resolution", "5120x1440", &[]),
-                setting("picture", "upscaler_mode", "quality", &["default", "native", "ultra quality", "quality", "balanced", "performance", "ultra performance"]),
+                setting(
+                    "picture",
+                    "upscaler_mode",
+                    "quality",
+                    &["default", "native", "ultra quality", "quality", "balanced", "performance", "ultra performance"],
+                ),
                 setting("picture", "frame_generation", "off", &["default", "off", "2x", "3x"]),
                 setting("picture", "texture_detail", "default", &["default", "full", "1 level down", "2 levels down"]),
                 setting("", "keep_graphics_pipelines", "off", &["default", "off", "on"]),
@@ -1066,8 +1051,11 @@ mod tests {
     #[test]
     fn gpu_bound_low_fps_suggests_dlss_performance_at_5120() {
         let w: Vec<_> = (0..4).map(|_| (presents(22.0, 25.0, 26.0, 0.5), frame(45.0, 0, 0, 98))).collect();
-        let text = format!("{}dlss           frame generation by DLSS available: at most 5 generated to each frame of the title (6x)
-", log(&w));
+        let text = format!(
+            "{}dlss           frame generation by DLSS available: at most 5 generated to each frame of the title (6x)
+",
+            log(&w)
+        );
         let a = analyze(&text, &ctx(32.0));
         assert_eq!(ids(&a), ["low_fps_gpu"]);
         let f = &a.findings[0];
@@ -1076,7 +1064,10 @@ mod tests {
         let ids: Vec<_> = f.suggestions.iter().map(|s| s.id).collect();
         assert_eq!(ids, ["upscaler_mode_wide", "frame_gen", "frame_rate"]);
         let up = f.suggestions[0].set.as_ref().unwrap();
-        assert_eq!((up.store, up.section.as_str(), up.key.as_str(), up.value.as_str(), up.current.as_str()), (Store::Settings, "picture", "upscaler_mode", "performance", "quality"));
+        assert_eq!(
+            (up.store, up.section.as_str(), up.key.as_str(), up.value.as_str(), up.current.as_str()),
+            (Store::Settings, "picture", "upscaler_mode", "performance", "quality")
+        );
         assert_eq!(f.suggestions[0].jump.as_deref(), Some("g|picture|upscaler_mode"));
         assert_eq!(f.suggestions[2].set.as_ref().unwrap().value, "40");
     }
@@ -1148,7 +1139,14 @@ mod tests {
         let v = &a.findings[1];
         assert_eq!(v.params["used"], "7900");
         let vs: Vec<_> = v.suggestions.iter().map(|s| (s.id, s.set.as_ref().map(|x| x.value.clone()))).collect();
-        assert_eq!(vs, [("stream_budget", Some("2000".into())), ("texture_down", Some("1 level down".into())), ("upscaler_mode", Some("performance".into()))]);
+        assert_eq!(
+            vs,
+            [
+                ("stream_budget", Some("2000".into())),
+                ("texture_down", Some("1 level down".into())),
+                ("upscaler_mode", Some("performance".into()))
+            ]
+        );
         let r = &a.findings[2];
         assert_eq!(r.params["n"], "12");
         // the card is full: the title's larger budget is not proposed, lower textures are

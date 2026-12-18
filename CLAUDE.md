@@ -46,6 +46,7 @@ Git is the only place that follows the maintainer to another computer; Claude's 
 1. Every text in all six languages (de, de-CH, en, es, fr, pt-BR): `ui/i18n.js` and `src/i18n.rs`.
 2. A new `invoke("...")` command also needs a handler in `tools/shots/stub.js`.
 3. Code for one system only is behind `#[cfg(...)]` or in `src/linux.rs`; say which system a change was not tried on.
-4. `cargo test`, `cargo clippy --all-targets`, `node --check` on changed JS, `python -I -m unittest discover -s tools/shots -p "test_*.py"`, `python -I tools/demo/test_demo.py`.
+4. `cargo fmt`, `cargo test`, `cargo clippy --all-targets -- -D warnings`, `node --check` on changed JS, `python -I -m unittest discover -s tools/shots -p "test_*.py"`, `python -I tools/demo/test_demo.py`.
 5. Add a line to the top section of `CHANGELOG.md`; it becomes the release notes. After a release that section is new and called `## Unreleased` until the version is set.
-6. Commits by the maintainer use `jonathansigg` with the GitHub noreply address, never a private e-mail; AI-assisted commits carry a `Co-Authored-By` line.
+6. Commit messages and PR titles follow Conventional Commits (`CONTRIBUTING.md`); CI checks PR titles.
+7. Commits by the maintainer use `jonathansigg` with the GitHub noreply address, never a private e-mail; AI-assisted commits carry a `Co-Authored-By` line.

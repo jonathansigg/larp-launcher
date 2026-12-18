@@ -123,10 +123,7 @@ pub fn newest_entry(crashes_log: &str, since_unix: Option<u64>) -> Option<String
         return None;
     }
     if let (Some(_), Some(since)) = (start, since_unix) {
-        let secs = entry[ENTRY_HEAD.len()..]
-            .split(|c: char| !c.is_ascii_digit())
-            .next()
-            .and_then(|s| s.parse::<u64>().ok());
+        let secs = entry[ENTRY_HEAD.len()..].split(|c: char| !c.is_ascii_digit()).next().and_then(|s| s.parse::<u64>().ok());
         if secs.is_none_or(|s| s < since) {
             return None;
         }
@@ -139,8 +136,7 @@ pub fn newest_entry(crashes_log: &str, since_unix: Option<u64>) -> Option<String
 fn has_offset(entry: &str, offset: &str) -> bool {
     let hay = entry.to_ascii_lowercase();
     let needle = format!("+{}", offset.to_ascii_lowercase());
-    hay.match_indices(&needle)
-        .any(|(i, _)| !hay[i + needle.len()..].starts_with(|c: char| c.is_ascii_hexdigit()))
+    hay.match_indices(&needle).any(|(i, _)| !hay[i + needle.len()..].starts_with(|c: char| c.is_ascii_hexdigit()))
 }
 
 fn contains_ci(hay: &str, needle: &str) -> bool {
@@ -213,9 +209,7 @@ pub fn redact(text: &str, user: &str, pc: &str) -> String {
                 rest = &rest[len..];
                 // the whole folder name, also when a name in it is already marked
                 // ("Jonas.Admin"); a marked name with spaces is one marker by now
-                let end = rest
-                    .find(|c: char| c.is_whitespace() || "\\/\"';,:|<>()[]".contains(c))
-                    .unwrap_or(rest.len());
+                let end = rest.find(|c: char| c.is_whitespace() || "\\/\"';,:|<>()[]".contains(c)).unwrap_or(rest.len());
                 if end > 0 {
                     paths.push_str(USER_MARK);
                     rest = &rest[end..];
@@ -288,18 +282,11 @@ pub fn build_prompt(lang: &str, ctx: &CrashContext) -> String {
         .chain(ctx.command().map(|c| format!("Command: {c}")))
         .collect();
     section(&mut p, "Known cause (larp troubleshooting docs)", cause);
-    section(
-        &mut p,
-        "Non-default start and launcher options",
-        ctx.options.iter().map(|(k, v)| format!("{k} = {v}")).collect(),
-    );
+    section(&mut p, "Non-default start and launcher options", ctx.options.iter().map(|(k, v)| format!("{k} = {v}")).collect());
     section(
         &mut p,
         "Changed settings.ini values",
-        ctx.settings
-            .iter()
-            .map(|(s, k, v)| if s.is_empty() { format!("{k} = {v}") } else { format!("[{s}] {k} = {v}") })
-            .collect(),
+        ctx.settings.iter().map(|(s, k, v)| if s.is_empty() { format!("{k} = {v}") } else { format!("[{s}] {k} = {v}") }).collect(),
     );
     section(
         &mut p,
@@ -308,20 +295,39 @@ pub fn build_prompt(lang: &str, ctx: &CrashContext) -> String {
     );
     // redacted line by line (names and folders never span lines), then capped
     let (user, pc) = (crate::paths::user_name(), crate::paths::pc_name());
-    let mut head: String = redact(&p, &user, &pc).lines().map(|l| cap_line(l) + "
-").collect();
+    let mut head: String = redact(&p, &user, &pc)
+        .lines()
+        .map(|l| {
+            cap_line(l)
+                + "
+"
+        })
+        .collect();
     let tail = &ctx.play_log[ctx.play_log.len().saturating_sub(PLAY_LOG_LINES)..];
-    let tail: Vec<String> = tail.iter().map(|l| cap_line(&redact(l, &user, &pc)) + "
-").collect();
+    let tail: Vec<String> = tail
+        .iter()
+        .map(|l| {
+            cap_line(&redact(l, &user, &pc))
+                + "
+"
+        })
+        .collect();
     // the newest lines that fit, with room for the section header
     let room = PROMPT_MAX_BYTES.saturating_sub(head.len() + 64);
     let mut used = 0;
-    let kept = tail.iter().rev().take_while(|l| {
-        used += l.len();
-        used <= room
-    }).count();
-    let _ = writeln!(head, "
---- play.log (last {kept} lines) ---");
+    let kept = tail
+        .iter()
+        .rev()
+        .take_while(|l| {
+            used += l.len();
+            used <= room
+        })
+        .count();
+    let _ = writeln!(
+        head,
+        "
+--- play.log (last {kept} lines) ---"
+    );
     if kept == 0 {
         let _ = writeln!(head, "(none)");
     }
@@ -358,13 +364,7 @@ fn last_lines(path: &Path, n: usize) -> Vec<String> {
 /// written since `started_unix`. Missing or unreadable files give empty parts.
 pub fn capture(install: &Path, hw: &Hardware, code: Option<i32>, started_unix: u64) -> CrashContext {
     let start = stores::load_start(i18n::FALLBACK, install).unwrap_or_default();
-    let value = |key: &str| {
-        start
-            .iter()
-            .find(|s| s.setting.key == key)
-            .map(|s| s.setting.value.clone())
-            .unwrap_or_default()
-    };
+    let value = |key: &str| start.iter().find(|s| s.setting.key == key).map(|s| s.setting.value.clone()).unwrap_or_default();
     let options = start
         .iter()
         .filter(|s| stores::start_option(&s.setting.key).is_some_and(|o| o.default != s.setting.value))
@@ -381,12 +381,19 @@ pub fn capture(install: &Path, hw: &Hardware, code: Option<i32>, started_unix: u
     let crashes_entry = newest_entry(&crashes, Some(started_unix));
     let play_log = last_lines(&install.join("logs").join("play.log"), PLAY_LOG_LINES);
     let cause = code
-        .and_then(|c| match_cause(i64::from(c), crashes_entry.as_deref().unwrap_or(""), &play_log.join("
-"), hw.vendor))
+        .and_then(|c| {
+            match_cause(
+                i64::from(c),
+                crashes_entry.as_deref().unwrap_or(""),
+                &play_log.join(
+                    "
+",
+                ),
+                hw.vendor,
+            )
+        })
         .cloned();
-    let heap = code
-        .filter(|_| hw.vendor == Vendor::Nvidia)
-        .and_then(|c| nvheap::advice(install, c, hw.vram_gib));
+    let heap = code.filter(|_| hw.vendor == Vendor::Nvidia).and_then(|c| nvheap::advice(install, c, hw.vram_gib));
     CrashContext {
         build: procs::current_build(install),
         console: value("console"),
@@ -561,7 +568,13 @@ mod tests {
             build: "abc1234".into(),
             console: "series-s".into(),
             input: "mnk".into(),
-            hardware: Hardware { gpu_name: "NVIDIA GeForce RTX 4070".into(), vendor: Vendor::Nvidia, vram_gib: 11.99, ram_gib: 32.0, ..Hardware::default() },
+            hardware: Hardware {
+                gpu_name: "NVIDIA GeForce RTX 4070".into(),
+                vendor: Vendor::Nvidia,
+                vram_gib: 11.99,
+                ram_gib: 32.0,
+                ..Hardware::default()
+            },
             options: vec![("console".into(), "series-s".into()), ("hdr".into(), "on".into())],
             settings: vec![("picture".into(), "frame_rate".into(), "60".into())],
             exit_code: Some(-1073740791),
@@ -653,10 +666,8 @@ mod tests {
         let (user, pc) = (crate::paths::user_name(), crate::paths::pc_name());
         assert!(!user.is_empty() && !pc.is_empty(), "the test needs USERNAME and COMPUTERNAME");
         let mut c = ctx();
-        c.play_log = vec![
-            format!(r"opening C:\Users\{user}\AppData\Local\larp\cache"),
-            format!("{} on {}", user.to_uppercase(), pc.to_lowercase()),
-        ];
+        c.play_log =
+            vec![format!(r"opening C:\Users\{user}\AppData\Local\larp\cache"), format!("{} on {}", user.to_uppercase(), pc.to_lowercase())];
         c.crashes_entry = Some(format!(r"at c:\users\{}\x.dll", user.to_lowercase()));
         c.settings.push(("".into(), "note".into(), format!("{pc}-{user}")));
         let p = build_prompt("en", &c).to_lowercase();

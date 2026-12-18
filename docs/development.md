@@ -39,8 +39,10 @@ On Linux: `launcher.json` is in `~/.config/larp-launcher`. larp's run.sh refuses
 ```
 cargo build --release
 cargo test
-cargo clippy --all-targets
+cargo fmt
+cargo clippy --all-targets -- -D warnings
 python -I -m unittest discover -s tools/shots -p "test_*.py"
+python -I -m unittest discover -s tools/ci -p "test_*.py"
 python -I tools/demo/test_demo.py
 node --check ui/<changed file>.js
 ```
@@ -51,6 +53,8 @@ node --check ui/<changed file>.js
 - **Windows code checked on Linux** without mingw: `cargo check --tests --target x86_64-pc-windows-gnu` with a separate `CARGO_TARGET_DIR` and empty stand-ins for `x86_64-w64-mingw32-{gcc,g++,ar,windres,ranlib,dlltool}` in `PATH`. It checks types only; the tests run on Windows or in CI.
 - **Asking Windows interfaces under Proton:** a small C program built with `clang --target=x86_64-pc-windows-msvc`, import libraries from `llvm-dlltool` and `lld-link` runs with `umu-run` in a `WINEPREFIX` of its own. That is how the HDR state of the screens was read, without larp.
 - **CI** (`ci.yml`): own pushes can run on a self-hosted runner (label `larp-pc`) when the repository variable `LOCAL_RUNNER` is `true`. If that PC is off or runs Linux, pushes wait: set the variable to something else. Branches other than `master` and pull requests never use it. Linux is tested on `ubuntu-latest`.
+- **Checks** (`ci.yml`): *Windows · test and build* (tests, Clippy for the Windows code, build), *Linux · test and build* (tests, the Python tools' tests, build), *Lint* (`cargo fmt --check`, Clippy with `-D warnings`, `node --check` on every `.js`, Python syntax, actionlint). The master ruleset requires checks by job **name**: renaming a job means changing the ruleset too. `pr-title.yml` checks that a pull request's title follows Conventional Commits (squash merge makes it the commit). `sources.yml` checks each morning and after changes to `src/source.rs` that `HOME_REPO` and `DEFAULT_REPO` answer (page, releases API, `git ls-remote`); it is not required, an outage there must not block work.
+- **Formatting:** `rustfmt.toml` (width 140). The whole code base was reformatted once with the CI change (squash-merged, so blame shows that commit for many lines; `git log -L` or `git blame <commit>^ -- file` looks past it).
 
 ## Parallel work
 

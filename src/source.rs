@@ -2,13 +2,12 @@
 //! branch built on this PC), how that choice is stored, the BUILD files that record what is
 //! installed, and the one-time migration from the old `update-from-git.ps1`.
 
-
 use crate::hardware::Vendor;
 use crate::i18n::tr;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::process::Stdio;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The repo larp comes from unless the user picks another: GTA HUB's read-only copy of
@@ -29,7 +28,11 @@ pub const OFFICIAL_REPOS: [&str; 3] = [DEFAULT_REPO, HOME_REPO, OLD_REPO];
 /// `repo`, or `DEFAULT_REPO` when it is larp's old address on GitHub.
 pub fn moved(repo: String) -> String {
     let old = split_https(&repo).is_ok_and(|(host, path)| format!("https://{host}/{path}").eq_ignore_ascii_case(OLD_REPO));
-    if old { DEFAULT_REPO.to_string() } else { repo }
+    if old {
+        DEFAULT_REPO.to_string()
+    } else {
+        repo
+    }
 }
 
 fn moved_repo<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
@@ -251,10 +254,7 @@ pub fn parse_github_input(input: &str) -> Result<RepoInput, &'static str> {
     let owner = segs[0];
     let repo = segs[1].strip_suffix(".git").unwrap_or(segs[1]);
     let owner_ok = owner.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
-    let repo_ok = !repo.is_empty()
-        && repo != "."
-        && repo != ".."
-        && repo.chars().all(|c| c.is_ascii_alphanumeric() || "-._".contains(c));
+    let repo_ok = !repo.is_empty() && repo != "." && repo != ".." && repo.chars().all(|c| c.is_ascii_alphanumeric() || "-._".contains(c));
     if !owner_ok || !repo_ok {
         return Err("err.repo_invalid");
     }
@@ -302,7 +302,9 @@ fn other_host_url(input: &str) -> (String, Option<String>) {
     let url = match ssh {
         Some((host, path)) => format!("https://{host}/{path}"),
         // a first part with a dot is a host
-        None if !input.contains("://") && input.split_once('/').is_some_and(|(h, _)| h.contains('.') && !h.contains(':')) => format!("https://{input}"),
+        None if !input.contains("://") && input.split_once('/').is_some_and(|(h, _)| h.contains('.') && !h.contains(':')) => {
+            format!("https://{input}")
+        }
         None => input.to_string(),
     };
     for page in ["/src/branch/", "/-/tree/"] {
@@ -370,9 +372,8 @@ pub fn needs_rebuild(src: &Source, local: Option<&LocalBuild>) -> bool {
         return true;
     }
     let Some(wanted) = &local.wanted else { return false };
-    let covers = |a: &[(String, String)], b: &[(String, String)]| {
-        a.iter().all(|(r, br)| b.iter().any(|(r2, br2)| br == br2 && same_repo(r, r2)))
-    };
+    let covers =
+        |a: &[(String, String)], b: &[(String, String)]| a.iter().all(|(r, br)| b.iter().any(|(r2, br2)| br == br2 && same_repo(r, r2)));
     let now: Vec<(String, String)> = src.extras.iter().map(|x| (x.repo.clone(), x.branch.clone())).collect();
     !(covers(&now, wanted) && covers(wanted, &now))
 }
@@ -402,10 +403,7 @@ fn managed_build_dir_at(base: &Path, repo: &str) -> PathBuf {
 
 /// The launcher-managed clone of `repo`: `%LOCALAPPDATA%\larp-launcher\build\<hash>`.
 pub fn managed_build_dir(repo: &str) -> PathBuf {
-    let local = std::env::var_os("LOCALAPPDATA")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
+    let local = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
     managed_build_dir_at(&local.join("larp-launcher").join("build"), repo)
 }
 
@@ -436,9 +434,7 @@ pub fn parse_build_txt(text: &str) -> Option<ReleaseBuild> {
             && c.next().is_some_and(|d| d.is_ascii_digit())
             && t.chars().all(|c| c.is_ascii_alphanumeric() || ".-+".contains(c))
     })?;
-    let commit = line_value(text, "Commit:")
-        .filter(|c| c.len() >= 7 && c.chars().all(|c| c.is_ascii_hexdigit()))
-        .map(str::to_string);
+    let commit = line_value(text, "Commit:").filter(|c| c.len() >= 7 && c.chars().all(|c| c.is_ascii_hexdigit())).map(str::to_string);
     Some(ReleaseBuild { tag: tag.to_string(), commit })
 }
 
@@ -634,8 +630,14 @@ impl SystemGit {
     fn net(dir: &Path, args: &[&str], locale: &str, cancel: &AtomicBool) -> Result<String, String> {
         let lines = std::cell::RefCell::new(Vec::<String>::new());
         let r = crate::build::run_streamed(git_command(dir, args, locale), &|l| lines.borrow_mut().push(l.to_string()), cancel);
-        let text = lines.into_inner().join("
-").trim().to_string();
+        let text = lines
+            .into_inner()
+            .join(
+                "
+",
+            )
+            .trim()
+            .to_string();
         match r {
             Ok(()) => Ok(text),
             Err(crate::build::RunEnd::Cancelled) => Err(NET_CANCELLED.to_string()),
@@ -694,10 +696,8 @@ pub fn migrate(lang: &str, install: &Path, git: &dyn Git, vendor: Vendor) -> Sou
     match migrate_branch(lang, install, git) {
         Some(branch) => Source { mode: Mode::Branch, ..branch },
         None => {
-            let tag = std::fs::read(install.join("BUILD.txt"))
-                .ok()
-                .and_then(|b| parse_build_txt(&String::from_utf8_lossy(&b)))
-                .map(|b| b.tag);
+            let tag =
+                std::fs::read(install.join("BUILD.txt")).ok().and_then(|b| parse_build_txt(&String::from_utf8_lossy(&b))).map(|b| b.tag);
             Source { release_tag: tag, ..base }
         }
     }
@@ -787,12 +787,7 @@ mod tests {
     impl FakeGit {
         fn new(answers: &[(&str, Result<&str, &str>)]) -> FakeGit {
             FakeGit {
-                answers: answers
-                    .iter()
-                    .map(|(k, v)| {
-                        (k.to_string(), v.map(str::to_string).map_err(str::to_string))
-                    })
-                    .collect(),
+                answers: answers.iter().map(|(k, v)| (k.to_string(), v.map(str::to_string).map_err(str::to_string))).collect(),
                 calls: RefCell::new(Vec::new()),
             }
         }
@@ -810,10 +805,7 @@ mod tests {
         FakeGit::new(&[
             ("rev-parse --is-inside-work-tree", Ok("true")),
             ("remote get-url origin", Ok("https://github.com/larpcity/larp.git")),
-            (
-                &format!("config branch.{FIX}.remote"),
-                Ok("fork"),
-            ),
+            (&format!("config branch.{FIX}.remote"), Ok("fork")),
             ("remote get-url fork", Ok("https://github.com/jonathansigg/larp.git")),
         ])
     }
@@ -844,10 +836,7 @@ mod tests {
             validate_repo("en", "https://github.com/larpcity/larp.git/", Mode::Release).unwrap(),
             "https://github.com/larpcity/larp"
         );
-        assert_eq!(
-            validate_repo("en", "  https://github.com/larpcity/larp  ", Mode::Branch).unwrap(),
-            "https://github.com/larpcity/larp"
-        );
+        assert_eq!(validate_repo("en", "  https://github.com/larpcity/larp  ", Mode::Branch).unwrap(), "https://github.com/larpcity/larp");
         for bad in [
             "http://github.com/larpcity/larp",
             "git@github.com:larpcity/larp.git",
@@ -861,11 +850,11 @@ mod tests {
                 assert!(validate_repo("en", bad, mode).is_err(), "{bad} {mode:?}");
             }
         }
+        assert_eq!(validate_repo("en", "https://gitlab.com/a/b", Mode::Branch).unwrap(), "https://gitlab.com/a/b");
         assert_eq!(
-            validate_repo("en", "https://gitlab.com/a/b", Mode::Branch).unwrap(),
-            "https://gitlab.com/a/b"
+            validate_repo("en", "https://git.larpcity.xyz/larpcity/larp.git", Mode::Release).unwrap(),
+            "https://git.larpcity.xyz/larpcity/larp"
         );
-        assert_eq!(validate_repo("en", "https://git.larpcity.xyz/larpcity/larp.git", Mode::Release).unwrap(), "https://git.larpcity.xyz/larpcity/larp");
         // releases are read from public sites only
         for bad in ["https://192.168.1.2/a/b", "https://localhost/a/b", "https://nas.local/a/b", "https://gitlab.com:8443/a/b"] {
             assert!(validate_repo("en", bad, Mode::Release).is_err(), "{bad}");
@@ -961,7 +950,13 @@ mod tests {
         assert_eq!((t.repo.as_str(), t.branch.as_deref()), ("https://git.larpcity.xyz/larpcity/larp", Some("fix/x")));
         let t = n("https://gitlab.com/a/b/-/tree/fix/x", Mode::Branch).unwrap();
         assert_eq!((t.repo.as_str(), t.branch.as_deref()), ("https://gitlab.com/a/b", Some("fix/x")));
-        for bad in ["https://user:pw@git.larpcity.xyz/a/b", "https://github.com/a/b/commits/main", "https://github.com/a", "git.larpcity.xyz", "ftp://git.larpcity.xyz/a/b"] {
+        for bad in [
+            "https://user:pw@git.larpcity.xyz/a/b",
+            "https://github.com/a/b/commits/main",
+            "https://github.com/a",
+            "git.larpcity.xyz",
+            "ftp://git.larpcity.xyz/a/b",
+        ] {
             for m in [Mode::Branch, Mode::Release] {
                 assert!(n(bad, m).is_err(), "{bad}");
             }
@@ -1009,9 +1004,14 @@ mod tests {
             assert_eq!(moved(r.into()), r);
         }
         // a source stored by an older launcher, with an extra branch of larp and one of a fork
-        let stored = format!(r#"{{"repo":"{OLD_REPO}","mode":"branch","branch":"main","extras":[{{"repo":"{OLD_REPO}","branch":"a"}},{{"repo":"https://github.com/x/larp","branch":"b"}}]}}"#);
+        let stored = format!(
+            r#"{{"repo":"{OLD_REPO}","mode":"branch","branch":"main","extras":[{{"repo":"{OLD_REPO}","branch":"a"}},{{"repo":"https://github.com/x/larp","branch":"b"}}]}}"#
+        );
         let s: Source = serde_json::from_str(&stored).unwrap();
-        assert_eq!((s.repo.as_str(), s.extras[0].repo.as_str(), s.extras[1].repo.as_str()), (DEFAULT_REPO, DEFAULT_REPO, "https://github.com/x/larp"));
+        assert_eq!(
+            (s.repo.as_str(), s.extras[0].repo.as_str(), s.extras[1].repo.as_str()),
+            (DEFAULT_REPO, DEFAULT_REPO, "https://github.com/x/larp")
+        );
         // a stored source without a repo keeps the default
         assert_eq!(serde_json::from_str::<Source>("{}").unwrap().repo, DEFAULT_REPO);
         // a build made from the old address is still that build
@@ -1041,10 +1041,26 @@ mod tests {
 
     #[test]
     fn official_repo_in_any_form() {
-        for r in [DEFAULT_REPO, "https://git.gtahub.st/github/git.larpcity.xyz--larpcity--larp.git", "larpcity/larp", "https://github.com/LarpCity/Larp.git", "github.com/larpcity/larp/tree/main", "git@github.com:larpcity/larp.git", "https://git.larpcity.xyz/larpcity/larp.git", "git.larpcity.xyz/LarpCity/larp"] {
+        for r in [
+            DEFAULT_REPO,
+            "https://git.gtahub.st/github/git.larpcity.xyz--larpcity--larp.git",
+            "larpcity/larp",
+            "https://github.com/LarpCity/Larp.git",
+            "github.com/larpcity/larp/tree/main",
+            "git@github.com:larpcity/larp.git",
+            "https://git.larpcity.xyz/larpcity/larp.git",
+            "git.larpcity.xyz/LarpCity/larp",
+        ] {
             assert!(is_official_repo(r), "{r}");
         }
-        for r in ["jonathansigg/larp", "https://github.com/larpcity/larp-fork", "https://gitlab.com/larpcity/larp", "https://git.gtahub.st/someone/larp", "", "larp"] {
+        for r in [
+            "jonathansigg/larp",
+            "https://github.com/larpcity/larp-fork",
+            "https://gitlab.com/larpcity/larp",
+            "https://git.gtahub.st/someone/larp",
+            "",
+            "larp",
+        ] {
             assert!(!is_official_repo(r), "{r}");
         }
         assert!(is_official_repo(&Source::default().repo));
@@ -1123,9 +1139,7 @@ mod tests {
         assert_eq!(name.len(), 12);
         assert!(name.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
         assert_eq!(a.parent().unwrap(), base);
-        assert!(managed_build_dir("https://github.com/larpcity/larp").ends_with(
-            Path::new("larp-launcher").join("build").join(&name)
-        ));
+        assert!(managed_build_dir("https://github.com/larpcity/larp").ends_with(Path::new("larp-launcher").join("build").join(&name)));
     }
 
     #[test]
@@ -1194,22 +1208,13 @@ mod tests {
         assert_eq!(s.branch, "main");
         assert_eq!(s.repo, "https://github.com/larpcity/larp");
         assert_eq!(s.build_dir.as_deref(), Some(build.to_string_lossy().as_ref()));
-        assert_eq!(
-            s.extras,
-            vec![Extra { repo: "https://github.com/jonathansigg/larp".into(), branch: FIX.into() }]
-        );
+        assert_eq!(s.extras, vec![Extra { repo: "https://github.com/jonathansigg/larp".into(), branch: FIX.into() }]);
 
         // a canned rev-list line "M P1 P2"
         let git = FakeGit::new(&[("rev-list --parents -n1 122f313", Ok("M111 P111 P222"))]);
-        assert_eq!(
-            tips_from_merge(&git, &build, "122f313"),
-            Some(("P111".to_string(), vec!["P222".to_string()]))
-        );
+        assert_eq!(tips_from_merge(&git, &build, "122f313"), Some(("P111".to_string(), vec!["P222".to_string()])));
         let git = FakeGit::new(&[("rev-list --parents -n1 abc", Ok("M P1 P2 P3"))]);
-        assert_eq!(
-            tips_from_merge(&git, &build, "abc"),
-            Some(("P1".to_string(), vec!["P2".to_string(), "P3".to_string()]))
-        );
+        assert_eq!(tips_from_merge(&git, &build, "abc"), Some(("P1".to_string(), vec!["P2".to_string(), "P3".to_string()])));
         // not a merge, or unknown
         let git = FakeGit::new(&[("rev-list --parents -n1 abc", Ok("M P1"))]);
         assert_eq!(tips_from_merge(&git, &build, "abc"), None);
@@ -1241,10 +1246,7 @@ mod tests {
             ("remote get-url my/fork", Ok("https://github.com/jonathansigg/larp.git")),
         ]);
         let s = migrate("en", &install, &git, Vendor::Nvidia);
-        assert_eq!(
-            s.extras,
-            vec![Extra { repo: "https://github.com/jonathansigg/larp".into(), branch: FIX.into() }]
-        );
+        assert_eq!(s.extras, vec![Extra { repo: "https://github.com/jonathansigg/larp".into(), branch: FIX.into() }]);
         let _ = std::fs::remove_dir_all(install.parent().unwrap());
     }
 

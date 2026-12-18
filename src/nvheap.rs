@@ -49,11 +49,7 @@ fn parse(log: &str) -> Option<HeapState> {
     let state = line.split_once(" effective application: ")?.1;
     // the profile's name comes first and may hold anything, so search from the end
     let heap = &state[state.rfind("shader heap ")? + "shader heap ".len()..];
-    let mb = if heap.starts_with("not set") {
-        DEFAULT_MB
-    } else {
-        heap.split_once(" MiB")?.0.parse::<f64>().ok()?.round() as u32
-    };
+    let mb = if heap.starts_with("not set") { DEFAULT_MB } else { heap.split_once(" MiB")?.0.parse::<f64>().ok()?.round() as u32 };
     let foreign = match state.strip_prefix("profile \"") {
         Some(rest) => Some(rest[..rest.rfind("\", matched application")?].to_string()),
         None => None,
@@ -167,7 +163,9 @@ mod tests {
 
     #[test]
     fn other_logs_say_nothing() {
-        for l in ["", "nvidia         shader heap: 512 MiB, the driver's default\n", "nvidia         effective application: could not be read\n"] {
+        for l in
+            ["", "nvidia         shader heap: 512 MiB, the driver's default\n", "nvidia         effective application: could not be read\n"]
+        {
             assert_eq!(parse(l), None, "{l}");
         }
     }

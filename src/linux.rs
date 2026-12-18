@@ -81,9 +81,7 @@ pub fn data_root() -> Option<PathBuf> {
     if let Some(d) = hooks::DATA_ROOT.with(|c| c.borrow().clone()) {
         return Some(d);
     }
-    larp_setting("LARP_LINUX_DATA")
-        .or_else(|| larp_setting("LARP_HOME"))
-        .or_else(|| data_home().map(|d| d.join("larp")))
+    larp_setting("LARP_LINUX_DATA").or_else(|| larp_setting("LARP_HOME")).or_else(|| data_home().map(|d| d.join("larp")))
 }
 
 /// run.sh's LARP_LINUX_CACHE: the shader and pipeline cache.
@@ -590,7 +588,12 @@ pub fn parse_input_devices(text: &str) -> Vec<crate::gamepads::Gamepad> {
         // A keyboard's receiver may have a joystick of its own: it has no gamepad buttons. The
         // handlers do not tell: an Xbox pad's Share button makes it a "kbd" over Bluetooth.
         // A DualSense's motion sensors and touchpad are devices of their own.
-        if !joystick || !has_key(line("B: KEY="), BTN_GAMEPAD) || name.ends_with("Motion Sensors") || name.ends_with("Touchpad") || name.contains("Keyboard") {
+        if !joystick
+            || !has_key(line("B: KEY="), BTN_GAMEPAD)
+            || name.ends_with("Motion Sensors")
+            || name.ends_with("Touchpad")
+            || name.contains("Keyboard")
+        {
             continue;
         }
         let hex = |k: &str| id.split_whitespace().find_map(|f| f.strip_prefix(k)).and_then(|v| u16::from_str_radix(v, 16).ok());

@@ -15,7 +15,11 @@ pub(crate) fn setting(section: &str, key: &str, value: &str, choices: &[&str], r
 }
 
 pub(crate) fn all() -> AllSettings {
-    let start = |store: Store, key: &str, value: &str, choices: &[&str], range| StartSetting { store, default: String::new(), setting: setting("", key, value, choices, range) };
+    let start = |store: Store, key: &str, value: &str, choices: &[&str], range| StartSetting {
+        store,
+        default: String::new(),
+        setting: setting("", key, value, choices, range),
+    };
     AllSettings {
         start: vec![
             start(Store::Menu, "console", "series-x", &["series-x", "series-s"], None),
@@ -96,7 +100,11 @@ fn reference_lists_the_real_keys_and_the_contract() {
 #[test]
 fn reference_from_the_real_default_file() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures");
-    let Some(file) = std::fs::read_dir(&dir).ok().and_then(|d| d.filter_map(|e| e.ok()).map(|e| e.path()).find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().contains("settings") && n.to_string_lossy().ends_with(".ini")))) else {
+    let Some(file) = std::fs::read_dir(&dir).ok().and_then(|d| {
+        d.filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().contains("settings") && n.to_string_lossy().ends_with(".ini")))
+    }) else {
         return;
     };
     let mut a = all();
@@ -185,7 +193,10 @@ fn validates_against_the_schema() {
         ],
     );
     assert_eq!(ok.len(), 2, "{ok:?}");
-    assert_eq!((ok[0].key.as_str(), ok[0].value.as_str(), ok[0].current.as_str(), ok[0].id.as_str()), ("upscaler_mode", "performance", "quality", "g|picture|upscaler_mode"));
+    assert_eq!(
+        (ok[0].key.as_str(), ok[0].value.as_str(), ok[0].current.as_str(), ok[0].id.as_str()),
+        ("upscaler_mode", "performance", "quality", "g|picture|upscaler_mode")
+    );
     assert_eq!(ok[0].why, "why upscaler_mode");
     assert_eq!((ok[1].key.as_str(), ok[1].value.as_str()), ("frame_rate", "90"));
     let reasons: Vec<(&str, &str)> = dropped.iter().map(|d| (d.key.as_str(), d.reason.as_str())).collect();
@@ -215,7 +226,8 @@ fn caps_the_number_of_changes() {
         a.game.push(setting("extra", &format!("k{n}"), "a", &["a", "b"], None));
     }
     let refs = refs(&a, &[], &AdaptedMap::new());
-    let raw: Vec<RawChange> = (0..MAX_CHANGES + 2).map(|n| RawChange { key: format!("k{n}"), section: None, value: "b".into(), why: String::new() }).collect();
+    let raw: Vec<RawChange> =
+        (0..MAX_CHANGES + 2).map(|n| RawChange { key: format!("k{n}"), section: None, value: "b".into(), why: String::new() }).collect();
     let (ok, dropped) = validate("en", &refs, &raw);
     assert_eq!(ok.len(), MAX_CHANGES);
     assert_eq!(dropped.len(), 2);
@@ -252,7 +264,15 @@ fn locked_keys() {
 /// The backend texts of this feature exist in all six languages.
 #[test]
 fn backend_texts_in_every_language() {
-    for k in ["aifix.drop_unknown", "aifix.drop_locked", "aifix.drop_unchanged", "aifix.drop_duplicate", "aifix.drop_too_many", "aifix.drop_item", "aifix.bad_json"] {
+    for k in [
+        "aifix.drop_unknown",
+        "aifix.drop_locked",
+        "aifix.drop_unchanged",
+        "aifix.drop_duplicate",
+        "aifix.drop_too_many",
+        "aifix.drop_item",
+        "aifix.bad_json",
+    ] {
         let texts: std::collections::BTreeSet<&str> = crate::i18n::LANGS.iter().map(|l| crate::i18n::tr(l, k)).collect();
         assert_eq!(texts.len(), crate::i18n::LANGS.len(), "{k}: one text per language");
         assert!(!texts.contains(k), "{k}");
@@ -280,7 +300,8 @@ console.log(JSON.stringify(F.afxHideBlock("Antwort\n```larp-changes\n[{\"key\":"
 console.log(JSON.stringify(F.afxHideBlock("A\n```larp-changes\n[]\n```\nB")));
 console.log(JSON.stringify(F.afxHideBlock("A\n```json\n[]\n```")));
 "###;
-    let Ok(res) = std::process::Command::new("node").arg("-e").arg(script).arg(root.join("console.js")).arg(root.join("aifix.js")).output() else {
+    let Ok(res) = std::process::Command::new("node").arg("-e").arg(script).arg(root.join("console.js")).arg(root.join("aifix.js")).output()
+    else {
         eprintln!("node not found: aifix.js test skipped");
         return;
     };

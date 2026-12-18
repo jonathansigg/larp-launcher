@@ -198,7 +198,8 @@ fn file_names_are_sanitized() {
     let n = default_name(&odd, &l, "2026-12-09");
     assert!(is_cache_name(&n), "{n}");
     assert!(!n.contains(' ') && !n.contains('(') && !n.contains('"'));
-    for bad in ["larp-backup-2026-01-01_000000.zip", "larp-cache-.zip", "larp-cache-a b.zip", "larp-cache-a/b.zip", "larp-cache-x.zip.exe"] {
+    for bad in ["larp-backup-2026-01-01_000000.zip", "larp-cache-.zip", "larp-cache-a b.zip", "larp-cache-a/b.zip", "larp-cache-x.zip.exe"]
+    {
         assert!(!is_cache_name(bad), "{bad}");
     }
 }
@@ -276,13 +277,19 @@ fn stored_zip_roundtrip() {
     write(&dst.join(CACHE_DIR).join("dstorage").join("keep"), b"untouched");
     let pv = preview("en", &dest, &dst, &g, &l).unwrap();
     assert!(pv.compat.fits);
-    assert_eq!(pv.parts.iter().map(|p| (p.name.as_str(), p.bytes, p.files)).collect::<Vec<_>>(), [("pipelines", 3009, 2), ("shaders", 10, 1)]);
+    assert_eq!(
+        pv.parts.iter().map(|p| (p.name.as_str(), p.bytes, p.files)).collect::<Vec<_>>(),
+        [("pipelines", 3009, 2), ("shaders", 10, 1)]
+    );
     let out_r = restore("en", &dest, &dst, &s(&["pipelines", "shaders", "dstorage"]), "20261209_100000", &quiet(&cancel)).unwrap();
     assert_eq!((out_r.files, out_r.bytes), (3, 3019));
     assert_eq!(out_r.parts, s(&["pipelines", "shaders"]), "dstorage is not in the backup");
     let c = dst.join(CACHE_DIR);
     assert_eq!(fs::read(c.join("pipelines").join("created-pipelines.bin")).unwrap(), vec![7u8; 3000]);
-    assert_eq!(fs::read(c.join("pipelines").join("blobs-windows-v1-ab-0020000000100863-plain").join("00").join("blob")).unwrap(), b"blob data");
+    assert_eq!(
+        fs::read(c.join("pipelines").join("blobs-windows-v1-ab-0020000000100863-plain").join("00").join("blob")).unwrap(),
+        b"blob data"
+    );
     assert_eq!(fs::read(c.join("shaders").join("00").join("s1")).unwrap(), b"shader one");
     assert_eq!(fs::read(c.join("dstorage").join("keep")).unwrap(), b"untouched");
     assert!(!fs::read_dir(&dst).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with(ASIDE_PREFIX)), "aside folder gone");
@@ -512,7 +519,17 @@ fn blob_folders_name_their_driver() {
     assert_eq!(blob_dir_driver("blobs-windows-v1-ab-0020000000100863-plain"), Some(0x0020_0000_0010_0863));
     let full = format!("blobs-windows-v1-{}-0020000000100863-pix", "0f".repeat(32));
     assert_eq!(blob_dir_driver(&full), Some(0x0020_0000_0010_0863));
-    for other in ["blobs", "blobs-pix", "blobs-0123456789abcdef", "blobs-windows-v1-ab-123-plain", "blobs-windows-v1-ab-0020000000100863", "blobs-windows-v1--0020000000100863-plain", "blobs-windows-v1-ab-0000000000000000-plain", "blobs-windows-v1-ab-002000000010086g-plain", "created-pipelines.bin"] {
+    for other in [
+        "blobs",
+        "blobs-pix",
+        "blobs-0123456789abcdef",
+        "blobs-windows-v1-ab-123-plain",
+        "blobs-windows-v1-ab-0020000000100863",
+        "blobs-windows-v1--0020000000100863-plain",
+        "blobs-windows-v1-ab-0000000000000000-plain",
+        "blobs-windows-v1-ab-002000000010086g-plain",
+        "created-pipelines.bin",
+    ] {
         assert_eq!(blob_dir_driver(other), None, "{other}");
     }
     let d = larp_with_cache("drivers");
@@ -587,7 +604,10 @@ fn copy_cache_moves_only_complete_folders_into_place() {
     let out = copy_cache("en", &from, &to, &this_pc(), &Progress { cancel: &cancel, report: &report }).unwrap();
     assert_eq!(out, CopyOutcome { files: 3, bytes: 3019, parts: s(&["pipelines", "shaders"]), kept: vec![] });
     let c = to.join(CACHE_DIR);
-    assert_eq!(fs::read(c.join("pipelines").join("blobs-windows-v1-ab-0020000000100863-plain").join("00").join("blob")).unwrap(), b"blob data");
+    assert_eq!(
+        fs::read(c.join("pipelines").join("blobs-windows-v1-ab-0020000000100863-plain").join("00").join("blob")).unwrap(),
+        b"blob data"
+    );
     assert_eq!(fs::read(c.join("shaders").join("00").join("s1")).unwrap(), b"shader one");
     assert!(!c.join("dstorage").exists(), "only pipelines and shaders");
     assert!(!to.join(COPY_TMP).exists(), "no temp folder stays");

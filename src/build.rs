@@ -119,26 +119,14 @@ fn detect_prereqs() -> Prereqs {
     let (cargo, cargo_version) = tool_version("cargo", &find_tool(&dirs, "cargo.exe"), &process_path);
     let msvc_name = msvc_installation();
     let local = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(PathBuf::from);
-    Prereqs {
-        git,
-        cargo,
-        msvc: msvc_name.is_some(),
-        git_version,
-        cargo_version,
-        msvc_name,
-        winget: winget_in(&dirs, local.as_deref()),
-    }
+    Prereqs { git, cargo, msvc: msvc_name.is_some(), git_version, cargo_version, msvc_name, winget: winget_in(&dirs, local.as_deref()) }
 }
 
 /// Runs `<tool> --version` (the file found, else the bare name): (runs, parsed version). A
 /// tool whose folder is not on this process's PATH yet gets it appended.
 fn tool_version(program: &str, found: &Option<PathBuf>, process_path: &str) -> (bool, Option<String>) {
     let exe = found.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| program.to_string());
-    let out = crate::procs::command(&exe)
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output();
+    let out = crate::procs::command(&exe).arg("--version").stdin(Stdio::null()).stderr(Stdio::null()).output();
     let Some(out) = out.ok().filter(|o| o.status.success()) else { return (false, None) };
     if let Some(dir) = found.as_ref().and_then(|p| p.parent()) {
         if !split_path(process_path).iter().any(|d| same_path_dir(d, dir)) {
@@ -167,12 +155,7 @@ pub fn parse_tool_version(out: &str) -> Option<String> {
 
 /// The folders of a PATH value: split at `;`, quotes and blanks trimmed, empty ones dropped.
 pub fn split_path(value: &str) -> Vec<PathBuf> {
-    value
-        .split(';')
-        .map(|p| p.trim().trim_matches('"').trim())
-        .filter(|p| !p.is_empty())
-        .map(PathBuf::from)
-        .collect()
+    value.split(';').map(|p| p.trim().trim_matches('"').trim()).filter(|p| !p.is_empty()).map(PathBuf::from).collect()
 }
 
 /// Two PATH folders the same (case-insensitive, a trailing separator ignored).
@@ -347,8 +330,7 @@ pub fn parse_ls_remote(out: &str) -> Vec<(String, String)> {
         .filter_map(|l| {
             let (sha, name) = l.trim().split_once(char::is_whitespace)?;
             let branch = name.trim().strip_prefix("refs/heads/")?;
-            (!branch.is_empty() && !branch.ends_with("^{}") && is_sha(sha))
-                .then(|| (branch.to_string(), sha.to_string()))
+            (!branch.is_empty() && !branch.ends_with("^{}") && is_sha(sha)).then(|| (branch.to_string(), sha.to_string()))
         })
         .collect()
 }
@@ -356,9 +338,7 @@ pub fn parse_ls_remote(out: &str) -> Vec<(String, String)> {
 /// The branches of `repo`, `main` first, then by name.
 pub fn list_branches(lang: &str, git: &dyn Git, repo: &str) -> Result<Vec<String>, String> {
     let repo = checked_repo(lang, repo)?;
-    let out = git
-        .run(&std::env::temp_dir(), &["ls-remote", "--heads", "--", &repo])
-        .map_err(|e| git_err(lang, "ls-remote", &e))?;
+    let out = git.run(&std::env::temp_dir(), &["ls-remote", "--heads", "--", &repo]).map_err(|e| git_err(lang, "ls-remote", &e))?;
     let mut names: Vec<String> = parse_ls_remote(&out).into_iter().map(|(b, _)| b).collect();
     names.sort_by_key(|b| (b != "main", b.to_lowercase(), b.clone()));
     names.dedup();
@@ -443,13 +423,7 @@ fn git_path(git: &dyn Git, dir: &Path, name: &str) -> Result<PathBuf, String> {
 
 /// `prepare_cancellable` that is never cancelled.
 #[cfg(test)]
-pub fn prepare(
-    lang: &str,
-    git: &dyn Git,
-    plan: &BuildPlan,
-    recorded: Option<&str>,
-    on_line: &dyn Fn(&str),
-) -> Result<LocalBuild, String> {
+pub fn prepare(lang: &str, git: &dyn Git, plan: &BuildPlan, recorded: Option<&str>, on_line: &dyn Fn(&str)) -> Result<LocalBuild, String> {
     prepare_cancellable(lang, git, plan, recorded, on_line, &AtomicBool::new(false))
 }
 
@@ -515,15 +489,24 @@ pub fn prepare_cancellable(
 
     // every check is read-only and runs before the one write allowed here (the Cargo.lock reset)
     let busy = git
-        .run(dir, &[
-            "rev-parse",
-            "--git-path", "rebase-merge",
-            "--git-path", "rebase-apply",
-            "--git-path", "MERGE_HEAD",
-            "--git-path", "CHERRY_PICK_HEAD",
-            "--git-path", "REVERT_HEAD",
-            "--git-path", "BISECT_LOG",
-        ])
+        .run(
+            dir,
+            &[
+                "rev-parse",
+                "--git-path",
+                "rebase-merge",
+                "--git-path",
+                "rebase-apply",
+                "--git-path",
+                "MERGE_HEAD",
+                "--git-path",
+                "CHERRY_PICK_HEAD",
+                "--git-path",
+                "REVERT_HEAD",
+                "--git-path",
+                "BISECT_LOG",
+            ],
+        )
         .map_err(|e| git_err(lang, "rev-parse", &e))?;
     if busy.lines().map(str::trim).filter(|l| !l.is_empty()).any(|l| dir.join(l).exists()) {
         return Err(trf(lang, "err.build_busy", &[("dir", &shown)]));
@@ -592,12 +575,25 @@ pub fn prepare_cancellable(
         }
         let before = run("rev-parse", &["rev-parse", "--verify", "HEAD"])?;
         let msg = format!("Merge branch '{xbranch}' of {xrepo}");
-        let r = git.run(dir, &[
-            "-c", "user.name=larp-launcher",
-            "-c", "user.email=larp-launcher@localhost",
-            "-c", "commit.gpgsign=false",
-            "merge", "--no-edit", "--quiet", "--ff", "-m", &msg, "--", &tip,
-        ]);
+        let r = git.run(
+            dir,
+            &[
+                "-c",
+                "user.name=larp-launcher",
+                "-c",
+                "user.email=larp-launcher@localhost",
+                "-c",
+                "commit.gpgsign=false",
+                "merge",
+                "--no-edit",
+                "--quiet",
+                "--ff",
+                "-m",
+                &msg,
+                "--",
+                &tip,
+            ],
+        );
         match r {
             Ok(_) => {
                 on_line(&trf(lang, "msg.build_extra_merged", &[("branch", &xbranch)]));
@@ -684,14 +680,7 @@ pub(crate) fn fetch_tip(git: &dyn Git, dir: &Path, repo: &str, branch: &str, can
 /// The managed folder, ready: cloned when missing or empty; when it exists but has no valid HEAD
 /// (or is no work tree of its own), it is moved aside to `<dir>.broken-<unix seconds>` and
 /// cloned again. Only for the launcher's own folder, never for one the user picked.
-fn prepare_managed(
-    lang: &str,
-    git: &dyn Git,
-    repo: &str,
-    dir: &Path,
-    on_line: &dyn Fn(&str),
-    cancel: &AtomicBool,
-) -> Result<(), String> {
+fn prepare_managed(lang: &str, git: &dyn Git, repo: &str, dir: &Path, on_line: &dyn Fn(&str), cancel: &AtomicBool) -> Result<(), String> {
     if dir.exists() && !is_empty_dir(dir) {
         // broken_managed reads git's error text: asked in the C locale
         match git.run_c(dir, &["rev-parse", "--verify", "HEAD"]) {
@@ -706,10 +695,7 @@ fn prepare_managed(
                 }
             }
         }
-        let ts = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
+        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let mut aside = sibling(dir, &format!(".broken-{ts}"));
         let mut n = 1;
         while aside.exists() {
@@ -740,14 +726,7 @@ fn write_err(lang: &str, p: &Path, e: &dyn std::fmt::Display) -> String {
 /// Clones `repo` into `<dir>.partial`, checks out its default branch there on a detached HEAD
 /// and only then renames it to `dir`, so an interrupted clone never leaves a half folder at
 /// `dir`. A leftover `.partial` from an earlier attempt is deleted first.
-fn clone_managed(
-    lang: &str,
-    git: &dyn Git,
-    repo: &str,
-    dir: &Path,
-    on_line: &dyn Fn(&str),
-    cancel: &AtomicBool,
-) -> Result<(), String> {
+fn clone_managed(lang: &str, git: &dyn Git, repo: &str, dir: &Path, on_line: &dyn Fn(&str), cancel: &AtomicBool) -> Result<(), String> {
     let parent = dir.parent().ok_or_else(|| trf(lang, "err.build_not_repo", &[("dir", &dir.display().to_string())]))?;
     fs::create_dir_all(parent).map_err(|e| write_err(lang, parent, &e))?;
     let partial = sibling(dir, ".partial");
@@ -759,9 +738,7 @@ fn clone_managed(
     let r = git
         .run_net(parent, &["clone", "--quiet", "--no-checkout", "--", repo, &target], cancel)
         .map_err(|e| if cancel.load(Ordering::SeqCst) { cancelled_text(lang) } else { git_err(lang, "clone", &e) })
-        .and_then(|_| {
-            git.run(&partial, &["checkout", "--quiet", "--detach"]).map(|_| ()).map_err(|e| git_err(lang, "checkout", &e))
-        })
+        .and_then(|_| git.run(&partial, &["checkout", "--quiet", "--detach"]).map(|_| ()).map_err(|e| git_err(lang, "checkout", &e)))
         .and_then(|_| fs::rename(&partial, dir).map_err(|e| write_err(lang, dir, &e)));
     if r.is_err() {
         let _ = fs::remove_dir_all(&partial);
@@ -790,9 +767,7 @@ pub fn cargo_build(lang: &str, dir: &Path, on_line: &dyn Fn(&str), cancel: &Atom
     // cargo's own lines, marked as raw tool output
     run_streamed(cmd, &|l| on_line(&crate::procs::raw_line(l)), cancel).map_err(|end| match end {
         RunEnd::Spawn(e) => trf(lang, "err.cargo_start", &[("e", &e)]),
-        RunEnd::Code(c) => {
-            with_unchanged(lang, &trf(lang, "err.cargo_failed", &[("code", &c.map_or("?".to_string(), |c| c.to_string()))]))
-        }
+        RunEnd::Code(c) => with_unchanged(lang, &trf(lang, "err.cargo_failed", &[("code", &c.map_or("?".to_string(), |c| c.to_string()))])),
         RunEnd::Cancelled => cancelled_text(lang),
     })
 }
@@ -829,12 +804,8 @@ pub(crate) fn run_streamed(mut cmd: Command, on_line: &dyn Fn(&str), cancel: &At
     // a group of its own, so `kill_tree` reaches its children
     #[cfg(not(windows))]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-    let mut child = cmd
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| RunEnd::Spawn(e.to_string()))?;
+    let mut child =
+        cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| RunEnd::Spawn(e.to_string()))?;
     let (tx, rx) = mpsc::channel::<String>();
     let pipes: Vec<Box<dyn Read + Send>> = [
         child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
@@ -965,9 +936,7 @@ pub fn copy_outputs(lang: &str, install: &Path, dir: &Path, build: &LocalBuild, 
     if !shaders.is_dir() {
         return Err(trf(lang, "err.build_output_missing", &[("file", &shaders.display().to_string())]));
     }
-    let read_err = |p: &Path, e: std::io::Error| {
-        trf(lang, "err.read_file", &[("file", &p.display().to_string()), ("e", &e.to_string())])
-    };
+    let read_err = |p: &Path, e: std::io::Error| trf(lang, "err.read_file", &[("file", &p.display().to_string()), ("e", &e.to_string())]);
     let new_files = files_under(&shaders).map_err(|e| read_err(&shaders, e))?;
     let dst_root = join_rel(install, SHADERS);
     let old_files = files_under(&dst_root).map_err(|e| read_err(&dst_root, e))?;
@@ -977,11 +946,7 @@ pub fn copy_outputs(lang: &str, install: &Path, dir: &Path, build: &LocalBuild, 
 
     let mut rels = vec!["bin/larp.exe".to_string()];
     rels.extend(old_files.iter().map(|f| format!("{SHADERS}/{f}")));
-    let added: Vec<String> = new_files
-        .iter()
-        .filter(|f| !old_keys.contains(&f.to_lowercase()))
-        .map(|f| format!("{SHADERS}/{f}"))
-        .collect();
+    let added: Vec<String> = new_files.iter().filter(|f| !old_keys.contains(&f.to_lowercase())).map(|f| format!("{SHADERS}/{f}")).collect();
     on_line(tr(lang, "msg.install_backup"));
     let rel_refs: Vec<&str> = rels.iter().map(String::as_str).collect();
     let added_refs: Vec<&str> = added.iter().map(String::as_str).collect();
@@ -1012,8 +977,7 @@ pub fn copy_outputs(lang: &str, install: &Path, dir: &Path, build: &LocalBuild, 
         }
         for f in &stale {
             let p = join_rel(&dst_root, f);
-            fs::remove_file(&p)
-                .map_err(|e| trf(lang, "err.write_file", &[("file", &p.display().to_string()), ("e", &e.to_string())]))?;
+            fs::remove_file(&p).map_err(|e| trf(lang, "err.write_file", &[("file", &p.display().to_string()), ("e", &e.to_string())]))?;
             // folders the build no longer has go too, once empty
             let mut d = p.parent().map(Path::to_path_buf);
             while let Some(dir) = d.filter(|d| d.starts_with(&dst_root) && *d != dst_root) {

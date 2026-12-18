@@ -177,10 +177,7 @@ mod tests {
         let top = c("picture", "frame_rate", "60");
         let out = prepare("en", "", false, false, &[&b, &a, &top]).unwrap();
         // table order, [picture] before [layer]
-        assert_eq!(
-            out,
-            Outcome::Write("[picture]\nframe_rate = 60\nreflex = on\n\n[layer]\nkeep_graphics_pipelines = on\n".into())
-        );
+        assert_eq!(out, Outcome::Write("[picture]\nframe_rate = 60\nreflex = on\n\n[layer]\nkeep_graphics_pipelines = on\n".into()));
     }
 
     #[test]

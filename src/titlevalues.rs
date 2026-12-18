@@ -129,9 +129,7 @@ mod tests {
 
     #[test]
     fn several_runs_take_the_last() {
-        let log = format!(
-            "settings       the title's own values: resolution=1920x1080, upscaler=dlss\n{LINE}\nlater line\n"
-        );
+        let log = format!("settings       the title's own values: resolution=1920x1080, upscaler=dlss\n{LINE}\nlater line\n");
         assert_eq!(parse_title_values(&log), Some(example()));
     }
 
@@ -144,10 +142,7 @@ mod tests {
     #[test]
     fn value_with_a_space() {
         let log = "settings       the title's own values: upscaler_mode=ultra performance, motion_blur_scale=0.5\r\n";
-        assert_eq!(
-            parse_title_values(log),
-            Some(map(&[("upscaler_mode", "ultra performance"), ("motion_blur_scale", "0.5")]))
-        );
+        assert_eq!(parse_title_values(log), Some(map(&[("upscaler_mode", "ultra performance"), ("motion_blur_scale", "0.5")])));
     }
 
     #[test]

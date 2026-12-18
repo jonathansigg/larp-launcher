@@ -60,12 +60,7 @@ pub fn build_env(install: &Path, launcher: &LauncherOptions, no_mods: bool) -> V
 /// `run <exe> --execute --`, plus `-skipToIIS` unless the intro is wanted. No `--console` and no
 /// `--stream-budget`: larp reads both from menu_style.ini.
 pub fn build_args(game_exe: &Path, intro: bool) -> Vec<String> {
-    let mut args = vec![
-        "run".to_string(),
-        game_exe.to_string_lossy().into_owned(),
-        "--execute".to_string(),
-        "--".to_string(),
-    ];
+    let mut args = vec!["run".to_string(), game_exe.to_string_lossy().into_owned(), "--execute".to_string(), "--".to_string()];
     if !intro {
         args.push("-skipToIIS".to_string());
     }
@@ -143,7 +138,12 @@ pub fn current_resolution(install: &Path) -> String {
 /// What a chosen screen changes for this run only: HDR stays off on a screen that does not show
 /// it, and the output size of settings.ini gives way when it does not suit the screen.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
-fn fit_to_screen(install: &Path, launcher: &mut LauncherOptions, screen: &crate::screen::Screen, picked: Option<&str>) -> Option<(String, String)> {
+fn fit_to_screen(
+    install: &Path,
+    launcher: &mut LauncherOptions,
+    screen: &crate::screen::Screen,
+    picked: Option<&str>,
+) -> Option<(String, String)> {
     launcher.hdr &= screen.hdr_on;
     let size = crate::screen::resolution_for(screen, picked, &current_resolution(install), &crate::settings::resolution_choices())?;
     Some(("LARP_RESOLUTION".into(), size))
@@ -152,7 +152,10 @@ fn fit_to_screen(install: &Path, launcher: &mut LauncherOptions, screen: &crate:
 /// Starts the PresentMon recording for a run of `install` (`frames`: None = off, Err = on but
 /// PresentMon is not usable). The CSV folder is made by us (so its files stay the user's) and
 /// keeps the newest `presentmon::KEEP` recordings, this one included.
-fn start_recording(install: &Path, frames: Option<Result<PathBuf, String>>) -> (crate::presentmon::Start, Option<crate::presentmon::Running>) {
+fn start_recording(
+    install: &Path,
+    frames: Option<Result<PathBuf, String>>,
+) -> (crate::presentmon::Start, Option<crate::presentmon::Running>) {
     use crate::presentmon::{self as pm, Start};
     let exe = match frames {
         None => return (Start::Off, None),
@@ -174,9 +177,7 @@ fn start_recording(install: &Path, frames: Option<Result<PathBuf, String>>) -> (
 
 /// Seconds since 1970 (0 if the clock is before it).
 pub fn unix_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// Starts `<install>\bin\larp.exe` without waiting. stdout and stderr go to `logs\play.log`
@@ -282,16 +283,8 @@ where
         on_end(code);
         match status {
             Ok(s) if s.success() => {}
-            Ok(s) => on_failure(Failure {
-                message: procs::play_failure_message(&lang, s.code(), &tail),
-                code: s.code(),
-                started_unix,
-            }),
-            Err(e) => on_failure(Failure {
-                message: trf(&lang, "err.wait_game", &[("e", &e.to_string())]),
-                code: None,
-                started_unix,
-            }),
+            Ok(s) => on_failure(Failure { message: procs::play_failure_message(&lang, s.code(), &tail), code: s.code(), started_unix }),
+            Err(e) => on_failure(Failure { message: trf(&lang, "err.wait_game", &[("e", &e.to_string())]), code: None, started_unix }),
         }
     });
     Ok(Started { started_unix, frames, pid })
@@ -450,11 +443,7 @@ where
                 code,
                 started_unix,
             }),
-            Err(e) => on_failure(Failure {
-                message: trf(&lang, "err.wait_game", &[("e", &e.to_string())]),
-                code: None,
-                started_unix,
-            }),
+            Err(e) => on_failure(Failure { message: trf(&lang, "err.wait_game", &[("e", &e.to_string())]), code: None, started_unix }),
         }
     });
     Ok(Started { started_unix, frames: crate::presentmon::Start::Off, pid })
@@ -644,7 +633,13 @@ mod tests {
     fn start_without_game_does_not_spawn() {
         let d = fake_install("start-nogame");
         fs::write(d.join("game-dir.txt"), d.join("nope").to_string_lossy().as_bytes()).unwrap();
-        let r = start("de", &d, Mode::default(), |_| panic!("no end callback without a spawn"), |_| panic!("no failure callback without a spawn"));
+        let r = start(
+            "de",
+            &d,
+            Mode::default(),
+            |_| panic!("no end callback without a spawn"),
+            |_| panic!("no failure callback without a spawn"),
+        );
         let e = r.unwrap_err();
         assert!(e.contains("game_scarlett_master.exe"), "{e}");
         assert!(!d.join("logs").exists(), "nothing created before the check");

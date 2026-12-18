@@ -8,8 +8,8 @@
 //! is written while larp runs, zip entries cannot point outside the larp folder, and downloads
 //! only talk to GitHub's hosts.
 
-use crate::modhost::{self, GITHUB};
 use crate::i18n::{tr, trf};
+use crate::modhost::{self, GITHUB};
 use crate::releases::{Asset, Release};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -164,10 +164,13 @@ pub fn is_protected(rel: &Path, from_full: bool, exists: bool, own_exe_name: &st
     if first == "launcher-v1-backup" || first == STAGING || first == crate::backup::BACKUPS_DIR || first == crate::backup::STAGING_DIR {
         return true;
     }
-    if first == "bin" && parts.len() >= 2 && (["previous", "previous.new", "previous.old"].contains(&parts[1])
+    if first == "bin"
+        && parts.len() >= 2
+        && (["previous", "previous.new", "previous.old"].contains(&parts[1])
             || parts[1].starts_with("previous.abandoned-")
             || parts[1].starts_with("previous.trash-")
-            || parts[1].starts_with("release-")) {
+            || parts[1].starts_with("release-"))
+    {
         return true;
     }
     if DATA_DIRS.contains(&first) {
@@ -195,13 +198,7 @@ pub(crate) fn safe_rel(rel: &str) -> bool {
             || ((stem.starts_with("com") || stem.starts_with("lpt"))
                 && matches!(&stem[3..], "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"));
         let short_alias = part.as_bytes().windows(2).any(|w| w[0] == b'~' && w[1].is_ascii_digit());
-        !part.is_empty()
-            && part != "."
-            && part != ".."
-            && !part.ends_with('.')
-            && !part.ends_with(' ')
-            && !device
-            && !short_alias
+        !part.is_empty() && part != "." && part != ".." && !part.ends_with('.') && !part.ends_with(' ') && !device && !short_alias
     })
 }
 
@@ -236,8 +233,7 @@ const PENDING_MARKER: &str = "RESTORE-PENDING";
 /// install was interrupted right after the swap). A marker without a valid manifest means
 /// nothing; `stage_backup` clears it away.
 pub fn restore_pending(install: &Path) -> bool {
-    read_manifest(install).is_some()
-        && (previous_dir(install).join(PENDING_MARKER).exists() || previous_old(install).exists())
+    read_manifest(install).is_some() && (previous_dir(install).join(PENDING_MARKER).exists() || previous_old(install).exists())
 }
 
 fn mark_pending(install: &Path) {
@@ -298,10 +294,7 @@ fn abandon(lang: &str, install: &Path, which: &[PathBuf]) -> Result<(), String> 
 
 /// `bin\<prefix><unix seconds>` (with `-N` when taken), not created yet.
 fn unique_dir(install: &Path, prefix: &str) -> PathBuf {
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let bin = install.join("bin");
     let mut dest = bin.join(format!("{prefix}{ts}"));
     let mut n = 1;
@@ -325,10 +318,7 @@ pub fn discard_previous(lang: &str, install: &Path) -> Result<(), String> {
 }
 
 fn own_exe_name() -> String {
-    std::env::current_exe()
-        .ok()
-        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .unwrap_or_default()
+    std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default()
 }
 
 /// Removes a folder when dropped, on success, error and panic alike.
@@ -565,9 +555,7 @@ pub fn download_from(
 pub(crate) fn checked_files<R: Read + Seek>(lang: &str, archive: &mut ZipArchive<R>) -> Result<Vec<(usize, String, u64)>, String> {
     let mut files = Vec::new();
     for i in 0..archive.len() {
-        let f = archive
-            .by_index_raw(i)
-            .map_err(|e| trf(lang, "err.zip_invalid", &[("e", &e.to_string())]))?;
+        let f = archive.by_index_raw(i).map_err(|e| trf(lang, "err.zip_invalid", &[("e", &e.to_string())]))?;
         let name = f.name().to_string();
         let symlink = f.is_symlink() || f.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000);
         let is_dir = f.is_dir();
@@ -735,9 +723,7 @@ pub fn check_download_space(lang: &str, dl_dir: &Path, install: &Path, size: u64
 fn check_space(lang: &str, dir: &Path, need: u64) -> Result<(), String> {
     let need = need.saturating_add(SPACE_MARGIN);
     match free_bytes(dir) {
-        Some(free) if free < need => {
-            Err(trf(lang, "err.disk_space", &[("need", &fmt_size(need)), ("free", &fmt_size(free))]))
-        }
+        Some(free) if free < need => Err(trf(lang, "err.disk_space", &[("need", &fmt_size(need)), ("free", &fmt_size(free))])),
         _ => Ok(()),
     }
 }
@@ -1130,13 +1116,7 @@ struct Planned {
 /// The staging folder is removed on every path, a panic included. When every file is in place
 /// but the older backup cannot be set aside, the install counts as done: Ok, with the reason in
 /// `Manifest::commit_warning` and the backup left pending.
-pub fn install_zip(
-    lang: &str,
-    install: &Path,
-    zip_path: &Path,
-    from_full: bool,
-    on_line: &dyn Fn(&str),
-) -> Result<Manifest, String> {
+pub fn install_zip(lang: &str, install: &Path, zip_path: &Path, from_full: bool, on_line: &dyn Fn(&str)) -> Result<Manifest, String> {
     if larp_running() {
         return Err(tr(lang, "err.running").to_string());
     }
@@ -1154,9 +1134,8 @@ pub fn install_zip(
         return Err(trf(lang, "err.not_larp_dir", &[("p", &install.display().to_string())]));
     }
     let invalid = |e: &dyn std::fmt::Display| trf(lang, "err.zip_invalid", &[("e", &e.to_string())]);
-    let file = fs::File::open(zip_path).map_err(|e| {
-        trf(lang, "err.read_file", &[("file", &zip_path.display().to_string()), ("e", &e.to_string())])
-    })?;
+    let file = fs::File::open(zip_path)
+        .map_err(|e| trf(lang, "err.read_file", &[("file", &zip_path.display().to_string()), ("e", &e.to_string())]))?;
     let mut archive = ZipArchive::new(BufReader::new(file)).map_err(|e| invalid(&e))?;
     let root = zip_root(lang, &mut archive)?;
     let files = checked_files(lang, &mut archive)?;
@@ -1361,9 +1340,8 @@ pub fn install_first(
         return Err(tr(lang, "err.fresh_needs_full").to_string());
     }
     let invalid = |e: &dyn std::fmt::Display| trf(lang, "err.zip_invalid", &[("e", &e.to_string())]);
-    let file = fs::File::open(zip_path).map_err(|e| {
-        trf(lang, "err.read_file", &[("file", &zip_path.display().to_string()), ("e", &e.to_string())])
-    })?;
+    let file = fs::File::open(zip_path)
+        .map_err(|e| trf(lang, "err.read_file", &[("file", &zip_path.display().to_string()), ("e", &e.to_string())]))?;
     let mut archive = ZipArchive::new(BufReader::new(file)).map_err(|e| invalid(&e))?;
     let root = zip_root(lang, &mut archive)?;
     let files = checked_files(lang, &mut archive)?;

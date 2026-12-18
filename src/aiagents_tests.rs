@@ -141,7 +141,8 @@ fn claude_runs_read_only_with_the_prompt_on_stdin() {
     }
     assert!(a.contains("--permission-prompts none"));
     // an older version: tools denied by name, plain text
-    let old = "  -p, --print\n  --permission-mode <mode> (choices: \"plan\")\n  --disallowedTools <tools...>\n  --output-format <format> text";
+    let old =
+        "  -p, --print\n  --permission-mode <mode> (choices: \"plan\")\n  --disallowedTools <tools...>\n  --output-format <format> text";
     let s = run_spec("claude", old).unwrap();
     no_danger(&s);
     assert!(!s.stream_json);
@@ -198,7 +199,9 @@ fn the_prompt_never_goes_on_the_command_line() {
 fn reads_claude_stream_json() {
     assert_eq!(claude_event(r#"{"type":"system","subtype":"init","tools":[]}"#), ClaudeEvent::Other(None));
     assert_eq!(
-        claude_event(r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Dia ##"}}}"#),
+        claude_event(
+            r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Dia ##"}}}"#
+        ),
         ClaudeEvent::Delta("Dia ##".into())
     );
     assert_eq!(claude_event(r#"{"type":"stream_event","event":{"type":"message_start"}}"#), ClaudeEvent::Other(None));
@@ -232,10 +235,16 @@ fn line_buffer_joins_pieces() {
 
 #[test]
 fn settings_are_normalized_and_survive_launcher_json() {
-    let s = AiSettings { enabled: vec!["codex".into(), "x".into(), "claude".into(), "claude".into()], default: Some("gemini".into()), ..Default::default() }.normalized();
+    let s = AiSettings {
+        enabled: vec!["codex".into(), "x".into(), "claude".into(), "claude".into()],
+        default: Some("gemini".into()),
+        ..Default::default()
+    }
+    .normalized();
     assert_eq!(s.enabled, ["claude", "codex"], "known ids once, in order");
     assert_eq!(s.default.as_deref(), Some("claude"), "a default that is not on falls back to the first");
-    let s2 = AiSettings { enabled: vec!["gemini".into(), "claude".into()], default: Some("gemini".into()), ..Default::default() }.normalized();
+    let s2 =
+        AiSettings { enabled: vec!["gemini".into(), "claude".into()], default: Some("gemini".into()), ..Default::default() }.normalized();
     assert_eq!(s2.default.as_deref(), Some("gemini"));
     assert_eq!(AiSettings { enabled: vec![], default: Some("claude".into()), ..Default::default() }.normalized(), AiSettings::default());
     // launcher.json: stored, read back; absent when default; a broken entry costs only itself
@@ -287,12 +296,19 @@ fn linux_install_commands() {
     // CachyOS has all three, Arch no claude-code
     let arch = ["gemini-cli", "openai-codex"];
     let cachyos = ["claude-code", "gemini-cli", "openai-codex"];
-    assert_eq!(all(&["pacman", "curl"], &cachyos, false), ["sudo pacman -S claude-code", "sudo pacman -S gemini-cli", "sudo pacman -S openai-codex"]);
+    assert_eq!(
+        all(&["pacman", "curl"], &cachyos, false),
+        ["sudo pacman -S claude-code", "sudo pacman -S gemini-cli", "sudo pacman -S openai-codex"]
+    );
     assert_eq!(all(&["pacman", "curl"], &arch, false), [claude, "sudo pacman -S gemini-cli", "sudo pacman -S openai-codex"]);
     // Ubuntu: no curl; Fedora; a PC that has npm
     assert_eq!(
         all(&["apt", "wget"], &[], false),
-        ["wget -qO- https://claude.ai/install.sh | bash".to_string(), format!("sudo apt install npm && {gemini}"), "wget -qO- https://chatgpt.com/codex/install.sh | sh".into()]
+        [
+            "wget -qO- https://claude.ai/install.sh | bash".to_string(),
+            format!("sudo apt install npm && {gemini}"),
+            "wget -qO- https://chatgpt.com/codex/install.sh | sh".into()
+        ]
     );
     assert_eq!(all(&["dnf", "curl"], &[], false), [claude.to_string(), format!("sudo dnf install npm && {gemini}"), codex.into()]);
     assert_eq!(all(&["dnf", "curl", "npm"], &[], false), [claude, gemini, codex]);
@@ -365,10 +381,7 @@ console.log(C.conEscape("<a href=\"x\">&'</a>"));
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(
         lines[0],
-        concat!(
-            "cargo|ok|warn|err|err|path|err|progress|info|git|ok|",
-            "step|err|ok|warn|err|warn|progress|dim|info|plain"
-        )
+        concat!("cargo|ok|warn|err|err|path|err|progress|info|git|ok|", "step|err|ok|warn|err|warn|progress|dim|info|plain")
     );
     // spans: classes per SGR state, the text as it is (escaping is the DOM's / conEscape's job)
     assert_eq!(
@@ -395,11 +408,34 @@ console.log(C.conEscape("<a href=\"x\">&'</a>"));
 /// The UI's texts of the assistants exist in all six languages (ui/i18n.js, one block each).
 #[test]
 fn ui_texts_in_every_language() {
-    let text = fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join("i18n.js")).unwrap().replace("\r\n", "\n"); // a Windows checkout has CRLF
+    let text =
+        fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join("i18n.js")).unwrap().replace("\r\n", "\n"); // a Windows checkout has CRLF
     let keys = [
-        "aia.heading", "aia.intro", "aia.privacy", "aia.found", "aia.missing", "aia.use", "aia.default", "aia.refresh",
-        "aia.docs", "aia.copy", "aia.install_hint", "aia.install_hint_linux", "aia.loading", "aia.run", "aia.deepen", "aia.cancel", "aia.header",
-        "aia.running", "aia.done", "aia.via", "aia.copied", "aia.answer_copy", "aia.no_version", "aia.failed", "aia.choose",
+        "aia.heading",
+        "aia.intro",
+        "aia.privacy",
+        "aia.found",
+        "aia.missing",
+        "aia.use",
+        "aia.default",
+        "aia.refresh",
+        "aia.docs",
+        "aia.copy",
+        "aia.install_hint",
+        "aia.install_hint_linux",
+        "aia.loading",
+        "aia.run",
+        "aia.deepen",
+        "aia.cancel",
+        "aia.header",
+        "aia.running",
+        "aia.done",
+        "aia.via",
+        "aia.copied",
+        "aia.answer_copy",
+        "aia.no_version",
+        "aia.failed",
+        "aia.choose",
     ];
     let mut blocks = 0;
     for lang in ["de", "\"de-CH\"", "en", "es", "fr", "\"pt-BR\""] {
@@ -414,7 +450,9 @@ fn ui_texts_in_every_language() {
     }
     assert_eq!(blocks, 6);
     // backend texts
-    for k in ["ai.none_enabled", "ai.not_found", "ai.flags_unknown", "ai.cancelled", "ai.timeout", "ai.exit_code", "ai.no_answer", "ai.busy"] {
+    for k in
+        ["ai.none_enabled", "ai.not_found", "ai.flags_unknown", "ai.cancelled", "ai.timeout", "ai.exit_code", "ai.no_answer", "ai.busy"]
+    {
         for lang in crate::i18n::LANGS {
             assert_ne!(crate::i18n::tr(lang, k), k, "{lang}: {k}");
         }

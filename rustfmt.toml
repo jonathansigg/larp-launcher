@@ -1,0 +1,4 @@
+# One style for the whole code base, close to how it was written by hand.
+# CI checks it with `cargo fmt --check`; run `cargo fmt` before committing.
+max_width = 140
+use_small_heuristics = "Max"

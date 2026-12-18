@@ -134,7 +134,13 @@ fn install_commands(a: &Agent) -> Vec<String> {
     let path = std::env::var("PATH").unwrap_or_default();
     let has = |bin: &str| find_in(bin, &search_dirs(&path, &env_var, bin)).is_some();
     let in_pacman = |pkg: &str| {
-        Command::new("pacman").args(["-Si", pkg]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+        Command::new("pacman")
+            .args(["-Si", pkg])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
     };
     // SteamOS has pacman, on a system it keeps read-only
     let image = Path::new("/run/ostree-booted").exists()
@@ -312,14 +318,8 @@ fn kill_tree(child: &mut std::process::Child) {
 /// stdout and stderr of `path args` run in `cwd`, or None when it does not start, fails or
 /// takes longer than `PROBE_TIMEOUT`.
 fn probe(path: &Path, args: &[&str], cwd: &Path) -> Option<String> {
-    let mut child = command_for(path)
-        .args(args)
-        .current_dir(cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .ok()?;
+    let mut child =
+        command_for(path).args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
     let read = |p: Option<Box<dyn Read + Send>>| {
         std::thread::spawn(move || {
             let mut s = Vec::new();
@@ -397,8 +397,7 @@ pub fn has_flag(help: &str, flag: &str) -> bool {
     help.match_indices(flag).any(|(i, _)| {
         let before = help[..i].chars().next_back();
         let after = help[i + flag.len()..].chars().next();
-        !before.is_some_and(|c| c.is_alphanumeric() || c == '-')
-            && !after.is_some_and(|c| c.is_alphanumeric() || c == '-' || c == '_')
+        !before.is_some_and(|c| c.is_alphanumeric() || c == '-') && !after.is_some_and(|c| c.is_alphanumeric() || c == '-' || c == '_')
     })
 }
 
@@ -558,11 +557,14 @@ pub fn agent_prompt(task: &str, mask: &dyn Fn(&str) -> String) -> String {
 
 /// What goes on stdin: the instructions (`aifix`), then the prompt (`agent_prompt`).
 pub fn run_prompt(instructions: &str, prompt: &str) -> String {
-    format!("{}
+    format!(
+        "{}
 
 ---
 
-{prompt}", instructions.trim_end())
+{prompt}",
+        instructions.trim_end()
+    )
 }
 
 /// Facts about the PC for the performance prompt.
@@ -643,7 +645,8 @@ pub fn perf_prompt(f: &PerfFacts, a: &crate::perf::Analysis, partial: bool, log:
             let _ = writeln!(p, "   log line {}: {}", ev.line, crate::crash::cap_line(ev.text.trim()));
         }
         for sg in &fd.suggestions {
-            let set = sg.set.as_ref().map(|s| format!(" (set {}.{} = {}, now {})", s.section, s.key, s.value, s.current)).unwrap_or_default();
+            let set =
+                sg.set.as_ref().map(|s| format!(" (set {}.{} = {}, now {})", s.section, s.key, s.value, s.current)).unwrap_or_default();
             let params: Vec<String> = sg.params.iter().map(|(k, v)| format!("{k}={v}")).collect();
             let _ = writeln!(p, "   suggestion: {} {}{set}", sg.id, params.join(", "));
         }
@@ -696,10 +699,9 @@ pub fn claude_event(line: &str) -> ClaudeEvent {
                 ClaudeEvent::Text(text)
             }
         }
-        Some("result") => ClaudeEvent::Done {
-            ok: v["is_error"] != true && v["subtype"].as_str().is_none_or(|t| t == "success"),
-            text: s(&v["result"]),
-        },
+        Some("result") => {
+            ClaudeEvent::Done { ok: v["is_error"] != true && v["subtype"].as_str().is_none_or(|t| t == "success"), text: s(&v["result"]) }
+        }
         _ => ClaudeEvent::Other(None),
     }
 }
@@ -761,9 +763,11 @@ fn help_text(a: &Agent, path: &Path, version: Option<&str>) -> Option<String> {
 
 /// A fresh, empty folder for one run.
 fn run_dir() -> std::io::Result<PathBuf> {
-    let d = std::env::temp_dir()
-        .join("larp-launcher-ai")
-        .join(format!("run-{}-{}", std::process::id(), RUN_SEQ.fetch_add(1, Ordering::SeqCst)));
+    let d = std::env::temp_dir().join("larp-launcher-ai").join(format!(
+        "run-{}-{}",
+        std::process::id(),
+        RUN_SEQ.fetch_add(1, Ordering::SeqCst)
+    ));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d)?;
     Ok(d)
@@ -796,7 +800,16 @@ fn pump(r: impl Read, tx: mpsc::Sender<Out>, wrap: fn(String) -> Out) {
 /// folder first (the instruction file it loads by itself); every answer line goes to
 /// `emit(text, kind)`. Ok(true) when the run ended well, Err its message in `lang`.
 #[allow(clippy::too_many_arguments)]
-fn run_agent(lang: &str, a: &Agent, path: &Path, spec: &RunSpec, prompt: &str, files: &[(&str, &str)], cancel: &AtomicBool, emit: &dyn Fn(&str, &str)) -> Result<(), String> {
+fn run_agent(
+    lang: &str,
+    a: &Agent,
+    path: &Path,
+    spec: &RunSpec,
+    prompt: &str,
+    files: &[(&str, &str)],
+    cancel: &AtomicBool,
+    emit: &dyn Fn(&str, &str),
+) -> Result<(), String> {
     let dir = run_dir().map_err(|e| trf(lang, "ai.spawn_failed", &[("e", &e.to_string())]))?;
     let res = (|| {
         for (name, text) in files {

@@ -148,10 +148,7 @@ pub fn capture_dir(install: &Path) -> PathBuf {
 
 /// The state of `install`; defaults when missing or unreadable.
 pub fn load(install: &Path) -> DebugFile {
-    std::fs::read(state_path(install))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+    std::fs::read(state_path(install)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
 pub fn save(install: &Path, f: &DebugFile) -> Result<(), String> {
@@ -304,7 +301,9 @@ pub fn screenshot_dirs(install: &Path) -> Vec<(String, PathBuf)> {
         if let Some(p) = win::known_folder(win::CAPTURES_GUID).or_else(|| win::known_folder("My Video").map(|v| v.join("Captures"))) {
             dirs.push(("gamebar".to_string(), p));
         }
-        if let Some(p) = win::known_folder(win::SCREENSHOTS_GUID).or_else(|| win::known_folder("My Pictures").map(|v| v.join("Screenshots"))) {
+        if let Some(p) =
+            win::known_folder(win::SCREENSHOTS_GUID).or_else(|| win::known_folder("My Pictures").map(|v| v.join("Screenshots")))
+        {
             dirs.push(("screenshots".to_string(), p));
         }
     }
@@ -595,7 +594,8 @@ pub fn render_report(i: &ReportInputs) -> String {
     let state = |b: bool| if b { "on" } else { "off" };
     let _ = writeln!(out, "# larp debug report\n");
     let _ = writeln!(out, "## Before / After Evidence");
-    let measured = measured_line(i.stats.as_ref()).unwrap_or_else(|| "no frame lines in play.log (the run ended before the first 5-s report)".into());
+    let measured =
+        measured_line(i.stats.as_ref()).unwrap_or_else(|| "no frame lines in play.log (the run ended before the first 5-s report)".into());
     let _ = writeln!(out, "- **Measured impact:** {measured} *(this run; add the run before/after the change to compare)*");
     let removed = if i.device_removed { " – the log reports a device removal" } else { "" };
     let _ = writeln!(
@@ -697,7 +697,14 @@ fn session_logs(dir: &Path, start: u64, end: u64) -> Vec<(String, PathBuf)> {
 /// logs of the session (`logs\`, `bin\logs\`), crashes.log, the frame figures as CSV, BUILD
 /// files, the settings files, the debug state and the picked screenshots. Missing files are left
 /// out. `masked_name` masks a screenshot's file name.
-pub fn bundle_entries(install: &Path, session: &Session, end: u64, frame_csv: Option<String>, shots: &[Shot], masked_name: &dyn Fn(&str) -> String) -> Vec<Entry> {
+pub fn bundle_entries(
+    install: &Path,
+    session: &Session,
+    end: u64,
+    frame_csv: Option<String>,
+    shots: &[Shot],
+    masked_name: &dyn Fn(&str) -> String,
+) -> Vec<Entry> {
     use crate::stores::{store_path, Store};
     let mut out = Vec::new();
     let file = |name: String, p: PathBuf, out: &mut Vec<Entry>| {
@@ -734,7 +741,9 @@ pub fn bundle_entries(install: &Path, session: &Session, end: u64, frame_csv: Op
 /// `masked_name`, made a valid file name and unique.
 pub fn shot_entries(shots: &[Shot], masked_name: &dyn Fn(&str) -> String) -> Vec<Entry> {
     // a masked name ("<user>") must still be a valid file name once unpacked
-    let safe = |name: &str| masked_name(name).chars().map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { '_' } else { c }).collect::<String>();
+    let safe = |name: &str| {
+        masked_name(name).chars().map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { '_' } else { c }).collect::<String>()
+    };
     let mut out = Vec::new();
     let mut used: Vec<String> = Vec::new();
     for s in shots {
@@ -841,7 +850,9 @@ mod win {
     use std::path::PathBuf;
     use windows::core::{Interface, PCWSTR};
     use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIDevice, IDXGIFactory1};
-    use windows::Win32::System::Registry::{RegGetValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ};
+    use windows::Win32::System::Registry::{
+        RegGetValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
+    };
 
     /// FOLDERID_Captures and FOLDERID_Screenshots as "User Shell Folders" names them.
     pub const CAPTURES_GUID: &str = "{EDC0FE71-98D8-4F4A-B920-C8DC133CB165}";

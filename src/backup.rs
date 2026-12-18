@@ -239,11 +239,7 @@ fn strip_markers(text: &str) -> String {
 
 /// The markers of launcher-options.ini's text, as (section, key, value).
 fn markers_of(text: &str) -> Vec<(String, String, String)> {
-    crate::ini::parse(text)
-        .into_iter()
-        .filter(|s| is_marker(&s.section, &s.key))
-        .map(|s| (s.section, s.key, s.value))
-        .collect()
+    crate::ini::parse(text).into_iter().filter(|s| is_marker(&s.section, &s.key)).map(|s| (s.section, s.key, s.value)).collect()
 }
 
 /// The bytes of the settings file `rel` as an import writes them: launcher-options.ini with
@@ -391,7 +387,14 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 /// Writes the backup of `parts` of `install` (and `prefs`, with the settings) to `dest`:
 /// `<dest>.part` first, renamed over `dest` once complete. Err `err.backup_empty` when there is
 /// nothing to save.
-pub fn export(lang: &str, install: &Path, parts: Parts, prefs: Option<&LauncherPrefs>, created: &str, dest: &Path) -> Result<ExportOutcome, String> {
+pub fn export(
+    lang: &str,
+    install: &Path,
+    parts: Parts,
+    prefs: Option<&LauncherPrefs>,
+    created: &str,
+    dest: &Path,
+) -> Result<ExportOutcome, String> {
     export_inner(lang, install, parts, prefs, created, dest, false)
 }
 
@@ -419,9 +422,7 @@ fn export_inner(
     let written = (|| -> Result<Manifest, String> {
         let file = fs::File::create(&tmp).map_err(|e| werr(lang, &tmp, &e))?;
         let mut w = zip::ZipWriter::new(std::io::BufWriter::new(file));
-        let opt = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated)
-            .large_file(false);
+        let opt = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).large_file(false);
         let mut entries = Vec::new();
         let mut total = 0u64;
         let mut add = |w: &mut zip::ZipWriter<_>, name: &str, bytes: &[u8]| -> Result<(), String> {
@@ -649,10 +650,7 @@ fn unit_files(install: &Path, unit: &str) -> BTreeMap<String, String> {
     } else if real_file(&p) {
         files.push((unit.to_string(), p));
     }
-    files
-        .into_iter()
-        .filter_map(|(r, p)| fs::read(&p).ok().map(|b| (r.to_lowercase(), sha256_hex(&b))))
-        .collect()
+    files.into_iter().filter_map(|(r, p)| fs::read(&p).ok().map(|b| (r.to_lowercase(), sha256_hex(&b)))).collect()
 }
 
 /// What importing the backup `path` into `install` would do (`read_backup` checks it first).
@@ -704,16 +702,7 @@ pub fn preview(lang: &str, path: &Path, install: &Path, current: Option<&Launche
     } else {
         None
     };
-    Ok(Preview {
-        created: m.created,
-        launcher: m.launcher,
-        parts: m.parts,
-        settings_files,
-        has_prefs,
-        source_change,
-        saves_files,
-        saves,
-    })
+    Ok(Preview { created: m.created, launcher: m.launcher, parts: m.parts, settings_files, has_prefs, source_change, saves_files, saves })
 }
 
 // ---------------------------------------------------------------- import

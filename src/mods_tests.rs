@@ -47,7 +47,15 @@ fn no_save(_: Option<&ModRecord>) -> Result<(), String> {
 }
 
 /// `install_downloaded` without a repair, with a record store that always works.
-fn inst(lang: &str, install: &Path, entry: &ModEntry, rec: Option<&ModRecord>, tag: &str, d: &Downloaded, on_line: &dyn Fn(&str)) -> Result<ModRecord, String> {
+fn inst(
+    lang: &str,
+    install: &Path,
+    entry: &ModEntry,
+    rec: Option<&ModRecord>,
+    tag: &str,
+    d: &Downloaded,
+    on_line: &dyn Fn(&str),
+) -> Result<ModRecord, String> {
     install_downloaded(lang, install, entry, tag, d, &Recording { old: rec, repair: false, save: &no_save }, on_line)
 }
 
@@ -57,7 +65,8 @@ fn tc(lang: &str, install: &Path, entry: &ModEntry, rec: Option<&ModRecord>) -> 
 }
 
 fn files_in(dir: &Path) -> Vec<String> {
-    let mut v: Vec<String> = fs::read_dir(dir).map(|es| es.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+    let mut v: Vec<String> =
+        fs::read_dir(dir).map(|es| es.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
     v.sort();
     v
 }
@@ -121,7 +130,12 @@ fn worldsmith_release_from_the_fixture() {
 }
 
 fn ws_at_gitlab() -> String {
-    crate::modhost::github_shape(crate::modhost::Forge::GitLab, "gitlab.com", include_str!("../tests/fixtures/releases-worldsmith-gitlab.json")).unwrap()
+    crate::modhost::github_shape(
+        crate::modhost::Forge::GitLab,
+        "gitlab.com",
+        include_str!("../tests/fixtures/releases-worldsmith-gitlab.json"),
+    )
+    .unwrap()
 }
 
 /// Its releases at the new home, where the list names neither a size nor a digest.
@@ -150,7 +164,13 @@ fn a_worldsmith_installed_from_github_is_updated_from_gitlab() {
     let rec = crate::paths::mod_record(&st, &install, "worldsmith").unwrap();
     let state = mod_state(&install, ws(), Some(&rec));
     assert_eq!((state.installed, state.manual, state.tag.as_deref()), (true, false, Some("v2026.12.06")));
-    let item = crate::custom_mods::UpdateItem { id: "worldsmith".into(), repo: ws().repo.into(), forge: None, installed: state.tag, rule: crate::custom_mods::Rule::Curated(ws()) };
+    let item = crate::custom_mods::UpdateItem {
+        id: "worldsmith".into(),
+        repo: ws().repo.into(),
+        forge: None,
+        installed: state.tag,
+        rule: crate::custom_mods::Rule::Curated(ws()),
+    };
     let rows = crate::custom_mods::check_updates(&[item], &mut |_| Ok(ws_at_gitlab()));
     assert_eq!((rows[0].latest.as_deref(), rows[0].update), (Some("v2026.12.10.3"), true));
     // the update replaces the recorded file and nothing else
@@ -201,7 +221,8 @@ fn drafts_prereleases_and_broken_json_are_left_out() {
     assert!(parse_releases(ws(), "not json").is_empty());
     assert!(parse_releases(ws(), "{}").is_empty());
     // at most 30, newest first even when the API's order is not
-    let many: Vec<String> = (0..40).map(|i| rel(&format!("v{i}"), false, false, &format!("2026-01-{:02}T00:00:00Z", (i % 28) + 1))).collect();
+    let many: Vec<String> =
+        (0..40).map(|i| rel(&format!("v{i}"), false, false, &format!("2026-01-{:02}T00:00:00Z", (i % 28) + 1))).collect();
     let rs = parse_releases(ws(), &format!("[{}]", many.join(",")));
     assert_eq!(rs.len(), MAX_RELEASES);
     assert!(rs.windows(2).all(|w| w[0].published >= w[1].published));
@@ -275,7 +296,23 @@ fn plain_names_are_safe_single_parts() {
     for ok in ["worldsmith.dll", "winmm.dll", "MFGUnlocker-v1.7.3.zip", "SHA256SUMS.txt"] {
         assert!(plain_name(ok), "{ok}");
     }
-    for bad in ["", ".", "..", "a/b.dll", "..\\x.dll", "C:x.dll", "NUL", "nul.dll", "COM1.dll", "lpt9", "WORLDS~1.DLL", "x.dll.", "x.dll ", "a\u{7}.dll", "a:b"] {
+    for bad in [
+        "",
+        ".",
+        "..",
+        "a/b.dll",
+        "..\\x.dll",
+        "C:x.dll",
+        "NUL",
+        "nul.dll",
+        "COM1.dll",
+        "lpt9",
+        "WORLDS~1.DLL",
+        "x.dll.",
+        "x.dll ",
+        "a\u{7}.dll",
+        "a:b",
+    ] {
         assert!(!plain_name(bad), "{bad:?}");
     }
 }
@@ -382,14 +419,19 @@ fn worldsmith_installs_into_mods_and_is_recorded() {
     let file = root.join("worldsmith.dll");
     fs::write(&file, b"worldsmith v1").unwrap();
     let lines = std::cell::RefCell::new(Vec::new());
-    let rec = inst("de", &install, ws(), None, "v2026.12.06", &dl(&file, "worldsmith.dll", None), &|l| {
-        lines.borrow_mut().push(l.to_string())
-    })
-    .unwrap();
+    let rec =
+        inst("de", &install, ws(), None, "v2026.12.06", &dl(&file, "worldsmith.dll", None), &|l| lines.borrow_mut().push(l.to_string()))
+            .unwrap();
     let target = install.join("mods").join("worldsmith.dll");
     assert_eq!(fs::read(&target).unwrap(), b"worldsmith v1");
     assert_eq!(files_in(&install.join("mods")), ["worldsmith.dll"], "no temp file left");
-    assert_eq!(rec, ModRecord { tag: "v2026.12.06".into(), files: vec![ModFile { name: "worldsmith.dll".into(), sha256: sha256_hex(b"worldsmith v1") }] });
+    assert_eq!(
+        rec,
+        ModRecord {
+            tag: "v2026.12.06".into(),
+            files: vec![ModFile { name: "worldsmith.dll".into(), sha256: sha256_hex(b"worldsmith v1") }]
+        }
+    );
     assert_eq!(*lines.borrow(), [trf("de", "msg.mod_write", &[("file", "mods\\worldsmith.dll")])]);
     // the record goes into launcher.json's state per install key, and back
     let mut st = crate::paths::LauncherState::default();
@@ -601,7 +643,10 @@ fn delete_removes_only_recorded_unchanged_files() {
     let outside = ModRecord { tag: "v1".into(), files: vec![ModFile { name: "..\\bin\\larp.exe".into(), sha256: sha256_hex(b"") }] };
     fs::remove_file(mods.join("worldsmith.dll")).unwrap();
     assert_eq!(mod_state(&install, ws(), Some(&outside)), ModState::default());
-    assert_eq!(delete("en", &install, ws(), Some(&outside), &no_line), Err(trf("en", "err.mod_not_installed", &[("name", "WorldSmith Trainer VI")])));
+    assert_eq!(
+        delete("en", &install, ws(), Some(&outside), &no_line),
+        Err(trf("en", "err.mod_not_installed", &[("name", "WorldSmith Trainer VI")]))
+    );
     assert!(install.join("bin").join("larp.exe").is_file());
     // nothing there at all
     assert!(delete("en", &install, mfg(), None, &no_line).is_err());
@@ -634,10 +679,7 @@ fn a_manual_worldsmith_dll_is_detected_replaced_only_on_request_and_never_delete
     let foreign: Result<(), String> = Err(trf("en", "err.mod_foreign_file", &[("file", "mods\\worldsmith.dll")]));
     assert_eq!(tc("en", &install, ws(), None), foreign);
     assert_eq!(target_check("en", &install, ws(), None, true), Ok(()));
-    assert_eq!(
-        delete("en", &install, ws(), None, &no_line),
-        Err(trf("en", "err.mod_manual_delete", &[("file", "mods\\worldsmith.dll")]))
-    );
+    assert_eq!(delete("en", &install, ws(), None, &no_line), Err(trf("en", "err.mod_manual_delete", &[("file", "mods\\worldsmith.dll")])));
     assert_eq!(files_in(&mods), ["winmm.dll", "worldsmith.dll"]);
     let z = root.join("worldsmith.dll");
     fs::write(&z, b"WS").unwrap();
@@ -660,8 +702,16 @@ fn a_manual_worldsmith_dll_is_detected_replaced_only_on_request_and_never_delete
     assert_eq!(other_mod_files(&install, &managed_names(ws(), &mod_state(&install, ws(), Some(&rec)), Some(&rec))), ["winmm.dll"]);
     // a second replace keeps both earlier files (a free .bak name)
     fs::write(mods.join("worldsmith.dll"), b"by hand 2").unwrap();
-    install_downloaded("en", &install, ws(), "v2", &dl(&z, "worldsmith.dll", None), &Recording { old: Some(&rec), repair: true, save: &no_save }, &no_line)
-        .unwrap();
+    install_downloaded(
+        "en",
+        &install,
+        ws(),
+        "v2",
+        &dl(&z, "worldsmith.dll", None),
+        &Recording { old: Some(&rec), repair: true, save: &no_save },
+        &no_line,
+    )
+    .unwrap();
     assert_eq!(fs::read(mods.join("worldsmith.dll.bak2")).unwrap(), b"by hand 2");
     assert_eq!(fs::read(mods.join("worldsmith.dll.bak")).unwrap(), b"by hand");
     let _ = fs::remove_dir_all(&root);
