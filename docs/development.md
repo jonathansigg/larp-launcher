@@ -76,6 +76,7 @@ node --check ui/<changed file>.js
 
 ## Pitfalls
 
+- **Screenshots on Linux** (`tools/shots`): set `SHOTS_BROWSER` to a Chrome/Chromium; as root it needs a small wrapper script that adds `--no-sandbox`. Without Segoe UI the pictures use the next font in the UI's stack (Inter), so they look slightly different from ones made on Windows. Redo all of them at once, not single ones, so they match.
 - **GitHub Pages deploy** sometimes fails with "No artifacts named github-pages": `gh run rerun`.
 - **Pull requests from a fork** to larp show no checks (`action_required`) until one of their maintainers approves the run. Another commit does not help. Many reviewers there are AI-assisted and comment on every commit; answer once per real point.
 - **A PR's page can lag** a few seconds behind a push; check with `git ls-remote` before pushing again.
