@@ -199,6 +199,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
       pill: { en: "Now", de: "Jetzt" },
       title: { en: "In progress (0.5.x)", de: "In Arbeit (0.5.x)" },
       items: [
+        { en: "<strong>larp from GTA HUB's mirror</strong> by default, with a clear message when a server is blocked", de: "<strong>larp standardmäßig vom Spiegel bei GTA HUB</strong>, mit klarer Meldung, wenn ein Server gesperrt ist" },
         { en: "Settings profiles (for example \"Performance\" and \"Quality\") to save and switch between", de: "Einstellungsprofile (zum Beispiel „Leistung“ und „Qualität“) zum Speichern und Wechseln" },
         { en: "Copy the shader cache into an existing installation too", de: "Shader-Cache auch in eine bestehende Installation kopieren" }
       ] },

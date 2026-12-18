@@ -21,6 +21,7 @@ Earlier releases and all details: [changelog](CHANGELOG.md).
 
 ## Now (0.5.x)
 
+- [ ] **larp from GTA HUB's mirror** by default, with a clear message when a server is blocked
 - [ ] Settings profiles (for example "Performance" and "Quality") to save and switch between
 - [ ] Copy the shader cache into an existing installation too
 

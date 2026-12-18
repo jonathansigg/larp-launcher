@@ -24,6 +24,7 @@ T = {
                 "Runtimes: check graphics files, fetch missing ones",
             ]),
             ("now", "Now", "0.5.x", [
+                "larp from GTA HUB's mirror by default",
                 "Settings profiles (“Performance” / “Quality”)",
                 "Copy the shader cache into an existing installation",
             ]),
@@ -56,6 +57,7 @@ T = {
                 "Runtimes: Grafik-Dateien prüfen, fehlende holen",
             ]),
             ("now", "Jetzt", "0.5.x", [
+                "larp standardmäßig vom Spiegel bei GTA HUB",
                 "Einstellungsprofile („Leistung“ / „Qualität“)",
                 "Shader-Cache in bestehende Installation kopieren",
             ]),
