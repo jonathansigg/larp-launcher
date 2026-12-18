@@ -12,6 +12,14 @@ The app is in German by default and also speaks Swiss German (Zurich dialect), E
 
 ![A short tour: Start page, Google Drive backup, Source, graphics settings, Logs with the AI analysis, System](docs/images/demo.gif)
 
+### Video tour
+
+A 1-minute tour of the launcher with voiceover. **[Watch it on YouTube](https://youtu.be/qzuQIaUhyvw)**, also in
+[German](https://youtu.be/4ZVhTLOu0Yc), [Swiss German](https://youtu.be/Ln7ZV8uwsyM), [Spanish](https://youtu.be/zhM2FBGnDPk),
+[French](https://youtu.be/g-Il2qd2rwQ), [Italian](https://youtu.be/PhwCHqcKH84) and [Brazilian Portuguese](https://youtu.be/fOOukJ2jHsE).
+
+[![Video tour on YouTube: install, update, back up](docs/images/video-tour.jpg)](https://youtu.be/qzuQIaUhyvw)
+
 ## Backup & cloud
 
 Your saves and settings, safe in your own Google Drive – free, with no server of ours in between. Back up with one click (with an optional label such as "Before the finale"), keep 5, 10, 20, 50 or all backups, and restore any of them in two clicks. After every game session a backup can go to Google Drive or into any folder (OneDrive, Dropbox, a USB drive). **Export** and **Import** save and restore a zip with the parts you choose: settings, saves, and a backup of the shader cache. Details: [Google Drive backup](#google-drive-backup).

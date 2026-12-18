@@ -4,6 +4,9 @@
 /* Donate link: set to e.g. https://buymeacoffee.com/<name> or https://ko-fi.com/<name>.
    While empty, the coffee button and every donate mention stay hidden. */
 const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
+/* Showcase video per page language (YouTube). While a language has none, the English one is used;
+   while both are empty, the video link stays hidden. Plain links: nothing loads from YouTube until a click. */
+const VIDEO_URLS = { en: "https://youtu.be/qzuQIaUhyvw", de: "https://youtu.be/4ZVhTLOu0Yc", "de-CH": "https://youtu.be/Ln7ZV8uwsyM" };
 
 (function () {
   "use strict";
@@ -86,6 +89,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     "shot.start.img": "Startseite: Eingabemodus, Optionen und Spielen",
     "shot.demo.img": "Ein kurzer Rundgang durch den Launcher: Startseite, Google-Drive-Sicherung, Quelle, Grafikeinstellungen, Logs mit KI-Analyse und die Seite System",
     "shot.demo.cap": "Ein kurzer Rundgang: spielen, sichern, bauen, einstellen, analysieren",
+    "video.link": "▶ Video-Rundgang ansehen (1 Min.)",
     "disclaimer.short": "<strong>Inoffizielles Community-Tool.</strong> Nicht mit LarpCity oder dem Publisher des Spiels verbunden und nicht von ihnen unterstützt. Du brauchst eine eigene legale Kopie des Spiels; der Launcher stellt sie nicht bereit.",
     "features.kicker": "Funktionen",
     "features.title": "Alles rund um larp an einem Ort",
@@ -480,6 +484,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
       img.src = shotSrc(img.getAttribute("data-shot-img"));
     });
     renderRoadmap();
+    setupVideo();
     try { localStorage.setItem(LANG_KEY, lang); } catch (e) { /* storage blocked */ }
   }
 
@@ -594,6 +599,19 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     document.querySelectorAll("[data-donate]").forEach(function (el) {
       if (!url) { el.hidden = true; return; }
       if (el.tagName === "A") el.setAttribute("href", url);
+      el.hidden = false;
+    });
+  }
+
+  /* showcase video: elements with data-video stay hidden until VIDEO_URLS has an address */
+  function setupVideo() {
+    var ok = function (u) { return typeof u === "string" && /^https:\/\/(youtu\.be|www\.youtube\.com)\//.test(u) ? u : ""; };
+    var urls = typeof VIDEO_URLS === "object" && VIDEO_URLS ? VIDEO_URLS : {};
+    var url = ok(urls[lang]) || ok(urls.en);
+    document.querySelectorAll("[data-video]").forEach(function (el) {
+      if (!url) { el.hidden = true; return; }
+      var a = el.tagName === "A" ? el : el.querySelector("a");
+      if (a) a.setAttribute("href", url);
       el.hidden = false;
     });
   }
@@ -739,6 +757,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     loadDownloads();
     loadStars();
     setupDonate();
+    setupVideo();
     setupShare();
     loadShots();
   }
