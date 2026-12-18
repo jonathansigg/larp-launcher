@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The launcher updates itself on Linux too.** *Check for updates* used to say nothing new on Linux, as only Windows had a self-update. Now it finds a newer release, downloads the Linux archive, checks its `.sha256`, takes the program out and starts the new version, as on Windows. Launchers up to 0.6.0 on Linux do not have this yet: update to this version once by hand.
+
 ## 0.6.0
 
 - **larp now comes from [GTA HUB's copy](https://git.gtahub.st/github/git.larpcity.xyz--larpcity--larp) by default.** It is a read-only community mirror of larp's own page git.larpcity.xyz, with the same releases. New larp folders use it, and folders that still have the old GitHub address. A folder set to git.larpcity.xyz keeps that; *Use the default source* on the Source page switches it. Problem reports still go to git.larpcity.xyz.

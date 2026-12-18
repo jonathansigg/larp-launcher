@@ -1,7 +1,8 @@
 //! The launcher's own update: the newest stable release of the launcher's repository, checked
-//! against the running version, downloaded next to the running exe and swapped in by renaming
-//! (Windows lets a running exe be renamed). The network, the start of the new exe and the
-//! renames are passed in, so the decisions run offline on files in a temp folder in tests.
+//! against the running version, downloaded next to the running program and swapped in by
+//! renaming (Windows and Linux both let a running program be renamed). Windows takes the
+//! release's exe, Linux the binary from its `tar.gz`. The network, the start of the new program
+//! and the renames are passed in, so the decisions run offline on files in a temp folder in tests.
 
 use crate::i18n::{tr, trf};
 use crate::releases::{sha256_of_digest, Asset};
@@ -15,10 +16,48 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 pub const REPO_URL: &str = "https://github.com/jonathansigg/larp-launcher";
 pub const OWNER_REPO: (&str, &str) = ("jonathansigg", "larp-launcher");
 
-/// The download next to the running exe, until it is swapped in.
+/// The new program next to the running one, until it is swapped in.
+#[cfg(windows)]
 pub const DOWNLOAD_NAME: &str = ".larp-launcher-update.exe";
+#[cfg(not(windows))]
+pub const DOWNLOAD_NAME: &str = ".larp-launcher-update";
+/// The Linux archive next to the running program, until its binary is taken out.
+pub const ARCHIVE_NAME: &str = ".larp-launcher-update.tar.gz";
+/// The Linux release's archive and the binary in it (`release.yml`).
+pub const LINUX_ARCHIVE: &str = "larp-launcher-linux-x86_64.tar.gz";
+pub const LINUX_BINARY: &str = "larp-launcher";
 
-/// The largest exe taken (the real one is about 10 MiB).
+/// Which file of a release updates this launcher.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// `larp-launcher-vX.Y.Z.exe` (Windows)
+    Exe,
+    /// `larp-launcher` in `larp-launcher-linux-x86_64.tar.gz` (Linux, x86_64)
+    LinuxTar,
+}
+
+impl Kind {
+    /// The kind for this system; None where no release file fits (another CPU or system).
+    pub fn here() -> Option<Kind> {
+        if cfg!(windows) {
+            Some(Kind::Exe)
+        } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            Some(Kind::LinuxTar)
+        } else {
+            None
+        }
+    }
+
+    /// The release asset for `version` (`0.6.1`).
+    pub fn asset_name(self, version: &str) -> String {
+        match self {
+            Kind::Exe => format!("larp-launcher-v{version}.exe"),
+            Kind::LinuxTar => LINUX_ARCHIVE.to_string(),
+        }
+    }
+}
+
+/// The largest exe or archive taken (the real ones are about 8 to 22 MiB).
 const MAX_EXE_BYTES: u64 = 200 * 1024 * 1024;
 /// The largest `.sha256` file taken.
 const MAX_SHA_BYTES: u64 = 1024;
@@ -32,9 +71,12 @@ pub struct Offer {
     pub tag: String,
     /// The release page, with the notes.
     pub release_url: String,
-    /// The exe, with the checksum from its `.sha256` file.
+    /// The exe or the Linux archive, with the checksum from its `.sha256` file.
     #[serde(skip)]
     pub exe: Asset,
+    /// What `exe` is.
+    #[serde(skip)]
+    pub kind: Kind,
 }
 
 /// The answer of a check: an offer, or why none is made (a translated reason, for the log).
@@ -113,6 +155,7 @@ fn to_asset(a: &RawAsset) -> Asset {
 /// (translated). Only the newest stable release counts: when its files are wrong, an older
 /// newer one is not offered instead.
 pub fn find_offer(
+    kind: Kind,
     lang: &str,
     json: &str,
     current: &str,
@@ -125,7 +168,7 @@ pub fn find_offer(
     let Some((v, rel)) = newest.filter(|(v, _)| *v > have) else { return Ok(None) };
     let version = format!("{}.{}.{}", v.0, v.1, v.2);
     let tag = rel.tag_name.clone();
-    let name = format!("larp-launcher-v{version}.exe");
+    let name = kind.asset_name(&version);
     let find = |n: &str| rel.assets.iter().find(|a| a.name.eq_ignore_ascii_case(n));
     let (Some(exe), Some(sha_asset)) = (find(&name), find(&format!("{name}.sha256"))) else {
         return Err(trf(lang, "selfupdate.no_pair", &[("tag", &tag)]));
@@ -146,6 +189,7 @@ pub fn find_offer(
         version,
         tag,
         exe: Asset { sha256: Some(sha), ..exe },
+        kind,
     }))
 }
 
@@ -156,9 +200,90 @@ pub fn old_path(exe: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
-/// `<exe dir>\.larp-launcher-update.exe`
+/// `<exe dir>\.larp-launcher-update.exe` (Linux: `<dir>/.larp-launcher-update`)
 pub fn download_path(exe: &Path) -> PathBuf {
     exe.parent().unwrap_or(Path::new("")).join(DOWNLOAD_NAME)
+}
+
+/// `<dir>/.larp-launcher-update.tar.gz`: the Linux archive while its binary is taken out.
+pub fn archive_path(exe: &Path) -> PathBuf {
+    exe.parent().unwrap_or(Path::new("")).join(ARCHIVE_NAME)
+}
+
+/// A number in a tar header: octal digits, ended by NUL or space.
+fn tar_octal(field: &[u8]) -> Option<u64> {
+    let digits: Vec<u8> = field.iter().copied().skip_while(|b| *b == b' ').take_while(|b| *b != 0 && *b != b' ').collect();
+    if digits.is_empty() || !digits.iter().all(|b| (b'0'..=b'7').contains(b)) {
+        return None;
+    }
+    u64::from_str_radix(std::str::from_utf8(&digits).ok()?, 8).ok()
+}
+
+/// Writes the file `LINUX_BINARY` of the tar stream `tar` (top level, `./` allowed) to `dest`,
+/// at most `MAX_EXE_BYTES`, and makes it executable. It must be an ELF program. Err (English,
+/// for the translated message): no such file, a damaged header, or a write that failed.
+pub fn unpack_binary_from(mut tar: impl io::Read, dest: &Path) -> Result<(), String> {
+    use std::io::{Read, Write};
+    let mut header = [0u8; 512];
+    loop {
+        tar.read_exact(&mut header).map_err(|_| format!("no {LINUX_BINARY} in the archive"))?;
+        if header.iter().all(|b| *b == 0) {
+            return Err(format!("no {LINUX_BINARY} in the archive"));
+        }
+        let stored = tar_octal(&header[148..156]).ok_or("damaged archive")?;
+        let sum: u64 = header.iter().enumerate().map(|(i, b)| if (148..156).contains(&i) { 32 } else { *b as u64 }).sum();
+        if sum != stored {
+            return Err("damaged archive".into());
+        }
+        let size = tar_octal(&header[124..136]).ok_or("damaged archive")?;
+        let field = |r: std::ops::Range<usize>| String::from_utf8_lossy(header[r].split(|b| *b == 0).next().unwrap_or(&[])).into_owned();
+        let name = field(0..100);
+        let prefix = if header[257..262] == *b"ustar" { field(345..500) } else { String::new() };
+        let full = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
+        let regular = matches!(header[156], b'0' | 0);
+        if regular && full.trim_start_matches("./") == LINUX_BINARY {
+            if size == 0 || size > MAX_EXE_BYTES {
+                return Err("implausible size".into());
+            }
+            let mut body = (&mut tar).take(size);
+            let mut magic = [0u8; 4];
+            body.read_exact(&mut magic).map_err(|e| e.to_string())?;
+            if magic != *b"\x7fELF" {
+                return Err(format!("{LINUX_BINARY} is not a Linux program"));
+            }
+            let mut out = fs::File::create(dest).map_err(|e| e.to_string())?;
+            let written = out.write_all(&magic).and_then(|_| io::copy(&mut body, &mut out)).map_err(|e| e.to_string())?;
+            if written + 4 != size {
+                drop(out);
+                let _ = fs::remove_file(dest);
+                return Err("the archive ends early".into());
+            }
+            out.sync_all().map_err(|e| e.to_string())?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(dest, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+            }
+            return Ok(());
+        }
+        // another entry: skip its data, padded to 512 bytes
+        let padded = size.div_ceil(512) * 512;
+        let skipped = io::copy(&mut (&mut tar).take(padded), &mut io::sink()).map_err(|e| e.to_string())?;
+        if skipped != padded {
+            return Err(format!("no {LINUX_BINARY} in the archive"));
+        }
+    }
+}
+
+/// `unpack_binary_from` for the gzip archive `archive`; a failure leaves nothing at `dest`.
+pub fn unpack_binary(lang: &str, archive: &Path, dest: &Path) -> Result<(), String> {
+    let result = fs::File::open(archive)
+        .map_err(|e| e.to_string())
+        .and_then(|f| unpack_binary_from(flate2::read::GzDecoder::new(io::BufReader::new(f)), dest));
+    if result.is_err() {
+        let _ = fs::remove_file(dest);
+    }
+    result.map_err(|e| trf(lang, "selfupdate.unpack_failed", &[("e", &e)]))
 }
 
 /// Deletes `<own exe name>.old` next to `own_exe`, and nothing else. Whether it is gone
@@ -232,12 +357,12 @@ fn download_text(lang: &str, asset: &Asset) -> Result<String, String> {
 /// release list cannot be fetched; a release that is not good enough gives `note` instead
 /// (the command writes it to the launcher's log).
 pub fn check(lang: &str, refresh: bool) -> Result<LauncherCheck, String> {
-    // the releases hold a Windows exe only
-    if cfg!(not(windows)) {
-        return Ok(LauncherCheck { offer: None, note: None });
-    }
+    // the releases hold a Windows exe and a Linux x86_64 archive
+    let Some(kind) = Kind::here() else {
+        return Ok(LauncherCheck { offer: None, note: Some(tr(lang, "selfupdate.unsupported").to_string()) });
+    };
     let json = crate::releases::fetch_repo_releases(lang, OWNER_REPO.0, OWNER_REPO.1, refresh)?;
-    match find_offer(lang, &json, env!("CARGO_PKG_VERSION"), &|a| download_text(lang, a)) {
+    match find_offer(kind, lang, &json, env!("CARGO_PKG_VERSION"), &|a| download_text(lang, a)) {
         Ok(offer) => Ok(LauncherCheck { offer, note: None }),
         Err(reason) => Ok(LauncherCheck { offer: None, note: Some(reason) }),
     }
@@ -294,7 +419,16 @@ pub fn apply_with(
         return Ok(Applied::NotWritable);
     }
     let dest = download_path(exe);
-    let result = download(&offer.exe, &dest, progress).and_then(|_| {
+    let result = match offer.kind {
+        Kind::Exe => download(&offer.exe, &dest, progress),
+        Kind::LinuxTar => {
+            let archive = archive_path(exe);
+            let r = download(&offer.exe, &archive, progress).and_then(|_| unpack_binary(lang, &archive, &dest));
+            let _ = fs::remove_file(&archive);
+            r
+        }
+    }
+    .and_then(|_| {
         if let Some(why) = running() {
             return Err(why);
         }
