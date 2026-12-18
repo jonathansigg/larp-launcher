@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - **larp now comes from [GTA HUB's copy](https://git.gtahub.st/github/git.larpcity.xyz--larpcity--larp) by default.** It is a read-only community mirror of larp's own page git.larpcity.xyz, with the same releases. New larp folders use it, and folders that still have the old GitHub address. A folder set to git.larpcity.xyz keeps that; *Use the default source* on the Source page switches it. Problem reports still go to git.larpcity.xyz.
 - The mirror keeps its files on another server, lucia.st. The launcher downloads from there only for this mirror, and only files whose checksum is in the release notes.

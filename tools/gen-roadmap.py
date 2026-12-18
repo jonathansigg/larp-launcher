@@ -13,18 +13,17 @@ T = {
         "title": "Roadmap",
         "sub": "What's done, what's being worked on, and what comes later",
         "cols": [
-            ("done", "Done", "0.5.6", [
+            ("done", "Done", "0.6.0", [
+                "larp from GTA HUB's mirror by default",
+                "Swiss German (Züritüütsch) as a sixth language",
                 "larp from its new server, git.larpcity.xyz",
                 "More mods install with one click",
                 "Crash help: the NVIDIA command that fits your PC",
                 "Choose the screen the game opens on (Windows)",
                 "HDR on Linux (KDE Plasma with Wayland)",
-                "MFG Unlocker from the Mods page really switches on",
                 "Prepare the shaders before you play",
-                "Runtimes: check graphics files, fetch missing ones",
             ]),
-            ("now", "Now", "0.5.x", [
-                "larp from GTA HUB's mirror by default",
+            ("now", "Now", "0.6.x", [
                 "Settings profiles (“Performance” / “Quality”)",
                 "Copy the shader cache into an existing installation",
             ]),
@@ -46,18 +45,17 @@ T = {
         "title": "Roadmap",
         "sub": "Was fertig ist, woran gearbeitet wird und was später kommt",
         "cols": [
-            ("done", "Fertig", "0.5.6", [
+            ("done", "Fertig", "0.6.0", [
+                "larp standardmäßig vom Spiegel bei GTA HUB",
+                "Schweizerdeutsch (Züritüütsch) als sechste Sprache",
                 "larp vom neuen Server git.larpcity.xyz",
                 "Mehr Mods mit einem Klick installieren",
                 "Absturzhilfe: der passende NVIDIA-Befehl",
                 "Bildschirm für das Spiel wählen (Windows)",
                 "HDR unter Linux (KDE Plasma mit Wayland)",
-                "MFG Unlocker von der Mods-Seite wird wirklich aktiv",
                 "Shader vor dem Spielen vorbereiten",
-                "Runtimes: Grafik-Dateien prüfen, fehlende holen",
             ]),
-            ("now", "Jetzt", "0.5.x", [
-                "larp standardmäßig vom Spiegel bei GTA HUB",
+            ("now", "Jetzt", "0.6.x", [
                 "Einstellungsprofile („Leistung“ / „Qualität“)",
                 "Shader-Cache in bestehende Installation kopieren",
             ]),

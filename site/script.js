@@ -341,8 +341,10 @@ const VIDEO_URLS = { en: "https://youtu.be/qzuQIaUhyvw", de: "https://youtu.be/4
   var ROADMAP = [
     { status: "done",
       pill: { en: "Done", de: "Fertig", "de-CH": "Fertig" },
-      title: { en: "Released in 0.5.0 to 0.5.6", de: "Erschienen in 0.5.0 bis 0.5.6", "de-CH": "Usecho in 0.5.0 bis 0.5.6" },
+      title: { en: "Released in 0.5.0 to 0.6.0", de: "Erschienen in 0.5.0 bis 0.6.0", "de-CH": "Usecho in 0.5.0 bis 0.6.0" },
       items: [
+        { en: "<strong>larp from GTA HUB's mirror</strong> by default, with a clear message when a server is blocked", de: "<strong>larp standardmäßig vom Spiegel bei GTA HUB</strong>, mit klarer Meldung, wenn ein Server gesperrt ist", "de-CH": "<strong>larp standardmässig vom Spiegel bi GTA HUB</strong>, mit ere klare Meldig, wänn en Server gsperrt isch" },
+        { en: "<strong>Swiss German</strong> (Züritüütsch) as the sixth language, in the launcher and on the website", de: "<strong>Schweizerdeutsch</strong> (Züritüütsch) als sechste Sprache, im Launcher und auf der Website", "de-CH": "<strong>Schwiizerdütsch</strong> (Züritüütsch) als sächsti Sprach, im Launcher und uf de Website" },
         { en: "<strong>larp from its new server</strong>, git.larpcity.xyz; existing folders switch by themselves", de: "<strong>larp vom neuen Server</strong> git.larpcity.xyz; vorhandene Ordner stellen sich selbst um", "de-CH": "<strong>larp vom neue Server</strong> git.larpcity.xyz; vorhandeni Ordner stelled sich sälber um" },
         { en: "<strong>More mods in one click</strong>: zips with a mods folder and its data", de: "<strong>Mehr Mods mit einem Klick</strong>: Zips mit einem mods-Ordner samt Daten", "de-CH": "<strong>Meh Mods mit eim Klick</strong>: Zips mit emene mods-Ordner samt Date" },
         { en: "<strong>Crash help</strong>: the NVIDIA shader heap command that fits your PC", de: "<strong>Absturzhilfe</strong>: der NVIDIA-Befehl für den Shader-Speicher, der zu deinem PC passt", "de-CH": "<strong>Absturzhilf</strong>: de NVIDIA-Befehl für de Shader-Speicher, wo zu dim PC passt" },
@@ -356,9 +358,8 @@ const VIDEO_URLS = { en: "https://youtu.be/qzuQIaUhyvw", de: "https://youtu.be/4
       ] },
     { status: "now",
       pill: { en: "Now", de: "Jetzt", "de-CH": "Jetzt" },
-      title: { en: "In progress (0.5.x)", de: "In Arbeit (0.5.x)", "de-CH": "In Arbet (0.5.x)" },
+      title: { en: "In progress (0.6.x)", de: "In Arbeit (0.6.x)", "de-CH": "In Arbet (0.6.x)" },
       items: [
-        { en: "<strong>larp from GTA HUB's mirror</strong> by default, with a clear message when a server is blocked", de: "<strong>larp standardmäßig vom Spiegel bei GTA HUB</strong>, mit klarer Meldung, wenn ein Server gesperrt ist", "de-CH": "<strong>larp standardmässig vom Spiegel bi GTA HUB</strong>, mit ere klare Meldig, wänn en Server gsperrt isch" },
         { en: "Settings profiles (for example \"Performance\" and \"Quality\") to save and switch between", de: "Einstellungsprofile (zum Beispiel „Leistung“ und „Qualität“) zum Speichern und Wechseln", "de-CH": "Iistelligsprofil (zum Biispiel «Leistig» und «Qualität») zum Speichere und Wächsle" },
         { en: "Copy the shader cache into an existing installation too", de: "Shader-Cache auch in eine bestehende Installation kopieren", "de-CH": "Shader-Cache au in e bestehendi Installation kopiere" }
       ] },

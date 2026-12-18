@@ -5,11 +5,11 @@ Last updated: 2026-12-18. Update this file at the end of every piece of work (se
 ## Next session (written 2026-12-18 on Linux)
 
 - **Ask the maintainer first:** has PortWatch decided on the listing (see *Waiting on others*), and was *Publish branding* clicked at Google (due by 2026-12-22)?
-- `master` is pushed and clean; the Windows clone needs `git pull --ff-only`. Nothing has been released since v0.5.6.
+- `master` is pushed and clean; the Windows clone needs `git pull --ff-only`. Latest release: v0.6.0.
 
-0. **Not released yet (top of `CHANGELOG.md`):** larp from GTA HUB's copy, now the default source (`source::DEFAULT_REPO`), and a clear message for blocked servers. Unit tests and the redirect were checked; a whole download was not, because the provider's malware filter blocks lucia.st and git.larpcity.xyz on the PC used. The Windows build has not been tried.
-   - larp has not moved again: GTA HUB calls its page a read-only copy of git.larpcity.xyz. GitHub blocked larpcity/larp on 2026-12-16 after a DMCA notice (HTTP 451). larp's README now points to github.com/larpcitybackup/larp, which answers 404.
-   - Screenshots, demo GIF and roadmap (a *Now* line for the mirror) were redone on 2026-12-18 on Linux with headless Chromium, so they use Inter instead of Segoe UI. At the release move the roadmap line to *Done* and run `make_shots.py` again for the new version number. README and the privacy page already describe the new default.
+0. **v0.6.0 (2026-12-18):** larp from GTA HUB's copy by default (`source::DEFAULT_REPO`), a clear message for blocked servers, **Swiss German (`de-CH`, Züritüütsch) as the sixth language** (launcher and website), the video tour in README and on the site. Swiss German was translated by AI from the German texts: ask the maintainer to read through it in the app and note wording to fix. Not tried in the launcher itself on Windows or Linux; `cargo test` ran in CI only.
+   - larp has not moved again: GTA HUB calls its page a read-only copy of git.larpcity.xyz. GitHub blocked larpcity/larp on 2026-12-16 after a DMCA notice (HTTP 451). A whole download from the mirror was not checked, because the provider's malware filter blocks lucia.st and git.larpcity.xyz on the PC used.
+   - Screenshots, demo GIF and roadmap were redone for 0.6.0 on Linux with headless Chromium (Inter instead of Segoe UI). The site has no Swiss German screenshots; it shows the German ones.
 1. Issue [#2](https://github.com/jonathansigg/larp-launcher/issues/2): fixed in v0.5.2 (the launcher wrote `mfg_unlocker = on`, larp accepts only `1`; `settings::repair_menu_flags` corrects old files before each start). Not tried in the game. Waiting for the reporter; close the issue when they confirm.
 2. Issue [#1](https://github.com/jonathansigg/larp-launcher/issues/1) is answered and closed: a bug of v0.4.2, fixed since v0.5.0.
 3. The self-hosted runner is online again since 2026-12-15 and works through the queued `master` runs, oldest first. On GitHub's Windows runner two tests that wait for PowerShell (`joblock::a_held_lock_survives_only_its_process`, `launch::start_reports_stderr_failure_and_logs_it`) ran into their time limits once when it was very slow; the rerun passed. Longer limits would help if it happens again.
@@ -29,7 +29,8 @@ Last updated: 2026-12-18. Update this file at the end of every piece of work (se
 
 - **Video tour (2026-12-18):** 7 YouTube videos (en, de, Swiss German, es, fr, it, pt-BR), linked in the README and on the website (`VIDEO_URLS` in `site/script.js`, en/de). Made from the web demo frames (tools/shots scenes) with the maintainer's own voice recordings and music; the build scripts are not in the repo. The README picture is `docs/images/video-tour.jpg`.
 
-- **Latest release:** v0.5.6 (2026-12-15): larp from git.larpcity.xyz (stored GitHub sources switch by themselves, `source::moved`), larp's UPDATE zips install again (`install::zip_root` refused their loose `INSTALL-UPDATE.txt`), problem reports go to larp's new server.
+- **Latest release:** v0.6.0 (2026-12-18): larp from GTA HUB's copy by default, Swiss German, video tour.
+- Before it v0.5.6 (2026-12-15): larp from git.larpcity.xyz (stored GitHub sources switch by themselves, `source::moved`), larp's UPDATE zips install again (`install::zip_root` refused their loose `INSTALL-UPDATE.txt`), problem reports go to larp's new server.
 - Before it v0.5.5 (2026-12-15): mod zips with a `mods` folder install with their data.
 - Before it v0.5.4 (2026-12-15): the crash help gives the NVIDIA shader heap command that fits the PC.
 - Before it v0.5.3 (2026-12-15): choose the screen, Safe Mode explained.

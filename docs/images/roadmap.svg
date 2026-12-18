@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="961" viewBox="0 0 1600 961" role="img" aria-labelledby="rm-title rm-desc">
 <title id="rm-title">larp Launcher Roadmap</title>
-<desc id="rm-desc">Done (0.5.6): larp from its new server, git.larpcity.xyz, More mods install with one click, Crash help: the NVIDIA command that fits your PC, Choose the screen the game opens on (Windows), HDR on Linux (KDE Plasma with Wayland), MFG Unlocker from the Mods page really switches on, Prepare the shaders before you play, Runtimes: check graphics files, fetch missing ones; Now (0.5.x): larp from GTA HUB's mirror by default, Settings profiles (“Performance” / “Quality”), Copy the shader cache into an existing installation; Next (planned): Steam Deck: adapt the Linux version, Linux: the launcher updates itself; Later (ideas): Signed exe, no SmartScreen warning, Changelog page on the website, Optional direct OneDrive sign-in (free, no own server)</desc>
+<desc id="rm-desc">Done (0.6.0): larp from GTA HUB's mirror by default, Swiss German (Züritüütsch) as a sixth language, larp from its new server, git.larpcity.xyz, More mods install with one click, Crash help: the NVIDIA command that fits your PC, Choose the screen the game opens on (Windows), HDR on Linux (KDE Plasma with Wayland), Prepare the shaders before you play; Now (0.6.x): Settings profiles (“Performance” / “Quality”), Copy the shader cache into an existing installation; Next (planned): Steam Deck: adapt the Linux version, Linux: the launcher updates itself; Later (ideas): Signed exe, no SmartScreen warning, Changelog page on the website, Optional direct OneDrive sign-in (free, no own server)</desc>
 <defs>
 <linearGradient id="g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff2d95"/><stop offset="1" stop-color="#ff8a3d"/></linearGradient>
 <linearGradient id="gd" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff2d95"/><stop offset="1" stop-color="#ff8a3d"/></linearGradient>
@@ -28,45 +28,45 @@
 <rect x="82.0" y="258" width="36" height="4" rx="2" fill="#3ddc97"/>
 <text x="82.0" y="300" font-family="'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="27" font-weight="800" letter-spacing="-0.5" fill="#e8e9ee">Done</text>
 <rect x="326.8" y="279" width="57.2" height="28" rx="14" fill="#3ddc97" fill-opacity="0.12" stroke="#3ddc97" stroke-opacity="0.45"/>
-<text x="355.4" y="298" text-anchor="middle" font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="14" font-weight="700" fill="#3ddc97">0.5.6</text>
+<text x="355.4" y="298" text-anchor="middle" font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="14" font-weight="700" fill="#3ddc97">0.6.0</text>
 <path d="M86.0 340 l3.5 3.8 l6.5 -7.2" fill="none" stroke="#3ddc97" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="112.0" y="346">larp from its new server,</tspan>
-<tspan x="112.0" y="371">git.larpcity.xyz</tspan>
+<tspan x="112.0" y="346">larp from GTA HUB's mirror by</tspan>
+<tspan x="112.0" y="371">default</tspan>
 </text>
 <path d="M86.0 404 l3.5 3.8 l6.5 -7.2" fill="none" stroke="#3ddc97" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="112.0" y="410">More mods install with one click</tspan>
+<tspan x="112.0" y="410">Swiss German (Züritüütsch) as a</tspan>
+<tspan x="112.0" y="435">sixth language</tspan>
 </text>
-<path d="M86.0 443 l3.5 3.8 l6.5 -7.2" fill="none" stroke="#3ddc97" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M86.0 468 l3.5 3.8 l6.5 -7.2" fill="none" stroke="#3ddc97" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="112.0" y="449">Crash help: the NVIDIA command</tspan>
-<tspan x="112.0" y="474">that fits your PC</tspan>
+<tspan x="112.0" y="474">larp from its new server,</tspan>
+<tspan x="112.0" y="499">git.larpcity.xyz</tspan>
 </text>
-<path d="M86.0 507 l3.5 3.8 l6.5 -7.2" fill="none" stroke="#3ddc97" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M86.0 532 l3.5 3.8 l6.5 -7.2" fill="none" stroke="#3ddc97" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="112.0" y="513">Choose the screen the game</tspan>
-<tspan x="112.0" y="538">opens on (Windows)</tspan>
+<tspan x="112.0" y="538">More mods install with one click</tspan>
 </text>
 <path d="M86.0 571 l3.5 3.8 l6.5 -7.2" fill="none" stroke="#3ddc97" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="112.0" y="577">HDR on Linux (KDE Plasma with</tspan>
-<tspan x="112.0" y="602">Wayland)</tspan>
+<tspan x="112.0" y="577">Crash help: the NVIDIA command</tspan>
+<tspan x="112.0" y="602">that fits your PC</tspan>
 </text>
 <path d="M86.0 635 l3.5 3.8 l6.5 -7.2" fill="none" stroke="#3ddc97" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="112.0" y="641">MFG Unlocker from the Mods</tspan>
-<tspan x="112.0" y="666">page really switches on</tspan>
+<tspan x="112.0" y="641">Choose the screen the game</tspan>
+<tspan x="112.0" y="666">opens on (Windows)</tspan>
 </text>
 <path d="M86.0 699 l3.5 3.8 l6.5 -7.2" fill="none" stroke="#3ddc97" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="112.0" y="705">Prepare the shaders before you</tspan>
-<tspan x="112.0" y="730">play</tspan>
+<tspan x="112.0" y="705">HDR on Linux (KDE Plasma with</tspan>
+<tspan x="112.0" y="730">Wayland)</tspan>
 </text>
 <path d="M86.0 763 l3.5 3.8 l6.5 -7.2" fill="none" stroke="#3ddc97" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="112.0" y="769">Runtimes: check graphics files,</tspan>
-<tspan x="112.0" y="794">fetch missing ones</tspan>
+<tspan x="112.0" y="769">Prepare the shaders before you</tspan>
+<tspan x="112.0" y="794">play</tspan>
 </text>
 <circle cx="474.0" cy="196" r="18" fill="#ff2d95" opacity="0.55" filter="url(#soft)"/>
 <circle cx="474.0" cy="196" r="15" fill="#0f1115" stroke="url(#gd)" stroke-width="3"/>
@@ -77,21 +77,16 @@
 <rect x="460.0" y="258" width="36" height="4" rx="2" fill="url(#g)"/>
 <text x="460.0" y="300" font-family="'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="27" font-weight="800" letter-spacing="-0.5" fill="#e8e9ee">Now</text>
 <rect x="704.8" y="279" width="57.2" height="28" rx="14" fill="#ff2d95" fill-opacity="0.12" stroke="#ff2d95" stroke-opacity="0.45"/>
-<text x="733.4" y="298" text-anchor="middle" font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="14" font-weight="700" fill="#ff7ab8">0.5.x</text>
+<text x="733.4" y="298" text-anchor="middle" font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="14" font-weight="700" fill="#ff7ab8">0.6.x</text>
 <circle cx="469.0" cy="340" r="5" fill="url(#gd)"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="490.0" y="346">larp from GTA HUB's mirror by</tspan>
-<tspan x="490.0" y="371">default</tspan>
+<tspan x="490.0" y="346">Settings profiles (“Performance” /</tspan>
+<tspan x="490.0" y="371">“Quality”)</tspan>
 </text>
 <circle cx="469.0" cy="404" r="5" fill="url(#gd)"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="490.0" y="410">Settings profiles (“Performance” /</tspan>
-<tspan x="490.0" y="435">“Quality”)</tspan>
-</text>
-<circle cx="469.0" cy="468" r="5" fill="url(#gd)"/>
-<text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="490.0" y="474">Copy the shader cache into an</tspan>
-<tspan x="490.0" y="499">existing installation</tspan>
+<tspan x="490.0" y="410">Copy the shader cache into an</tspan>
+<tspan x="490.0" y="435">existing installation</tspan>
 </text>
 <circle cx="852.0" cy="196" r="15" fill="#0f1115" stroke="#ff8a3d" stroke-width="3"/>
 <rect x="851.0" y="213" width="2" height="23" fill="#323949"/>
