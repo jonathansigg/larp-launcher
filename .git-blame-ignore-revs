@@ -1,0 +1,3 @@
+# Formatting-only commits; `git config blame.ignoreRevsFile .git-blame-ignore-revs` hides them in git blame.
+# style: format the code base with cargo fmt
+13997a85a01c3fad3b2c4a581e9b892147d3c155

@@ -1,0 +1,22 @@
+name: PR title
+
+# Pull requests are merged with squash, so the title becomes the commit message on master.
+# It must follow Conventional Commits (CONTRIBUTING.md, section Commit messages).
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  conventional:
+    name: PR title · Conventional Commits
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the title
+        env:
+          # passed through the environment, never pasted into the script
+          TITLE: ${{ github.event.pull_request.title }}
+        run: python3 -I tools/ci/conventional.py "$TITLE"

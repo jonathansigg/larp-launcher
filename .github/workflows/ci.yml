@@ -4,8 +4,19 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
+# a newer push to the same branch or pull request cancels the run that is still going
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
 jobs:
+  # The master ruleset requires the checks by the names below. Renaming a job means
+  # updating the ruleset too (Settings > Rules > Rulesets > main > Require status checks).
   test:
+    name: Windows · test and build
     # Own pushes to master run on the maintainer's PC (self-hosted runner labelled "larp-pc") when the repo
     # variable LOCAL_RUNNER is "true"; everything else (pull requests, forks, other people, the
     # variable unset because the PC is off) runs on GitHub's windows-latest. Pull requests never
@@ -17,12 +28,17 @@ jobs:
       # its target folder between runs; there `bash` would also be WSL's, which these actions can't use.
       - uses: dtolnay/rust-toolchain@stable
         if: runner.environment == 'github-hosted'
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
       - name: Rust version
         run: cargo --version
       - name: Test
         run: cargo test
+      # code behind #[cfg(windows)] is linted here only
+      - name: Clippy (Windows code)
+        run: cargo clippy --all-targets -- -D warnings
       - name: Build
         env:
           # the Google Drive backup's OAuth client (docs/google-oauth-setup.md); optional:
@@ -32,6 +48,7 @@ jobs:
         run: cargo build --release
 
   linux:
+    name: Linux · test and build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -41,6 +58,11 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
       - name: Test
         run: cargo test
+      - name: Tests of the screenshot, demo and CI tools
+        run: |
+          python3 -I -m unittest discover -s tools/shots -p "test_*.py"
+          python3 -I tools/demo/test_demo.py
+          python3 -I -m unittest discover -s tools/ci -p "test_*.py"
       - name: Build
         env:
           LARP_GOOGLE_CLIENT_ID: ${{ secrets.LARP_GOOGLE_CLIENT_ID }}
@@ -53,3 +75,32 @@ jobs:
           name: larp-launcher-linux
           path: target/release/larp-launcher
           retention-days: 14
+
+  lint:
+    name: Lint · rustfmt, Clippy, JavaScript, workflows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
+      - name: Format (cargo fmt)
+        run: cargo fmt --check
+      - name: Clippy (Linux code)
+        run: cargo clippy --all-targets -- -D warnings
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: JavaScript syntax (node --check)
+        run: |
+          git ls-files -z '*.js' | xargs -0 -n1 node --check
+          echo "$(git ls-files '*.js' | wc -l) files checked"
+      - name: Python syntax
+        run: git ls-files -z '*.py' | xargs -0 python3 -I -m py_compile
+      - name: Workflow files (actionlint)
+        uses: docker://rhysd/actionlint:1.7.7
+        with:
+          args: -color
