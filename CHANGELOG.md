@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.1
 
 - **The launcher updates itself on Linux too.** *Check for updates* used to say nothing new on Linux, as only Windows had a self-update. Now it finds a newer release, downloads the Linux archive, checks its `.sha256`, takes the program out and starts the new version, as on Windows. Launchers up to 0.6.0 on Linux do not have this yet: update to this version once by hand.
 
