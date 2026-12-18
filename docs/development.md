@@ -54,7 +54,7 @@ node --check ui/<changed file>.js
 - **Asking Windows interfaces under Proton:** a small C program built with `clang --target=x86_64-pc-windows-msvc`, import libraries from `llvm-dlltool` and `lld-link` runs with `umu-run` in a `WINEPREFIX` of its own. That is how the HDR state of the screens was read, without larp.
 - **CI** (`ci.yml`): own pushes can run on a self-hosted runner (label `larp-pc`) when the repository variable `LOCAL_RUNNER` is `true`. If that PC is off or runs Linux, pushes wait: set the variable to something else. Branches other than `master` and pull requests never use it. Linux is tested on `ubuntu-latest`.
 - **Checks** (`ci.yml`): *Windows · test and build* (tests, Clippy for the Windows code, build), *Linux · test and build* (tests, the Python tools' tests, build), *Lint* (`cargo fmt --check`, Clippy with `-D warnings`, `node --check` on every `.js`, Python syntax, actionlint). The master ruleset requires checks by job **name**: renaming a job means changing the ruleset too. `pr-title.yml` checks that a pull request's title follows Conventional Commits (squash merge makes it the commit). `sources.yml` checks each morning and after changes to `src/source.rs` that `HOME_REPO` and `DEFAULT_REPO` answer (page, releases API, `git ls-remote`); it is not required, an outage there must not block work.
-- **Formatting:** `rustfmt.toml` (width 140). The one-time reformat is in `.git-blame-ignore-revs`; `git config blame.ignoreRevsFile .git-blame-ignore-revs` hides it in blame.
+- **Formatting:** `rustfmt.toml` (width 140). The whole code base was reformatted once with the CI change (squash-merged, so blame shows that commit for many lines; `git log -L` or `git blame <commit>^ -- file` looks past it).
 
 ## Parallel work
 
