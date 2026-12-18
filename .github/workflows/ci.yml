@@ -1,8 +1,11 @@
 name: CI
 
 on:
+  # branches are checked through their pull request; a push there would run everything twice
   push:
+    branches: [master]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
