@@ -1013,6 +1013,7 @@ fn git_children_get_the_locale() {
     assert_eq!(git_locale("fr"), "fr_FR.UTF-8");
     assert_eq!(git_locale("es"), "es_ES.UTF-8");
     assert_eq!(git_locale("pt-BR"), "pt_BR.UTF-8");
+    assert_eq!(git_locale("de-CH"), "de_CH.UTF-8");
     assert_eq!(git_locale("en"), "en_US.UTF-8");
     assert_eq!(git_locale("xx"), "en_US.UTF-8");
     let envs = |locale: &str| -> BTreeMap<String, String> {

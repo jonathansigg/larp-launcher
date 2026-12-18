@@ -94,7 +94,7 @@ fn catalog_is_sane() {
     assert!(find("other").is_none());
 }
 
-/// Each description key is a UI text in all five languages.
+/// Each description key is a UI text in all six languages.
 #[test]
 fn catalog_descriptions_are_translated() {
     let ui = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join("i18n.js")).unwrap();

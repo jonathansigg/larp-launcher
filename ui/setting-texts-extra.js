@@ -21,6 +21,20 @@ window.LARP_EXTRA_TEXT = {
    "about": "Hält vorgewärmte Grafik-Pipelines im Arbeitsspeicher. Nur auf PCs mit 64 GB oder mehr installiertem Arbeitsspeicher und genug Commit-Reserve einschalten. Gilt ab dem nächsten Start; LARP_KEEP_GRAPHICS_PIPELINES hat Vorrang."
   }
  },
+ "de-CH": {
+  "volumetrics_quality": {
+   "label": "Volumetrik-Qualität",
+   "about": "Qualität vo volumetrische Effekt (Näbel, Liechtstrahle)."
+  },
+  "pipeline_cache_dir": {
+   "label": "Pipeline-Cache-Ordner",
+   "about": "Wo kompilierti Pipelines (d Blobs vom Treiber) und d Liste vo de Pipelines vom Titel ligged, statt im Ordner «pipelines» im Cache. En Pfad mit «;» oder «#» chasch da nöd iitrage (d Variable nimmt en). Gilt ab em nächste Start; LARP_PIPELINE_CACHE_DIR hät Vorrang."
+  },
+  "keep_graphics_pipelines": {
+   "label": "Grafik-Pipelines im RAM bhalte",
+   "about": "Bhaltet vorgwärmti Grafik-Pipelines im Arbetsspeicher. Nur uf PCs mit 64 GB oder meh installiertem Arbetsspeicher und gnueg Commit-Reserve iischalte. Gilt ab em nächste Start; LARP_KEEP_GRAPHICS_PIPELINES hät Vorrang."
+  }
+ },
  "en": {
   "volumetrics_quality": {
    "label": "Volumetrics quality",

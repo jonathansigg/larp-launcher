@@ -569,6 +569,7 @@ pub trait Git {
 pub fn git_locale(lang: &str) -> &'static str {
     match lang {
         "de" => "de_DE.UTF-8",
+        "de-CH" => "de_CH.UTF-8",
         "fr" => "fr_FR.UTF-8",
         "es" => "es_ES.UTF-8",
         "pt-BR" => "pt_BR.UTF-8",

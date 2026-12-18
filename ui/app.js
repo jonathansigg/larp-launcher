@@ -55,10 +55,14 @@ const LAYER_FILE_DEFAULTS = { keep_graphics_pipelines: "off" };
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const larpKey = (key) => (hasOwn(LARP_RENAMED, key) ? LARP_RENAMED[key] : key);
 
+// larp has no locale of its own for a regional language (de-CH): its texts come from the base
+// language (de), the launcher's own from the regional one.
+const larpLang = () => (hasOwn(LARP_TEXT, currentLang) ? currentLang : currentLang.split("-")[0]);
+
 // larp's label and line of a settings.ini key in the current language, else in English, else null.
 function larpText(key) {
   const k = larpKey(key);
-  const own = LARP_TEXT[currentLang] || {};
+  const own = LARP_TEXT[larpLang()] || {};
   const en = LARP_TEXT.en || {};
   const extra = EXTRA_TEXT[currentLang] || {};
   const extraEn = EXTRA_TEXT.en || {};
@@ -81,14 +85,15 @@ function defaultMeaning(key) {
 function choiceText(value) {
   if (hasOwn(VALUE_KEYS, value)) return t(VALUE_KEYS[value]);
   if (hasOwn(PROPER_NAMES, value)) return PROPER_NAMES[value];
-  const own = LARP_CHOICE[currentLang] || {};
+  const own = LARP_CHOICE[larpLang()] || {};
   if (!hasOwn(own, value)) return value;
   const text = own[value];
   return currentLang === "en" ? text.charAt(0).toUpperCase() + text.slice(1) : text;
 }
 
-// A number in a text with the language's decimal separator ("0.0 EV" → "0,0 EV" in German).
-const localNumber = (text) => (currentLang === "en" ? text : text.replace(/(\d)\.(\d)/g, "$1,$2"));
+// A number in a text with the language's decimal separator ("0.0 EV" → "0,0 EV" in German; Swiss
+// German keeps the point).
+const localNumber = (text) => (["en", "de-CH"].includes(currentLang) ? text : text.replace(/(\d)\.(\d)/g, "$1,$2"));
 
 const defaultValueText = (v) =>
   hasOwn(DEFAULT_TEXT_KEYS, v) ? t(DEFAULT_TEXT_KEYS[v]) : /\d/.test(v) ? localNumber(v) : choiceText(v);

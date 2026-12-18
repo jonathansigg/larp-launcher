@@ -1,5 +1,5 @@
 /* larp Launcher website – small progressive enhancements:
-   EN/DE text toggle, latest release tag from the GitHub API, screenshot swap, roadmap timeline,
+   EN/DE/CH (Zurich Swiss German) text toggle, latest release tag from the GitHub API, screenshot swap, roadmap timeline,
    scroll reveal. The page is complete in English without this file. */
 /* Donate link: set to e.g. https://buymeacoffee.com/<name> or https://ko-fi.com/<name>.
    While empty, the coffee button and every donate mention stay hidden. */
@@ -79,7 +79,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     "meta.license": "GPL-3.0",
     "meta.portable": "Eine portable Datei",
     "meta.backup": "Google-Drive-Sicherung",
-    "meta.langs": "5 Sprachen",
+    "meta.langs": "6 Sprachen",
     "shot.soon": "Screenshot folgt",
     "shot.start.alt": "Screenshot-Platzhalter: die Startseite des Launchers",
     "shot.start.cap": "Start: Spielen, Eingabemodus, ohne Mods starten, Absturzhilfe",
@@ -107,7 +107,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     "f.self.t": "Selbst-Update &amp; saubere Deinstallation",
     "f.self.d": "Ein „Nach Updates suchen“ prüft larp, deine Mods und den Launcher selbst (gegen seine .sha256 geprüft). Der Deinstaller listet jedes Element mit Pfad und Größe und behält deine Spielstände.",
     "f.lang.t": "Spricht deine Sprache",
-    "f.lang.d": "Deutsch, Englisch, Spanisch, Französisch und brasilianisches Portugiesisch – auch die Einstellungstexte des Spiels.",
+    "f.lang.d": "Deutsch, Englisch, Schweizerdeutsch (Züritüütsch), Spanisch, Französisch und brasilianisches Portugiesisch – auch die Einstellungstexte des Spiels.",
     "how.kicker": "So geht’s",
     "how.title": "In drei Schritten vom Download zum Spielen",
     "how.1.t": "Herunterladen &amp; starten",
@@ -149,7 +149,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     "faq.official.q": "Ist das offiziell?",
     "faq.official.a": "<p>Nein. Der larp Launcher ist ein unabhängiges Community-Tool. Er ist nicht mit LarpCity oder dem Publisher des Spiels verbunden und wird nicht von ihnen unterstützt, und dies ist nicht die Website des larp-Projekts. larp selbst findest du unter <a href=\"https://git.larpcity.xyz/larpcity/larp\">git.larpcity.xyz/larpcity/larp</a>.</p>",
     "faq.langs.q": "Welche Sprachen spricht er?",
-    "faq.langs.a": "<p>Deutsch, Englisch, Spanisch, Französisch und brasilianisches Portugiesisch. Du kannst jederzeit in der Seitenleiste wechseln. Übersetzungen sind auf GitHub willkommen.</p>",
+    "faq.langs.a": "<p>Deutsch, Englisch, Schweizerdeutsch (Züritüütsch), Spanisch, Französisch und brasilianisches Portugiesisch. Du kannst jederzeit in der Seitenleiste wechseln. Übersetzungen sind auf GitHub willkommen.</p>",
     "faq.req.q": "Was brauche ich zum Ausführen?",
     "faq.req.a": "<p>Windows 10 oder 11 (x64) mit der WebView2-Runtime, die aktuelles Windows 11 und die meisten aktualisierten Windows-10-Systeme schon haben. Um einen Branch aus dem Quellcode zu bauen, brauchst du zusätzlich git, Rust und die MSVC Build Tools – die Seite Quelle verlinkt jedes davon.</p><p><strong>Linux:</strong> ein 64-Bit-Desktop mit WebKitGTK 4.1, dazu larps Linux-Version, umu-launcher und winetricks, denn larp läuft über Proton. Noch nicht dabei: einen Branch bauen, Selbst-Update, die Prüfung von Auslagerungsdatei und Resizable BAR und die Frame-Time-Aufnahme.</p>",
     "faq.cost.q": "Kostet das etwas?",
@@ -166,6 +166,161 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     "footer.disclaimer": "Der larp Launcher ist ein unabhängiges, inoffizielles Community-Tool. Er ist nicht mit LarpCity oder dem Publisher des Spiels verbunden und wird nicht von ihnen unterstützt, und dies ist nicht die offizielle larp-Website. Du brauchst eine eigene legale Kopie des Spiels; der Launcher stellt sie nicht bereit. Alle Marken gehören ihren jeweiligen Inhabern."
   };
 
+  /* Zurich Swiss German (Züritüütsch, de-CH), translated from the German texts above. */
+  var CH = {
+    "doc.title": "larp Launcher für Windows und Linux – larp installiere, aktualisiere und modde",
+    "doc.desc": "De larp Launcher isch e gratis, quelloffni, portabli App für Windows und Linux, wo larp installiert, aktualisiert und startet, Iistellige und Stüürig bearbeitet und Mods verwaltet. Inoffiziells Community-Tool.",
+    "skip": "Zum Inhalt springe",
+    "brand.aria": "larp Launcher – Startsiite",
+    "nav.label": "Hauptmenü",
+    "nav.features": "Funktione",
+    "nav.backup": "Sicherig",
+    "nav.how": "So gaht s",
+    "nav.shots": "Screenshots",
+    "nav.roadmap": "Roadmap",
+    "nav.faq": "FAQ",
+    "nav.support": "Unterstütze",
+    "cta.star": "Stern uf GitHub gä",
+    "hero.purpose": "<strong>De larp Launcher isch e gratis Desktop-App für Windows und Linux</strong>, wo s quelloffni Projekt larp installiert, aktualisiert und konfiguriert und dini Spiiliistellige und Spiilständ sichered.",
+    "bk.kicker": "Sicherig &amp; Cloud",
+    "bk.title": "Dini Spiilständ sicher i dim eigete Google Drive",
+    "bk.sub": "Sicher dini larp-Iistellige und Spiilständ i dim eigete Google Drive und stell sie wieder her – mit eim Klick oder nach jedere Spiilrundi. Gratis und ohni Server vo üs dezwüsche.",
+    "bk.p1": "<strong>Gratis, i dim eigete Drive.</strong> Mit Google aamälde, und dini Sicherige gönd direkt vo dim PC i dis Drive. Kei Konto bi üs, kei Server vo üs.",
+    "bk.p2": "<strong>Mehreri Sicherige, mit Bezeichnig.</strong> «Vor em Finale», «100 % Sammelobjekt» – jedi chasch mit zwei Klicks wiederherstelle.",
+    "bk.p3": "<strong>5, 10, 20, 50 oder alli bhalte.</strong> Älteri Sicherige gönd vo sälber in Drive-Papierchorb; die mit Bezeichnig blibed immer.",
+    "bk.p4": "<strong>Automatisch nach jedere Rundi.</strong> I s Google Drive oder in en beliebige Ordner – OneDrive, Dropbox oder en USB-Stick.",
+    "bk.p5": "<strong>Export &amp; Import als Zip.</strong> Du wählsch, was drii söll: Iistellige, Spiilständ und au de Shader-Cache – praktisch für en neue PC oder e Neuinstallation.",
+    "bk.google": "So funktioniert de Zuegriff uf Google Drive",
+    "shot.backup.cap": "Sicherig: Google Drive, Bezeichnige, Bhalte, Wiederherstelle",
+    "shot.backup.img": "Siite Sicherig: bi Google Drive aagmäldet, jetzt sichere mit Bezeichnig, d Liste vo de Sicherige",
+    "bk.1": "Bruucht d Google-Aamäldig und nur d Berächtigig <code>drive.file</code>. D App gseht und änderet nur d Sicherigsdateie, wo sie sälber aagleit hät, in emene Ordner mit em Name «larp Launcher Backups». Dini andere Drive-Dateie gseht sie nöd.",
+    "bk.2": "Dini Date gönd direkt vo dim PC i dis eigete Google Drive. Es hät kei Server vo üs dezwüsche, nüt wird mit andere teilt, und nüt wird für Werbig oder KI bruucht.",
+    "bk.3": "De Launcher macht kei Bilder und bruucht kei KI uf Google-Date.",
+    "bk.4": "Wänn du dich im Launcher abmäldisch, isch sin Zuegriff widerrüefe. D Funktion isch uus, bis du sie iischaltisch.",
+    "bk.policy": "D Nutzig vo Informatione vo Google-APIs dur de larp Launcher entspricht de <a href=\"https://developers.google.com/terms/api-services-user-data-policy\" rel=\"noopener\">Google API Services User Data Policy</a>, inklusiv de Limited-Use-Aaforderige.",
+    "bk.privacy": "Dateschutzerklärig",
+    "bk.terms": "Nutzigsbedingige",
+    "sup.kicker": "Unterstütze",
+    "sup.title": "Gfallt dir de Launcher?",
+    "sup.text": "De larp Launcher isch gratis und quelloffe und bliibt das au. Wänn du hälfe wotsch, gib em Projekt uf GitHub en Stern, teil s oder mäld Fähler.",
+    "sup.donate": "Du chasch mir au en Kafi spendiere – ganz freiwillig.",
+    "sup.star.d": "Hilft andere, s z finde.",
+    "sup.share": "Teile",
+    "sup.share.d": "Verzell s dine Kollege.",
+    "sup.bug": "Fähler mälde",
+    "sup.bug.d": "Mach es Issue uf GitHub uf.",
+    "sup.coffee": "Spendier mir en Kafi",
+    "sup.coffee.d": "Freiwillig – de Launcher bliibt gratis.",
+    "footer.coffee": "☕ Spendier mir en Kafi",
+    "share.copied": "Link kopiert",
+    "share.failed": "Kopiere gaht nöd – bitte d Adrässe vo Hand kopiere.",
+    "share.title": "larp Launcher",
+    "lang.label": "Sprach",
+    "gh.aria": "Quellcode uf GitHub",
+    "hero.eyebrow": "Gratis &amp; Open Source · Windows 10/11 · Linux",
+    "hero.title1": "larp installiere, iistelle, modde.",
+    "hero.title2": "Ei chlini App.",
+    "hero.lead": "De larp Launcher installiert, aktualisiert und baut larp – s Community-Projekt, wo es Konsolespiil uf em PC laufe laht –, startet s, bearbeitet Iistellige und Stüürig, verwaltet dini Mods und sichered dini Spiilständ i dim eigete Google Drive. Ei einzigi portabli Datei, nüt z installiere.",
+    "cta.download": "Für Windows abelade",
+    "cta.linux": "Für Linux abelade",
+    "dl.other.linux": "Au für Linux",
+    "dl.other.windows": "Au für Windows",
+    "cta.demo": "Im Browser uusprobiere",
+    "cta.github": "Uf GitHub aaluege",
+    "dl.count": "{n} Downloads",
+    "ver.fallback": "Neuschti Version uf GitHub",
+    "ver.latest": "{v} · aktuell",
+    "meta.license": "GPL-3.0",
+    "meta.portable": "Ei portabli Datei",
+    "meta.backup": "Google-Drive-Sicherig",
+    "meta.langs": "6 Sprache",
+    "shot.soon": "Screenshot chunnt no",
+    "shot.start.alt": "Screenshot-Platzhalter: d Startsiite vom Launcher",
+    "shot.start.cap": "Start: Spiele, Iigabemodus, ohni Mods starte, Absturzhilf",
+    "shot.start.img": "Startsiite: Iigabemodus, Optione und Spiele",
+    "shot.demo.img": "En churze Rundgang dur de Launcher: Startsiite, Google-Drive-Sicherig, Quelle, Grafikiistellige, Logs mit KI-Analyse und d Siite System",
+    "shot.demo.cap": "En churze Rundgang: spiele, sichere, baue, iistelle, analysiere",
+    "video.link": "▶ Video-Rundgang aaluege (1 Min.)",
+    "disclaimer.short": "<strong>Inoffiziells Community-Tool.</strong> Nöd mit LarpCity oder em Publisher vom Spiil verbunde und nöd vo ihne unterstützt. Du bruuchsch e eigeti legali Kopie vom Spiil; de Launcher stellt sie nöd bereit.",
+    "features.kicker": "Funktione",
+    "features.title": "Alles rund um larp a eim Ort",
+    "features.sub": "Kei Skripts, kei Dateie-Sueche. De Launcher erledigt s Mühsame und sichered, was er ersetzt.",
+    "f.install.t": "Installiere &amp; aktualisiere",
+    "f.install.d": "Wähl e fertigi larp-Version – Grössi, Release-Notes und Prüefsumme werded prüeft – oder aktualisier mit eim Klick. Jedi Installation sichered, was sie ersetzt; «Vorherigi Version wiederherstelle» holt s zrugg.",
+    "f.build.t": "Jede Branch baue",
+    "f.build.d": "Bau en larp-Branch mit git und Rust uf dim PC. Wähl wiiteri Branches (Forks) us ere durchsuechbare Liste mit Checkboxe, mehreri ufs Mal, oder füeg GitHub-Links i beliebiger Form ii. De verwalteti Build-Ordner gaht mit eim Klick uf, und en Hiiwiis seit dir, wänn sich d Quelle gänderet hät und neu baut werde sött.",
+    "f.settings.t": "Iistellige, wo mer verstaht",
+    "f.settings.d": "Alli Grafik- und Aazeigeoptione i dinere Sprach, jedi mit Standardwert und Zruggsetze. D eigete Wert vom Spiil sind vorusgwählt und mit eme orange «Spiil»-Tag markiert, de Upscaler zeigt sini interni Renderuflösig, und er schlaht Iistellige für dini GPU vor.",
+    "f.controls.t": "Taschtebelegig",
+    "f.controls.d": "Beleg Taschte für Muus und Taschtatur, stell d Muusempfindlichkeit ii und speicher Profil – ohni ini-Dateie vo Hand z bearbeite.",
+    "f.mods.t": "Mods mit eim Klick",
+    "f.mods.d": "Find Community-Mods mit Bilder, Kategorie und Suechi, oder füeg e beliebigi Git-Adrässe dezue – au VISE-Plugins wie Charakter-Editore, jedes mit Schalter. Installiere, aktualisiere und lösche mit eim Klick; wänn de Autor e Prüefsumme aagit, wird sie prüeft.",
+    "f.vise.t": "VISE &amp; Ladereihefolg",
+    "f.vise.d": "Installiert de Script-Extender VISE als Paket mit eigetem Ii/Uus-Schalter, verwaltet sini Skripts mit je eim Schalter und warnt vor Hotkey-Konflikt (de Demo-Trainer isch standardmässig uus) und leit d Ladereihefolg für de <code>mods</code>-Ordner und für VISE-Plugins fescht – Dateie, wo ihre Name bruuched, werded nie umbenännt.",
+    "f.crash.t": "Absturzhilf &amp; KI frage",
+    "f.crash.d": "Nach emene Absturz gsehsch de Exit-Code und bekannti Lösige. Nach jedere Aktion, wo nöd klappt hät, baut «KI um Hilf bitte» en fertige Prompt zum Iifüege, ohni Benutzer- und PC-Name. Es wird nie öppis automatisch gschickt.",
+    "f.self.t": "Sälber-Update &amp; suuberi Deinstallation",
+    "f.self.d": "Eis «Nach Updates sueche» prüeft larp, dini Mods und de Launcher sälber (gäge sini .sha256 prüeft). De Deinstaller listet jedes Element mit Pfad und Grössi uf und bhaltet dini Spiilständ.",
+    "f.lang.t": "Redt dini Sprach",
+    "f.lang.d": "Dütsch, Änglisch, Schwiizerdütsch (Züritüütsch), Spanisch, Französisch und brasilianischs Portugiesisch – au d Iistelligstext vom Spiil.",
+    "how.kicker": "So gaht s",
+    "how.title": "In drei Schritt vom Download zum Spiele",
+    "how.1.t": "Abelade &amp; starte",
+    "how.1.d": "Lad <code>larp-launcher.exe</code> abe und start sie. Kei Installer – es isch ei einzigi portabli Datei, und sie aktualisiert sich sälber. Under Linux: Archiv entpacke und <code>larp-launcher</code> starte; Updates gönd det vorläufig vo Hand. Uf de Releases-Siite liit dänebe e <code>.sha256</code>-Datei.",
+    "how.2.t": "larp installiere",
+    "how.2.d": "Gang uf <strong>Quelle</strong>, wähl e Version (oder en Branch zum Baue) und klick uf Installiere. De Launcher ladet abe, prüeft und richtet alles ii.",
+    "how.3.t": "Spiilordner wähle &amp; spiele",
+    "how.3.d": "De Launcher sueched dini eigeti Kopie vom Spiil a de übliche Ort. Dänn uf <strong>Spiele</strong>. De allererscht Start kompiliert Shader und cha 10–60 Minute gah – das isch normal.",
+    "how.guide": "Schritt für Schritt mit allne Befähl, für Windows und Linux: <a href=\"https://github.com/jonathansigg/larp-launcher/blob/master/docs/install/de.md\">Installationsaaleitig</a>.",
+    "shots.kicker": "Screenshots",
+    "shots.title": "En gnauere Blick",
+    "shots.sub": "Dunkel, ruhig und schnäll – de glich Look wie d App sälber.",
+    "shot.source.alt": "Screenshot-Platzhalter: d Siite Quelle",
+    "shot.source.cap": "Quelle: Release oder Branch, Erwiiterige us jedem Fork",
+    "shot.source.img": "Siite Quelle: s offizielle Repository gsperrt, Release oder Branch, Erwiiterige nach Repository gruppiert",
+    "shot.settings.alt": "Screenshot-Platzhalter: d Siite Grafik &amp; Aazeig",
+    "shot.settings.cap": "Grafik &amp; Aazeig: Spiilwert, empfohleni Wert, Suechi",
+    "shot.settings.img": "Grafik- und Aazeigiistellige: e Uswahl mit markiertem empfohlenem Wert",
+    "shot.mods.alt": "Screenshot-Platzhalter: d Siite Mods",
+    "shot.mods.cap": "Mods: Katalog, eigeti Mods, VISE, Ladereihefolg",
+    "shot.mods.img": "Siite Mods: kuratierti Mods, VISE und sini Skripts, eigeti Mods",
+    "shot.controls.alt": "Screenshot-Platzhalter: d Siite Stüürig",
+    "shot.controls.cap": "Stüürig: Taschtebelegig, Empfindlichkeit, Profil",
+    "shot.controls.img": "Siite Stüürig: Taschtebelegig für Muus und Taschtatur",
+    "shot.logs.cap": "Logs: Live-Aasicht und Leistigsanalyse mit Tipps",
+    "shot.logs.img": "Siite Logs: Leistigsanalyse vo play.log mit FPS, Bildrate-Kurve und Befund",
+    "shot.system.cap": "System: Resizable BAR, Uslagerigsdatei, KI-Assistänte",
+    "shot.system.img": "Siite System: Systemcheck, Resizable BAR aktiv, Uslagerigsdatei passt",
+    "rm.kicker": "Roadmap",
+    "rm.title": "Was als Nächschts chunnt",
+    "rm.sub": "Was fertig isch, wo dra gschaffet wird und was spöter chunnt. Plän chönd sich ändere – nüt da isch es Verspräche oder en Termin.",
+    "rm.ideas": "Idee und Wünsch: <a href=\"https://github.com/jonathansigg/larp-launcher/issues\">mach es Issue uf GitHub uf</a>.",
+    "faq.kicker": "FAQ",
+    "faq.title": "Frage &amp; Antworte",
+    "faq.safe.q": "Isch das sicher?",
+    "faq.safe.a": "<p>De Launcher isch Open Source, jede cha nacheläse, was er macht. Zu jedem Release git s näbed de exe e <code>.sha256</code>-Datei – vergliich sie vor em Start. Downloads vo larp und Mods werded gäge Grössi und Prüefsumme prüeft, und alles, was de Launcher ersetzt, wird vorher gsicheret.</p><p>D exe isch nöd code-signiert, drum warnt Windows SmartScreen eventuell vor emene unbekannte Herusgeber. Klick uf «Wiiteri Informatione» und dänn «Trotzdem usfüere», wänn du em Download vertrousch. Für Mods sind ihri Autore verantwortlich: E Prüefsumme bewiist, dass d Datei die isch, wo uf GitHub veröffentlicht worde isch, nöd dass sie sicher isch.</p>",
+    "faq.game.q": "Bruuch ich s Spiil?",
+    "faq.game.a": "<p>Ja. Du bruuchsch e eigeti legali Kopie vom Spiil uf dem PC. De Launcher stellt s Spiil nöd bereit, ladet s nöd abe und schaltet nüt frei – er richtet nur larp ii und startet s.</p>",
+    "faq.official.q": "Isch das offiziell?",
+    "faq.official.a": "<p>Nei. De larp Launcher isch es unabhängigs Community-Tool. Er isch nöd mit LarpCity oder em Publisher vom Spiil verbunde und wird nöd vo ihne unterstützt, und das isch nöd d Website vom larp-Projekt. larp sälber findsch under <a href=\"https://git.larpcity.xyz/larpcity/larp\">git.larpcity.xyz/larpcity/larp</a>.</p>",
+    "faq.langs.q": "Weli Sprache redt er?",
+    "faq.langs.a": "<p>Dütsch, Änglisch, Schwiizerdütsch (Züritüütsch), Spanisch, Französisch und brasilianischs Portugiesisch. Du chasch jederziit i de Siiteleischte wächsle. Übersetzige sind uf GitHub willkomme.</p><p>De Video-Rundgang git s au uf Züritüütsch: <a href=\"https://youtu.be/Ln7ZV8uwsyM\" target=\"_blank\" rel=\"noopener\">Video uf YouTube aaluege</a>.</p>",
+    "faq.req.q": "Was bruuch ich zum Usfüere?",
+    "faq.req.a": "<p>Windows 10 oder 11 (x64) mit de WebView2-Runtime, wo s aktuelle Windows 11 und di meischte aktualisierte Windows-10-Systeme scho händ. Zum en Branch us em Quellcode z baue, bruuchsch zuesätzlich git, Rust und d MSVC Build Tools – d Siite Quelle verlinkt jedes devo.</p><p><strong>Linux:</strong> en 64-Bit-Desktop mit WebKitGTK 4.1, dezue d Linux-Version vo larp, umu-launcher und winetricks, will larp über Proton lauft. No nöd debii: en Branch baue, Sälber-Update, d Prüefig vo Uslagerigsdatei und Resizable BAR und d Frame-Time-Ufnahm.</p>",
+    "faq.cost.q": "Choscht das öppis?",
+    "faq.cost.a": "<p>Nei. Er isch gratis und Open Source under de Lizänz GPL-3.0-or-later. Fählerbricht, Übersetzige und Pull Requests sind willkomme.</p>",
+    "cta.title": "Parat, wänn du s bisch.",
+    "cta.sub": "Lad di neuscht Version abe – ei Datei, kei Installer.",
+    "cta.changelog": "Changelog läse",
+    "footer.license": "Freii Software under de Lizänz <a href=\"https://github.com/jonathansigg/larp-launcher/blob/master/LICENSE\">GPL-3.0-or-later</a>.",
+    "footer.links": "Links",
+    "footer.releases": "Releases",
+    "footer.source": "Quellcode",
+    "footer.issues": "Fähler mälde",
+    "footer.contrib": "Mitmache",
+    "footer.disclaimer": "De larp Launcher isch es unabhängigs, inoffiziells Community-Tool. Er isch nöd mit LarpCity oder em Publisher vom Spiil verbunde und wird nöd vo ihne unterstützt, und das isch nöd di offiziell larp-Website. Du bruuchsch e eigeti legali Kopie vom Spiil; de Launcher stellt sie nöd bereit. Alli Marke ghöred ihrne jewiilige Inhaber."
+  };
+
   /* English strings that are not in the DOM. */
   var EN_EXTRA = {
     "ver.latest": "{v} · latest",
@@ -177,53 +332,53 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
 
   /* ---------- roadmap data ----------
      Single source for the website timeline. Keep in sync with ROADMAP.md in the repo root:
-     to update the roadmap, edit this array (EN + DE per item). status: done | now | next | later.
+     to update the roadmap, edit this array (EN + DE + de-CH per item). status: done | now | next | later.
      Item text may contain <code>; it is our own markup, never user input. */
   var ROADMAP = [
     { status: "done",
-      pill: { en: "Done", de: "Fertig" },
-      title: { en: "Released in 0.5.0 to 0.5.6", de: "Erschienen in 0.5.0 bis 0.5.6" },
+      pill: { en: "Done", de: "Fertig", "de-CH": "Fertig" },
+      title: { en: "Released in 0.5.0 to 0.5.6", de: "Erschienen in 0.5.0 bis 0.5.6", "de-CH": "Usecho in 0.5.0 bis 0.5.6" },
       items: [
-        { en: "<strong>larp from its new server</strong>, git.larpcity.xyz; existing folders switch by themselves", de: "<strong>larp vom neuen Server</strong> git.larpcity.xyz; vorhandene Ordner stellen sich selbst um" },
-        { en: "<strong>More mods in one click</strong>: zips with a mods folder and its data", de: "<strong>Mehr Mods mit einem Klick</strong>: Zips mit einem mods-Ordner samt Daten" },
-        { en: "<strong>Crash help</strong>: the NVIDIA shader heap command that fits your PC", de: "<strong>Absturzhilfe</strong>: der NVIDIA-Befehl für den Shader-Speicher, der zu deinem PC passt" },
-        { en: "<strong>Choose the screen</strong> the game opens on, with its own resolution (Windows)", de: "<strong>Bildschirm wählen</strong>, auf dem das Spiel startet, mit eigener Auflösung (Windows)" },
-        { en: "<strong>HDR on Linux</strong> (KDE Plasma with Wayland)", de: "<strong>HDR unter Linux</strong> (KDE Plasma mit Wayland)" },
-        { en: "<strong>MFG Unlocker</strong> from the Mods page really switches on", de: "<strong>MFG Unlocker</strong> von der Mods-Seite wird wirklich eingeschaltet" },
-        { en: "<strong>Prepare the shaders</strong> before you play, with percent and time left", de: "<strong>Shader vorbereiten</strong> vor dem Spielen, mit Prozent und Restzeit" },
-        { en: "<strong>Runtimes</strong>: check the graphics files beside larp and fetch missing ones", de: "<strong>Runtimes</strong>: die Grafik-Dateien neben larp prüfen und fehlende holen" },
-        { en: "larp's combined releases (v1.3.1 and newer) for AMD and Linux", de: "larps gemeinsame Releases (ab v1.3.1) für AMD und Linux" },
-        { en: "An installation guide for Windows and Linux in five languages", de: "Eine Installationsanleitung für Windows und Linux in fünf Sprachen" }
+        { en: "<strong>larp from its new server</strong>, git.larpcity.xyz; existing folders switch by themselves", de: "<strong>larp vom neuen Server</strong> git.larpcity.xyz; vorhandene Ordner stellen sich selbst um", "de-CH": "<strong>larp vom neue Server</strong> git.larpcity.xyz; vorhandeni Ordner stelled sich sälber um" },
+        { en: "<strong>More mods in one click</strong>: zips with a mods folder and its data", de: "<strong>Mehr Mods mit einem Klick</strong>: Zips mit einem mods-Ordner samt Daten", "de-CH": "<strong>Meh Mods mit eim Klick</strong>: Zips mit emene mods-Ordner samt Date" },
+        { en: "<strong>Crash help</strong>: the NVIDIA shader heap command that fits your PC", de: "<strong>Absturzhilfe</strong>: der NVIDIA-Befehl für den Shader-Speicher, der zu deinem PC passt", "de-CH": "<strong>Absturzhilf</strong>: de NVIDIA-Befehl für de Shader-Speicher, wo zu dim PC passt" },
+        { en: "<strong>Choose the screen</strong> the game opens on, with its own resolution (Windows)", de: "<strong>Bildschirm wählen</strong>, auf dem das Spiel startet, mit eigener Auflösung (Windows)", "de-CH": "<strong>Bildschirm wähle</strong>, wo s Spiil druf startet, mit eigeter Uflösig (Windows)" },
+        { en: "<strong>HDR on Linux</strong> (KDE Plasma with Wayland)", de: "<strong>HDR unter Linux</strong> (KDE Plasma mit Wayland)", "de-CH": "<strong>HDR under Linux</strong> (KDE Plasma mit Wayland)" },
+        { en: "<strong>MFG Unlocker</strong> from the Mods page really switches on", de: "<strong>MFG Unlocker</strong> von der Mods-Seite wird wirklich eingeschaltet", "de-CH": "<strong>MFG Unlocker</strong> vo de Mods-Siite wird würkli iigschaltet" },
+        { en: "<strong>Prepare the shaders</strong> before you play, with percent and time left", de: "<strong>Shader vorbereiten</strong> vor dem Spielen, mit Prozent und Restzeit", "de-CH": "<strong>Shader vorbereite</strong> vor em Spiele, mit Prozänt und Restziit" },
+        { en: "<strong>Runtimes</strong>: check the graphics files beside larp and fetch missing ones", de: "<strong>Runtimes</strong>: die Grafik-Dateien neben larp prüfen und fehlende holen", "de-CH": "<strong>Runtimes</strong>: d Grafik-Dateie näbed larp prüefe und di fählende hole" },
+        { en: "larp's combined releases (v1.3.1 and newer) for AMD and Linux", de: "larps gemeinsame Releases (ab v1.3.1) für AMD und Linux", "de-CH": "di gmeinsame Releases vo larp (ab v1.3.1) für AMD und Linux" },
+        { en: "An installation guide for Windows and Linux in five languages", de: "Eine Installationsanleitung für Windows und Linux in fünf Sprachen", "de-CH": "E Installationsaaleitig für Windows und Linux in füf Sprache" }
       ] },
     { status: "now",
-      pill: { en: "Now", de: "Jetzt" },
-      title: { en: "In progress (0.5.x)", de: "In Arbeit (0.5.x)" },
+      pill: { en: "Now", de: "Jetzt", "de-CH": "Jetzt" },
+      title: { en: "In progress (0.5.x)", de: "In Arbeit (0.5.x)", "de-CH": "In Arbet (0.5.x)" },
       items: [
-        { en: "<strong>larp from GTA HUB's mirror</strong> by default, with a clear message when a server is blocked", de: "<strong>larp standardmäßig vom Spiegel bei GTA HUB</strong>, mit klarer Meldung, wenn ein Server gesperrt ist" },
-        { en: "Settings profiles (for example \"Performance\" and \"Quality\") to save and switch between", de: "Einstellungsprofile (zum Beispiel „Leistung“ und „Qualität“) zum Speichern und Wechseln" },
-        { en: "Copy the shader cache into an existing installation too", de: "Shader-Cache auch in eine bestehende Installation kopieren" }
+        { en: "<strong>larp from GTA HUB's mirror</strong> by default, with a clear message when a server is blocked", de: "<strong>larp standardmäßig vom Spiegel bei GTA HUB</strong>, mit klarer Meldung, wenn ein Server gesperrt ist", "de-CH": "<strong>larp standardmässig vom Spiegel bi GTA HUB</strong>, mit ere klare Meldig, wänn en Server gsperrt isch" },
+        { en: "Settings profiles (for example \"Performance\" and \"Quality\") to save and switch between", de: "Einstellungsprofile (zum Beispiel „Leistung“ und „Qualität“) zum Speichern und Wechseln", "de-CH": "Iistelligsprofil (zum Biispiel «Leistig» und «Qualität») zum Speichere und Wächsle" },
+        { en: "Copy the shader cache into an existing installation too", de: "Shader-Cache auch in eine bestehende Installation kopieren", "de-CH": "Shader-Cache au in e bestehendi Installation kopiere" }
       ] },
     { status: "next",
-      pill: { en: "Next", de: "Als Nächstes" },
-      title: { en: "Planned", de: "Geplant" },
+      pill: { en: "Next", de: "Als Nächstes", "de-CH": "Als Nächschts" },
+      title: { en: "Planned", de: "Geplant", "de-CH": "Planet" },
       items: [
-        { en: "Steam Deck: try out and adapt the Linux version", de: "Steam Deck: die Linux-Version ausprobieren und anpassen" },
-        { en: "Linux: the launcher updates itself", de: "Linux: der Launcher aktualisiert sich selbst" }
+        { en: "Steam Deck: try out and adapt the Linux version", de: "Steam Deck: die Linux-Version ausprobieren und anpassen", "de-CH": "Steam Deck: d Linux-Version uusprobiere und aapasse" },
+        { en: "Linux: the launcher updates itself", de: "Linux: der Launcher aktualisiert sich selbst", "de-CH": "Linux: de Launcher aktualisiert sich sälber" }
       ] },
     { status: "later",
-      pill: { en: "Later", de: "Später" },
-      title: { en: "Ideas", de: "Ideen" },
+      pill: { en: "Later", de: "Später", "de-CH": "Spöter" },
+      title: { en: "Ideas", de: "Ideen", "de-CH": "Idee" },
       items: [
-        { en: "A signed exe, so Windows SmartScreen no longer warns", de: "Eine signierte exe, damit Windows SmartScreen nicht mehr warnt" },
-        { en: "A changelog page on the website", de: "Eine Changelog-Seite auf der Website" },
-        { en: "Optional direct OneDrive sign-in (free, no own server)", de: "Optionale direkte Anmeldung bei OneDrive (kostenlos, ohne eigenen Server)" }
+        { en: "A signed exe, so Windows SmartScreen no longer warns", de: "Eine signierte exe, damit Windows SmartScreen nicht mehr warnt", "de-CH": "E signierti exe, dass Windows SmartScreen nüme warnt" },
+        { en: "A changelog page on the website", de: "Eine Changelog-Seite auf der Website", "de-CH": "E Changelog-Siite uf de Website" },
+        { en: "Optional direct OneDrive sign-in (free, no own server)", de: "Optionale direkte Anmeldung bei OneDrive (kostenlos, ohne eigenen Server)", "de-CH": "Optional direkti Aamäldig bi OneDrive (gratis, ohni eigete Server)" }
       ] }
   ];
 
   function renderRoadmap() {
     var ol = document.getElementById("rm-timeline");
     if (!ol) return;
-    var L = lang === "de" ? "de" : "en";
+    var L = lang;
     ol.textContent = "";
     ROADMAP.forEach(function (stage, i) {
       var li = document.createElement("li");
@@ -231,17 +386,17 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
       var hid = "rm-h-" + i;
       var pill = document.createElement("span");
       pill.className = "rm-pill";
-      pill.textContent = stage.pill[L];
+      pill.textContent = stage.pill[L] || stage.pill.en;
       var h = document.createElement("h3");
       h.id = hid;
       h.className = "rm-title";
-      h.textContent = stage.title[L];
+      h.textContent = stage.title[L] || stage.title.en;
       var ul = document.createElement("ul");
       ul.className = "rm-items";
       ul.setAttribute("aria-labelledby", hid);
       stage.items.forEach(function (it) {
         var item = document.createElement("li");
-        item.innerHTML = it[L]; // our own markup from ROADMAP above
+        item.innerHTML = it[L] || it.en; // our own markup from ROADMAP above
         ul.appendChild(item);
       });
       li.appendChild(pill);
@@ -279,8 +434,19 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
   }
 
   function t(key) {
-    var dict = lang === "de" ? DE : EN;
+    var dict = lang === "de" ? DE : lang === "de-CH" ? CH : EN;
     return key in dict ? dict[key] : EN[key];
+  }
+
+  function numLocale() {
+    return lang === "de-CH" ? "de-CH" : lang === "de" ? "de-DE" : "en-US";
+  }
+
+  /* A browser set to Swiss German (de-CH, gsw) starts in Zurich Swiss German. */
+  function prefersSwissGerman() {
+    var list = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language || ""];
+    var first = String(list[0] || "").toLowerCase();
+    return first.indexOf("de-ch") === 0 || first.indexOf("gsw") === 0;
   }
 
   /* Attribute values come from our own dictionaries; decode the few entities used. */
@@ -289,7 +455,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
   }
 
   function applyLang(next) {
-    lang = next === "de" ? "de" : "en";
+    lang = next === "de" || next === "de-CH" ? next : "en";
     document.documentElement.lang = lang;
     document.querySelectorAll("a[data-demo]").forEach(function (l) { l.href = "demo/?lang=" + lang; });
     document.title = t("doc.title");
@@ -367,7 +533,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
   function renderDownloads() {
     var el = document.getElementById("dl-count");
     if (!el || downloads == null) return;
-    var n = downloads.toLocaleString(lang === "de" ? "de-DE" : "en-US");
+    var n = downloads.toLocaleString(numLocale());
     el.textContent = t("dl.count").replace("{n}", n);
     el.classList.remove("hidden");
   }
@@ -399,7 +565,7 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
   var stars = null;
   function renderStars() {
     var show = typeof stars === "number" && stars > 0;
-    var txt = show ? "★ " + stars.toLocaleString(lang === "de" ? "de-DE" : "en-US") : "";
+    var txt = show ? "★ " + stars.toLocaleString(numLocale()) : "";
     document.querySelectorAll("[data-star-count]").forEach(function (el) {
       el.textContent = txt;
       el.hidden = !show;
@@ -502,8 +668,8 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
   }
 
   /* ---------- screenshots: use assets/shots/<name>.png when the file exists ---------- */
-  /* one file per language: assets/shots/<name>-en.png / <name>-de.png */
-  function shotSrc(name) { return "assets/shots/" + name + "-" + lang + ".png"; }
+  /* one file per language: assets/shots/<name>-en.png / <name>-de.png; de-CH uses the German shots */
+  function shotSrc(name) { return "assets/shots/" + name + "-" + (lang === "de-CH" ? "de" : lang) + ".png"; }
 
   function loadShots() {
     document.querySelectorAll("[data-shot]").forEach(function (fig) {
@@ -563,7 +729,8 @@ const DONATE_URL = "https://buymeacoffee.com/jonathansigg";
     renderRoadmap();
     var saved = null;
     try { saved = localStorage.getItem(LANG_KEY); } catch (e) { /* ignore */ }
-    if (saved === "de") applyLang("de");
+    if (saved === "de" || saved === "de-CH") applyLang(saved);
+    else if (!saved && prefersSwissGerman()) applyLang("de-CH");
     document.querySelectorAll(".lang-toggle button").forEach(function (b) {
       b.addEventListener("click", function () { applyLang(b.getAttribute("data-lang")); });
     });

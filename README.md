@@ -8,7 +8,7 @@ larp Launcher is a free, open-source launcher for Windows and Linux that install
 
 ⭐ If the launcher helps you, a star on GitHub helps others find it. And if you like, you can [buy me a coffee ☕](https://buymeacoffee.com/jonathansigg) – the launcher is and stays free.
 
-The app is in German by default and also speaks English, Spanish, French and Brazilian Portuguese. Button names below are quoted as they appear in English.
+The app is in German by default and also speaks Swiss German (Zurich dialect), English, Spanish, French and Brazilian Portuguese. Button names below are quoted as they appear in English.
 
 ![A short tour: Start page, Google Drive backup, Source, graphics settings, Logs with the AI analysis, System](docs/images/demo.gif)
 
@@ -66,7 +66,7 @@ Requirements: Windows 10 or 11 (x64) with the WebView2 runtime (already on curre
 - **Debug mode:** starts larp with its diagnostic switches and builds a debug package for bug reports, with your user and PC names removed.
 - **Updates:** one button, "Check for updates", checks larp, all installed mods and the launcher itself. The launcher can replace its own exe after you confirm; the download is checked against the `.sha256` published with the release.
 - **Crash help:** after a crash it shows the exit code and any known cause and fix. It can also build a prompt for an AI chat with your user and PC name removed. You copy it yourself; nothing is sent automatically.
-- **Languages:** German, English, Spanish, French, Brazilian Portuguese.
+- **Languages:** German, Swiss German (Zurich dialect), English, Spanish, French, Brazilian Portuguese.
 
 ## Roadmap
 

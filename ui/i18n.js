@@ -1,12 +1,13 @@
 "use strict";
 
-// UI texts in the launcher's five languages. Every language has the same keys (checked by
+// UI texts in the launcher's six languages. Every language has the same keys (checked by
 // a Rust test that reads this file: keep one `"key": "text",` per line). `{name}` is a
 // placeholder filled by t(key, { name: ... }).
 
 // code, native name
 const LANGS = [
   ["de", "Deutsch"],
+  ["de-CH", "Schwiizerdütsch"],
   ["en", "English"],
   ["es", "Español"],
   ["fr", "Français"],
@@ -7543,9 +7544,11 @@ function t(key, params) {
 
 const isLang = (code) => LANGS.some(([c]) => c === code);
 
-// A supported code for a browser language tag; anything unknown gives English.
+// A supported code for a browser language tag; anything unknown gives English. Swiss German
+// (de-CH, gsw) gets the Zurich dialect.
 function pickLang(tag) {
   const l = String(tag || "").toLowerCase();
+  if (l.startsWith("de-ch") || l.startsWith("gsw")) return "de-CH";
   for (const code of ["de", "en", "es", "fr"]) if (l.startsWith(code)) return code;
   if (l.startsWith("pt")) return "pt-BR";
   return "en";

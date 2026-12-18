@@ -1,4 +1,4 @@
-//! Backend texts in the launcher's five languages. The UI's own texts live in ui/i18n.js.
+//! Backend texts in the launcher's six languages. The UI's own texts live in ui/i18n.js.
 
 /// The supported language codes, in the order of each row's texts.
 pub const LANGS: [&str; 5] = ["de", "en", "es", "fr", "pt-BR"];
@@ -2575,6 +2575,7 @@ mod tests {
         assert_eq!(tr("", "err.nothing_to_restore"), tr("en", "err.nothing_to_restore"));
         assert_eq!(tr("de", "no.such.key"), "no.such.key");
         assert_eq!(supported("pt-BR"), Some("pt-BR"));
+        assert_eq!(supported("de-CH"), Some("de-CH"));
         assert_eq!(supported("pt"), None);
     }
 
@@ -2779,7 +2780,7 @@ mod tests {
     }
 
     /// The Source card, the banner and the job panel (ui/source.js): every key the script
-    /// names exists in all five languages (the scan above checks English only), and no key is
+    /// names exists in all six languages (the scan above checks English only), and no key is
     /// built from a template string, which no scan could see.
     #[test]
     fn ui_source_keys_exist() {
@@ -2808,7 +2809,7 @@ mod tests {
     }
 
     /// The Mods card (ui/mods.js) and its start-card switch: every key the script and the page
-    /// name exists in all five languages, and no key is built from a template string.
+    /// name exists in all six languages, and no key is built from a template string.
     #[test]
     fn ui_mods_keys_exist() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
@@ -2855,7 +2856,7 @@ mod tests {
     }
 
     /// The installations list, its dialogs and the Start page's selector (ui/installs.js,
-    /// index.html): every `inst.` key they use exists in all five languages, no key is built
+    /// index.html): every `inst.` key they use exists in all six languages, no key is built
     /// from a template, and installs.js loads after source.js and before app.js.
     #[test]
     fn ui_installs_keys_exist() {
@@ -2891,7 +2892,7 @@ mod tests {
     }
 
     /// The backup card and its import dialog (ui/backup.js, index.html): every `backup.` key
-    /// they use exists in all five languages, also the ones built from a save's status.
+    /// they use exists in all six languages, also the ones built from a save's status.
     #[test]
     fn ui_backup_keys_exist() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
@@ -2973,7 +2974,7 @@ console.log(out.join("\n"));
     }
 
     /// "☕ Unterstützen" in the sidebar and the line on the Backup page: their texts exist in all
-    /// five languages and both open the fixed page through `open_support_link` (no URL in the UI).
+    /// six languages and both open the fixed page through `open_support_link` (no URL in the UI).
     #[test]
     fn ui_support_link() {
         let ui = ui_keys();
@@ -2996,7 +2997,7 @@ console.log(out.join("\n"));
 
     /// The sidebar menu (ui/nav.js): one page container per menu id, every menu button opens a
     /// page that exists, the pages hold the cards they are meant to, and the menu's and pages'
-    /// texts exist in all five languages.
+    /// texts exist in all six languages.
     #[test]
     fn ui_menu_pages_exist() {
         const PAGES: [&str; 8] = ["start", "source", "mods", "settings", "controls", "backup", "system", "logs"];
@@ -3091,6 +3092,20 @@ console.log(out.join("\n"));
     }
 
     /// The JSON value assigned to `window.<name>` in the generated file.
+    /// The language of larp's own texts for a UI language: larp has no regional locale, so Swiss
+    /// German reads the German ones (as `larpLang` in app.js does).
+    fn larp_lang(lang: &str) -> &str {
+        if lang == "de-CH" { "de" } else { lang }
+    }
+
+    #[test]
+    fn swiss_german_reads_larps_german_texts() {
+        assert_eq!(larp_lang("de-CH"), "de");
+        assert_eq!(larp_lang("pt-BR"), "pt-BR");
+        assert!(larp_value("LARP_SETTING_TEXT").get("de-CH").is_none(), "larp has de-CH now: drop larp_lang");
+        assert!(ui_file("app.js").contains("const larpLang = "));
+    }
+
     fn larp_value(name: &str) -> serde_json::Value {
         let text = ui_file(LARP_TEXTS_FILE);
         let start = format!("window.{name} = ");
@@ -3099,7 +3114,7 @@ console.log(out.join("\n"));
     }
 
     /// Every key of larp v1.2.3's default settings.ini that larp translates (by its current or
-    /// its renamed key) has a label and a line in all five languages; at most 5 keys lack a
+    /// its renamed key) has a label and a line in all six languages; at most 5 keys lack a
     /// translation altogether.
     #[test]
     fn larp_setting_texts_cover_fixture() {
@@ -3118,7 +3133,7 @@ console.log(out.join("\n"));
                 continue;
             }
             for lang in LANGS {
-                let e = &texts[lang][&k];
+                let e = &texts[larp_lang(lang)][&k];
                 for part in ["label", "about"] {
                     let t = e[part].as_str().unwrap_or("");
                     assert!(!t.trim().is_empty(), "{lang}: {key} has no {part}");
@@ -3153,7 +3168,7 @@ console.log(out.join("\n"));
             let k = renamed.get(&s.key).and_then(|v| v.as_str()).unwrap_or(&s.key).to_string();
             for lang in LANGS {
                 for part in ["label", "about"] {
-                    let larp = text(&texts[lang][&k], part);
+                    let larp = text(&texts[larp_lang(lang)][&k], part);
                     let own = text(&extra[lang][&s.key], part);
                     assert!(!larp.is_empty() || !own.is_empty(), "{lang}: {} has no {part}", s.key);
                 }
@@ -3429,7 +3444,7 @@ console.log(out.map(String).join("|"));
             }
             let quoted = format!("\"{v}\": \"");
             let bare = format!("  {v}: \"");
-            let larp = LANGS.iter().all(|l| choices[l].get(v).and_then(|t| t.as_str()).is_some_and(|t| !t.is_empty()));
+            let larp = LANGS.iter().all(|l| choices[larp_lang(l)].get(v).and_then(|t| t.as_str()).is_some_and(|t| !t.is_empty()));
             assert!(
                 app.contains(&quoted) || app.contains(&bare) || larp,
                 "default of {key} ({v}) has no text in app.js or larp's choice texts"
@@ -3438,7 +3453,7 @@ console.log(out.map(String).join("|"));
     }
 
     /// Every choice word of the v1.2.3 settings.ini that larp translates (`menu.choice.*`) has a
-    /// text in all five languages, and the common quality words are among them, in German too.
+    /// text in all six languages, and the common quality words are among them, in German too.
     #[test]
     fn larp_choice_texts_cover_fixture_choices() {
         let ini = include_str!("../tests/fixtures/settings-v1.2.3-default.ini");
@@ -3453,7 +3468,7 @@ console.log(out.map(String).join("|"));
             }
             translated += 1;
             for lang in LANGS {
-                let t = choices[lang].get(*w).and_then(|v| v.as_str()).unwrap_or("");
+                let t = choices[larp_lang(lang)].get(*w).and_then(|v| v.as_str()).unwrap_or("");
                 assert!(!t.trim().is_empty(), "{lang}: no text for choice {w:?}");
             }
         }
@@ -3478,7 +3493,7 @@ console.log(out.map(String).join("|"));
     }
 
     /// The start options sit under the Play button as switches, and the ones that are on show
-    /// on the button: every key exists in all five languages, and app.js keeps them in sync.
+    /// on the button: every key exists in all six languages, and app.js keeps them in sync.
     #[test]
     fn play_start_options_keys_exist() {
         let ui = ui_keys();
