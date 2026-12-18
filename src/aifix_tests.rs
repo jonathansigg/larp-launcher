@@ -254,7 +254,7 @@ fn locked_keys() {
 fn backend_texts_in_every_language() {
     for k in ["aifix.drop_unknown", "aifix.drop_locked", "aifix.drop_unchanged", "aifix.drop_duplicate", "aifix.drop_too_many", "aifix.drop_item", "aifix.bad_json"] {
         let texts: std::collections::BTreeSet<&str> = crate::i18n::LANGS.iter().map(|l| crate::i18n::tr(l, k)).collect();
-        assert_eq!(texts.len(), 5, "{k}: one text per language");
+        assert_eq!(texts.len(), crate::i18n::LANGS.len(), "{k}: one text per language");
         assert!(!texts.contains(k), "{k}");
     }
 }

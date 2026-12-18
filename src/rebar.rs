@@ -982,7 +982,7 @@ mod tests {
             .collect();
         assert!(keys.len() >= 20, "{keys:?}");
         for k in keys {
-            assert_eq!(ui.matches(&format!("\"{k}\":")).count(), 5, "{k} not in all six languages");
+            assert_eq!(ui.matches(&format!("\"{k}\":")).count(), crate::i18n::LANGS.len(), "{k} not in all six languages");
         }
     }
 

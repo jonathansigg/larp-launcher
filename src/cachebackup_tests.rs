@@ -674,7 +674,7 @@ fn ui_cache_backup_keys_exist() {
             }
         }
     }
-    assert_eq!(langs.len(), 5);
+    assert_eq!(langs.len(), crate::i18n::LANGS.len());
     let mut used = BTreeSet::new();
     for file in ["cachebackup.js", "index.html"] {
         let src = fs::read_to_string(root.join(file)).unwrap();
