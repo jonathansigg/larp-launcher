@@ -8,6 +8,10 @@ const FLAGS = {
     '<rect width="30" height="6.67" fill="#000"/>' +
     '<rect y="6.67" width="30" height="6.67" fill="#DD0000"/>' +
     '<rect y="13.33" width="30" height="6.67" fill="#FFCE00"/></svg>',
+  "de-CH":
+    '<svg viewBox="0 0 30 20" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+    '<rect width="30" height="20" fill="#DA291C"/>' +
+    '<path d="M13 4h4v4h4v4h-4v4h-4v-4H9V8h4z" fill="#fff"/></svg>',
   en:
     '<svg viewBox="0 0 60 30" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
     '<rect width="60" height="30" fill="#012169"/>' +
@@ -37,7 +41,8 @@ function flagSvg(code) {
   return FLAGS[code] || "";
 }
 
-// The short code shown on the picker button.
+// The short code shown on the picker button (CH for Swiss German, which shares "de").
 function langShort(code) {
+  if (code === "de-CH") return "CH";
   return String(code).slice(0, 2).toUpperCase();
 }

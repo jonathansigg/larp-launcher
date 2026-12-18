@@ -1002,7 +1002,7 @@ mod tests {
         assert_eq!(serde_json::to_value(BoardVendor::Asrock).unwrap(), "asrock");
     }
 
-    /// Every key `assess` can give exists in all five UI languages.
+    /// Every key `assess` can give exists in all six UI languages.
     #[test]
     fn keys_exist_in_ui() {
         let ui = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui").join("i18n.js")).unwrap();
@@ -1017,7 +1017,7 @@ mod tests {
             .collect();
         assert!(keys.len() >= 20, "{keys:?}");
         for k in keys {
-            assert_eq!(ui.matches(&format!("\"{k}\":")).count(), 5, "{k} not in all five languages");
+            assert_eq!(ui.matches(&format!("\"{k}\":")).count(), crate::i18n::LANGS.len(), "{k} not in all six languages");
         }
     }
 

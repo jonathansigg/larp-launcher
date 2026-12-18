@@ -4,7 +4,7 @@
 // address: ?lang=, else the browser's, else English.
 (function () {
   const q = new URLSearchParams(location.search);
-  const known = ["de", "en", "es", "fr", "pt-BR"];
+  const known = ["de", "de-CH", "en", "es", "fr", "pt-BR"];
   if (known.includes(q.get("lang"))) return;
   const wanted = (navigator.languages || [navigator.language || "en"]).map((l) => l.toLowerCase());
   const hit = wanted.map((w) => known.find((k) => w === k.toLowerCase() || w.split("-")[0] === k.toLowerCase().split("-")[0])).find(Boolean);

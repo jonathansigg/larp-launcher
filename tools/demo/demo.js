@@ -6,6 +6,7 @@
 (function () {
   const TEXT = {
     de: { only: "Das ist nur eine Demo: Hier wird nichts installiert, gestartet oder gespeichert.", note: "Demo mit Beispieldaten", get: "Launcher herunterladen", close: "Hinweis schließen" },
+    "de-CH": { only: "Das isch nur e Demo: Da wird nüt installiert, gstartet oder gspeicheret.", note: "Demo mit Biispiildate", get: "Launcher abelade", close: "Hiiwiis zuemache" },
     en: { only: "This is only a demo: nothing is installed, started or saved here.", note: "Demo with sample data", get: "Get the launcher", close: "Close the note" },
     es: { only: "Esto es solo una demo: aquí no se instala, inicia ni guarda nada.", note: "Demo con datos de ejemplo", get: "Descargar el launcher", close: "Cerrar el aviso" },
     fr: { only: "Ceci n’est qu’une démo : rien n’est installé, lancé ni enregistré ici.", note: "Démo avec des données d’exemple", get: "Télécharger le launcher", close: "Fermer la note" },

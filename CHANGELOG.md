@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
 
 - **larp now comes from [GTA HUB's copy](https://git.gtahub.st/github/git.larpcity.xyz--larpcity--larp) by default.** It is a read-only community mirror of larp's own page git.larpcity.xyz, with the same releases. New larp folders use it, and folders that still have the old GitHub address. A folder set to git.larpcity.xyz keeps that; *Use the default source* on the Source page switches it. Problem reports still go to git.larpcity.xyz.
 - The mirror keeps its files on another server, lucia.st. The launcher downloads from there only for this mirror, and only files whose checksum is in the release notes.
 - When a download server cannot be reached, the launcher names it and says that the internet provider or a web filter may block it.
+- A 1-minute video tour of the launcher, with voiceover in seven languages, is linked in the README and on the website (English, German or Swiss German, following the page language).
+- **New language: Swiss German (Züritüütsch, `de-CH`)**, with the Swiss flag in the language picker. Browsers and systems set to Swiss German pick it by themselves; numbers and dates follow the Swiss format. The game's own setting texts stay in standard German, as larp has no Swiss German. The website speaks it too ("CH" in the language switch), and there is a [video tour in Swiss German](https://youtu.be/Ln7ZV8uwsyM).
 
 ## 0.5.6
 

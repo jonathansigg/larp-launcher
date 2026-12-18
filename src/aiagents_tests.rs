@@ -405,7 +405,7 @@ console.log(C.conEscape("<a href=\"x\">&'</a>"));
     assert_eq!(lines[lines.len() - 1], "&lt;a href=&quot;x&quot;&gt;&amp;&#39;&lt;/a&gt;");
 }
 
-/// The UI's texts of the assistants exist in all five languages (ui/i18n.js, one block each).
+/// The UI's texts of the assistants exist in all six languages (ui/i18n.js, one block each).
 #[test]
 fn ui_texts_in_every_language() {
     let text =
@@ -438,7 +438,7 @@ fn ui_texts_in_every_language() {
         "aia.choose",
     ];
     let mut blocks = 0;
-    for lang in ["de", "en", "es", "fr", "\"pt-BR\""] {
+    for lang in ["de", "\"de-CH\"", "en", "es", "fr", "\"pt-BR\""] {
         let head = format!("\n  {lang}: {{\n");
         let start = text.find(&head).unwrap_or_else(|| panic!("{lang} block"));
         let end = start + text[start..].find("\n  },").unwrap();
@@ -448,7 +448,7 @@ fn ui_texts_in_every_language() {
         }
         blocks += 1;
     }
-    assert_eq!(blocks, 5);
+    assert_eq!(blocks, 6);
     // backend texts
     for k in
         ["ai.none_enabled", "ai.not_found", "ai.flags_unknown", "ai.cancelled", "ai.timeout", "ai.exit_code", "ai.no_answer", "ai.busy"]

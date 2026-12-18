@@ -669,7 +669,7 @@ fn a_failed_or_cancelled_copy_leaves_nothing_behind() {
 
 // ---------------------------------------------------------------- the UI's texts
 
-/// Every `cachebk.` key cachebackup.js and index.html use exists in all five languages, and
+/// Every `cachebk.` key cachebackup.js and index.html use exists in all six languages, and
 /// cachebackup.js is loaded before app.js.
 #[test]
 fn ui_cache_backup_keys_exist() {
@@ -694,7 +694,7 @@ fn ui_cache_backup_keys_exist() {
             }
         }
     }
-    assert_eq!(langs.len(), 5);
+    assert_eq!(langs.len(), crate::i18n::LANGS.len());
     let mut used = BTreeSet::new();
     for file in ["cachebackup.js", "index.html"] {
         let src = fs::read_to_string(root.join(file)).unwrap();

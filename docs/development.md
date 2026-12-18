@@ -80,6 +80,7 @@ node --check ui/<changed file>.js
 
 ## Pitfalls
 
+- **Screenshots on Linux** (`tools/shots`): set `SHOTS_BROWSER` to a Chrome/Chromium; as root it needs a small wrapper script that adds `--no-sandbox`. Without Segoe UI the pictures use the next font in the UI's stack (Inter), so they look slightly different from ones made on Windows. Redo all of them at once, not single ones, so they match.
 - **GitHub Pages deploy** sometimes fails with "No artifacts named github-pages": `gh run rerun`.
 - **Pull requests from a fork** to larp show no checks (`action_required`) until one of their maintainers approves the run. Another commit does not help. Many reviewers there are AI-assisted and comment on every commit; answer once per real point.
 - **A PR's page can lag** a few seconds behind a push; check with `git ls-remote` before pushing again.
@@ -121,3 +122,4 @@ node --check ui/<changed file>.js
 - **Google Drive without a server:** sign-in goes straight from the PC to Google.
 - **Unsigned exe:** SignPath Foundation declined in December 2026 for lack of public visibility (see STATUS.md). The docs say that the checksum proves integrity, not the publisher.
 - **larp's guide describes the launcher neutrally:** its reviewers insisted that claims are attributed to this project and marked as unverified. Keep this README in line with what that guide attributes to it.
+- **Swiss German (`de-CH`) is its own UI language**, not a variant of German: a full block in `ui/i18n.js` and the sixth text in each row of `src/i18n.rs`. larp has no Swiss German locale, so `larpLang()` in `app.js` (and `larp_lang` in the tests) reads larp's German setting texts; the launcher's own supplement (`setting-texts-extra.js`) has Swiss German. Numbers keep the decimal point (`localNumber`), as Swiss German writes them. Spelling rules for the dialect (no ß, «» quotes, Zurich forms): keep them like the existing texts.

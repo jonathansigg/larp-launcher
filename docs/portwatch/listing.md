@@ -31,7 +31,7 @@ You need your own legal copy of the game. The launcher never ships or downloads 
 - **Crash help and performance:** reads larp's log after a crash or a slow session, explains what went wrong and what to try, with FPS, VRAM and a frame-rate curve.
 - **Runtimes:** checks the graphics files beside larp (DirectX 12 Agility SDK, FidelityFX, DLSS) against their makers' official ones.
 - **Linux:** starts larp through Proton, with HDR on KDE Plasma.
-- In German, English, Spanish, French and Brazilian Portuguese.
+- In German, Swiss German (Zurich dialect), English, Spanish, French and Brazilian Portuguese.
 
 ## Get it
 
