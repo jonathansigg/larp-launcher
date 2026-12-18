@@ -1728,9 +1728,10 @@ dependencies = [
 
 [[package]]
 name = "larp-launcher"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "crc32fast",
+ "flate2",
  "getrandom 0.3.4",
  "libc",
  "serde",

@@ -5,7 +5,7 @@ Last updated: 2026-12-18. Update this file at the end of every piece of work (se
 ## Next session (written 2026-12-18 on Linux)
 
 - **Ask the maintainer first:** has PortWatch decided on the listing (see *Waiting on others*), and was *Publish branding* clicked at Google (due by 2026-12-22)?
-- `master` is pushed and clean; the Windows clone needs `git pull --ff-only`. Latest release: v0.6.0.
+- `master` is pushed and clean; the Windows clone needs `git pull --ff-only`. Latest release: v0.6.1 (Linux self-update).
 
 0. **v0.6.0 (2026-12-18):** larp from GTA HUB's copy by default (`source::DEFAULT_REPO`), a clear message for blocked servers, **Swiss German (`de-CH`, Züritüütsch) as the sixth language** (launcher and website), the video tour in README and on the site. Swiss German was translated by AI from the German texts: ask the maintainer to read through it in the app and note wording to fix. Not tried in the launcher itself on Windows or Linux; `cargo test` ran in CI only.
    - larp has not moved again: GTA HUB calls its page a read-only copy of git.larpcity.xyz. GitHub blocked larpcity/larp on 2026-12-16 after a DMCA notice (HTTP 451). A whole download from the mirror was not checked, because the provider's malware filter blocks lucia.st and git.larpcity.xyz on the PC used.
@@ -58,7 +58,8 @@ Last updated: 2026-12-18. Update this file at the end of every piece of work (se
 - **HDR on Linux:** the launcher now sets `PROTON_ENABLE_WAYLAND=1` when HDR is on and the main screen is in HDR mode (`linux::wayland_for_hdr`, KDE only). A query program under GE-Proton11-17 got HDR10 for the screen with it and SDR without. Confirmed in the game (2026-12-15: `swap chain: HDR10 … active`, v1.3.1 on an RTX card). Released in v0.5.1. Not checked: mouse, full screen and Alt+Tab through Wayland, AMD cards, other desktops than KDE (the switch stays off there).
 - **larp's Intel Arc builds** (`-arc` zips) are not listed: `releases::lines_of_tag` knows NVIDIA, AMD and Linux.
 - **Not yet tried by hand:** a real shader preparation on the invisible screen (to its end, stopped, with *Play afterwards*) and on Windows; installing a runtime from the card; Streamline under Proton; installing mods from Discover mods and from other Git sites; updating WorldSmith; VISE under Proton; restoring a backup on Linux.
-- **Linux, still missing:** the self-update, case-insensitive mod file names; a larp install without its own scripts is refused.
+- **Linux self-update** (v0.6.1): `selfupdate::Kind::LinuxTar` takes `larp-launcher` from `larp-launcher-linux-x86_64.tar.gz` (sha256 checked, ELF checked, mode 755) and swaps it in like the Windows exe. Checked by unit tests only, not yet with a real release. Launchers up to 0.6.0 on Linux answer *Check for updates* with "up to date" and need one update by hand.
+- **Linux, still missing:** case-insensitive mod file names; a larp install without its own scripts is refused.
 - **PresentMon is untested on real hardware**, including the administrator prompt. Feedback goes into 0.5.x.
 - **"Game runs slightly fast" at 40 fps:** suspected `frame_rate = 40` (the game timer's least step makes parts run about 4/3 speed). 30 fps was suggested; not confirmed. If confirmed, show a hint next to the setting.
 - **Stutter analysis (2026-12-09):** in the one log examined, the cause was the GPU limit (about 88 % busy, about 8900 draws in races), not shader loading (every pipeline came from the cache).

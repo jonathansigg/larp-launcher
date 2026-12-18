@@ -61,7 +61,7 @@ fn newest_stable_newer_than_current_is_offered() {
         // flagged as pre-release even though the tag looks stable
         release("v0.12.0", true, &pair("0.12.0", Some(SHA_A))),
     ]);
-    let offer = find_offer("en", &json, "0.3.0", &sha_text(SHA_A, "0.10.0")).unwrap().unwrap();
+    let offer = find_offer(Kind::Exe, "en", &json, "0.3.0", &sha_text(SHA_A, "0.10.0")).unwrap().unwrap();
     assert_eq!(offer.version, "0.10.0");
     assert_eq!(offer.tag, "v0.10.0");
     assert_eq!(offer.release_url, "https://github.com/jonathansigg/larp-launcher/releases/tag/v0.10.0");
@@ -71,10 +71,10 @@ fn newest_stable_newer_than_current_is_offered() {
     let ui = serde_json::to_value(&offer).unwrap();
     assert!(ui.get("exe").is_none() && ui["version"] == "0.10.0");
     // up to date, or newer than the newest release: no offer, no complaint
-    assert_eq!(find_offer("en", &json, "0.10.0", &sha_text(SHA_A, "0.10.0")), Ok(None));
-    assert_eq!(find_offer("en", &json, "0.11.0", &sha_text(SHA_A, "0.10.0")), Ok(None));
-    assert_eq!(find_offer("en", "[]", "0.3.0", &sha_text(SHA_A, "0.10.0")), Ok(None));
-    assert_eq!(find_offer("en", "not json", "0.3.0", &sha_text(SHA_A, "0.10.0")), Ok(None));
+    assert_eq!(find_offer(Kind::Exe, "en", &json, "0.10.0", &sha_text(SHA_A, "0.10.0")), Ok(None));
+    assert_eq!(find_offer(Kind::Exe, "en", &json, "0.11.0", &sha_text(SHA_A, "0.10.0")), Ok(None));
+    assert_eq!(find_offer(Kind::Exe, "en", "[]", "0.3.0", &sha_text(SHA_A, "0.10.0")), Ok(None));
+    assert_eq!(find_offer(Kind::Exe, "en", "not json", "0.3.0", &sha_text(SHA_A, "0.10.0")), Ok(None));
 }
 
 #[test]
@@ -88,7 +88,7 @@ fn both_assets_are_required() {
     let sha_only = list(&[release("v0.4.0", false, &[asset("larp-launcher-v0.4.0.exe.sha256", None)])]);
     let wrong_names = list(&[release("v0.4.0", false, &[asset("larp-launcher.exe", None), asset("larp-launcher.exe.sha256", None)])]);
     for json in [exe_only, sha_only, wrong_names, list(&[release("v0.4.0", false, &[])])] {
-        let e = find_offer("en", &json, "0.3.0", &fetch).unwrap_err();
+        let e = find_offer(Kind::Exe, "en", &json, "0.3.0", &fetch).unwrap_err();
         assert!(e.contains("v0.4.0"), "{e}");
     }
     assert_eq!(calls.get(), 0, "no checksum is fetched without both files");
@@ -98,17 +98,17 @@ fn both_assets_are_required() {
 fn sha_mismatch_gives_no_offer() {
     let json = list(&[release("v0.4.0", false, &pair("0.4.0", Some(SHA_A)))]);
     // the .sha256 file says something else than the GitHub digest
-    let e = find_offer("en", &json, "0.3.0", &sha_text(SHA_B, "0.4.0")).unwrap_err();
+    let e = find_offer(Kind::Exe, "en", &json, "0.3.0", &sha_text(SHA_B, "0.4.0")).unwrap_err();
     assert!(e.contains("v0.4.0"), "{e}");
     // the same hash in upper case is the same hash
     let upper = SHA_A.to_uppercase();
-    assert!(find_offer("en", &json, "0.3.0", &sha_text(&upper, "0.4.0")).unwrap().is_some());
+    assert!(find_offer(Kind::Exe, "en", &json, "0.3.0", &sha_text(&upper, "0.4.0")).unwrap().is_some());
     // without a digest from GitHub the file alone counts
     let json = list(&[release("v0.4.0", false, &pair("0.4.0", None))]);
-    assert!(find_offer("en", &json, "0.3.0", &sha_text(SHA_B, "0.4.0")).unwrap().is_some());
+    assert!(find_offer(Kind::Exe, "en", &json, "0.3.0", &sha_text(SHA_B, "0.4.0")).unwrap().is_some());
     // an unreadable or unfetchable checksum file
-    assert!(find_offer("en", &json, "0.3.0", &|_| Ok("nonsense".into())).is_err());
-    assert!(find_offer("en", &json, "0.3.0", &|_| Err("HTTP 404".into())).unwrap_err().contains("HTTP 404"));
+    assert!(find_offer(Kind::Exe, "en", &json, "0.3.0", &|_| Ok("nonsense".into())).is_err());
+    assert!(find_offer(Kind::Exe, "en", &json, "0.3.0", &|_| Err("HTTP 404".into())).unwrap_err().contains("HTTP 404"));
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn oversized_files_are_refused() {
         MAX_EXE_BYTES + 1
     );
     let json = list(&[release("v0.4.0", false, &[big, asset("larp-launcher-v0.4.0.exe.sha256", None)])]);
-    assert!(find_offer("en", &json, "0.3.0", &sha_text(SHA_A, "0.4.0")).is_err());
+    assert!(find_offer(Kind::Exe, "en", &json, "0.3.0", &sha_text(SHA_A, "0.4.0")).is_err());
 }
 
 #[test]
@@ -309,6 +309,7 @@ fn offer(tag: &str) -> Offer {
         tag: tag.into(),
         release_url: release_url(tag).unwrap(),
         exe: Asset { name: format!("larp-launcher-{tag}.exe"), url: "https://github.com/x".into(), size: 3, sha256: Some(SHA_A.into()) },
+        kind: Kind::Exe,
     }
 }
 
@@ -433,4 +434,145 @@ fn a_failed_download_leaves_nothing_behind() {
     assert_eq!(r, Err("network".to_string()));
     assert!(a.untouched());
     let _ = fs::remove_dir_all(&a.dir);
+}
+
+// ---- Linux: the binary from the release's tar.gz
+
+/// A tar header for `name` with `size` bytes and type `kind`, checksum filled in.
+fn tar_header(name: &str, size: usize, kind: u8) -> [u8; 512] {
+    let mut h = [0u8; 512];
+    h[..name.len()].copy_from_slice(name.as_bytes());
+    h[100..107].copy_from_slice(b"0000755");
+    h[124..135].copy_from_slice(format!("{size:011o}").as_bytes());
+    h[156] = kind;
+    h[257..263].copy_from_slice(b"ustar\0");
+    h[263..265].copy_from_slice(b"00");
+    h[148..156].copy_from_slice(b"        ");
+    let sum: u32 = h.iter().map(|b| *b as u32).sum();
+    h[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+    h
+}
+
+/// A tar stream of `(name, type, data)` entries.
+fn tar_of(entries: &[(&str, u8, &[u8])]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (name, kind, data) in entries {
+        out.extend_from_slice(&tar_header(name, data.len(), *kind));
+        out.extend_from_slice(data);
+        out.resize(out.len().div_ceil(512) * 512, 0);
+    }
+    out.extend_from_slice(&[0u8; 1024]);
+    out
+}
+
+const ELF: &[u8] = b"\x7fELF and the rest of the new launcher";
+
+#[test]
+fn linux_offer_takes_the_archive_and_its_checksum() {
+    let assets = vec![
+        asset("larp-launcher-v0.7.0.exe", None),
+        asset("larp-launcher-v0.7.0.exe.sha256", None),
+        asset(LINUX_ARCHIVE, Some(SHA_A)),
+        asset(&format!("{LINUX_ARCHIVE}.sha256"), None),
+    ];
+    let json = list(&[release("v0.7.0", false, &assets)]);
+    let text = format!("{SHA_A}  {LINUX_ARCHIVE}\n");
+    let offer = find_offer(Kind::LinuxTar, "en", &json, "0.6.0", &|a| {
+        assert_eq!(a.name, format!("{LINUX_ARCHIVE}.sha256"));
+        Ok(text.clone())
+    })
+    .unwrap()
+    .unwrap();
+    assert_eq!((offer.tag.as_str(), offer.exe.name.as_str(), offer.kind), ("v0.7.0", LINUX_ARCHIVE, Kind::LinuxTar));
+    assert_eq!(offer.exe.sha256.as_deref(), Some(SHA_A));
+    assert_eq!(find_offer(Kind::LinuxTar, "en", &json, "0.7.0", &|_| Ok(text.clone())), Ok(None));
+    // a release with the exe only gives Linux no offer, with the reason
+    let exe_only = list(&[release("v0.7.0", false, &pair("0.7.0", None))]);
+    assert!(find_offer(Kind::LinuxTar, "en", &exe_only, "0.6.0", &|_| Ok(text.clone())).unwrap_err().contains("v0.7.0"));
+}
+
+#[test]
+fn the_binary_is_taken_from_the_tar() {
+    let dir = temp("untar");
+    let dest = dir.join(DOWNLOAD_NAME);
+    // as release.yml packs it, and with ./ and other entries in front
+    for tar in [
+        tar_of(&[("larp-launcher", b'0', ELF)]),
+        tar_of(&[("./", b'5', b""), ("./README", b'0', &[7u8; 700]), ("./larp-launcher", b'0', ELF)]),
+    ] {
+        unpack_binary_from(&tar[..], &dest).unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), ELF);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&dest).unwrap().permissions().mode() & 0o777, 0o755);
+        }
+        fs::remove_file(&dest).unwrap();
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_wrong_tar_gives_no_binary() {
+    let dir = temp("untar-bad");
+    let dest = dir.join(DOWNLOAD_NAME);
+    let mut bad_sum = tar_of(&[("larp-launcher", b'0', ELF)]);
+    bad_sum[0] = b'L';
+    let mut cut = tar_of(&[("larp-launcher", b'0', ELF)]);
+    cut.truncate(512 + 10);
+    for tar in [
+        tar_of(&[("other", b'0', ELF)]),
+        tar_of(&[("sub/larp-launcher", b'0', ELF)]),
+        tar_of(&[("larp-launcher", b'2', b"")]),
+        tar_of(&[("larp-launcher", b'0', b"#!/bin/sh\nrm -rf ~\n")]),
+        bad_sum,
+        cut,
+        Vec::new(),
+    ] {
+        assert!(unpack_binary_from(&tar[..], &dest).is_err());
+        assert!(!dest.exists(), "nothing is left");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn apply_on_linux_unpacks_the_archive_and_cleans_up() {
+    use std::io::Write;
+    let a = Applying::new("apply-linux");
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    gz.write_all(&tar_of(&[("larp-launcher", b'0', ELF)])).unwrap();
+    let archive = gz.finish().unwrap();
+    let checked = LauncherCheck { offer: Some(Offer { kind: Kind::LinuxTar, ..offer("v0.7.0") }), note: None };
+    let r = apply_with(
+        "en",
+        "v0.7.0",
+        &a.exe,
+        &|| Ok(checked.clone()),
+        &|_, dest, _| {
+            assert_eq!(dest, archive_path(&a.exe));
+            fs::write(dest, &archive).map_err(|e| e.to_string())
+        },
+        &|_, _| {},
+        &|| None,
+        &|_| Ok(()),
+    );
+    assert_eq!(r, Ok(Applied::Started));
+    assert_eq!(fs::read(&a.exe).unwrap(), ELF);
+    assert_eq!(files(&a.dir), vec!["larp Launcher.exe".to_string(), "larp Launcher.exe.old".to_string()]);
+    // a damaged archive: the old program stays, nothing is left behind
+    let b = Applying::new("apply-linux-bad");
+    let r = apply_with(
+        "en",
+        "v0.7.0",
+        &b.exe,
+        &|| Ok(checked.clone()),
+        &|_, dest, _| fs::write(dest, b"not gzip").map_err(|e| e.to_string()),
+        &|_, _| {},
+        &|| None,
+        &|_| Ok(()),
+    );
+    assert!(r.is_err());
+    assert!(b.untouched(), "{:?}", files(&b.dir));
+    let _ = fs::remove_dir_all(&a.dir);
+    let _ = fs::remove_dir_all(&b.dir);
 }

@@ -266,6 +266,22 @@ static TEXTS: &[Row] = &[
         "Não foi possível iniciar o novo launcher, a versão antiga voltou: {e}",
         "De neu Launcher hät sich nöd la starte, di alt Version isch wieder da: {e}",
     ]),
+    ("selfupdate.unpack_failed", [
+        "Das Linux-Archiv des Updates ließ sich nicht entpacken, die alte Version bleibt: {e}",
+        "The update’s Linux archive could not be unpacked, the old version stays: {e}",
+        "No se pudo descomprimir el archivo Linux de la actualización, la versión anterior se mantiene: {e}",
+        "L’archive Linux de la mise à jour n’a pas pu être décompressée, l’ancienne version reste : {e}",
+        "Não foi possível descompactar o arquivo Linux da atualização, a versão antiga permanece: {e}",
+        "S Linux-Archiv vom Update hät sich nöd la uspacke, di alt Version blibt: {e}",
+    ]),
+    ("selfupdate.unsupported", [
+        "Für dieses System gibt es keine Launcher-Releases – Updates bitte von Hand laden",
+        "There are no launcher releases for this system – please get updates by hand",
+        "No hay versiones del launcher para este sistema – descarga las actualizaciones a mano",
+        "Il n’y a pas de versions du launcher pour ce système – téléchargez les mises à jour à la main",
+        "Não há versões do launcher para este sistema – baixe as atualizações manualmente",
+        "Für das System git s kei Launcher-Releases – Updates bitte vo Hand lade",
+    ]),
     ("selfupdate.exe_unknown", [
         "Der Pfad des Launchers ist unbekannt: {e}",
         "The launcher’s own path is unknown: {e}",
