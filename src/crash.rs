@@ -516,6 +516,21 @@ mod tests {
         assert!(match_cause(-1073741819, &old, "", Vendor::Amd).is_none());
     }
 
+    const D3D12_LOG: &str = "host device: skipping adapter (D3D12CreateDevice failed) adapter=NVIDIA GeForce RTX 4070 Laptop GPU vendor=0x10de\nhost device: no usable D3D12 device (Call failed. (0x80004005)), so larp stops here instead of starting the title\n";
+
+    #[test]
+    fn exit_78_d3d12_device_is_not_no_raytracing() {
+        // exit 78 whose log says the D3D12 device could not be created is that
+        // failure, not "GPU without ray tracing" (issue #8: an RTX 4070 has ray
+        // tracing, yet the panel told the user to start with LARP_ALLOW_NO_RT=1)
+        let c = match_cause(78, "", D3D12_LOG, Vendor::Nvidia).unwrap();
+        assert_eq!(c.title_key, "crash.d3d12_device.title");
+        assert_eq!(c.fix_key, "crash.d3d12_device.fix");
+        // a plain exit 78 keeps the ray-tracing cause
+        assert_eq!(match_cause(78, "", "", Vendor::Nvidia).unwrap().title_key, "crash.no_raytracing.title");
+        assert_eq!(match_cause(78, "", "frame 12\nstack buffer overrun\n", Vendor::Other).unwrap().title_key, "crash.no_raytracing.title");
+    }
+
     #[test]
     fn matches_offset_variant() {
         // the newest entry's offset counts, not an older one's

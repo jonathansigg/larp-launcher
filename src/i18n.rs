@@ -1440,6 +1440,22 @@ static TEXTS: &[Row] = &[
         "O larp precisa de uma GPU com ray tracing do DirectX (GTX 10 e anteriores não são suportadas). Com LARP_ALLOW_NO_RT=1 ele inicia mesmo assim, mas vai travar em cenas 3D.",
         "larp bruucht e Grafikcharte mit DirectX-Raytracing (GTX 10 und älter werded nöd unterstützt). Mit LARP_ALLOW_NO_RT=1 startet s glich, stürzt aber i 3D-Szene ab.",
     ]),
+    ("crash.d3d12_device.title", [
+        "Keine nutzbare D3D12-Grafik",
+        "No usable D3D12 device",
+        "Sin dispositivo D3D12 utilizable",
+        "Aucun périphérique D3D12 utilisable",
+        "Nenhum dispositivo D3D12 utilizável",
+        "Kei bruuchbari D3D12-Grafik",
+    ]),
+    ("crash.d3d12_device.fix", [
+        "larp konnte keine nutzbare D3D12-Grafikkarte erstellen und stoppt vor dem Spielstart. Unter Wine/Proton liefert vkd3d-proton die D3D12-Grafik: prüfe, ob vkd3d-proton, der Vulkan-Treiber und der GPU-Treiber aktuell sind. Auf einem Laptop muss larp die dedizierte Grafikkarte nutzen; die mitgelieferte D3D12Core.dll liefert die Enhanced Barriers.",
+        "larp could not create a usable D3D12 device and stops before the game starts. Under Wine/Proton, vkd3d-proton provides the D3D12 device: check that vkd3d-proton, the Vulkan driver and the GPU driver are current. On a laptop, larp must run on the discrete GPU; the bundled D3D12Core.dll provides the enhanced barriers.",
+        "larp no pudo crear un dispositivo D3D12 utilizable y se detiene antes de iniciar el juego. Bajo Wine/Proton, vkd3d-proton proporciona el dispositivo D3D12: comprueba que vkd3d-proton, el controlador Vulkan y el controlador de la GPU estén actualizados. En un portátil, larp debe usar la GPU dedicada; la D3D12Core.dll incluida aporta las enhanced barriers.",
+        "larp n’a pas pu créer un périphérique D3D12 utilisable et s’arrête avant le démarrage du jeu. Sous Wine/Proton, c’est vkd3d-proton qui fournit le périphérique D3D12 : vérifie que vkd3d-proton, le pilote Vulkan et le pilote GPU sont à jour. Sur un portable, larp doit utiliser le GPU dédié ; la D3D12Core.dll fournie apporte les enhanced barriers.",
+        "O larp não conseguiu criar um dispositivo D3D12 utilizável e para antes de o jogo iniciar. Sob Wine/Proton, o vkd3d-proton fornece o dispositivo D3D12: verifique se o vkd3d-proton, o driver Vulkan e o driver da GPU estão atualizados. Em um notebook, o larp deve usar a GPU dedicada; a D3D12Core.dll incluída traz as enhanced barriers.",
+        "larp het kei bruuchbari D3D12-Grafikkarte erstelle und stoppt drum vor dem Spielstart. Under Wine/Proton chunt di D3D12-Grafik us vkd3d-proton: prüf, ob vkd3d-proton, de Vulkan-Treiber und de GPU-Treiber aktuell sind. Uem Laptop muss larp di dedizierte Grafikcharte nutze; di mitgelieferti D3D12Core.dll liefert di enhanced barriers.",
+    ]),
     ("err.mod_unknown", [
         "Unbekannter Mod: {id}",
         "Unknown mod: {id}",

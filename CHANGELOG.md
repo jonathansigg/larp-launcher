@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The crash help tells the real cause of exit 78.** larp also exits 78 when it cannot create a D3D12 device — under Wine/Proton that device comes from vkd3d-proton, so a current vkd3d-proton and Vulkan driver matter. The panel now shows that failure and its fix (current vkd3d-proton and Vulkan/GPU drivers, the discrete GPU on a laptop, the bundled D3D12Core.dll) instead of calling every exit 78 "GPU without ray tracing" and suggesting `LARP_ALLOW_NO_RT=1`, which is wrong advice for a GPU that has ray tracing (issue #8). A plain exit 78 without that log line keeps the ray-tracing advice.
+
 ## 0.6.1
 
 - **The launcher updates itself on Linux too.** *Check for updates* used to say nothing new on Linux, as only Windows had a self-update. Now it finds a newer release, downloads the Linux archive, checks its `.sha256`, takes the program out and starts the new version, as on Windows. Launchers up to 0.6.0 on Linux do not have this yet: update to this version once by hand.

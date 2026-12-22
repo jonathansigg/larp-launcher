@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-18. Update this file at the end of every piece of work (see [CLAUDE.md](../CLAUDE.md)).
+Last updated: 2026-12-22. Update this file at the end of every piece of work (see [CLAUDE.md](../CLAUDE.md)).
 
 ## Next session (written 2026-12-18 on Linux)
 
@@ -24,6 +24,7 @@ Last updated: 2026-12-18. Update this file at the end of every piece of work (se
 6. **Crash help, NVIDIA shader heap, released in v0.5.4:** `src/nvheap.rs` reads larp's line `nvidia … effective application: profile "X" …, shader heap …` from the start of the failed run's play.log and gives the fitting text and command for 0x887A0005/6: plain, with `--allow-existing-profile` (larp.exe in another program's profile), none (heap large enough, or a profile matched by path only). The texts are `crash.heap_*.fix` in `src/i18n.rs`; the panel shows the command with a copy button (`?scene=crash` in the stub). Without that line (older larp) the general text stays. Checked by unit tests, against the log of a real crash, and headless; not yet seen in the launcher after a real crash. After the heap was raised to 2048 MB the maintainer played 3.5 hours in one run without a crash (2026-12-15; before, it crashed after about ten minutes).
 7. **Mod zips with a `mods` folder, released in v0.5.5:** own mods and Discover mods install the zip's whole `mods/` folder, also below one common top folder, with data in subfolders (`custom_mods::mods_root`, rules in development.md). Checked with unit tests and with LeonidaVoices v1.2.0 in a temp folder (install, state, delete); the maintainer tried the test build and confirmed it (2026-12-15). Open: two mods that both bring `ViceHook.dll` conflict, the second one is refused.
 8. To try by hand on Windows: the update from v0.4.2 through the launcher, *Prepare and play* / *Only prepare shaders* (larp's window opens there, that is expected) and *Stop*, installing a runtime from the Runtimes card.
+9. Issue [#8](https://github.com/jonathansigg/larp-launcher/issues/8) (2026-12-22, Linux): larp does not start from the launcher; the log shows a D3D12 device failure under Wine (`no usable D3D12 device`, RTX 4070) while the crash panel said "GPU without ray tracing" and suggested `LARP_ALLOW_NO_RT=1`. The crash help now separates the two: exit 78 with that line in play.log shows `crash.d3d12_device.*` (check vkd3d-proton, the Vulkan and GPU drivers, the discrete GPU on a laptop), a plain exit 78 keeps the ray-tracing advice. `src/known_crashes.json`, `src/i18n.rs` (six languages), test `exit_78_d3d12_device_is_not_no_raytracing` in `src/crash.rs`. Unit-tested; not seen in the launcher after a real failure. Branch `fix/crash-exit-78-d3d12-device`, PR open. The launch failure itself is in larp/wine/vkd3d-proton, not the launcher; the reporter should update vkd3d-proton and the Vulkan driver and confirm whether they set LARP_* variables in their session. Note: the eight `build::tests` fail on this PC only (`safe.bareRepository=explicit` in the global git config); they pass on a clean master and in CI, unrelated to this change.
 
 ## Now
 

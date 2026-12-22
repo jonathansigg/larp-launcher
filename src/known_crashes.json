@@ -15,5 +15,6 @@
   { "code": -2005270523, "offset": null, "vendor": null, "title_key": "crash.device_removed.title", "fix_key": "crash.device_removed.fix" },
   { "code": -2005270522, "offset": null, "vendor": null, "title_key": "crash.device_hung.title", "fix_key": "crash.device_hung.fix" },
   { "code": -1073741819, "offset": null, "vendor": "amd", "crash_text": "amdxc64.dll", "title_key": "crash.amd_shader.title", "fix_key": "crash.amd_shader.fix" },
+  { "code": 78, "offset": null, "vendor": null, "log_text": "no usable D3D12 device", "title_key": "crash.d3d12_device.title", "fix_key": "crash.d3d12_device.fix" },
   { "code": 78, "offset": null, "vendor": null, "title_key": "crash.no_raytracing.title", "fix_key": "crash.no_raytracing.fix" }
 ]
