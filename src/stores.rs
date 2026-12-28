@@ -260,6 +260,8 @@ pub fn migrate_options(install: &Path) -> Result<Option<Vec<String>>, String> {
     let opt_path = install.join(OPTIONS_FILE);
     let text = read_or_empty(&opt_path).map_err(|e| file_err(lang, "err.read_file", OPTIONS_FILE, e))?;
     let parsed = ini::parse(&text);
+    // the output sizes the installed larp takes: no other one is moved, whatever a file lists
+    let sizes = crate::settings::installed_sizes(install);
     let value_of = |key: &str| {
         parsed
             .iter()
@@ -267,6 +269,7 @@ pub fn migrate_options(install: &Path) -> Result<Option<Vec<String>>, String> {
             .find(|s| s.section.is_empty() && s.key.eq_ignore_ascii_case(key))
             .map(|s| s.value.trim().to_lowercase())
             .filter(|v| options::validate_option(lang, key, v).is_ok())
+            .filter(|v| !key.eq_ignore_ascii_case("resolution") || sizes.contains(v))
     };
 
     let settings_path = store_path(install, Store::Settings);
@@ -323,7 +326,8 @@ pub fn migrate_options(install: &Path) -> Result<Option<Vec<String>>, String> {
         let list: Vec<_> = if *store == Store::Settings {
             // a key settings.ini lists values for takes only those, and a value the user chose
             // there (anything but `default`) is never replaced, except the stock frame_rate
-            let current = ini::parse(&old);
+            let mut current = ini::parse(&old);
+            crate::settings::apply_sizes(&mut current, &sizes);
             // the launcher's own file holds only the user's choices: the stock frame_rate wins
             // in larp's own file only
             let larps_own = !crate::firststart::is_minimal(&old);

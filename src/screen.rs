@@ -59,14 +59,15 @@ pub fn sizes_for(screen: &Screen, all: &[String]) -> Vec<String> {
 }
 
 /// The output size for this run (`LARP_RESOLUTION`): the user's `picked` one for this screen, else
-/// the largest that suits it when the one in settings.ini (`current`) does not. None keeps
+/// the largest that suits it when the one in settings.ini (`current`) does not, or is none the
+/// installed larp takes (`all`). None keeps
 /// `current`, also when larp has no size of that screen's shape.
 pub fn resolution_for(screen: &Screen, picked: Option<&str>, current: &str, all: &[String]) -> Option<String> {
     let sizes = sizes_for(screen, all);
     if let Some(p) = picked.filter(|p| sizes.iter().any(|s| s == p)) {
         return Some(p.to_string());
     }
-    if size_of(current).is_some_and(|s| fits(screen, s)) {
+    if all.iter().any(|a| a == current) && size_of(current).is_some_and(|s| fits(screen, s)) {
         return None;
     }
     sizes.into_iter().next()

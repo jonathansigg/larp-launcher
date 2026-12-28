@@ -135,16 +135,6 @@ pub fn current_resolution(install: &Path) -> String {
         .map_or_else(String::new, |s| s.value)
 }
 
-/// The output sizes the larp of `install` takes: those its settings.ini lists for
-/// `resolution`, else (no file, key or list) `settings::BASE_SIZES`.
-pub fn output_sizes(install: &Path) -> Vec<String> {
-    let text = std::fs::read_to_string(crate::stores::store_path(install, crate::stores::Store::Settings)).unwrap_or_default();
-    crate::settings::parse_game(&text)
-        .into_iter()
-        .find(|s| s.section == "picture" && s.key == "resolution" && !s.choices.is_empty())
-        .map_or_else(|| crate::settings::BASE_SIZES.map(String::from).to_vec(), |s| s.choices)
-}
-
 /// What a chosen screen changes for this run only: HDR stays off on a screen that does not show
 /// it, and the output size of settings.ini gives way when it does not suit the screen.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
@@ -155,7 +145,7 @@ fn fit_to_screen(
     picked: Option<&str>,
 ) -> Option<(String, String)> {
     launcher.hdr &= screen.hdr_on;
-    let size = crate::screen::resolution_for(screen, picked, &current_resolution(install), &output_sizes(install))?;
+    let size = crate::screen::resolution_for(screen, picked, &current_resolution(install), &crate::settings::installed_sizes(install))?;
     Some(("LARP_RESOLUTION".into(), size))
 }
 

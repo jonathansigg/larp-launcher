@@ -2813,7 +2813,7 @@ struct Screens {
 async fn screens() -> Result<Screens, String> {
     blocking(|| {
         let (dir, _) = current();
-        let (now, all) = (launch::current_resolution(&dir), launch::output_sizes(&dir));
+        let (now, all) = (launch::current_resolution(&dir), settings::installed_sizes(&dir));
         let view = |s: screen::Screen| ScreenView {
             sizes: screen::sizes_for(&s, &all),
             auto: screen::resolution_for(&s, None, &now, &all).unwrap_or_else(|| now.clone()),
@@ -3540,7 +3540,7 @@ async fn preview_recommendations() -> Result<Vec<recommend::Preview>, String> {
     blocking(|| {
         let (dir, lang) = current();
         let all = settings::load_all(&lang, &dir)?;
-        let recs = recommend::recommend(&hardware_cached().hw, !all.game.is_empty());
+        let recs = recommend::recommend_for(&hardware_cached().hw, &all);
         let layer = adapted_layer(&lang, &dir);
         let layer = layer.as_ref().map(|(adapted, refs, now)| recommend::Layer { adapted, refs, now });
         Ok(recommend::preview_adapted(&all, recs, layer))
@@ -3555,7 +3555,7 @@ async fn recommended_values() -> Result<Vec<recommend::RecMark>, String> {
     blocking(|| {
         let (dir, lang) = current();
         let all = settings::load_all(&lang, &dir)?;
-        let recs = recommend::recommended(&all, recommend::recommend(&hardware_cached().hw, !all.game.is_empty()));
+        let recs = recommend::recommended(&all, recommend::recommend_for(&hardware_cached().hw, &all));
         // the adapted recommendations (logs, AI answers) over the hardware ones
         let adapted = match aifix::schema(&lang, &dir) {
             Some((full, hw)) => adapted::current(&dir, &aifix::refs(&full, &hw, &Default::default())),

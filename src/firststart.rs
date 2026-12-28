@@ -72,11 +72,18 @@ pub enum Outcome {
     Remove,
 }
 
+#[cfg(test)]
+fn prepare(lang: &str, text: &str, exists: bool, ran: bool, changes: &[&Change]) -> Result<Outcome, String> {
+    prepare_sized(lang, text, exists, ran, changes, &settings::BASE_SIZES.map(String::from))
+}
+
 /// The settings.ini text after `changes` (`exists`: the file is there, holding the minimal
 /// `text`; `ran`: larp has run, so a key that needed the first start is free text now). Every
 /// change must be a key of the table (not a first-start-only one unless `ran`) with a valid value; `default` removes the key (larp reads a missing key as default).
-pub fn prepare(lang: &str, text: &str, exists: bool, ran: bool, changes: &[&Change]) -> Result<Outcome, String> {
-    let table = known_game();
+/// `sizes`: the output sizes of the installed larp (`settings::installed_sizes`).
+pub fn prepare_sized(lang: &str, text: &str, exists: bool, ran: bool, changes: &[&Change], sizes: &[String]) -> Result<Outcome, String> {
+    let mut table = known_game();
+    settings::apply_sizes(&mut table, sizes);
     for c in changes {
         let s = table
             .iter()

@@ -217,6 +217,7 @@ const app = {
   start: [], // start options: { store, key, value, choices, range, ... }
   game: [],
   gameAvailable: true,
+  sizes: [],
   // "section|key" of the settings.ini keys that wait for the first game start (disabled)
   firstOnly: new Set(),
   loaded: false,
@@ -724,14 +725,14 @@ function renderSizeHint() {
 }
 
 // The note for a primary monitor larp's output sizes do not fill (rendersize.js screenFit) with
-// the pending resolution, as { key, params }; null when there is nothing to say, also before
-// larp's first start, when its sizes are not known.
+// the pending resolution, as { key, params }; null when there is nothing to say. app.sizes: the
+// output sizes the installed larp takes.
 function screenFitNote() {
   const id = pictureId("resolution");
   const s = app.settings.get(id);
   const mon = app.hw && app.hw.monitor;
-  if (!s || !mon || !app.gameAvailable) return null;
-  const fit = screenFit(mon.width, mon.height, s.choices, app.cur.get(id));
+  if (!s || !mon) return null;
+  const fit = screenFit(mon.width, mon.height, app.sizes, app.cur.get(id));
   if (!fit) return null;
   return { key: fit.near ? "render.no_fill_near" : "render.no_fill", params: fit };
 }
@@ -1168,6 +1169,7 @@ async function loadSettings() {
     app.start = all.start;
     app.game = all.game;
     app.gameAvailable = all.game_available;
+    app.sizes = all.sizes || [];
     app.firstOnly = new Set(all.first_start_only || []);
     app.migrated = all.migrated || [];
     app.migrationError = all.migration_error || null;
