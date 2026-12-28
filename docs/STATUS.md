@@ -7,7 +7,7 @@ Last updated: 2026-12-28. Update this file at the end of every piece of work (se
 - **Ask the maintainer first:** has PortWatch decided on the listing (see *Waiting on others*), and was *Publish branding* clicked at Google (due by 2026-12-22)?
 - `master` is pushed and clean; the Windows clone needs `git pull --ff-only`. Latest release: v0.6.2 (the crash help names the real cause of exit 78).
 
-- **Ultrawide (branch `feat/ultrawide-sizes`, committed, not pushed):** new output sizes, HUD *screen edges* recommended on wider than 16:9, a note for screens larp has no size for. Not tried in the app (Linux or Windows) or in the game; the *screen edges* radar on Series S is unchecked. The sizes come from scanning `bin\larp.exe`; not yet tried against a real larp.exe.
+- **Ultrawide (PR #14, 2026-12-28):** new output sizes, HUD *screen edges* recommended on wider than 16:9, a note for screens larp has no size for. The maintainer tried the test build on Linux and confirmed it; not tried on Windows; the *screen edges* radar on Series S is unchecked. The sizes come from scanning `bin\larp.exe`; checked read-only against a real larp.exe.
 - Issue #11 (faster CI): `LOCAL_RUNNER` set to `false` on 2026-12-28; pull requests skip the release build. The `master` run of the same day saved the Windows cache.
 - `install.sh` and `install.cmd`/`install.ps1` (build and install from source) came in with PR #10. **The Windows script has not been run yet:** try it on Windows (install, run again, System > uninstall removes exe and Start menu entry).
 
