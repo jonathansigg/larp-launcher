@@ -42,7 +42,9 @@ jobs:
       # code behind #[cfg(windows)] is linted here only
       - name: Clippy (Windows code)
         run: cargo clippy --all-targets -- -D warnings
+      # not in pull requests, where it took longest; a release-only failure shows on master
       - name: Build
+        if: github.event_name != 'pull_request'
         env:
           # the Google Drive backup's OAuth client (docs/google-oauth-setup.md); optional:
           # without these secrets the build works and shows Google Drive as unavailable
@@ -70,7 +72,9 @@ jobs:
           python3 -I -m unittest discover -s tools/shots -p "test_*.py"
           python3 -I tools/demo/test_demo.py
           python3 -I -m unittest discover -s tools/ci -p "test_*.py"
+      # not in pull requests, where it took longest; a release-only failure shows on master
       - name: Build
+        if: github.event_name != 'pull_request'
         env:
           LARP_GOOGLE_CLIENT_ID: ${{ secrets.LARP_GOOGLE_CLIENT_ID }}
           LARP_GOOGLE_CLIENT_SECRET: ${{ secrets.LARP_GOOGLE_CLIENT_SECRET }}
