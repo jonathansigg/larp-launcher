@@ -737,7 +737,11 @@
     }),
     prepare_cancel: () => true,
     prepare_start: () => null,
-    lmb_info: () => ({ dir: "D:\\Games\\larp-more-better", installed: "0.9.0", latest: "0.9.1", update: true, ready: true, error: null }),
+    lmb_info: () => ({ dir: S.lmbDir || "D:\\Games\\larp-more-better", installed: "0.9.0", latest: "0.9.1", update: true, ready: true, error: null }),
+    lmb_set_dir: ({ dir }) => {
+      S.lmbDir = dir;
+      return null;
+    },
     start_lmb_install: () => null,
     lmb_open: () => null,
     lmb_backup: () => null,

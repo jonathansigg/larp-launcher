@@ -11,6 +11,7 @@ What is not obvious from the code. Each source file starts with a comment that d
 | Install, update, releases | `install`, `releases`, `update`, `source`, `joblock` | `source.js` |
 | Build larp from a branch | `build` | `source.js` |
 | Several installations | `installs` | `installs.js` |
+| larp-more-better, the second engine (Windows) | `lmb`, its commands in `main.rs` | `lmb.js`, card `#lmb` on the Installations page |
 | Start the game, prepare shaders | `launch`, `prepare`, `procs` (find and stop larp), `gamedir`, `gamepads` | `app.js`, `prepare.js`, `gamepads.js` |
 | Screen the game opens on (Windows) | `screen` | `screen.js`, `rendersize.js` |
 | Settings | `settings`, `stores`, `ini`, `options`, `firststart`, `titlevalues` | `app.js`, `titlevalue.js`, `larp-settings-i18n.js` (generated), `setting-texts-extra.js` |
@@ -30,6 +31,7 @@ What is not obvious from the code. Each source file starts with a comment that d
 - `launcher.json` in `%APPDATA%/larp-launcher`: the launcher's own preferences, including the list of installations. Trying things out: set `LARP_LAUNCHER_DIR` to a temp copy of larp; it forces the **larp** folder only, `launcher.json` stays the real one.
 - larp's own files (`settings.ini`, `controls.ini`) are edited in place and shared with larp's F10 menu, so a change in one shows in the other. `stores.rs` says which option lives where. The old `options.ini` is only migrated.
 - `<larp>\logs\play.log` is the source for the performance analysis; `<larp>\logs\launcher-last-run.json` holds the last run's start, end and exit code.
+- larp-more-better: its folder is `lmb_dir` in `launcher.json` (suggested: `larp-more-better` beside the larp folder). Backups are in `launcher-backups\<time>\` inside that folder (saves, storage, achievements, settings, controls, save-backups, `lmb.toml`); the replaced files of a running update are in `.launcher-update-previous\` there. The downloaded zip goes to the launcher's download cache and is removed after the install.
 - Saves: `data\<title>\saves` **and** `data\<title>\storage`. larp needs both; a backup always holds both.
 
 On Linux: `launcher.json` is in `~/.config/larp-launcher`. larp's run.sh refuses a data or cache folder inside the larp folder, so both are where it puts them (`~/.local/share/larp/data`, `~/.cache/larp`, or what `~/.config/larp/linux.env` says), shared by all installations. Always go through `paths::data_dir` and `paths::larp_cache_dir`, never `install.join("data")`. Backups keep the names `data/...`.
@@ -85,6 +87,8 @@ node --check ui/<changed file>.js
 - **Screenshots on Linux** (`tools/shots`): set `SHOTS_BROWSER` to a Chrome/Chromium; as root it needs a small wrapper script that adds `--no-sandbox`. Without Segoe UI the pictures use the next font in the UI's stack (Inter), so they look slightly different from ones made on Windows. Redo all of them at once, not single ones, so they match.
 - **GitHub Pages deploy** sometimes fails with "No artifacts named github-pages": `gh run rerun`.
 - **Pull requests from a fork** to larp show no checks (`action_required`) until one of their maintainers approves the run. Another commit does not help. Many reviewers there are AI-assisted and comment on every commit; answer once per real point.
+- **larp-more-better's folder is partly the user's:** the launcher writes only what the release's `release-manifest.json` names, never saves, `lmb.toml`, packs, mods, caches or the converted `larp.exe`, even if the manifest names them (`USERS` in `src/lmb.rs`). Files a new version no longer ships are removed. It refuses while the game or lmb's own window or setup runs, and a folder that overlaps a larp installation.
+- **larp-more-better's setup can move the install.** That is why the folder field stays editable after the install (`lmb_set_dir`); `ui/lmb.js` keeps a refused path in the field and holds back the buttons, which would act on the stored folder.
 - **A PR's page can lag** a few seconds behind a push; check with `git ls-remote` before pushing again.
 - **Backslashes in inline Python** (bash heredocs) go wrong easily; use an editor tool for texts with Windows paths.
 - LF/CRLF warnings from git are harmless.
