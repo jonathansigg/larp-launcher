@@ -86,8 +86,7 @@ No Linux, a primeira execução também configura o Proton. Isso leva alguns min
 ## Atualizar
 
 - **larp e mods:** **Procurar atualizações**, embaixo, à esquerda. Seus saves, configurações e mods são mantidos, e **Restaurar a versão anterior** em **Origem** volta atrás.
-- **O launcher no Windows** se atualiza sozinho depois que você concorda.
-- **O launcher no Linux:** feche-o, baixe o novo arquivo compactado e substitua o arquivo `larp-launcher`.
+- **O próprio launcher** se atualiza quando você concorda, no Windows e no Linux. No Linux, substitua à mão uma única vez um launcher até a 0.6.0: feche-o, baixe o novo arquivo compactado e substitua o arquivo `larp-launcher`.
 
 ## Remover
 
