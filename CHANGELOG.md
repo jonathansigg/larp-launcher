@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Faster checks on pull requests:** they skip the release build, which pushes to `master` still do.
+- **One step to build and install:** `./install.sh` on Linux and `install.cmd` on Windows build the launcher and install it for the current user with a menu entry.
 
 ## 0.6.2
 
