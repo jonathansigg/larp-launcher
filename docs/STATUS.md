@@ -8,8 +8,8 @@ First:
 
 - Check `git status`, then `git pull --ff-only` (the Windows clone needs it too).
 - **Ask the maintainer:** was *Publish branding* clicked at Google? The deadline (2026-12-22) has passed and the state is to be checked; if it expired, the brand verification has to be done again. Has PortWatch decided on the listing (see *Waiting on others*)?
-- **Ask which new issue comes first** (none is started, no order chosen):
-  - [#15](https://github.com/jonathansigg/larp-launcher/issues/15) support larp-more-better as a second engine. Open choice: A) delegate setup and settings to its own UI (proposed) or B) full integration. Its release is Windows only.
+- **Review the pull request for #15**, then ask which issue comes next (#16 and #17 are not started):
+  - [#15](https://github.com/jonathansigg/larp-launcher/issues/15) larp-more-better as a second engine (Windows only): **implemented in a pull request** (card on the Installations page: install, update, start, back up; setup and settings stay in its own window). **Not yet tried on Windows or in the app.** The maintainer approves the [design note](superpowers/specs/2026-12-28-larp-more-better-design.md) at review. To check on Windows: install into a new folder, run its setup, Play, update, back up, and choose the folder again after its setup moved it.
   - [#16](https://github.com/jonathansigg/larp-launcher/issues/16) Linux setup for it, written in Blood.
   - [#17](https://github.com/jonathansigg/larp-launcher/issues/17) rewrite the launcher in Blood (a spike first).
 
@@ -18,7 +18,7 @@ First:
 Recent work:
 
 - **Stuck larp on Windows** (2026-12-28): recognised and reported, see item 4 below.
-- **Claude instructions** from jonathansigg/ai-tools installed in `.claude/` (2026-12-28); the root `CLAUDE.md` is unchanged.
+- **Claude instructions** from jonathansigg/ai-tools installed in `.claude/` and updated (2026-12-28); the root `CLAUDE.md` is unchanged. `.claude/instructions.json` sets `autoMerge` to false: task pull requests wait for the maintainer's ok.
 
 - **Documentation** brought up to date on 2026-12-28; the roadmap (and its image) now counts up to 0.6.3 and lists #15 to #17 as exploring. The screenshots and the demo GIF were not redone for 0.6.3.
 - **Ultrawide (v0.6.3, PR #14):** new output sizes, HUD *screen edges* recommended on wider than 16:9, a note for screens larp has no size for. The maintainer tried the test build on Linux and confirmed it; not tried on Windows; the *screen edges* radar on Series S is unchecked. The sizes come from scanning `bin\larp.exe`; checked read-only against a real larp.exe.
@@ -79,6 +79,7 @@ Still open from earlier:
 
 ## Open
 
+- **Blood rewrite (#17):** desk check done on 2026-12-28 ([blood-spike.md](blood-spike.md)): not advisable now. Deferred by the maintainer (2026-12-28): look again when Blood is further on Windows and TLS. The spike (build and run) was not done.
 - **Streaming budget recommendation (found 2026-12-28, not fixed):** the launcher's log recommendation can set a 3000 MB streaming budget on a 16 GB card, and larp then refused many texture loads. Worth checking the finding for a full card in `src/perf.rs` (a quarter of the card's budget, 1500 to 6000 MB).
 - **Code signing: SignPath Foundation declined** (answer to the application of 2026-12-09): not enough public visibility yet (stars, forks, contributors, articles, independent discussions); applying again later is welcome. Before that, collect evidence: independent posts, larp's guide naming the launcher, download numbers, more stars. On 2026-12-15: 4 stars, 0 forks, about 775 downloads (592 of them v0.4.2). When a certificate comes: signing step in `release.yml`, the README's code signing policy, the notes footer in `release.yml`, and larp's guide (section 7 says "unsigned").
   - **Plan (2026-12-15): no money for now, apply around June 2027** to [OSSign](https://ossign.org/) (free, Sweden; needs 6 months of activity, applications were suspended) and again to SignPath.

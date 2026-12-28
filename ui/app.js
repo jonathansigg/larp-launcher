@@ -312,6 +312,7 @@ async function refreshState() {
     // the one-time backup tip after a session while no backup exists (backup.js)
     if (ended && !PREP.active) backupSessionEnded();
     if (ended) prepRefresh(); // prepare.js
+    if (ended) lmbRefresh(); // lmb.js
     // the F10 menu writes larp's files during a session: reload them unless edits are pending
     if (ended && changedIds().length === 0 && !app.saving) loadSettings();
     if (ended && !ctlDirty() && !app.saving) loadControls();
@@ -377,6 +378,7 @@ function renderRunState() {
   instRunState();
   modsRunState();
   runtimesRunState();
+  renderLmb(); // lmb.js
   renderPrepare();
   renderRecButton();
   renderUninstButton();
@@ -1396,7 +1398,11 @@ function setLang(code, store) {
   if (recOpen()) renderRecDialog();
   renderNav(); // the items' tooltips
   renderScreen(); // screen.js
-  if (store) invoke("set_lang", { lang: currentLang }).catch((e) => toast(errText(e), true));
+  if (store) {
+    invoke("set_lang", { lang: currentLang })
+      .then(lmbLanguage)
+      .catch((e) => toast(errText(e), true));
+  }
 }
 
 // The stored language, or on first start one picked from the system language (then stored,
