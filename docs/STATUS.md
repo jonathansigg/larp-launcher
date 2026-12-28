@@ -7,6 +7,7 @@ Last updated: 2026-12-28. Update this file at the end of every piece of work (se
 - **Ask the maintainer first:** has PortWatch decided on the listing (see *Waiting on others*), and was *Publish branding* clicked at Google (due by 2026-12-22)?
 - `master` is pushed and clean; the Windows clone needs `git pull --ff-only`. Latest release: v0.6.2 (the crash help names the real cause of exit 78).
 
+- Issue #11 (faster CI): `LOCAL_RUNNER` set to `false` on 2026-12-28; pull requests skip the release build. The `master` run of the same day saved the Windows cache.
 - `install.sh` and `install.cmd`/`install.ps1` (build and install from source) came in with PR #10. **The Windows script has not been run yet:** try it on Windows (install, run again, System > uninstall removes exe and Start menu entry).
 
 0. **v0.6.0 (2026-12-18):** larp from GTA HUB's copy by default (`source::DEFAULT_REPO`), a clear message for blocked servers, **Swiss German (`de-CH`, Züritüütsch) as the sixth language** (launcher and website), the video tour in README and on the site. Swiss German was translated by AI from the German texts: ask the maintainer to read through it in the app and note wording to fix. Not tried in the launcher itself on Windows or Linux; `cargo test` ran in CI only.
