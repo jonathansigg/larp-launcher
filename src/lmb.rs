@@ -138,7 +138,7 @@ struct RawAsset {
 fn rank(version: &str) -> (Vec<u64>, bool) {
     let (core, suffix) = version.trim_start_matches('v').split_once(['-', '+']).unwrap_or((version.trim_start_matches('v'), ""));
     let suffix = suffix.to_ascii_lowercase();
-    let early = ["alpha", "beta", "rc", "pre", "dev", "nightly", "test"].iter().any(|s| suffix.starts_with(s));
+    let early = ["alpha", "beta", "rc", "pre", "dev", "nightly", "test", "experimental"].iter().any(|s| suffix.starts_with(s));
     (core.split('.').map(|p| p.parse().unwrap_or(0)).collect(), !early)
 }
 

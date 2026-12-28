@@ -428,6 +428,8 @@ fn the_newest_stable_zip_with_a_checksum_is_offered() {
     // a hotfix is no lower version; of equal ones the newer release, listed first, counts
     assert!(!newer("0.9.1", "0.9.1-hotfix") && newer("0.9.1-hotfix", "0.9.0"));
     assert!(newer("0.10.0", "0.10.0-beta.1") && !newer("0.10.0-rc1", "0.10.0") && newer("0.10.0-beta.1", "0.9.1"));
+    // lmb's own name for a pre-release
+    assert!(newer("0.10.0", "0.10.0-experimental.2"));
     let json = format!("[{},{}]", release("v0.9.1-hotfix", false, ok), release("v0.9.1", false, ok));
     assert_eq!(latest(&json).unwrap().version, "0.9.1-hotfix");
 }
