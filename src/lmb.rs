@@ -87,12 +87,13 @@ fn manifest_of(dir: &Path) -> Option<Manifest> {
 /// Whether `dir` is larp-more-better's folder, also with files missing or an install of ours
 /// that did not finish. Such a folder is never a larp folder (`paths`).
 pub fn is_lmb_dir(dir: &Path) -> bool {
-    manifest_of(dir).is_some() || plan_of(dir).is_some()
+    manifest_of(dir).is_some() || dir.join(PREVIOUS).join(PLAN).is_file()
 }
 
 /// The version installed in `dir`; None when larp-more-better is not there, or only a part of it.
 pub fn installed_version(dir: &Path) -> Option<String> {
-    if !dir.join(EXE).is_file() || plan_of(dir).is_some() {
+    let whole = plan_of(dir).is_ok_and(|p| p.is_none_or(|p| settled(dir, &p)));
+    if !whole || !dir.join(EXE).is_file() {
         return None;
     }
     manifest_of(dir).map(|m| m.version)
@@ -132,15 +133,18 @@ struct RawAsset {
     digest: Option<String>,
 }
 
-/// The numbers of a version; what follows them (`-hotfix`) does not count.
-fn numbers(version: &str) -> Vec<u64> {
-    let core = version.trim_start_matches('v').split(['-', '+']).next().unwrap_or("");
-    core.split('.').map(|p| p.parse().unwrap_or(0)).collect()
+/// A version to compare: its numbers, and whether it is a final one, which comes after its
+/// pre-releases. Any other suffix (`-hotfix`) does not count.
+fn rank(version: &str) -> (Vec<u64>, bool) {
+    let (core, suffix) = version.trim_start_matches('v').split_once(['-', '+']).unwrap_or((version.trim_start_matches('v'), ""));
+    let suffix = suffix.to_ascii_lowercase();
+    let early = ["alpha", "beta", "rc", "pre", "dev", "nightly", "test"].iter().any(|s| suffix.starts_with(s));
+    (core.split('.').map(|p| p.parse().unwrap_or(0)).collect(), !early)
 }
 
 /// Whether `latest` is a higher version than `installed`.
 pub fn newer(latest: &str, installed: &str) -> bool {
-    numbers(latest) > numbers(installed)
+    rank(latest) > rank(installed)
 }
 
 /// The highest stable release with its zip and a sha256, from GitHub's release list.
@@ -157,7 +161,7 @@ pub fn latest(json: &str) -> Option<Latest> {
             let sha256 = a.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")).map(str::to_ascii_lowercase)?;
             Some(Latest { version, asset: Asset { name, url: a.browser_download_url, size: a.size, sha256: Some(sha256) } })
         })
-        .max_by_key(|l| numbers(&l.version))
+        .max_by_key(|l| rank(&l.version))
 }
 
 /// The one of the `taken` folders that `dir` is, lies in or contains.
@@ -258,14 +262,39 @@ fn is_achievements(name: &str) -> bool {
 /// How to undo an install: the files it moves to `PREVIOUS`, the files and folders it adds.
 #[derive(Serialize, Deserialize, Default)]
 struct Plan {
+    /// The version it replaces; None: a first install.
+    from: Option<String>,
     old: Vec<String>,
     new: Vec<String>,
     dirs: Vec<String>,
 }
 
-/// The plan of an install that did not finish.
-fn plan_of(dir: &Path) -> Option<Plan> {
-    serde_json::from_str(&fs::read_to_string(dir.join(PREVIOUS).join(PLAN)).ok()?).ok()
+/// The plan of an install that did not finish. Err: there is one, but it cannot be read.
+fn plan_of(dir: &Path) -> io::Result<Option<Plan>> {
+    match fs::read(dir.join(PREVIOUS).join(PLAN)) {
+        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Whether the unfinished install of `plan` is over: another version than the one it replaces is
+/// there. The manifest goes in last, so either all of ours is in place or larp-more-better was
+/// updated since (by its own updater, say); the kept files no longer belong to it.
+fn settled(dir: &Path, plan: &Plan) -> bool {
+    manifest_of(dir).is_some_and(|m| Some(&m.version) != plan.from.as_ref())
+}
+
+/// Removes the folder `dir` if there are no files in it, only folders.
+fn remove_empty(dir: &Path) -> io::Result<()> {
+    for e in fs::read_dir(dir)? {
+        let e = e?;
+        // a file or link in it: `remove_dir` below says that it is not empty
+        if e.file_type()?.is_dir() {
+            remove_empty(&e.path())?;
+        }
+    }
+    fs::remove_dir(dir)
 }
 
 /// Whether a link at or above `target` would let a write leave `dir`.
@@ -275,19 +304,42 @@ fn linked(dir: &Path, target: &Path) -> bool {
 
 /// Undoes an install that did not finish. What cannot go back stays in `PREVIOUS`, with the
 /// plan, for the next try. `earlier`: one of an earlier run, after which the user may have
-/// used the folder: nothing that may be theirs is removed.
+/// used the folder: nothing that may be theirs is removed, and nothing at all is undone when
+/// it is `settled`.
 fn restore(lang: &str, dir: &Path, earlier: bool) -> Result<(), String> {
     let previous = dir.join(PREVIOUS);
-    let Some(plan) = plan_of(dir) else { return Ok(()) };
+    let unread = |e: io::Error| trf(lang, "err.read_file", &[("file", &previous.join(PLAN).display().to_string()), ("e", &e.to_string())]);
+    let Some(plan) = plan_of(dir).map_err(unread)? else { return Ok(()) };
+    let finish = || {
+        fs::remove_file(previous.join(PLAN)).map_err(|e| write_err(lang, &previous, &e))?;
+        let _ = fs::remove_dir_all(&previous);
+        Ok(())
+    };
+    if earlier && settled(dir, &plan) {
+        return finish();
+    }
     let safe = |rel: &&String| crate::install::safe_rel(rel) && !linked(dir, &dir.join(rel));
+    let remove = |rel: &str| {
+        let target = dir.join(rel);
+        // a folder: the file that takes its place was not written yet
+        if fs::symlink_metadata(&target).is_ok_and(|m| !m.is_dir()) {
+            fs::remove_file(&target).map_err(|e| write_err(lang, &target, &e))?;
+        }
+        Ok(())
+    };
+    // the new version's manifest goes first: with it a half undone install would count as settled
+    if plan.new.iter().any(|r| r == MANIFEST) || previous.join(KEPT).join(MANIFEST).is_file() {
+        remove(MANIFEST)?;
+    }
     let mut failed = None;
     for rel in plan.new.iter().filter(safe).filter(|r| !(earlier && is_users(r))) {
-        let target = dir.join(rel);
-        if fs::symlink_metadata(&target).is_ok() {
-            if let Err(e) = fs::remove_file(&target) {
-                failed.get_or_insert(write_err(lang, &target, &e));
-            }
+        if let Err(e) = remove(rel) {
+            failed.get_or_insert(e);
         }
+    }
+    // before the old files: one of them may have the name of a new folder
+    for rel in plan.dirs.iter().rev().filter(safe) {
+        let _ = fs::remove_dir(dir.join(rel)); // only succeeds when empty
     }
     for rel in plan.old.iter().filter(safe) {
         let (kept, target) = (previous.join(KEPT).join(rel), dir.join(rel));
@@ -299,15 +351,7 @@ fn restore(lang: &str, dir: &Path, earlier: bool) -> Result<(), String> {
             }
         }
     }
-    for rel in plan.dirs.iter().rev().filter(safe) {
-        let _ = fs::remove_dir(dir.join(rel)); // only succeeds when empty
-    }
-    if let Some(e) = failed {
-        return Err(e);
-    }
-    fs::remove_file(previous.join(PLAN)).map_err(|e| write_err(lang, &previous, &e))?;
-    let _ = fs::remove_dir_all(&previous);
-    Ok(())
+    failed.map_or_else(finish, Err)
 }
 
 /// Installs or updates from the verified `zip`: writes the files its manifest names and removes
@@ -360,16 +404,16 @@ pub fn install_zip(lang: &str, dir: &Path, zip: &Path) -> Result<String, String>
         .cloned()
         .collect();
 
-    let mut plan = Plan { old: retired.clone(), ..Plan::default() };
+    let mut plan = Plan { from: installed.as_ref().map(|m| m.version.clone()), old: retired.clone(), ..Plan::default() };
     for (_, rel) in &wanted {
         let target = dir.join(rel);
-        if linked(dir, &target) || target.is_dir() {
-            return Err(write_err(lang, &target, &"link or folder"));
+        if linked(dir, &target) {
+            return Err(write_err(lang, &target, &"link"));
         }
-        if exists(rel) { &mut plan.old } else { &mut plan.new }.push(rel.clone());
+        if exists(rel) && !target.is_dir() { &mut plan.old } else { &mut plan.new }.push(rel.clone());
         for (at, _) in rel.match_indices('/') {
             let parent = &rel[..at];
-            if !exists(parent) && !plan.dirs.iter().any(|d| d == parent) {
+            if !dir.join(parent).is_dir() && !plan.dirs.iter().any(|d| d == parent) {
                 plan.dirs.push(parent.to_string());
             }
         }
@@ -395,7 +439,10 @@ pub fn install_zip(lang: &str, dir: &Path, zip: &Path) -> Result<String, String>
     let mut put = |i: usize, rel: &str| -> Result<(), String> {
         let target = dir.join(rel);
         let fail = |e: io::Error| write_err(lang, &target, &e);
-        if exists(rel) {
+        if target.is_dir() {
+            // of the installed version, its files are set aside; one of the user's stops here
+            remove_empty(&target).map_err(fail)?;
+        } else if exists(rel) {
             set_aside(rel).map_err(fail)?;
         }
         fs::create_dir_all(target.parent().unwrap_or(dir)).map_err(fail)?;
@@ -467,12 +514,13 @@ fn override_of(text: &str, key: &str) -> Option<String> {
 }
 
 /// The data folder outside of `dir` that `LARP_DATA_DIR` in `lmb.toml` names; set but empty it is
-/// the engine's default.
+/// the engine's default, if that is there.
 fn moved_data(dir: &Path) -> Option<PathBuf> {
     let text = fs::read(dir.join("lmb.toml")).ok()?;
     let value = override_of(&String::from_utf8_lossy(&text), "LARP_DATA_DIR")?;
     let moved = if value.is_empty() {
-        PathBuf::from(std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty())?).join("larp").join("data")
+        let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty())?);
+        Some(local.join("larp").join("data")).filter(|d| d.is_dir())?
     } else {
         dir.join(value)
     };
@@ -508,8 +556,13 @@ fn copy_wanted(from: &Path, to: &Path, titles: bool, copied: &mut usize) -> io::
 }
 
 /// Copies saves, achievements and settings into `launcher-backups\<stamp>\`, those of a data
-/// folder outside of `dir` into `LARP_DATA_DIR` there. None: nothing to copy.
+/// folder outside of `dir` into `LARP_DATA_DIR` there. None: nothing to copy. Err also when that
+/// folder is not there (a drive that is not connected): a backup without the saves is none.
 pub fn backup(lang: &str, dir: &Path, stamp: u64) -> Result<Option<PathBuf>, String> {
+    let moved = moved_data(dir);
+    if let Some(m) = moved.as_ref().filter(|m| !m.is_dir()) {
+        return Err(trf(lang, "err.lmb_data_dir", &[("p", &m.display().to_string())]));
+    }
     let mut dest = dir.join(BACKUPS).join(stamp.to_string());
     let mut n = 1;
     while dest.exists() {
@@ -519,8 +572,8 @@ pub fn backup(lang: &str, dir: &Path, stamp: u64) -> Result<Option<PathBuf>, Str
     let mut copied = 0;
     let mut run = || -> io::Result<()> {
         copy_wanted(&dir.join("data"), &dest.join("data"), true, &mut copied)?;
-        if let Some(moved) = moved_data(dir) {
-            copy_wanted(&moved, &dest.join("LARP_DATA_DIR"), true, &mut copied)?;
+        if let Some(moved) = &moved {
+            copy_wanted(moved, &dest.join("LARP_DATA_DIR"), true, &mut copied)?;
         }
         copy_wanted(dir, &dest, false, &mut copied)
     };

@@ -242,6 +242,14 @@ static TEXTS: &[Row] = &[
         "Pronto – o larp-more-better {tag} está instalado. Se o jogo não iniciar, abra uma vez “Preparação e ajustes”",
         "Fertig – larp-more-better {tag} isch installiert. Startet s Spiil nöd, mach eimal «Iirichtig und Iistellige» uf",
     ]),
+    ("err.lmb_data_dir", [
+        "Der Datenordner von larp-more-better (LARP_DATA_DIR in lmb.toml) ist nicht erreichbar, die Spielstände darin können nicht gesichert werden. Schließe das Laufwerk an, lege den Ordner an oder ändere die Einstellung: {p}",
+        "larp-more-better’s data folder (LARP_DATA_DIR in lmb.toml) cannot be reached, so the saves in it cannot be backed up. Connect the drive, create the folder or change the setting: {p}",
+        "No se puede acceder a la carpeta de datos de larp-more-better (LARP_DATA_DIR en lmb.toml), así que no se pueden copiar sus partidas guardadas. Conecta la unidad, crea la carpeta o cambia el ajuste: {p}",
+        "Le dossier de données de larp-more-better (LARP_DATA_DIR dans lmb.toml) est inaccessible, ses sauvegardes ne peuvent pas être copiées. Branchez le lecteur, créez le dossier ou modifiez le réglage : {p}",
+        "A pasta de dados do larp-more-better (LARP_DATA_DIR no lmb.toml) não está acessível, então os jogos salvos nela não podem ser copiados. Conecte a unidade, crie a pasta ou altere o ajuste: {p}",
+        "De Dateordner vo larp-more-better (LARP_DATA_DIR i lmb.toml) isch nöd erreichbar, d Spielständ dri chönd nöd gsicheret werde. Schlüss s Laufwerk aa, leg de Ordner aa oder ändere d Iistellig: {p}",
+    ]),
     ("err.lmb_start", [
         "larp-more-better konnte nicht gestartet werden: {e}",
         "Could not start larp-more-better: {e}",

@@ -3,11 +3,35 @@
 use super::*;
 use std::io::Write;
 
-fn tmp(name: &str) -> PathBuf {
+/// A temp folder, removed when its test passes.
+struct Tmp(PathBuf);
+
+impl std::ops::Deref for Tmp {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Tmp {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+}
+
+fn tmp(name: &str) -> Tmp {
     let d = std::env::temp_dir().join(format!("larp-launcher-lmb-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(&d).unwrap();
-    d
+    Tmp(d)
+}
+
+/// The `PLAN` of an install that replaces `from`.
+fn plan(from: Option<&str>, old: &[&str], new: &[&str], dirs: &[&str]) -> String {
+    let list = |l: &[&str]| l.iter().map(|s| s.to_string()).collect();
+    serde_json::to_string(&Plan { from: from.map(str::to_string), old: list(old), new: list(new), dirs: list(dirs) }).unwrap()
 }
 
 fn put(p: &Path, text: &str) {
@@ -147,14 +171,10 @@ fn an_update_removes_dropped_files_and_a_failed_one_brings_them_back() {
 fn a_killed_install_is_undone_by_the_next_one() {
     let t = tmp("killed");
     let dir = t.join("lmb");
-    let plan = |old: &[&str], new: &[&str], dirs: &[&str]| {
-        let list = |l: &[&str]| l.iter().map(|s| s.to_string()).collect();
-        serde_json::to_string(&Plan { old: list(old), new: list(new), dirs: list(dirs) }).unwrap()
-    };
     // a first install: no manifest yet, but larp's `bin\fsr`
     put(&dir.join("bin/fsr/x.dll"), "half");
     put(&dir.join("lmb.toml"), "made since");
-    put(&dir.join(PREVIOUS).join(PLAN), &plan(&[], &["bin/fsr/x.dll", "lmb.toml", "gone.dll"], &["bin", "bin/fsr"]));
+    put(&dir.join(PREVIOUS).join(PLAN), &plan(None, &[], &["bin/fsr/x.dll", "lmb.toml", "gone.dll"], &["bin", "bin/fsr"]));
     assert!(is_lmb_dir(&dir) && !crate::paths::is_damaged_larp_dir(&dir) && installed_version(&dir).is_none());
     install_zip("en", &dir, &zip_of(&t, "0.9.0", &[(EXE, "one"), ("a.dll", "a1"), ("lmb.toml", "theirs")], &[])).unwrap();
     assert!(!dir.join("bin").exists() && !dir.join(PREVIOUS).exists());
@@ -163,7 +183,7 @@ fn a_killed_install_is_undone_by_the_next_one() {
     fs::create_dir_all(dir.join(PREVIOUS).join(KEPT)).unwrap();
     fs::rename(dir.join(EXE), dir.join(PREVIOUS).join(KEPT).join(EXE)).unwrap();
     put(&dir.join(EXE), "tw");
-    put(&dir.join(PREVIOUS).join(PLAN), &plan(&[EXE, "a.dll"], &["b.dll"], &[]));
+    put(&dir.join(PREVIOUS).join(PLAN), &plan(Some("0.9.0"), &[EXE, "a.dll"], &["b.dll"], &[]));
     assert!(installed_version(&dir).is_none(), "a mixed version is never started");
     assert!(check_target("en", &dir, &[]).is_ok());
     // the next try fails too: the old version is whole again
@@ -178,12 +198,92 @@ fn what_cannot_go_back_is_kept() {
     let dir = t.join("lmb");
     install_zip("en", &dir, &zip_of(&t, "0.9.0", &[(EXE, "one")], &[])).unwrap();
     put(&dir.join(PREVIOUS).join(KEPT).join("a.dll"), "old");
-    put(&dir.join(PREVIOUS).join(PLAN), "{\"old\":[\"a.dll\"],\"new\":[],\"dirs\":[]}");
+    put(&dir.join(PREVIOUS).join(PLAN), &plan(Some("0.9.0"), &["a.dll"], &[], &[]));
     // a folder in the way
     put(&dir.join("a.dll/x"), "");
     assert!(install_zip("en", &dir, &zip_of(&t, "0.9.1", &[(EXE, "two")], &[])).is_err());
     assert_eq!(fs::read_to_string(dir.join(PREVIOUS).join(KEPT).join("a.dll")).unwrap(), "old");
     assert_eq!(fs::read_to_string(dir.join(EXE)).unwrap(), "one");
+}
+
+#[test]
+fn an_unfinished_install_is_over_once_another_version_is_there() {
+    let t = tmp("settled");
+    let dir = t.join("lmb");
+    // ours to 0.9.1 was killed, then their updater brought 0.9.2; or it brought 0.9.1 too
+    for version in ["0.9.2", "0.9.1"] {
+        let _ = fs::remove_dir_all(&dir);
+        install_zip("en", &dir, &zip_of(&t, version, &[(EXE, "new"), ("a.dll", "a-new"), ("b.dll", "b")], &[])).unwrap();
+        put(&dir.join(PREVIOUS).join(KEPT).join("a.dll"), "a-old");
+        put(&dir.join(PREVIOUS).join(PLAN), &plan(Some("0.9.0"), &["a.dll", EXE], &["b.dll"], &[]));
+        assert_eq!(installed_version(&dir).as_deref(), Some(version), "a whole install");
+        // also when the next one fails
+        assert!(install_zip("en", &dir, &broken_zip(&t, "0.9.3", &[(EXE, "x"), ("a.dll", "x")])).is_err());
+        assert_eq!(installed_version(&dir).as_deref(), Some(version));
+        assert_eq!(fs::read_to_string(dir.join("a.dll")).unwrap(), "a-new");
+        assert!(dir.join("b.dll").is_file() && !dir.join(PREVIOUS).exists());
+    }
+}
+
+#[test]
+fn a_half_undone_install_never_counts_as_whole() {
+    let t = tmp("half");
+    let dir = t.join("lmb");
+    install_zip("en", &dir, &zip_of(&t, "0.9.1", &[(EXE, "new"), ("a.dll", "a-new")], &[])).unwrap();
+    // all was in place, but it has to go back, and a.dll cannot
+    for f in ["a.dll", MANIFEST] {
+        put(&dir.join(PREVIOUS).join(KEPT).join(f), "{\"package_format\":\"moonshot-v1\",\"version\":\"0.9.0\"}");
+    }
+    put(&dir.join(PREVIOUS).join(PLAN), &plan(Some("0.9.0"), &["a.dll", MANIFEST], &[], &[]));
+    fs::remove_file(dir.join("a.dll")).unwrap();
+    put(&dir.join("a.dll/x"), "");
+    assert!(restore("en", &dir, false).is_err());
+    assert!(installed_version(&dir).is_none() && dir.join(PREVIOUS).join(KEPT).join("a.dll").is_file());
+    // the next try gets it done
+    fs::remove_dir_all(dir.join("a.dll")).unwrap();
+    restore("en", &dir, true).unwrap();
+    assert_eq!(installed_version(&dir).as_deref(), Some("0.9.0"));
+}
+
+#[test]
+fn an_unreadable_plan_keeps_the_old_files() {
+    let t = tmp("unreadable");
+    let dir = t.join("lmb");
+    install_zip("en", &dir, &zip_of(&t, "0.9.0", &[(EXE, "one")], &[])).unwrap();
+    let kept = dir.join(PREVIOUS).join(KEPT).join("a.dll");
+    put(&kept, "old");
+    put(&dir.join(PREVIOUS).join(PLAN), "{\"old\":[\"a.d");
+    assert!(is_lmb_dir(&dir) && installed_version(&dir).is_none());
+    assert!(install_zip("en", &dir, &zip_of(&t, "0.9.1", &[(EXE, "two")], &[])).is_err());
+    assert_eq!(fs::read_to_string(&kept).unwrap(), "old");
+    assert_eq!(fs::read_to_string(dir.join(EXE)).unwrap(), "one");
+}
+
+#[test]
+fn a_file_may_become_a_folder_and_back() {
+    let t = tmp("shape");
+    let dir = t.join("lmb");
+    let file = [(EXE, "one"), ("tools/x", "file")];
+    let folder = [(EXE, "two"), ("tools/x/y.dll", "y"), ("tools/x/sub/z.dll", "z")];
+    install_zip("en", &dir, &zip_of(&t, "0.9.0", &file, &[])).unwrap();
+    let before = tree(&dir);
+    assert!(install_zip("en", &dir, &broken_zip(&t, "0.9.1", &folder)).is_err());
+    assert_eq!(tree(&dir), before);
+    assert!(!dir.join(PREVIOUS).exists());
+    install_zip("en", &dir, &zip_of(&t, "0.9.2", &folder, &[])).unwrap();
+    let before = tree(&dir);
+    assert!(before.contains(&"tools/x/sub/z.dll".to_string()));
+    assert!(install_zip("en", &dir, &broken_zip(&t, "0.9.3", &file)).is_err());
+    assert_eq!(tree(&dir), before);
+    assert!(!dir.join(PREVIOUS).exists());
+    // a file of the user's in the folder stays
+    put(&dir.join("tools/x/mine"), "mine");
+    let last = zip_of(&t, "0.9.4", &file, &[]);
+    assert!(install_zip("en", &dir, &last).is_err());
+    assert!(dir.join("tools/x/mine").is_file() && dir.join("tools/x/y.dll").is_file());
+    fs::remove_file(dir.join("tools/x/mine")).unwrap();
+    install_zip("en", &dir, &last).unwrap();
+    assert_eq!(fs::read_to_string(dir.join("tools/x")).unwrap(), "file");
 }
 
 #[test]
@@ -292,6 +392,11 @@ fn backup_follows_a_moved_data_folder() {
     put(&dir.join("lmb.toml"), &format!("[graphics]\nx = 1\n[overrides]\nlarp_data_dir = '{}' # moved\n", moved.display()));
     let to = backup("en", &dir, 1).unwrap().unwrap();
     assert!(to.join("LARP_DATA_DIR/ABC/saves/slot").is_file() && to.join("lmb.toml").is_file());
+    // not there: a drive that is not connected
+    let away = t.join("away");
+    fs::rename(&moved, &away).unwrap();
+    assert_eq!(backup("en", &dir, 2), Err(trf("en", "err.lmb_data_dir", &[("p", &moved.display().to_string())])));
+    assert!(!dir.join(BACKUPS).join("2").exists());
     let of = |text: &str| override_of(text, "LARP_DATA_DIR");
     assert_eq!(of("[overrides]\r\n\"LARP_DATA_DIR\" = \"E:\\\\Saves\" # x\r\n").as_deref(), Some("E:\\Saves"));
     assert_eq!(of("[overrides]\nLARP_DATA_DIR = \"\"").as_deref(), Some(""));
@@ -322,6 +427,7 @@ fn the_newest_stable_zip_with_a_checksum_is_offered() {
     assert!(newer("0.10.0", "0.9.1") && !newer("0.9.1", "0.9.1"));
     // a hotfix is no lower version; of equal ones the newer release, listed first, counts
     assert!(!newer("0.9.1", "0.9.1-hotfix") && newer("0.9.1-hotfix", "0.9.0"));
+    assert!(newer("0.10.0", "0.10.0-beta.1") && !newer("0.10.0-rc1", "0.10.0") && newer("0.10.0-beta.1", "0.9.1"));
     let json = format!("[{},{}]", release("v0.9.1-hotfix", false, ok), release("v0.9.1", false, ok));
     assert_eq!(latest(&json).unwrap().version, "0.9.1-hotfix");
 }
