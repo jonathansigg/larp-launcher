@@ -3,38 +3,60 @@
 // The larp-more-better card of the Installations page (src/lmb.rs; Windows only): lmb_info,
 // lmb_set_dir, start_lmb_install, lmb_open, lmb_backup, lmb_open_folder. Jobs use the job panel
 // (source.js) through startExtraJob (mods.js). app.js calls renderLmb() from renderRunState()
-// and lmbLanguage() after a language switch.
+// (nav.js when a page is shown), lmbRefresh() after a game run and lmbLanguage() after a language
+// switch. Nothing is asked before the page is first shown, and nothing on Linux.
 
 const LMB = {
   info: null, // lmb_info
   dirError: null, // why the typed folder was refused; the text stays in the field
   setting: null, // lmb_set_dir in flight
   seq: 0, // the newest lmb_info call
+  loading: false, // that call is in flight
+  askedAt: 0, // when it was made; 0: never
+  failed: false, // it could not read the release list, or failed
+  storing: 0, // lmb_set_dir calls not yet answered
   opening: false, // their window was just started
   backingUp: false,
 };
 const LMB_OPEN_GAP = 3000; // ms in which a second click starts no second window
+const LMB_RETRY_GAP = 60000; // ms between two tries after an error (GitHub's rate limit)
 
 async function loadLmb(refresh) {
   const seq = ++LMB.seq;
+  LMB.loading = true;
+  LMB.askedAt = Date.now();
   try {
     const info = await invoke("lmb_info", { refresh: !!refresh });
     if (seq !== LMB.seq) return;
     LMB.info = info;
+    LMB.failed = !!info.error;
   } catch (e) {
+    if (seq !== LMB.seq) return;
+    LMB.failed = true;
     toast(errText(e), true);
   }
+  LMB.loading = false;
   renderLmb();
+}
+
+// Something outside may have changed (lmb's setup or self-update, the network is back). After an
+// error the release list is asked again only every LMB_RETRY_GAP, as a failure is not cached.
+function lmbRefresh() {
+  if (!LMB.askedAt || LMB.loading || LMB.storing) return;
+  if (LMB.failed && Date.now() - LMB.askedAt < LMB_RETRY_GAP) return;
+  loadLmb(LMB.failed);
 }
 
 function renderLmb() {
   const info = LMB.info;
+  // the first look: the Installations page is shown, and the system is known to be Windows
+  if (!LMB.askedAt && nav.page === "source" && app.os === "windows") loadLmb(false);
   if (!info) return;
   // a refused folder: the buttons would still act on the stored one, so they wait
   const has = !!info.installed && !LMB.dirError;
   const blocked = !!runBlock();
   const dir = $("lmb-dir");
-  if (document.activeElement !== dir && !LMB.dirError) dir.value = info.dir;
+  if (document.activeElement !== dir && !LMB.dirError && !LMB.storing) dir.value = info.dir;
   dir.disabled = blocked;
   $("lmb-pick").disabled = blocked;
   if (has) setI18n($("lmb-version"), "lmb.version", { tag: info.installed });
@@ -55,15 +77,18 @@ function renderLmb() {
 
 // Stores the folder in the field (lmb's setup can move an install there) and reads it.
 function lmbSetDir() {
+  LMB.storing++;
   const run = async () => {
     try {
       await invoke("lmb_set_dir", { dir: $("lmb-dir").value });
       LMB.dirError = null;
     } catch (e) {
       LMB.dirError = errText(e);
+      LMB.storing--;
       renderLmb();
       return;
     }
+    LMB.storing--;
     await loadLmb(false);
   };
   // one after the other, so the last typed folder wins
@@ -141,8 +166,10 @@ function initLmb() {
     if (runBlock()) return toast(t(runBlock()[0]), true);
     startExtraJob("start_lmb_install", { dir: $("lmb-dir").value }, ["job.mod_install", { name: "larp-more-better", tag: LMB.info.latest }]);
   });
-  window.__TAURI__.event.listen("job-done", () => loadLmb(false));
-  loadLmb(false);
+  window.__TAURI__.event.listen("job-done", () => {
+    if (LMB.askedAt) loadLmb(false);
+  });
+  window.addEventListener("focus", lmbRefresh);
 }
 
 // after app.js, which defines `invoke`

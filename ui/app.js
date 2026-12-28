@@ -310,6 +310,7 @@ async function refreshState() {
     // the one-time backup tip after a session while no backup exists (backup.js)
     if (ended && !PREP.active) backupSessionEnded();
     if (ended) prepRefresh(); // prepare.js
+    if (ended) lmbRefresh(); // lmb.js
     // the F10 menu writes larp's files during a session: reload them unless edits are pending
     if (ended && changedIds().length === 0 && !app.saving) loadSettings();
     if (ended && !ctlDirty() && !app.saving) loadControls();
