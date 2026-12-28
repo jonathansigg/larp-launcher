@@ -1312,6 +1312,9 @@ async fn lmb_backup() -> Result<Option<String>, String> {
             return Err(procs::running_text(&lang).to_string());
         }
         need_no_job(&lang)?;
+        // Wine's file locks and ours do not see each other, so their programs must not run
+        #[cfg(target_os = "linux")]
+        lmb::check_idle(&lang, &dir)?;
         // their launcher changes saves only while it holds this one
         let _theirs = lmb::lock(&lang, &dir, &[lmb::START_LOCK])?;
         lmb::backup(&lang, &dir, launch::unix_now()).map(|p| p.map(|p| p.display().to_string()))

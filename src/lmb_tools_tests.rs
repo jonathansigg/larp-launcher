@@ -70,7 +70,9 @@ fn the_tools_are_built_once_from_the_tag_of_the_release() {
     for (name, text) in [("git", ""), ("cc", ""), ("cargo", FAKE_CARGO)] {
         put_program(&t.join("bin").join(name), text);
     }
-    fs::create_dir_all(t.join("lmb/tools/0.9.0")).unwrap();
+    for old in ["lmb/tools/0.9.0", "lmb/src-0.9.0", "lmb/pfx"] {
+        fs::create_dir_all(t.join(old)).unwrap();
+    }
     // stopped halfway: nothing passes for finished tools, and the source is used again
     fs::write(t.join("bin/cargo.fail"), "").unwrap();
     let git = FakeGit::new(COMMIT);
@@ -88,7 +90,8 @@ fn the_tools_are_built_once_from_the_tag_of_the_release() {
     let first =
         format!("{s} build --release --locked --manifest-path {s}/tools/larp-convert/Cargo.toml --target-dir {s}/target/larp-convert");
     assert_eq!(log.lines().next(), Some(first.as_str()));
-    assert!(!src.exists() && !t.join("lmb/tools/0.9.0").exists(), "tidied");
+    assert!(!src.exists() && !t.join("lmb/tools/0.9.0").exists() && !t.join("lmb/src-0.9.0").exists(), "tidied");
+    assert!(t.join("lmb/pfx").exists());
     // there already
     let git = FakeGit::new(COMMIT);
     assert_eq!(build(&git, &t, "0.9.1", false), Ok(dest));
@@ -167,5 +170,20 @@ fn proton_starts_the_right_program() {
     fs::create_dir(dir.join("tools")).unwrap();
     fs::write(dir.join("tools/larp_runtime_znver5.dll"), "").unwrap();
     assert!(wants_zen5(&dir, cpu) && !wants_zen5(&dir, "cpu family\t: 25\n"));
+    let _ = fs::remove_dir_all(&t);
+}
+
+#[test]
+fn proton_sees_the_game_folder_on_any_drive() {
+    let t = tmp("shared");
+    let game = t.join("games/My Game");
+    let shared = |own: Option<&str>| shared_read_only(&t, Path::new("/pfx"), own.map(Into::into));
+    assert_eq!(shared(None), None, "not set up");
+    let line = crate::lmb_linux::windows_path(&game).unwrap();
+    fs::write(t.join(crate::lmb_linux::GAME_DIR_FILE), format!("{line}\n")).unwrap();
+    assert_eq!(shared(None), None, "the folder is gone");
+    fs::create_dir_all(&game).unwrap();
+    assert_eq!((shared(None), shared(Some(""))), (Some(game.clone().into()), Some(game.clone().into())));
+    assert_eq!(shared(Some("/x")), Some(format!("/x:{}", game.display()).into()));
     let _ = fs::remove_dir_all(&t);
 }

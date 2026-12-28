@@ -10,6 +10,7 @@ use crate::lmb::EXE;
 use crate::lmb_linux::Run;
 use crate::mods::write_err;
 use crate::source::Git;
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -122,8 +123,12 @@ fn tools_in(run: &Run, git: &dyn Git, base: &Path, repo: &str, version: &str, di
     }
     remove_dir(lang, &dest)?;
     fs::rename(&partial, &dest).map_err(|e| write_err(lang, &dest, &e))?;
-    // several GB that nothing needs any more, and the tools of other versions
-    let _ = fs::remove_dir_all(&src);
+    // several GB that nothing needs any more, also of a version whose build was given up, and the
+    // tools of other versions
+    let sources = fs::read_dir(base).into_iter().flatten().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("src-"));
+    for e in sources {
+        let _ = fs::remove_dir_all(e.path());
+    }
     for e in fs::read_dir(&all).into_iter().flatten().flatten().filter(|e| e.path() != dest) {
         let _ = fs::remove_dir_all(e.path());
     }
@@ -230,6 +235,20 @@ pub fn start(lang: &str, dir: &Path, play: bool) -> Result<(), String> {
     r
 }
 
+/// What Proton's container must show besides its own choice, for `PRESSURE_VESSEL_FILESYSTEMS_RO`:
+/// the game folder the setup recorded, after what the user has set (`own`). Without it a game on a
+/// drive mounted at a place such as `/games` is not there for the engine.
+fn shared_read_only(dir: &Path, prefix: &Path, own: Option<OsString>) -> Option<OsString> {
+    let text = fs::read_to_string(dir.join(crate::lmb_linux::GAME_DIR_FILE)).ok()?;
+    let game = Some(unix_path(text.trim(), prefix)).filter(|g| g.is_absolute() && g.is_dir())?;
+    let mut all = own.filter(|o| !o.is_empty()).map_or_else(OsString::new, |mut o| {
+        o.push(":");
+        o
+    });
+    all.push(game);
+    Some(all)
+}
+
 fn command(umu: &Path, dir: &Path, prefix: &Path, play: bool, zen5: bool) -> Command {
     let mut cmd = Command::new(umu);
     for (name, _) in std::env::vars_os() {
@@ -247,6 +266,10 @@ fn command(umu: &Path, dir: &Path, prefix: &Path, play: bool, zen5: bool) -> Com
     // GAMEID and PROTONPATH stay the user's; without them umu takes its own defaults. No Wayland is
     // what their Steam shortcut for Proton sets (`steam_shortcut.rs`).
     cmd.env("WINEPREFIX", prefix).env("WAYLAND_DISPLAY", "").current_dir(dir);
+    const SHARED: &str = "PRESSURE_VESSEL_FILESYSTEMS_RO";
+    if let Some(paths) = shared_read_only(dir, prefix, std::env::var_os(SHARED)) {
+        cmd.env(SHARED, paths);
+    }
     cmd
 }
 

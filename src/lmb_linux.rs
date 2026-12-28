@@ -29,7 +29,7 @@ const DONE: &str = ".larp-lmb-setup-done.json";
 const PACKS: &str = "packs";
 const MANIFEST: &str = "larp-manifest.json";
 const MANIFEST_SUM: &str = "larp-manifest.sha256";
-const GAME_DIR_FILE: &str = "larp-game-dir.txt";
+pub const GAME_DIR_FILE: &str = "larp-game-dir.txt";
 /// Their own setup's record. It describes the files it installed, so it steps aside with them.
 const LAUNCHER_RECORD: &str = "moonshot-setup.json";
 

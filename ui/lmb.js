@@ -96,7 +96,7 @@ function renderLmbLinux(linux, has, blocked) {
   if (linux.missing.length) setI18n(missing, "lmb.missing", { programs: linux.missing.join(", ") });
   else setRaw(missing, "");
   missing.classList.toggle("hidden", !linux.missing.length);
-  const tools = !linux.missing.includes("cargo") && !linux.missing.includes("git");
+  const tools = !["git", "cargo", "cc"].some((p) => linux.missing.includes(p));
   $("lmb-setup").disabled = blocked || !has || !linux.game_dir || !!LMB.gameError || !tools;
 }
 
