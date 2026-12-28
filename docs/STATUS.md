@@ -15,6 +15,8 @@ First:
 
 Recent work:
 
+- **Claude instructions** from jonathansigg/ai-tools installed in `.claude/` (2026-12-28); the root `CLAUDE.md` is unchanged.
+
 - **Documentation** brought up to date on 2026-12-28; the roadmap (and its image) now counts up to 0.6.3 and lists #15 to #17 as exploring. The screenshots and the demo GIF were not redone for 0.6.3.
 - **Ultrawide (v0.6.3, PR #14):** new output sizes, HUD *screen edges* recommended on wider than 16:9, a note for screens larp has no size for. The maintainer tried the test build on Linux and confirmed it; not tried on Windows; the *screen edges* radar on Series S is unchecked. The sizes come from scanning `bin\larp.exe`; checked read-only against a real larp.exe.
 - Issue #11 (faster CI): `LOCAL_RUNNER` is `false` since 2026-12-28; pull requests skip the release build.

@@ -1,0 +1,53 @@
+{
+  "defaults": {
+    "active": true,
+    "taskStore": "auto",
+    "startThreads": true,
+    "useSubagents": true,
+    "branchName": "issue-<no.>-<short-name>",
+    "threads": {
+      "small": { "model": "sonnet", "effort": "medium" },
+      "medium": { "model": "sonnet", "effort": "medium" },
+      "large": { "model": "opus", "effort": "high" },
+      "critical": { "model": "opus", "effort": "high" }
+    },
+    "roles": {
+      "searcher": { "model": "haiku", "effort": "low" },
+      "explorer": { "model": "sonnet", "effort": "medium" },
+      "planner": { "model": "opus", "effort": "high" },
+      "implementerRoutine": { "model": "sonnet", "effort": "medium" },
+      "implementerHard": { "model": "opus", "effort": "medium" },
+      "reviewer": { "model": "opus", "effort": "high" }
+    }
+  },
+  "options": {
+    "active": {
+      "values": [true, false],
+      "description": "false switches the whole instruction off."
+    },
+    "taskStore": {
+      "values": ["auto", "github", "file", "chat"],
+      "description": "Where tasks are created (section 1). auto: GitHub issues if available, else TASKS.md, else the chat. file: TASKS.md. chat: a list in the chat."
+    },
+    "startThreads": {
+      "values": [true, false],
+      "description": "false: give me start messages instead of starting threads (section 2)."
+    },
+    "useSubagents": {
+      "values": [true, false],
+      "description": "false: each work thread does all subtasks itself, including its own check against 'Done when' (section 3)."
+    },
+    "branchName": {
+      "values": "any branch name pattern",
+      "description": "Branch per issue (section 3)."
+    },
+    "threads": {
+      "values": "model: haiku, sonnet, opus. effort: low, medium, high",
+      "description": "Thread model and effort per level (section 1). Set only the entries that differ."
+    },
+    "roles": {
+      "values": "model: haiku, sonnet, opus. effort: low, medium, high",
+      "description": "Subagent model and effort per role (section 1). Set only the entries that differ."
+    }
+  }
+}

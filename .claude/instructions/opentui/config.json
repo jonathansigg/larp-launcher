@@ -1,0 +1,23 @@
+{
+  "defaults": {
+    "active": false,
+    "binding": "auto"
+  },
+  "options": {
+    "active": {
+      "values": [
+        true,
+        false
+      ],
+      "description": "false switches the whole instruction off."
+    },
+    "binding": {
+      "values": [
+        "auto",
+        "typescript",
+        "rust"
+      ],
+      "description": "Language binding to use. auto: follow the project's existing code."
+    }
+  }
+}

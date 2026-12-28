@@ -1,0 +1,19 @@
+{
+  "defaults": {
+    "active": true,
+    "language": "auto"
+  },
+  "options": {
+    "active": {
+      "values": [
+        true,
+        false
+      ],
+      "description": "false switches the whole instruction off."
+    },
+    "language": {
+      "values": "auto or any language code",
+      "description": "Language of the documentation. auto: follow the existing docs, English if there are none."
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "defaults": {
+    "active": true
+  },
+  "options": {
+    "active": {
+      "values": [
+        true,
+        false
+      ],
+      "description": "false switches the whole instruction off."
+    }
+  }
+}

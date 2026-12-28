@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "active": true,
+    "pullStrategy": "rebase"
+  },
+  "options": {
+    "active": {
+      "values": [
+        true,
+        false
+      ],
+      "description": "false switches the whole instruction off."
+    },
+    "pullStrategy": {
+      "values": [
+        "rebase",
+        "merge"
+      ],
+      "description": "How remote changes are brought into the current branch (Steps)."
+    }
+  }
+}
