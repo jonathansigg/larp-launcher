@@ -115,7 +115,7 @@ const VIDEO_URLS = { en: "https://youtu.be/qzuQIaUhyvw", de: "https://youtu.be/4
     "how.kicker": "So geht’s",
     "how.title": "In drei Schritten vom Download zum Spielen",
     "how.1.t": "Herunterladen &amp; starten",
-    "how.1.d": "Lade <code>larp-launcher.exe</code> herunter und starte sie. Kein Installer – es ist eine einzige portable Datei, und sie aktualisiert sich selbst. Unter Linux: Archiv entpacken und <code>larp-launcher</code> starten; Updates gehen dort vorerst von Hand. Auf der Releases-Seite liegt daneben eine <code>.sha256</code>-Datei.",
+    "how.1.d": "Lade <code>larp-launcher.exe</code> herunter und starte sie. Kein Installer – es ist eine einzige portable Datei, und sie aktualisiert sich selbst. Unter Linux: Archiv entpacken und <code>larp-launcher</code> starten; Er aktualisiert sich auch dort selbst. Auf der Releases-Seite liegt daneben eine <code>.sha256</code>-Datei.",
     "how.2.t": "larp installieren",
     "how.2.d": "Öffne <strong>Quelle</strong>, wähle eine Version (oder einen Branch zum Bauen) und klicke auf Installieren. Der Launcher lädt herunter, prüft und richtet alles ein.",
     "how.3.t": "Spielordner wählen &amp; spielen",
@@ -155,7 +155,7 @@ const VIDEO_URLS = { en: "https://youtu.be/qzuQIaUhyvw", de: "https://youtu.be/4
     "faq.langs.q": "Welche Sprachen spricht er?",
     "faq.langs.a": "<p>Deutsch, Englisch, Schweizerdeutsch (Züritüütsch), Spanisch, Französisch und brasilianisches Portugiesisch. Du kannst jederzeit in der Seitenleiste wechseln. Übersetzungen sind auf GitHub willkommen.</p>",
     "faq.req.q": "Was brauche ich zum Ausführen?",
-    "faq.req.a": "<p>Windows 10 oder 11 (x64) mit der WebView2-Runtime, die aktuelles Windows 11 und die meisten aktualisierten Windows-10-Systeme schon haben. Um einen Branch aus dem Quellcode zu bauen, brauchst du zusätzlich git, Rust und die MSVC Build Tools – die Seite Quelle verlinkt jedes davon.</p><p><strong>Linux:</strong> ein 64-Bit-Desktop mit WebKitGTK 4.1, dazu larps Linux-Version, umu-launcher und winetricks, denn larp läuft über Proton. Noch nicht dabei: einen Branch bauen, Selbst-Update, die Prüfung von Auslagerungsdatei und Resizable BAR und die Frame-Time-Aufnahme.</p>",
+    "faq.req.a": "<p>Windows 10 oder 11 (x64) mit der WebView2-Runtime, die aktuelles Windows 11 und die meisten aktualisierten Windows-10-Systeme schon haben. Um einen Branch aus dem Quellcode zu bauen, brauchst du zusätzlich git, Rust und die MSVC Build Tools – die Seite Quelle verlinkt jedes davon.</p><p><strong>Linux:</strong> ein 64-Bit-Desktop mit WebKitGTK 4.1, dazu larps Linux-Version, umu-launcher und winetricks, denn larp läuft über Proton. Noch nicht dabei: einen Branch bauen, der Deinstaller, die Prüfung von Auslagerungsdatei und Resizable BAR und die Frame-Time-Aufnahme.</p>",
     "faq.cost.q": "Kostet das etwas?",
     "faq.cost.a": "<p>Nein. Er ist kostenlos und Open Source unter der Lizenz GPL-3.0-or-later. Fehlerberichte, Übersetzungen und Pull Requests sind willkommen.</p>",
     "cta.title": "Bereit, wenn du es bist.",
@@ -270,7 +270,7 @@ const VIDEO_URLS = { en: "https://youtu.be/qzuQIaUhyvw", de: "https://youtu.be/4
     "how.kicker": "So gaht s",
     "how.title": "In drei Schritt vom Download zum Spiele",
     "how.1.t": "Abelade &amp; starte",
-    "how.1.d": "Lad <code>larp-launcher.exe</code> abe und start sie. Kei Installer – es isch ei einzigi portabli Datei, und sie aktualisiert sich sälber. Under Linux: Archiv entpacke und <code>larp-launcher</code> starte; Updates gönd det vorläufig vo Hand. Uf de Releases-Siite liit dänebe e <code>.sha256</code>-Datei.",
+    "how.1.d": "Lad <code>larp-launcher.exe</code> abe und start sie. Kei Installer – es isch ei einzigi portabli Datei, und sie aktualisiert sich sälber. Under Linux: Archiv entpacke und <code>larp-launcher</code> starte; Er aktualisiert sich au det sälber. Uf de Releases-Siite liit dänebe e <code>.sha256</code>-Datei.",
     "how.2.t": "larp installiere",
     "how.2.d": "Gang uf <strong>Quelle</strong>, wähl e Version (oder en Branch zum Baue) und klick uf Installiere. De Launcher ladet abe, prüeft und richtet alles ii.",
     "how.3.t": "Spiilordner wähle &amp; spiele",
@@ -310,7 +310,7 @@ const VIDEO_URLS = { en: "https://youtu.be/qzuQIaUhyvw", de: "https://youtu.be/4
     "faq.langs.q": "Weli Sprache redt er?",
     "faq.langs.a": "<p>Dütsch, Änglisch, Schwiizerdütsch (Züritüütsch), Spanisch, Französisch und brasilianischs Portugiesisch. Du chasch jederziit i de Siiteleischte wächsle. Übersetzige sind uf GitHub willkomme.</p><p>De Video-Rundgang git s au uf Züritüütsch: <a href=\"https://youtu.be/Ln7ZV8uwsyM\" target=\"_blank\" rel=\"noopener\">Video uf YouTube aaluege</a>.</p>",
     "faq.req.q": "Was bruuch ich zum Usfüere?",
-    "faq.req.a": "<p>Windows 10 oder 11 (x64) mit de WebView2-Runtime, wo s aktuelle Windows 11 und di meischte aktualisierte Windows-10-Systeme scho händ. Zum en Branch us em Quellcode z baue, bruuchsch zuesätzlich git, Rust und d MSVC Build Tools – d Siite Quelle verlinkt jedes devo.</p><p><strong>Linux:</strong> en 64-Bit-Desktop mit WebKitGTK 4.1, dezue d Linux-Version vo larp, umu-launcher und winetricks, will larp über Proton lauft. No nöd debii: en Branch baue, Sälber-Update, d Prüefig vo Uslagerigsdatei und Resizable BAR und d Frame-Time-Ufnahm.</p>",
+    "faq.req.a": "<p>Windows 10 oder 11 (x64) mit de WebView2-Runtime, wo s aktuelle Windows 11 und di meischte aktualisierte Windows-10-Systeme scho händ. Zum en Branch us em Quellcode z baue, bruuchsch zuesätzlich git, Rust und d MSVC Build Tools – d Siite Quelle verlinkt jedes devo.</p><p><strong>Linux:</strong> en 64-Bit-Desktop mit WebKitGTK 4.1, dezue d Linux-Version vo larp, umu-launcher und winetricks, will larp über Proton lauft. No nöd debii: en Branch baue, de Deinstaller, d Prüefig vo Uslagerigsdatei und Resizable BAR und d Frame-Time-Ufnahm.</p>",
     "faq.cost.q": "Choscht das öppis?",
     "faq.cost.a": "<p>Nei. Er isch gratis und Open Source under de Lizänz GPL-3.0-or-later. Fählerbricht, Übersetzige und Pull Requests sind willkomme.</p>",
     "cta.title": "Parat, wänn du s bisch.",
@@ -341,8 +341,12 @@ const VIDEO_URLS = { en: "https://youtu.be/qzuQIaUhyvw", de: "https://youtu.be/4
   var ROADMAP = [
     { status: "done",
       pill: { en: "Done", de: "Fertig", "de-CH": "Fertig" },
-      title: { en: "Released in 0.5.0 to 0.6.0", de: "Erschienen in 0.5.0 bis 0.6.0", "de-CH": "Usecho in 0.5.0 bis 0.6.0" },
+      title: { en: "Released in 0.5.0 to 0.6.3", de: "Erschienen in 0.5.0 bis 0.6.3", "de-CH": "Usecho in 0.5.0 bis 0.6.3" },
       items: [
+        { en: "<strong>Ultrawide</strong>: all of larp's output sizes, the radar at the screen edges, a note when a screen cannot be filled", de: "<strong>Ultrawide</strong>: alle Ausgabegrößen von larp, das Radar am Bildschirmrand, ein Hinweis, wenn ein Bildschirm nicht gefüllt wird", "de-CH": "<strong>Ultrawide</strong>: alli Uusgabegrössene vo larp, s Radar am Bildschirmrand, en Hiiwiis, wänn en Bildschirm nöd gfüllt wird" },
+        { en: "<strong>Linux: the launcher updates itself</strong>", de: "<strong>Linux: der Launcher aktualisiert sich selbst</strong>", "de-CH": "<strong>Linux: de Launcher aktualisiert sich sälber</strong>" },
+        { en: "<strong>Crash help</strong> tells a Direct3D 12 device failure apart from a GPU without ray tracing", de: "<strong>Absturzhilfe</strong>: ein Fehler beim Direct3D-12-Gerät wird von einer GPU ohne Raytracing unterschieden", "de-CH": "<strong>Absturzhilf</strong>: en Fähler bim Direct3D-12-Grät wird vo ere GPU ohni Raytracing underschide" },
+        { en: "<strong>Build and install in one step</strong> from the source", de: "<strong>Aus dem Quellcode bauen und installieren</strong> in einem Schritt", "de-CH": "<strong>Us em Quellcode baue und installiere</strong> i eim Schritt" },
         { en: "<strong>larp from GTA HUB's mirror</strong> by default, with a clear message when a server is blocked", de: "<strong>larp standardmäßig vom Spiegel bei GTA HUB</strong>, mit klarer Meldung, wenn ein Server gesperrt ist", "de-CH": "<strong>larp standardmässig vom Spiegel bi GTA HUB</strong>, mit ere klare Meldig, wänn en Server gsperrt isch" },
         { en: "<strong>Swiss German</strong> (Züritüütsch) as the sixth language, in the launcher and on the website", de: "<strong>Schweizerdeutsch</strong> (Züritüütsch) als sechste Sprache, im Launcher und auf der Website", "de-CH": "<strong>Schwiizerdütsch</strong> (Züritüütsch) als sächsti Sprach, im Launcher und uf de Website" },
         { en: "<strong>larp from its new server</strong>, git.larpcity.xyz; existing folders switch by themselves", de: "<strong>larp vom neuen Server</strong> git.larpcity.xyz; vorhandene Ordner stellen sich selbst um", "de-CH": "<strong>larp vom neue Server</strong> git.larpcity.xyz; vorhandeni Ordner stelled sich sälber um" },
@@ -368,7 +372,8 @@ const VIDEO_URLS = { en: "https://youtu.be/qzuQIaUhyvw", de: "https://youtu.be/4
       title: { en: "Planned", de: "Geplant", "de-CH": "Planet" },
       items: [
         { en: "Steam Deck: try out and adapt the Linux version", de: "Steam Deck: die Linux-Version ausprobieren und anpassen", "de-CH": "Steam Deck: d Linux-Version uusprobiere und aapasse" },
-        { en: "Linux: the launcher updates itself", de: "Linux: der Launcher aktualisiert sich selbst", "de-CH": "Linux: de Launcher aktualisiert sich sälber" }
+        { en: "Exploring: larp-more-better as a second engine beside larp", de: "Wird geprüft: larp-more-better als zweite Engine neben larp", "de-CH": "Wird prüeft: larp-more-better als zweiti Engine näbed larp" },
+        { en: "Exploring: a Linux setup for larp-more-better, whose release is for Windows only", de: "Wird geprüft: eine Linux-Einrichtung für larp-more-better, dessen Release nur für Windows ist", "de-CH": "Wird prüeft: e Linux-Iirichtig für larp-more-better, wo nur es Windows-Release hät" }
       ] },
     { status: "later",
       pill: { en: "Later", de: "Später", "de-CH": "Spöter" },
@@ -376,7 +381,8 @@ const VIDEO_URLS = { en: "https://youtu.be/qzuQIaUhyvw", de: "https://youtu.be/4
       items: [
         { en: "A signed exe, so Windows SmartScreen no longer warns", de: "Eine signierte exe, damit Windows SmartScreen nicht mehr warnt", "de-CH": "E signierti exe, dass Windows SmartScreen nüme warnt" },
         { en: "A changelog page on the website", de: "Eine Changelog-Seite auf der Website", "de-CH": "E Changelog-Siite uf de Website" },
-        { en: "Optional direct OneDrive sign-in (free, no own server)", de: "Optionale direkte Anmeldung bei OneDrive (kostenlos, ohne eigenen Server)", "de-CH": "Optional direkti Aamäldig bi OneDrive (gratis, ohni eigete Server)" }
+        { en: "Optional direct OneDrive sign-in (free, no own server)", de: "Optionale direkte Anmeldung bei OneDrive (kostenlos, ohne eigenen Server)", "de-CH": "Optional direkti Aamäldig bi OneDrive (gratis, ohni eigete Server)" },
+        { en: "Exploring only: a rewrite of the launcher in Blood", de: "Wird nur geprüft: den Launcher in Blood neu schreiben", "de-CH": "Wird nur prüeft: de Launcher in Blood neu schriibe" }
       ] }
   ];
 
