@@ -31,6 +31,7 @@ mod joblock;
 mod launch;
 #[cfg(target_os = "linux")]
 mod linux;
+mod lmb;
 mod loadorder;
 mod logs;
 mod modgit;
@@ -976,6 +977,168 @@ async fn start_install(app: AppHandle, tag: String) -> Result<bool, String> {
         run_install(app, &lang, &dir, &release, &asset, from_full, fresh.then_some(&held))
     });
     Ok(true)
+}
+
+/// The larp-more-better card (`src/lmb.rs`).
+#[derive(Serialize)]
+struct LmbInfo {
+    /// The chosen folder, else the suggested one.
+    dir: String,
+    installed: Option<String>,
+    latest: Option<String>,
+    update: bool,
+    /// Their setup has run: PLAY starts the game.
+    ready: bool,
+    /// Why the release list could not be read.
+    error: Option<String>,
+}
+
+fn lmb_dir_of(st: &paths::LauncherState) -> PathBuf {
+    match &st.lmb_dir {
+        Some(d) => PathBuf::from(d),
+        None => larp_dir(st).with_file_name("larp-more-better"),
+    }
+}
+
+fn lmb_latest(lang: &str, refresh: bool) -> Result<lmb::Latest, String> {
+    let json = releases::fetch_repo_releases(lang, lmb::OWNER, lmb::REPO, refresh)?;
+    lmb::latest(&json).ok_or_else(|| trf(lang, "err.releases_fetch", &[("e", "no release with a checksum")]))
+}
+
+#[tauri::command]
+async fn lmb_info(refresh: bool) -> Result<LmbInfo, String> {
+    blocking(move || {
+        let st = paths::load_state();
+        let dir = lmb_dir_of(&st);
+        let installed = lmb::installed_version(&dir);
+        let (latest, error) = match lmb_latest(st.lang(), refresh) {
+            Ok(l) => (Some(l.version), None),
+            Err(e) => (None, Some(e)),
+        };
+        LmbInfo {
+            update: matches!((&latest, &installed), (Some(l), Some(i)) if lmb::newer(l, i)),
+            ready: installed.is_some() && lmb::ready(&dir),
+            dir: dir.to_string_lossy().into_owned(),
+            installed,
+            latest,
+            error,
+        }
+    })
+    .await
+}
+
+/// Installs or updates larp-more-better in `dir` as a job. Ok(false): a job already runs.
+#[tauri::command]
+async fn start_lmb_install(app: AppHandle, dir: String) -> Result<bool, String> {
+    let dir = PathBuf::from(dir.trim());
+    let (_, lang) = blocking(current).await?;
+    let (d, l) = (dir.clone(), lang.clone());
+    let Some(guard) = blocking(move || take_slot(&l, &d)).await?? else { return Ok(false) };
+    CANCEL.store(false, Ordering::SeqCst);
+    let (d, l) = (dir.clone(), lang.clone());
+    let release = blocking(move || {
+        if procs::larp_running_strict() {
+            return Err(tr(&l, "err.running").to_string());
+        }
+        lmb::check_target(&l, &d)?;
+        let release = lmb_latest(&l, false)?;
+        let _state = lock(&STATE_LOCK);
+        let mut st = paths::load_state();
+        st.lmb_dir = Some(d.to_string_lossy().into_owned());
+        save_state_locked(&l, &st)?;
+        Ok(release)
+    })
+    .await??;
+    let _ = app.emit("job-cancellable", true);
+    spawn_job(app, guard, lang.clone(), dir.clone(), move |app| run_lmb_install(app, &lang, &dir, &release));
+    Ok(true)
+}
+
+fn run_lmb_install(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Latest) -> Result<JobOk, String> {
+    let asset = &release.asset;
+    if !safe_asset_name(&asset.name) {
+        return Err(tr(lang, "err.zip_layout").into());
+    }
+    let dl = paths::cache_dir().ok_or_else(|| tr(lang, "err.state_path").to_string())?.join("dl");
+    let zip = dl.join(&asset.name);
+    if !(zip.is_file() && install::verify_file(lang, &zip, asset.size, asset.sha256.as_deref()).is_ok()) {
+        std::fs::create_dir_all(&dl)
+            .map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
+        emit_line(app, &trf(lang, "msg.install_download", &[("name", &asset.name)]));
+        let progress = |done: u64, total: u64| {
+            let _ = app.emit("job-progress", JobProgress { done, total });
+        };
+        install::download(lang, asset, &zip, &progress, &CANCEL)?;
+    }
+    if CANCEL.load(Ordering::SeqCst) {
+        return Err(tr(lang, "err.download_cancelled").into());
+    }
+    let _ = app.emit("job-cancellable", false);
+    if procs::larp_running_strict() {
+        return Err(tr(lang, "err.running").into());
+    }
+    if lmb::installed_version(dir).is_some() {
+        if let Some(to) = lmb::backup(lang, dir, launch::unix_now())? {
+            emit_line(app, &trf(lang, "msg.lmb_backup", &[("p", &to.display().to_string())]));
+        }
+    }
+    let version = lmb::install_zip(lang, dir, &zip)?;
+    let _ = std::fs::remove_file(&zip);
+    Ok(JobOk { msg: trf(lang, "msg.install_done", &[("tag", &version)]), warnings: Vec::new(), commit_warning: None })
+}
+
+/// The installed folder, for a button of the card.
+fn lmb_installed() -> Result<(PathBuf, String), String> {
+    let st = paths::load_state();
+    let dir = lmb_dir_of(&st);
+    let lang = st.lang().to_string();
+    if lmb::installed_version(&dir).is_none() {
+        return Err(trf(&lang, "err.dir_not_found", &[("p", &dir.display().to_string())]));
+    }
+    Ok((dir, lang))
+}
+
+/// `play`: start the game (`--play`) if their setup has run; else their window.
+#[tauri::command]
+async fn lmb_open(play: bool) -> Result<(), String> {
+    blocking(move || {
+        let (dir, lang) = lmb_installed()?;
+        if UPDATING.load(Ordering::SeqCst) {
+            return Err(tr(&lang, "err.updating").to_string());
+        }
+        if procs::larp_running() {
+            return Err(tr(&lang, "err.running").to_string());
+        }
+        let mut cmd = std::process::Command::new(dir.join(lmb::EXE));
+        cmd.current_dir(&dir);
+        if play && lmb::ready(&dir) {
+            cmd.arg("--play");
+        }
+        cmd.spawn().map(drop).map_err(|e| trf(&lang, "err.lmb_start", &[("e", &e.to_string())]))
+    })
+    .await?
+}
+
+/// The backup's folder; None when there are no saves or settings yet.
+#[tauri::command]
+async fn lmb_backup() -> Result<Option<String>, String> {
+    blocking(|| {
+        let (dir, lang) = lmb_installed()?;
+        if procs::larp_running_strict() {
+            return Err(tr(&lang, "err.running").to_string());
+        }
+        lmb::backup(&lang, &dir, launch::unix_now()).map(|p| p.map(|p| p.display().to_string()))
+    })
+    .await?
+}
+
+#[tauri::command]
+async fn lmb_open_folder() -> Result<(), String> {
+    blocking(|| {
+        let (dir, lang) = lmb_installed()?;
+        crash::open_url(&dir.to_string_lossy()).map_err(|e| trf(&lang, "err.open_folder", &[("e", &e)]))
+    })
+    .await?
 }
 
 /// The prerequisites of a branch build, checked again when the cached answer misses one
@@ -4942,6 +5105,11 @@ fn main() {
             restore_previous,
             discard_previous,
             open_install_folder,
+            lmb_info,
+            start_lmb_install,
+            lmb_open,
+            lmb_backup,
+            lmb_open_folder,
             open_prereq_link,
             install_prereq_with_winget,
             check_source_updates,

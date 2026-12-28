@@ -383,6 +383,27 @@
         <ul id="inst-list" class="inst-list" data-i18n-aria-label="inst.heading"></ul>
       </section>
 
+      <section id="lmb" class="card windows-only" aria-labelledby="lmb-heading">
+        <div class="card-head">
+          <h2 id="lmb-heading" tabindex="-1">larp-more-better</h2>
+          <span class="spacer"></span>
+          <span id="lmb-version" class="muted small"></span>
+        </div>
+        <p class="muted small" data-i18n="lmb.intro"></p>
+        <div class="dir-row">
+          <span class="dir-label" data-i18n="dir.label"></span>
+          <input id="lmb-dir" class="dir-input" type="text" spellcheck="false" aria-labelledby="lmb-heading">
+        </div>
+        <div id="lmb-error" class="error hidden"></div>
+        <div class="rt-actions">
+          <button id="lmb-play" class="btn small-btn primary hidden" type="button" data-i18n="lmb.play"></button>
+          <button id="lmb-install" class="btn small-btn" type="button"></button>
+          <button id="lmb-settings" class="btn small-btn hidden" type="button" data-i18n="lmb.settings"></button>
+          <button id="lmb-backup" class="btn small-btn hidden" type="button" data-i18n="lmb.backup"></button>
+          <button id="lmb-folder" class="link hidden" type="button" data-i18n="src.open_folder"></button>
+        </div>
+      </section>
+
       <section id="source-card" class="card source" aria-labelledby="src-heading">
         <div class="card-head">
           <h2 id="src-heading" class="sr-only" data-i18n="src.heading"></h2>
@@ -1393,6 +1414,7 @@
   <script src="aifix.js"></script>
   <script src="syscheck.js"></script>
   <script src="runtimes.js"></script>
+  <script src="lmb.js"></script>
   <script src="rebar.js"></script>
   <script src="pagefile.js"></script>
   <script src="controls.js"></script>

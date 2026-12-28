@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Documentation brought up to date**, and the built-in AI assistant now knows the Backup and Controls pages and that the launcher also runs on Linux.
+- **larp-more-better** (Windows): install, update and start the second engine in a folder of its own, from a new card on the Installations page, and back up its saves. Setup and settings stay in its own window. larp installations are not touched.
 
 ## 0.6.3
 
