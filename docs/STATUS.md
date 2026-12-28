@@ -8,7 +8,7 @@ First:
 
 - Check `git status`, then `git pull --ff-only` (the Windows clone needs it too).
 - **Ask the maintainer:** was *Publish branding* clicked at Google? The deadline (2026-12-22) has passed and the state is to be checked; if it expired, the brand verification has to be done again. Has PortWatch decided on the listing (see *Waiting on others*)?
-- **Review the pull request for #15**, then ask which issue comes next (#16 and #17 are not started):
+- **Review the pull request for #15**, then ask which issue comes next (#17 is not started; #16 is done, see *Now*):
   - [#15](https://github.com/jonathansigg/larp-launcher/issues/15) larp-more-better as a second engine (Windows only): **implemented in a pull request** (card on the Installations page: install, update, start, back up; setup and settings stay in its own window). **Not yet tried on Windows or in the app.** The maintainer approves the [design note](superpowers/specs/2026-12-28-larp-more-better-design.md) at review. To check on Windows: install into a new folder, run its setup, Play, update, back up, and choose the folder again after its setup moved it.
   - [#16](https://github.com/jonathansigg/larp-launcher/issues/16) Linux setup for it, written in Blood.
   - [#17](https://github.com/jonathansigg/larp-launcher/issues/17) rewrite the launcher in Blood (a spike first).
@@ -46,7 +46,7 @@ Still open from earlier:
 
 ## Now
 
-- **larp-more-better on Linux ([#16](https://github.com/jonathansigg/larp-launcher/issues/16), 2026-12-28):** `tools/lmb-linux/` has the build script and the Blood setup tool (Blood 0.0.26). The tools build on Linux and accept the v0.9.1 release files; the full setup was only tested with stand-in tools and made-up game files. **Waiting on the maintainer:** a run with their own game files and a start under Proton (steps in `tools/lmb-linux/README.md`). Independent of PR #22.
+- **larp-more-better on Linux ([#16](https://github.com/jonathansigg/larp-launcher/issues/16), 2026-12-28):** `tools/lmb-linux/` has the build script and the Blood setup tool (Blood 0.0.26). The tools build on Linux and accept the v0.9.1 release files; the full setup was only tested with stand-in tools and made-up game files. The maintainer reported their test as passed (2026-12-28) and #23 was merged. Independent of PR #22.
 - **Latest version:** v0.6.3, published 2026-12-28 with all six files, the Windows hashes checked (better ultrawide support, PR #14). Not tried on Windows; screenshots were not redone.
 - **Video tour (2026-12-18):** 7 YouTube videos (en, de, Swiss German, es, fr, it, pt-BR), linked in the README and on the website (`VIDEO_URLS` in `site/script.js`, en/de). Made from the web demo frames (tools/shots scenes) with the maintainer's own voice recordings and music; the build scripts are not in the repo. The README picture is `docs/images/video-tour.jpg`.
 

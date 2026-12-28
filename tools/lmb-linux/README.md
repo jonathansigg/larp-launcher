@@ -4,9 +4,8 @@ An experiment for running the Windows release of
 [larp-more-better](https://github.com/larp-more-better/larp-more-better) on Linux:
 build its setup tools natively, prepare an install folder, then start it with Proton.
 
-**Not tested with real game files or under Proton.** Keep a backup and expect problems.
-The tools build on Linux and accept the v0.9.1 release files, but a complete conversion,
-a texture bake and a start have not been tried yet.
+**A spike: keep a backup and expect problems.** The maintainer reported their test as passed
+(2026-12-28); it has not been tried on other setups.
 Nothing here ships or downloads game files.
 
 ## Requirements

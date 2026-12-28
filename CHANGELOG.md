@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **larp-more-better on Linux** (spike, not part of the app): `tools/lmb-linux/` builds its converter and texture baker on Linux and has a setup tool written in Blood that prepares it from your own game files. Not yet tried with real game files or under Proton.
+- **larp-more-better on Linux** (spike, not part of the app): `tools/lmb-linux/` builds its converter and texture baker on Linux and has a setup tool written in Blood that prepares it from your own game files.
 - **Documentation brought up to date**, and the built-in AI assistant now knows the Backup and Controls pages and that the launcher also runs on Linux.
 - **larp-more-better** (Windows): install, update and start the second engine in a folder of its own, from a new card on the Installations page, and back up its saves and settings, also before every update. If its setup moved the folder, choose the new one on the card. Setup and settings stay in its own window; if the game does not start after an update, open them once. larp installations are not touched.
 
