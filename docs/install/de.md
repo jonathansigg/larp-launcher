@@ -86,8 +86,7 @@ Unter Linux richtet der erste Start auch Proton ein. Das dauert ein paar Minuten
 ## Aktualisieren
 
 - **larp und Mods:** **Nach Updates suchen** unten links. Spielstände, Einstellungen und Mods bleiben erhalten, und **Vorherige Version wiederherstellen** auf **Quelle** führt zurück.
-- **Der Launcher unter Windows** aktualisiert sich selbst, wenn du zustimmst.
-- **Der Launcher unter Linux:** Schließe ihn, lade das neue Archiv und ersetze die Datei `larp-launcher`.
+- **Der Launcher selbst** aktualisiert sich, wenn du zustimmst, unter Windows und Linux. Unter Linux ersetzt du einen Launcher bis 0.6.0 einmal von Hand: Schließe ihn, lade das neue Archiv und ersetze die Datei `larp-launcher`.
 
 ## Entfernen
 

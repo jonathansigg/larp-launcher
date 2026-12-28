@@ -86,8 +86,7 @@ On Linux, the first start also sets up Proton. This takes a few minutes more, an
 ## Updating
 
 - **larp and mods:** **Check for updates** at the bottom left. Your saves, settings and mods stay, and **Restore previous version** on **Source** goes back.
-- **The launcher on Windows** updates itself after you agree.
-- **The launcher on Linux:** close it, download the new archive and replace the file `larp-launcher`.
+- **The launcher itself** updates itself when you agree, on Windows and Linux. On Linux, replace a launcher up to 0.6.0 by hand once: close it, download the new archive and replace the file `larp-launcher`.
 
 ## Removing it
 
