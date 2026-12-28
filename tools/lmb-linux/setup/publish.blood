@@ -1,0 +1,129 @@
+/// Moves converted files into the release folder, with a backup and a way back.
+///
+/// `STATE/plan` lists the files before the first one moves. It is removed only when the result
+/// is verified or everything is back in place, so an interrupted run can be undone by the next.
+namespace setup
+
+pub const STATE: str = ".larp-lmb-setup"
+pub const BACKUPS: str = "larp-lmb-setup-backup"
+pub const MANIFEST: str = "larp-manifest.json"
+pub const MANIFEST_SUM: str = "larp-manifest.sha256"
+pub const GAME_DIR_FILE: str = "larp-game-dir.txt"
+/// Upstream's own setup record. It describes the files it installed, so it steps aside with them.
+priv const LAUNCHER_RECORD: str = "moonshot-setup.json"
+
+/// Every file this conversion makes. Anything else in its output is refused, so saves, packs,
+/// mods and settings can never be a target. The manifest goes last.
+pub const OUTPUTS: [str; 9] = [
+    "larp_hal.dll", "larp_runtime.dll", "static_byte_patches.json", "launch-larp.ps1",
+    "Launch-Larp.cmd", GAME_DIR_FILE, "larp.exe", MANIFEST_SUM, MANIFEST,
+]
+
+/// The converter records the Linux game path. Write it as Windows programs see it, and renew the
+/// two hashes that cover it.
+pub fn use_windows_game_path(new: str, game: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let manifest = read_text("$new/$MANIFEST")?
+    if read_text("$new/$MANIFEST_SUM")?.trim() != sha256_text(manifest) {
+        fail Problem { text: "the converter's manifest does not match its checksum" }
+    }
+    let old = "\"$GAME_DIR_FILE\": \"${sha256_file("$new/$GAME_DIR_FILE")?}\""
+    if manifest.split(old).len() != 2 {
+        fail Problem { text: "the converter's manifest does not list $GAME_DIR_FILE as expected" }
+    }
+    let line = "${windows_path(game)?}\n"
+    let sealed = manifest.replace(old, "\"$GAME_DIR_FILE\": \"${sha256_text(line)}\"")
+    std.sys.write_text("$new/$GAME_DIR_FILE", line)?
+    std.sys.write_text("$new/$MANIFEST", sealed)?
+    std.sys.write_text("$new/$MANIFEST_SUM", "${sha256_text(sealed)}\n")?
+}
+
+priv fn is_output(name: str) -> bool {
+    for output in OUTPUTS { if name == output { return true } }
+    false
+}
+
+/// The staged files that differ from the installed ones. Fails on a missing or unknown file.
+pub fn changed_outputs(root: str, new: str) -> Vec<str> needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    for entry in std.sys.Fs.list(new)? {
+        if entry.kind != .File || !is_output(entry.name) {
+            fail Problem { text: "the converter made something this tool does not know: ${entry.name}" }
+        }
+    }
+    let changed: Vec<str> = []
+    for name in OUTPUTS {
+        if !is_file("$new/$name")? { fail Problem { text: "the converter did not make $name" } }
+        let target = "$root/$name"
+        if is_link(target)? {
+            // The converter's check refuses links, so the link goes to the backup.
+            changed.push(name.clone())
+        } else if !is_file(target)? {
+            if std.sys.Fs.exists(target)? { fail Problem { text: "$target is in the way and is not a file" } }
+            changed.push(name.clone())
+        } else if sha256_file(target)? != sha256_file("$new/$name")? {
+            changed.push(name.clone())
+        }
+    }
+    changed
+}
+
+/// Refuses when upstream's own setup stopped halfway: only that can put its files back.
+pub fn check_launcher_record(root: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let path = "$root/$LAUNCHER_RECORD"
+    if is_file(path)? && read_text(path)?.contains("\"pending\": {") {
+        fail Problem { text: "the release's own setup was interrupted. Finish it in larp-launcher.exe, or extract the release into a new folder" }
+    }
+}
+
+/// The plan holds the backup folder below `root`, then one line for each file: `old NAME` when something
+/// stood there (it goes to the backup), `new NAME` when nothing did.
+///
+/// Backs up what `names` replace, then moves the staged files in. Answers the backup folder, or
+/// "" when nothing was replaced. After a failure, call [[undo]].
+pub fn publish(root: str, names: Vec<str>) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let backup = free_name("$root/$BACKUPS/${stamp()}")?
+    let plan = "${backup[root.len() + 1..backup.len()]}\n"
+    let old: Vec<str> = []
+    for name in names {
+        if std.sys.Fs.exists("$root/$name")? {
+            old.push(name.clone())
+            plan.push("old $name\n")
+        } else {
+            plan.push("new $name\n")
+        }
+    }
+    if std.sys.Fs.exists("$root/$LAUNCHER_RECORD")? {
+        old.push(LAUNCHER_RECORD.clone())
+        plan.push("old $LAUNCHER_RECORD\n")
+    }
+    std.sys.write_text("$root/$STATE/plan", plan)?
+    if !old.is_empty() { std.sys.Fs.make_dir_all(backup)? }
+    for name in old { std.sys.Fs.rename("$root/$name", "$backup/$name")? }
+    for name in names { std.sys.Fs.rename("$root/$STATE/new/$name", "$root/$name")? }
+    if old.is_empty() { "" } else { backup }
+}
+
+pub fn is_interrupted(root: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.exists("$root/$STATE/plan")?
+}
+
+/// Puts the files back as they were before [[publish]]. Safe to repeat after an interruption,
+/// also when the release folder was moved in between. Without a plan nothing was moved.
+pub fn undo(root: str) needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    if !is_interrupted(root)? { return }
+    let lines = read_text("$root/$STATE/plan")?.trim().split("\n")
+    let backup = "$root/${lines[0]}"
+    for i in 1..lines.len() {
+        let name = lines[i][4..lines[i].len()].clone()
+        let target = "$root/$name"
+        let staged = "$root/$STATE/new/$name"
+        if lines[i].starts_with("old ") {
+            if std.sys.Fs.exists("$backup/$name")? { std.sys.Fs.rename("$backup/$name", target)? }
+        } else if !std.sys.Fs.exists(staged)? && std.sys.Fs.exists(target)? {
+            std.sys.Fs.rename(target, staged)?
+        }
+    }
+    for dir in [backup, "$root/$BACKUPS"] {
+        if std.sys.Fs.exists(dir)? && std.sys.Fs.list(dir)?.is_empty() { std.sys.Fs.remove_tree(dir)? }
+    }
+    std.sys.Fs.remove("$root/$STATE/plan")?
+}

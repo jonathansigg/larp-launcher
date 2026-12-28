@@ -1,0 +1,221 @@
+/// The setup itself, in the order upstream's own setup uses. The shader bake is left out: it is
+/// optional, and the game then prepares shaders while it runs.
+namespace setup
+
+/// What the converter reads from the release's `tools` folder.
+priv const RELEASE_TOOLS: [str; 9] = [
+    "larp_hal.dll", "larp_runtime.dll", "sga_157_detours.json", "cut10c_fixed.json",
+    "cut10_runtime_entry_detours.json", "m6_1_ring_rmw_detours.json",
+    "m6_1b_escaped_rmw_detours.json", "m6_2_readbacks_detours.json", "cut10c_calls.json",
+]
+priv const LINUX_TOOLS: [str; 3] = ["larp-convert", "scarlett-gut", "larp-baker"]
+
+pub struct Plan { pub root: str, pub tools: str, pub source: Source }
+
+/// Checks every input. Writes nothing.
+pub fn check(options: Options) -> Plan needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let root = real_dir("--lmb", options.lmb)?
+    let tools = real_dir("--tools", options.tools)?
+    for name in LINUX_TOOLS {
+        let path = "$tools/$name"
+        if !is_file(path)? { fail Problem { text: "--tools has no $name" } }
+        if std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.mode & 0o111 == 0 {
+            fail Problem { text: "$path is not executable" }
+        }
+    }
+    if !is_file("$root/larp-launcher.exe")? {
+        fail Problem { text: "--lmb is not an extracted release: larp-launcher.exe is missing" }
+    }
+    let missing = [name.clone() for name in RELEASE_TOOLS if !is_file("$root/tools/$name")?]
+    if !missing.is_empty() {
+        fail Problem { text: "the release's tools folder is missing ${std.text.join(missing, ", ")}. Extract it again" }
+    }
+    let source = find_source(options.game)?
+    if is_inside(root, real_dir("--game", options.game)?) || is_inside(root, source.dir) {
+        fail Problem { text: "the release must not be inside the game folder. Move it somewhere else" }
+    }
+    // The converter refuses such a place, but only after a while.
+    let above = root.clone()
+    while above != "" {
+        if std.sys.Fs.exists("$above/.git")? {
+            fail Problem { text: "the release must not be inside a Git repository ($above)" }
+        }
+        above = std.path.parent(above) ?? ""
+        if above == "/" { above = "" }
+    }
+    if is_inside(std.sys.Fs.resolve("$root/$PACKS")?, real_dir("--game", options.game)?) {
+        fail Problem { text: "$root/$PACKS is a link into the game folder. Nothing may be written there" }
+    }
+    let _ = windows_path(source.dir)?
+    check_launcher_record(root)?
+    Plan { root, tools, source }
+}
+
+/// The converter's arguments: the ones upstream's setup passes, plus the Linux `scarlett-gut`,
+/// which is not in the release's own tools folder.
+pub fn convert_args(plan: Plan, dry_run: bool) -> Vec<str> {
+    let args: Vec<str> = [
+        "convert", "--direct-boot", "--readonly-text", "--rehost-http", "--rehost-bink",
+        "--tls-mode", "keep-index0", "--skip-shaders", "--skip-textures",
+        "--game-dir", plan.source.dir.clone(), "--title-exe", plan.source.exe.clone(),
+        "--tools-dir", "${plan.root}/tools", "--out-dir", "${plan.root}/$STATE/${if dry_run { "dry-run" } else { "new" }}",
+        "--runtime-dll", "${plan.root}/tools/larp_runtime.dll", "--pe-gut", "${plan.tools}/scarlett-gut",
+    ]
+    if dry_run { args.push("--dry-run") }
+    args
+}
+
+/// Runs a tool with its output on the terminal and answers how it ended.
+priv fn run_tool(plan: Plan, name: str, args: Vec<str>) -> std.sys.Exit needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    say("> $name ${std.text.join(args, " ")}")?
+    let command = std.sys.command("${plan.tools}/$name")
+    command.args = args.clone()
+    command.cwd = plan.root.clone()
+    command.stdout = .Inherit
+    command.stderr = .Inherit
+    std.sys.Process.run_status(command)?.status
+}
+
+priv fn must_run(plan: Plan, name: str, args: Vec<str>) needs { std.sys.Process, std.sys.Stdio } fails { Problem, std.sys.IoError } {
+    let exit = run_tool(plan, name, args)?
+    if exit != (.Code { code: 0 }) { fail Problem { text: "$name failed ($exit). Its messages are above" } }
+}
+
+/// [[publish]], then the converter's own check of the installed files. Answers the backup folder.
+priv fn publish_checked(plan: Plan, changed: Vec<str>, verify: Vec<str>) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { Problem } {
+    try {
+        let backup = publish(plan.root, changed)?
+        must_run(plan, "larp-convert", verify)?
+        backup
+    } catch {
+        Problem { text } => fail Problem { text },
+        std.sys.IoError { path, kind } => fail Problem { text: "$path: $kind" },
+    }
+}
+
+priv fn convert(plan: Plan, proc: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { Problem, std.sys.IoError } {
+    let root = plan.root.clone()
+    say("Step 1 of 2: convert the executable")?
+    std.sys.Fs.remove_tree("$root/$STATE")?
+    std.sys.Fs.make_dir_all("$root/$STATE")?
+    must_run(plan, "larp-convert", convert_args(plan, false))?
+    use_windows_game_path("$root/$STATE/new", plan.source.dir)?
+    let changed = changed_outputs(root, "$root/$STATE/new")?
+    let verify: Vec<str> = ["verify", "--out-dir", root.clone(), "--rehost-http", "--rehost-bink"]
+    if changed.is_empty() {
+        must_run(plan, "larp-convert", verify)?
+        say("The converted files are already up to date.")?
+    } else {
+        ensure_idle(proc, plan.root)?
+        match try publish_checked(plan, changed, verify) {
+            .Ok(backup) => {
+                std.sys.Fs.remove("$root/$STATE/plan")?
+                if backup != "" { say("The files that were replaced are in $backup")? }
+            },
+            .Err(problem) => {
+                try { undo(root)? } catch {
+                    _ => fail Problem { text: "setup failed, and the previous files could not all be put back yet. Run setup again to finish that. Backup: $root/$BACKUPS" },
+                }
+                say("The previous files are back in place.")?
+                fail problem
+            },
+        }
+    }
+    std.sys.Fs.remove_tree("$root/$STATE")?
+}
+
+priv fn bake(plan: Plan) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { Problem, std.sys.IoError } {
+    let packs = "${plan.root}/$PACKS"
+    let todo = plan_packs(plan.root, plan.source.textures)?
+    say("Step 2 of 2: prepare ${plan.source.textures.len()} texture packs, ${todo.kept} are done already")?
+    for name in todo.stale { say("An outdated pack was renamed to ${set_aside("$packs/$name")?}")? }
+    let args: Vec<str> = ["ttpf-bake", "--game-dir", plan.source.dir.clone(), "--out-dir", packs.clone(), "--level", "${todo.level}"]
+    try { must_run(plan, "larp-baker", args)? } catch {
+        Problem { text } => fail Problem { text: "$text. Finished packs are kept: run setup again to go on" },
+        e => fail e,
+    }
+    for archive in plan.source.textures {
+        let path = "$packs/${pack_name(archive.name)}"
+        if !is_file(path)? { fail Problem { text: "the baker did not make $path" } }
+        match run_tool(plan, "larp-baker", ["verify-pack", "--pack", path.clone()])? {
+            .Code { code: 0 } => (),
+            // 1 means a bad pack, as upstream reads it. Anything else says nothing about the pack.
+            .Code { code: 1 } => {
+                let to = set_aside(path)?
+                fail Problem { text: "a texture pack is damaged and was renamed to $to. Run setup again to make it anew" }
+            },
+            exit => fail Problem { text: "larp-baker could not check $path ($exit)" },
+        }
+    }
+}
+
+/// Upstream's launcher picks a second runtime on Zen 5 and expects its own setup to have
+/// installed it, so it would ask for setup again.
+priv fn launcher_wants_zen5(root: str, proc: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !is_file("$root/tools/larp_runtime_znver5.dll")? { return false }
+    let info = try { read_text("$proc/cpuinfo")? } catch { _ => "" }
+    for line in info.lines() {
+        if line.starts_with("cpu family") { return line.ends_with(": 26") }
+    }
+    false
+}
+
+pub fn start_help(root: str, zen5: bool) -> str {
+    let direct = "$root/larp.exe"
+    let launcher = "$root/larp-launcher.exe"
+    let pick = if zen5 {
+        "Add this program:\n       $direct\n     On this processor larp-launcher.exe would ask for its own setup again, so do not use it to play."
+    } else {
+        "Add one of these programs:\n       $launcher   (and set its launch options to: --play)\n       $direct"
+    }
+    "
+Setup is done. To start under Proton:
+  1. In Steam, add a non-Steam game. $pick
+  2. In its properties, under Compatibility, choose a Proton version.
+  3. Start it from your Steam library.
+The recorded game folder uses drive Z:, which Wine maps to / by default.
+This tool prepares the files. It has not checked that the title runs on your system."
+}
+
+pub fn run(options: Options, proc: str)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } fails { Problem, std.sys.IoError } {
+    let plan = check(options)?
+    ensure_idle(proc, plan.root)?
+    let source = plan.source.dir.clone()
+    say("Game folder: $source")?
+    say("Found ${plan.source.content} content archives and ${plan.source.textures.len()} texture archives.")?
+    if options.dry_run {
+        dry_run(plan)?
+        return
+    }
+    let .Some(lock) = std.sys.Fs.try_lock_path("${plan.root}/larp-lmb-setup")? else {
+        fail Problem { text: "another setup is using ${plan.root}" }
+    }
+    defer std.sys.Fs.Lock.release(move lock)
+    if is_interrupted(plan.root)? {
+        undo(plan.root)?
+        say("An earlier run was interrupted. Its changes were undone.")?
+    }
+    convert(plan, proc)?
+    ensure_idle(proc, plan.root)?
+    bake(plan)?
+    say(start_help(plan.root, launcher_wants_zen5(plan.root, proc)?))?
+}
+
+priv fn dry_run(plan: Plan) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Problem, std.sys.IoError } {
+    if is_interrupted(plan.root)? {
+        say("An earlier run was interrupted. A real run would undo its changes first.")?
+    } else {
+        must_run(plan, "larp-convert", convert_args(plan, true))?
+    }
+    let present = [name.clone() for name in OUTPUTS if std.sys.Fs.exists("${plan.root}/$name")?]
+    if !present.is_empty() {
+        say("Would back up these files if they change: ${std.text.join(present, ", ")}")?
+    }
+    say("Would record the game folder as ${windows_path(plan.source.dir)?}")?
+    let packs = plan_packs(plan.root, plan.source.textures)?
+    say("Would make ${plan.source.textures.len() - packs.kept} texture packs at level ${packs.level} and keep ${packs.kept}.")?
+    for name in packs.stale { say("Would rename the outdated pack $name")? }
+    say("Dry run: nothing was written.")?
+}

@@ -1,0 +1,7 @@
+/// Prepares an extracted larp-more-better release on Linux from the user's own game files.
+Package {
+    name: "setup"
+    version: "0.1.0"
+    entry: "setup.main"
+    toolchain: "0.0.26"
+}

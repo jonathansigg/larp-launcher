@@ -1,0 +1,73 @@
+/// The texture packs: which exist, which the baker would replace, and at which level.
+namespace setup
+
+pub const PACKS: str = "packs"
+priv const DEFAULT_LEVEL: u8 = 2
+priv const PACK_MAGIC: [u8] = b"NVTXP001\x01\x00\x00\x00"
+priv const PACK_HEADER: u64 = 128
+/// 100 ns ticks from 1601 to 1970, as Windows counts file times.
+priv const FILETIME_1970: i64 = 116_444_736_000_000_000
+
+/// `a/b.ttpf` becomes `a/b.txp`.
+pub fn pack_name(archive: str) -> str { "${archive[0..archive.len() - 5]}.txp" }
+
+priv fn u64_at(bytes: [u8], at: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..8 { n = (n << 8) | bytes[at + 7 - i].to_u64() }
+    n
+}
+
+/// The level of the pack at `path` when it is whole and was made from `archive` as it is now.
+/// This is the test the baker uses to keep a pack.
+pub fn current_level(path: str, archive: Archive) -> Option<u8> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !is_file(path)? { return .None }
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let size = std.sys.Fs.size(fd)?
+    if size < PACK_HEADER { return .None }
+    let head = std.sys.Fs.read_exact_at(fd, 0, PACK_HEADER)?
+    let sealed = false
+    for i in 96..PACK_HEADER { sealed = sealed || head[i] != 0 }
+    let time = (archive.modified_ns / 100 + FILETIME_1970).to_u64()
+    if std.bytes.eq(head[0..PACK_MAGIC.len()], PACK_MAGIC) && sealed && u64_at(head, 80) == size
+        && u64_at(head, 24) == archive.bytes && u64_at(head, 32) == time {
+        .Some(head[20])
+    } else {
+        .None
+    }
+}
+
+pub struct PackPlan {
+    pub level: u8,
+    pub kept: u64,
+    /// Packs that exist but are damaged, outdated or of another level. The baker would overwrite them.
+    pub stale: Vec<str>,
+}
+
+/// Keeps the level of the finished packs when they agree on one, as upstream does.
+pub fn plan_packs(root: str, archives: Vec<Archive>) -> PackPlan needs { std.sys.Fs } fails { std.sys.IoError } {
+    let levels: Vec<Option<u8>> = []
+    let first: Option<u8> = .None
+    let mixed = false
+    for archive in archives {
+        let level = current_level("$root/$PACKS/${pack_name(archive.name)}", archive)?
+        if first is .None { first = level } else if level is .Some(_) && level != first { mixed = true }
+        levels.push(level)
+    }
+    let wanted = if mixed { DEFAULT_LEVEL } else { first ?? DEFAULT_LEVEL }
+    let kept: u64 = 0
+    let stale: Vec<str> = []
+    for i in 0..archives.len() {
+        let name = pack_name(archives[i].name)
+        if levels[i] == .Some(wanted) { kept += 1 }
+        else if std.sys.Fs.exists("$root/$PACKS/$name")? { stale.push(name) }
+    }
+    PackPlan { level: wanted, kept, stale }
+}
+
+/// Renames a pack out of the baker's way, in its own folder, and answers the new path.
+pub fn set_aside(path: str) -> str needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let to = free_name("$path.old-${stamp()}")?
+    std.sys.Fs.rename(path, to)?
+    to
+}

@@ -46,6 +46,7 @@ Still open from earlier:
 
 ## Now
 
+- **larp-more-better on Linux ([#16](https://github.com/jonathansigg/larp-launcher/issues/16), 2026-12-28):** `tools/lmb-linux/` has the build script and the Blood setup tool (Blood 0.0.26). The tools build on Linux and accept the v0.9.1 release files; the full setup was only tested with stand-in tools and made-up game files. **Waiting on the maintainer:** a run with their own game files and a start under Proton (steps in `tools/lmb-linux/README.md`). Independent of PR #22.
 - **Latest version:** v0.6.3, published 2026-12-28 with all six files, the Windows hashes checked (better ultrawide support, PR #14). Not tried on Windows; screenshots were not redone.
 - **Video tour (2026-12-18):** 7 YouTube videos (en, de, Swiss German, es, fr, it, pt-BR), linked in the README and on the website (`VIDEO_URLS` in `site/script.js`, en/de). Made from the web demo frames (tools/shots scenes) with the maintainer's own voice recordings and music; the build scripts are not in the repo. The README picture is `docs/images/video-tour.jpg`.
 
