@@ -1085,7 +1085,7 @@ async fn start_lmb_install(app: AppHandle, dir: String) -> Result<bool, String> 
     let (d, l) = (dir.clone(), lang.clone());
     let (release, guard) = blocking(move || {
         if procs::larp_running_strict() {
-            return Err(tr(&l, "err.running").to_string());
+            return Err(procs::running_text(&l).to_string());
         }
         let taken = lmb_taken(&paths::load_state());
         lmb::check_target(&l, &d, &taken)?;
@@ -1127,7 +1127,7 @@ fn run_lmb_install(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Lates
     }
     let _ = app.emit("job-cancellable", false);
     if procs::larp_running_strict() {
-        return Err(tr(lang, "err.running").into());
+        return Err(procs::running_text(lang).into());
     }
     lmb::check_idle(lang, dir)?;
     // nothing of theirs is in a new folder yet that could take the locks
@@ -1167,7 +1167,7 @@ async fn lmb_open(play: bool) -> Result<(), String> {
             return Err(tr(&lang, "err.other_launcher").to_string());
         }
         if procs::larp_running() {
-            return Err(tr(&lang, "err.running").to_string());
+            return Err(procs::running_text(&lang).to_string());
         }
         let mut cmd = std::process::Command::new(dir.join(lmb::EXE));
         cmd.current_dir(&dir);
@@ -1185,7 +1185,7 @@ async fn lmb_backup() -> Result<Option<String>, String> {
     blocking(|| {
         let (dir, lang) = lmb_installed()?;
         if procs::larp_running_strict() {
-            return Err(tr(&lang, "err.running").to_string());
+            return Err(procs::running_text(&lang).to_string());
         }
         need_no_job(&lang)?;
         // their launcher changes saves only while it holds this one
