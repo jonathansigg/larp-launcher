@@ -1,0 +1,92 @@
+/// Finds the title's files in the user's game folder. Nothing here writes.
+namespace setup
+
+/// The executable names upstream accepts, best first.
+priv const TITLE_NAMES: [str; 2] = ["game_scarlett_master.exe", "scarlett.exe"]
+
+/// One texture archive; `name` is its path below the game folder.
+pub struct Archive { pub name: str, pub bytes: u64, pub modified_ns: i64 }
+
+pub struct Source {
+    pub dir: str,
+    pub exe: str,
+    pub content: u64,
+    pub textures: Vec<Archive>,
+}
+
+priv struct Top { exe: str, shaders: str, missing: Vec<str> }
+
+/// The file called `name` in `dir`, in any letter case.
+priv fn file_named(dir: str, name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let exact = "$dir/$name"
+    if is_file(exact)? { return exact }
+    for entry in std.sys.Fs.list(dir)? {
+        let path = "$dir/${entry.name}"
+        if lower(entry.name) == lower(name) && is_file(path)? {
+            return path
+        }
+    }
+    ""
+}
+
+priv fn look_at(dir: str) -> Top needs { std.sys.Fs } fails { std.sys.IoError } {
+    let exe = ""
+    for name in TITLE_NAMES {
+        if exe == "" { exe = file_named(dir, name)? }
+    }
+    let shaders = file_named(dir, "shaders.rpf")?
+    let missing: Vec<str> = []
+    if exe == "" { missing.push("${TITLE_NAMES[0]} (or ${TITLE_NAMES[1]})") }
+    if file_named(dir, "MicrosoftGame.config")? == "" { missing.push("MicrosoftGame.config") }
+    if shaders == "" { missing.push("shaders.rpf") }
+    Top { exe, shaders, missing }
+}
+
+/// The folder that really holds the title: `dir`, or its only complete subfolder, or `Content`.
+priv fn title_dir(dir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    if look_at(dir)?.missing.is_empty() { return dir.clone() }
+    let found: Vec<str> = []
+    for entry in std.sys.Fs.list(dir)? {
+        let path = "$dir/${entry.name}"
+        if entry.kind == .Dir && look_at(path)?.missing.is_empty() { found.push(path) }
+    }
+    if found.len() == 1 { return found[0].clone() }
+    for path in found {
+        if lower(path).ends_with("/content") { return path.clone() }
+    }
+    dir.clone()
+}
+
+pub fn has_extension(path: str, extension: str) -> bool {
+    lower(path).ends_with(".$extension")
+}
+
+/// Checks the game folder as upstream's own setup does and lists its texture archives.
+pub fn find_source(game: str) -> Source needs { std.sys.Fs } fails { Problem, std.sys.IoError } {
+    let dir = title_dir(real_dir("--game", game)?)?
+    let top = look_at(dir)?
+    let content: u64 = 0
+    let textures: Vec<Archive> = []
+    let seen: Set<str> = Set.new<str>()
+    for entry in std.fs_ops.walk_dir(dir)? {
+        if entry.is_dir { continue }
+        let path = if entry.path.starts_with("/") { entry.path.clone() } else { "$dir/${entry.path}" }
+        if has_extension(path, "rpf") && path != top.shaders { content += 1 }
+        if has_extension(path, "ttpf") {
+            let stat = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?
+            let name = path[dir.len() + 1..path.len()].clone()
+            if !seen.insert(lower(name)) {
+                fail Problem { text: "two texture archives differ only in letter case: $name" }
+            }
+            textures.push(Archive { name, bytes: stat.len, modified_ns: stat.modified.ns })
+        }
+    }
+    let missing = top.missing.clone()
+    if content == 0 { missing.push("content archives (.rpf)") }
+    if textures.is_empty() { missing.push("texture archives (.ttpf)") }
+    if !missing.is_empty() {
+        fail Problem { text: "the game folder $dir is missing ${std.text.join(missing, ", ")}" }
+    }
+    textures.sort_by { (a: Archive, b: Archive) -> Ordering => a.name.cmp(b.name) }
+    Source { dir, exe: top.exe.clone(), content, textures }
+}

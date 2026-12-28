@@ -1,0 +1,377 @@
+/// Everything runs in temporary folders with made-up files. The tools are shell scripts that
+/// keep the parts of the real tools' behaviour this program relies on.
+namespace setup
+
+priv const FAKE_CONVERT: str = r#"#!/bin/sh
+# Fake larp-convert: the same arguments, files, manifest layout and checks, with made-up contents.
+set -eu
+echo "$@" >> "$0.log"
+action=$1; shift
+dry=
+while [ $# -gt 0 ]; do
+    case $1 in
+        --out-dir) out=$2; shift ;;
+        --game-dir) game=$2; shift ;;
+        --title-exe) title=$2; shift ;;
+        --tools-dir) tools=$2; shift ;;
+        --runtime-dll) runtime=$2; shift ;;
+        --pe-gut) gut=$2; shift ;;
+        --tls-mode) shift ;;
+        --dry-run) dry=1 ;;
+    esac
+    shift
+done
+sum() { sha256sum "$1" | cut -d' ' -f1; }
+if [ "$action" = verify ]; then
+    [ ! -e "$0.fail-verify" ] || { echo "ERROR: made to fail" >&2; exit 1; }
+    cd "$out"
+    [ "$(sum larp-manifest.json)" = "$(cat larp-manifest.sha256)" ]
+    sed -n 's/^    "\(.*\)": "\(.*\)",*$/\2  \1/p' larp-manifest.json | sha256sum -c --quiet
+    echo "PASS"
+    exit
+fi
+[ -x "$gut" ] && [ -f "$tools/larp_hal.dll" ] && [ -f "$title" ] && [ -f "$runtime" ]
+[ ! -e "$out" ]
+[ -z "$dry" ] || { echo "DRY RUN: output $out"; exit 0; }
+mkdir "$out"
+cp "$title" "$out/larp.exe"
+cp "$tools/larp_hal.dll" "$runtime" "$out/"
+for name in static_byte_patches.json launch-larp.ps1 Launch-Larp.cmd; do echo "$name" > "$out/$name"; done
+echo "$game" > "$out/larp-game-dir.txt"
+[ ! -e "$0.extra" ] || echo x > "$out/lmb.toml"
+cd "$out"
+{
+    printf '{\n  "schema_version": 1,\n  "output_sha256": {\n'
+    sep=
+    for name in Launch-Larp.cmd larp-game-dir.txt larp.exe larp_hal.dll launch-larp.ps1 static_byte_patches.json larp_runtime.dll; do
+        printf '%s    "%s": "%s"' "$sep" "$name" "$(sum "$name")"
+        sep=',
+'
+    done
+    printf '\n  }\n}'
+} > larp-manifest.json
+sum larp-manifest.json > larp-manifest.sha256
+"#
+
+priv const FAKE_BAKER: str = r#"#!/bin/bash
+# Fake larp-baker: packs are a header the real one would accept and no texture data.
+set -eu
+echo "$@" >> "$0.log"
+if [ "$1" = verify-pack ]; then
+    ! grep -q BAD "$3" || { echo "bad pack" >&2; exit 1; }
+    exit 0
+fi
+game=$3; out=$5; level=$7
+le() { local n=$1 i; for i in 1 2 3 4 5 6 7 8; do printf "\\x$(printf %02x $((n & 255)))"; n=$((n >> 8)); done; }
+cd "$game"
+find . -name '*.ttpf' | sed 's,^\./,,' | sort | while read -r rel; do
+    pack="$out/${rel%.ttpf}.txp"
+    if [ -e "$pack" ]; then echo "kept $rel"; continue; fi
+    [ ! -e "$0.fail-$(basename "$rel")" ] || exit 3
+    mkdir -p "$(dirname "$pack")"
+    secs=$(stat -c %Y "$rel")
+    {
+        printf 'NVTXP001\x01\0\0\0'; le 0
+        printf "\\x$(printf %02x "$level")\\0\\0\\0"
+        le "$(stat -c %s "$rel")"; le $((secs * 10000000 + 116444736000000000))
+        for i in 1 2 3 4 5; do le 0; done
+        le 128; le 0
+        for i in 1 2 3 4; do le 7; done
+    } > "$pack"
+    echo "baked $rel"
+done
+"#
+
+/// A release folder, a game folder, a tools folder and a `/proc` below one temporary folder.
+priv struct Bench { base: str }
+
+priv fn Bench.new(base: str) -> Bench needs { std.sys.Fs } fails { std.sys.IoError } {
+    let b = Bench { base: base.clone() }
+    for name in ["game_scarlett_master.exe", "MicrosoftGame.config", "shaders.rpf", "x64a.rpf", "tex/a.ttpf", "tex/deep/b.ttpf"] {
+        b.put("My Game/$name", "game $name")?
+    }
+    for name in ["a.ttpf", "deep/b.ttpf"] {
+        let time = std.sys.FileTime.At { value: std.time.Timestamp { ns: 1_700_000_000_000_000_000 } }
+        std.sys.Fs.set_times("$base/My Game/tex/$name", time, time)?
+    }
+    for name in RELEASE_TOOLS { b.put("lmb/tools/$name", "release $name")? }
+    b.put("lmb/larp-launcher.exe", "launcher")?
+    b.put("lmb/lmb.toml", "my = 'settings'")?
+    b.put("lmb/mods/mine.txt", "my mod")?
+    b.put("lmb/data/save", "my save")?
+    b.tool("larp-convert", FAKE_CONVERT)?
+    b.tool("scarlett-gut", "#!/bin/sh\n")?
+    b.tool("larp-baker", FAKE_BAKER)?
+    b.put("proc/self/comm", "x")?
+    b.put("proc/42/comm", "bash\n")?
+    b.put("proc/42/cmdline", "bash\0larp.exe\0")?
+    b
+}
+
+priv fn Bench.put(b: Bench, name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = "${b.base}/$name"
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+    std.sys.write_text(path, text)?
+}
+
+priv fn Bench.tool(b: Bench, name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("${b.base}/tools")?
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str("${b.base}/tools/$name"), .CreateNew, 0o755)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, std.bytes.of_str(text))?
+}
+
+priv fn Bench.text(b: Bench, name: str) -> str needs { std.sys.Fs } { read_text("${b.base}/$name") ?? "<none>" }
+
+priv fn Bench.has(b: Bench, name: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.exists("${b.base}/$name")? }
+
+/// Every file below `name` with its hash, one per line.
+priv fn Bench.picture(b: Bench, name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let lines: Vec<str> = []
+    for entry in std.fs_ops.walk_dir("${b.base}/$name")? {
+        if entry.is_dir { continue }
+        let path = if entry.path.starts_with("/") { entry.path.clone() } else { "${b.base}/$name/${entry.path}" }
+        lines.push("$path ${sha256_file(path)?}")
+    }
+    lines.sort()
+    std.text.join(lines, "\n")
+}
+
+priv fn Bench.options(b: Bench, dry_run: bool) -> Options {
+    Options { game: "${b.base}/My Game", lmb: "${b.base}/lmb", tools: "${b.base}/tools", dry_run }
+}
+
+/// Runs setup and answers "" or why it stopped.
+priv fn Bench.run(b: Bench, dry_run: bool) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    try { run(b.options(dry_run), "${b.base}/proc")?; "" } catch {
+        Problem { text } => text,
+        std.sys.IoError { path, kind } => "$path: $kind",
+    }
+}
+
+/// The backup folders made so far.
+priv fn Bench.backups(b: Bench) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !b.has("lmb/$BACKUPS")? { return [] }
+    [entry.name.clone() for entry in std.sys.Fs.list("${b.base}/lmb/$BACKUPS")?]
+}
+
+priv fn parsed(line: str) -> str {
+    try {
+        let o = cli.parse<Options>(line.split(" "))?
+        "${o.game}|${o.lmb}|${o.tools}|${o.dry_run}"
+    } catch { _ => "refused" }
+}
+
+test "arguments" {
+    assert parsed("--game /g --lmb /l --tools /t") == "/g|/l|/t|false"
+    assert parsed("--dry-run --tools=/t --lmb /l --game /g") == "/g|/l|/t|true"
+    assert parsed("--game /g --lmb /l") == "refused"
+    assert parsed("--game /g --lmb /l --tools /t --force") == "refused"
+    assert parsed("--game /g --lmb /l --tools /t extra") == "refused"
+}
+
+test "paths become Windows paths on drive Z" {
+    assert windows_path("/home/me/My Game")? == "Z:\\home\\me\\My Game"
+    assert windows_path("/mnt/Spiele/Größe")? == "Z:\\mnt\\Spiele\\Größe"
+    for bad in ["relative/x", "/a\\b", "/a:b", "/a\nb", "/what?", "/a./b", "/a /b"] {
+        assert (try windows_path(bad)) is .Err(_)
+    }
+    assert is_inside("/g/x", "/g") && is_inside("/g", "/g") && !is_inside("/gg", "/g")
+}
+
+test "running programs are recognised" {
+    assert busy_name("Z:\\x\\Larp.exe", "", "/r/Lmb") == .Some("larp.exe")
+    assert busy_name("/opt/larp-convert", "", "/r/Lmb") == .Some("larp-convert")
+    assert busy_name("", "game_scarlett_m\n", "/r/Lmb") == .Some("game_scarlett_master.exe")
+    assert busy_name("", "larp-launcher.e\n", "/r/Lmb") == .Some("larp-launcher.exe")
+    // Our own launcher for Linux, and an editor.
+    assert busy_name("/usr/bin/larp-launcher", "larp-launcher", "/r/Lmb") is .None
+    assert busy_name("vim", "vim", "/r/Lmb") is .None
+    assert busy_name("Z:\\r\\lmb\\Old Name.exe", "", "/r/Lmb") == .Some("old name.exe")
+    assert busy_name("/r/lmb2/x", "", "/r/Lmb") is .None
+}
+
+test "source check" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("lmb-source")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let b = Bench.new(std.sys.Fs.resolve(t.path())?)?
+        let game = "${b.base}/My Game"
+        let s = find_source(game)?
+        assert s.dir == game && s.exe == "$game/game_scarlett_master.exe" && s.content == 1
+        assert [a.name.clone() for a in s.textures] == ["tex/a.ttpf", "tex/deep/b.ttpf"]
+        // One folder further down, in other letter case.
+        std.sys.Fs.make_dir_all("${b.base}/outer")?
+        std.sys.Fs.rename(game, "${b.base}/outer/Content")?
+        std.sys.Fs.rename("${b.base}/outer/Content/shaders.rpf", "${b.base}/outer/Content/Shaders.RPF")?
+        assert find_source("${b.base}/outer")?.dir == "${b.base}/outer/Content"
+        std.sys.Fs.remove("${b.base}/outer/Content/MicrosoftGame.config")?
+        std.sys.Fs.remove("${b.base}/outer/Content/x64a.rpf")?
+        let why = try { let _ = find_source("${b.base}/outer/Content")?; "" } catch { Problem { text } => text, _ => "io" }
+        assert why.ends_with("is missing MicrosoftGame.config, content archives (.rpf)")
+    }
+}
+
+test "publish backs up, and undo restores even when it is interrupted itself" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("lmb-publish")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let b = Bench.new(std.sys.Fs.resolve(t.path())?)?
+        let root = "${b.base}/lmb"
+        for name in OUTPUTS { b.put("lmb/$STATE/new/$name", "new $name")? }
+        b.put("lmb/larp.exe", "old exe")?
+        b.put("lmb/larp_hal.dll", "new larp_hal.dll")?
+        b.put("lmb/moonshot-setup.json", "{}")?
+        let before = b.picture("lmb")?
+        let changed = changed_outputs(root, "$root/$STATE/new")?
+        assert changed.len() == OUTPUTS.len() - 1 && !changed.contains("larp_hal.dll")
+        let backup = publish(root, changed)?
+        assert std.sys.Fs.read_text("$backup/larp.exe")? == "old exe" && b.text("lmb/larp.exe") == "new larp.exe"
+        assert std.sys.Fs.exists("$backup/moonshot-setup.json")? && !b.has("lmb/moonshot-setup.json")?
+        let plan = b.text("lmb/$STATE/plan")
+        undo(root)?
+        assert b.picture("lmb")? == before.replace("$root/$STATE/new/larp.exe ${sha256_text("new larp.exe")}\n", "")
+        // The same undo again, as after a stop just before the plan was removed.
+        b.put("lmb/$STATE/plan", plan)?
+        undo(root)?
+        assert b.text("lmb/larp.exe") == "old exe" && b.text("lmb/moonshot-setup.json") == "{}"
+        assert b.backups()?.is_empty() && !b.has("lmb/larp-manifest.json")?
+        // Interrupted, then the release folder is moved before the next run.
+        for name in OUTPUTS { b.put("lmb/$STATE/new/$name", "new $name")? }
+        let _ = publish(root, changed_outputs(root, "$root/$STATE/new")?)?
+        assert b.text("lmb/larp.exe") == "new larp.exe"
+        std.sys.Fs.rename(root, "${b.base}/moved")?
+        undo("${b.base}/moved")?
+        assert b.text("moved/larp.exe") == "old exe" && b.text("moved/moonshot-setup.json") == "{}"
+        // Stopped before the plan was written: nothing was moved, so there is nothing to undo.
+        undo("${b.base}/moved")?
+        assert b.text("moved/larp.exe") == "old exe"
+    }
+}
+
+test "a linked file is replaced, and what it points to stays" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("lmb-link")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let b = Bench.new(std.sys.Fs.resolve(t.path())?)?
+        b.put("elsewhere/larp.exe", "game game_scarlett_master.exe")?
+        std.sys.Fs.symlink("${b.base}/elsewhere/larp.exe", "${b.base}/lmb/larp.exe")?
+        assert b.run(false) == ""
+        assert !is_link("${b.base}/lmb/larp.exe")? && b.text("lmb/larp.exe") == "game game_scarlett_master.exe"
+        assert b.text("elsewhere/larp.exe") == "game game_scarlett_master.exe"
+        // Packs must not end up in the game folder through a link.
+        std.sys.Fs.rename("${b.base}/lmb/packs", "${b.base}/packs")?
+        std.sys.Fs.symlink("${b.base}/My Game", "${b.base}/lmb/packs")?
+        assert b.run(false).contains("link into the game folder")
+    }
+}
+
+test "dry run writes nothing" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("lmb-dry")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let b = Bench.new(std.sys.Fs.resolve(t.path())?)?
+        b.put("lmb/larp.exe", "old exe")?
+        let (game, lmb) = (b.picture("My Game")?, b.picture("lmb")?)
+        assert b.run(true) == ""
+        assert b.picture("My Game")? == game && b.picture("lmb")? == lmb
+        assert !b.has("lmb/$STATE")? && !b.has("lmb/packs")? && !b.has("tools/larp-baker.log")?
+        assert b.text("tools/larp-convert.log").ends_with("--dry-run\n")
+    }
+}
+
+test "full run, then a second one that keeps everything" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("lmb-full")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let b = Bench.new(std.sys.Fs.resolve(t.path())?)?
+        b.put("lmb/larp.exe", "old exe")?
+        let game = b.picture("My Game")?
+        assert b.run(false) == ""
+        assert b.picture("My Game")? == game
+        assert b.text("lmb/larp.exe") == "game game_scarlett_master.exe"
+        let line = "${windows_path("${b.base}/My Game")?}\n"
+        assert b.text("lmb/larp-game-dir.txt") == line
+        assert b.text("lmb/larp-manifest.json").contains("\"larp-game-dir.txt\": \"${sha256_text(line)}\"")
+        assert b.text("lmb/larp-manifest.sha256") == "${sha256_text(b.text("lmb/larp-manifest.json"))}\n"
+        assert b.has("lmb/packs/tex/a.txp")? && b.has("lmb/packs/tex/deep/b.txp")?
+        assert b.text("lmb/lmb.toml") == "my = 'settings'" && b.text("lmb/data/save") == "my save"
+        assert b.text("lmb/mods/mine.txt") == "my mod" && !b.has("lmb/$STATE")?
+        let backups = b.backups()?
+        assert backups.len() == 1 && b.text("lmb/$BACKUPS/${backups[0]}/larp.exe") == "old exe"
+        assert plan_packs("${b.base}/lmb", find_source("${b.base}/My Game")?.textures)?.kept == 2
+        let lmb = b.picture("lmb")?
+        assert b.run(false) == ""
+        assert b.picture("lmb")? == lmb
+    }
+}
+
+test "a failed check puts the old files back" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("lmb-rollback")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let b = Bench.new(std.sys.Fs.resolve(t.path())?)?
+        b.put("lmb/larp.exe", "old exe")?
+        b.put("tools/larp-convert.fail-verify", "")?
+        assert b.run(false).starts_with("larp-convert failed")
+        assert b.text("lmb/larp.exe") == "old exe" && !b.has("lmb/larp-manifest.json")?
+        assert b.backups()?.is_empty() && !b.has("lmb/packs")? && !is_interrupted("${b.base}/lmb")?
+        assert b.run(true) == ""
+        // A run that was killed after moving files is undone by the next one.
+        std.sys.Fs.remove("${b.base}/tools/larp-convert.fail-verify")?
+        b.put("lmb/$STATE/new/larp.exe", "new exe")?
+        let _ = publish("${b.base}/lmb", changed_outputs("${b.base}/lmb", "${b.base}/lmb/$STATE/new")?)?
+        assert is_interrupted("${b.base}/lmb")?
+        assert b.run(false) == ""
+        let backups = b.backups()?
+        assert backups.len() == 1 && b.text("lmb/$BACKUPS/${backups[0]}/larp.exe") == "old exe"
+    }
+}
+
+test "texture packs: a stopped bake goes on, bad and outdated packs are set aside" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("lmb-packs")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let b = Bench.new(std.sys.Fs.resolve(t.path())?)?
+        b.put("lmb/packs/tex/deep/b.txp", "a BAD pack")?
+        b.put("tools/larp-baker.fail-b.ttpf", "")?
+        assert b.run(false).contains("Finished packs are kept")
+        assert b.has("lmb/packs/tex/a.txp")? && !b.has("lmb/packs/tex/deep/b.txp")?
+        let aside = std.sys.Fs.list("${b.base}/lmb/packs/tex/deep")?
+        assert aside.len() == 1 && aside[0].name.starts_with("b.txp.old-")
+        assert b.text("lmb/packs/tex/deep/${aside[0].name}") == "a BAD pack"
+        std.sys.Fs.remove("${b.base}/tools/larp-baker.fail-b.ttpf")?
+        assert b.run(false) == ""
+        assert b.text("tools/larp-baker.log").contains("--level 2\n")
+    }
+}
+
+test "refusals leave the release as it was" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("lmb-refuse")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let b = Bench.new(std.sys.Fs.resolve(t.path())?)?
+        let lmb = b.picture("lmb")?
+        b.put("proc/77/cmdline", "Z:\\games\\larp.exe\0--x\0")?
+        assert b.run(false).starts_with("larp.exe is running (process 77)")
+        std.sys.Fs.remove_tree("${b.base}/proc/77")?
+        assert b.picture("lmb")? == lmb
+
+        b.put("tools/larp-convert.extra", "")?
+        assert b.run(false).ends_with("does not know: lmb.toml")
+        assert b.text("lmb/lmb.toml") == "my = 'settings'" && !b.has("lmb/larp.exe")?
+        std.sys.Fs.remove("${b.base}/tools/larp-convert.extra")?
+
+        b.put("lmb/moonshot-setup.json", "{\n  \"pending\": {\n")?
+        assert b.run(false).contains("setup was interrupted")
+        std.sys.Fs.remove("${b.base}/lmb/moonshot-setup.json")?
+
+        std.sys.Fs.rename("${b.base}/lmb", "${b.base}/My Game/lmb")?
+        let inside = Options { lmb: "${b.base}/My Game/lmb", ..b.options(false) }
+        let why = try { let _ = check(inside)?; "" } catch { Problem { text } => text, _ => "io" }
+        assert why.contains("must not be inside the game folder")
+        std.sys.Fs.remove("${b.base}/My Game/lmb/tools/cut10c_calls.json")?
+        why = try { let _ = check(inside)?; "" } catch { Problem { text } => text, _ => "io" }
+        assert why.contains("missing cut10c_calls.json")
+    }
+}

@@ -1,0 +1,39 @@
+/// `larp-lmb-setup`: the command line. The work is in `run.blood`.
+namespace setup
+
+@derive(cli.Command)
+@cli.Command(
+    name: "larp-lmb-setup",
+    about: "Set up larp-more-better on Linux from your own game files",
+    version: "0.1.0",
+)
+pub struct Options {
+    @cli.Command(value_name: "DIR", help: "Your game folder (only read, never changed)")
+    pub game: str,
+    @cli.Command(value_name: "DIR", help: "The extracted larp-more-better release")
+    pub lmb: str,
+    @cli.Command(value_name: "DIR", help: "The folder with the Linux builds of larp-convert, scarlett-gut and larp-baker")
+    pub tools: str,
+    @cli.Command(help: "Check everything and show what would happen, but write nothing")
+    pub dry_run: bool,
+}
+
+/// Why setup stopped, in words for the user.
+@derive(Eq, Show)
+pub struct Problem { pub text: str }
+
+pub fn say(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$line\n")?
+}
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    cli.run_as<Options>("larp-lmb-setup", "larp-lmb-setup 0.1.0") { options =>
+        try {
+            run(options, "/proc")?
+            0
+        } catch {
+            Problem { text } => { std.sys.Stdio.eprintln("error: $text"); 1 },
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("error: $path: $kind"); 1 },
+        }
+    }
+}
