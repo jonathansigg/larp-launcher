@@ -1,0 +1,287 @@
+//! What larp-more-better needs on Linux besides its release: the programs that must be there, its
+//! setup tools, built on this PC from its source (GPL-3.0-or-later; a port of
+//! `tools/lmb-linux/build-tools.sh`), and its start under Proton with umu-launcher.
+//!
+//! All of it is kept in `folder()`: `tools/<version>`, `pfx` (the Wine prefix) and `start.log`.
+
+use crate::build::{branch_ok, run_streamed, RunEnd};
+use crate::i18n::{tr, trf};
+use crate::lmb::EXE;
+use crate::lmb_linux::Run;
+use crate::mods::write_err;
+use crate::source::Git;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+const TOOLS: [&str; 3] = ["larp-convert", "scarlett-gut", "larp-baker"];
+const LIBDEFLATE: &str = "tools/larp-baker/vendor/libdeflate";
+/// What building the tools needs, and what starting does.
+const TO_BUILD: [&str; 3] = ["git", "cargo", "cc"];
+const UMU: &str = "umu-run";
+
+/// `~/.local/share/larp-launcher/lmb`
+pub fn folder() -> Option<PathBuf> {
+    Some(crate::linux::data_home()?.join("larp-launcher").join("lmb"))
+}
+
+/// Where programs are looked for: `PATH`, then the places a launcher started from the desktop may
+/// not have in it (rustup's, pipx's and a local install's).
+fn program_dirs() -> Vec<PathBuf> {
+    let var = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty());
+    let mut dirs: Vec<PathBuf> = var("PATH").iter().flat_map(std::env::split_paths).collect();
+    dirs.extend(var("CARGO_HOME").map(|h| PathBuf::from(h).join("bin")));
+    dirs.extend(crate::linux::home().iter().flat_map(|h| [h.join(".cargo/bin"), h.join(".local/bin")]));
+    dirs.push("/usr/local/bin".into());
+    dirs
+}
+
+fn is_program(p: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+fn find(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
+    dirs.iter().filter(|d| d.is_absolute()).map(|d| d.join(name)).find(|p| is_program(p))
+}
+
+fn missing_in(dirs: &[PathBuf], names: &[&str]) -> Vec<String> {
+    names.iter().filter(|n| find(dirs, n).is_none()).map(|n| n.to_string()).collect()
+}
+
+/// The programs that setting up and playing need and this PC does not have.
+pub fn missing() -> Vec<String> {
+    missing_in(&program_dirs(), &[TO_BUILD[0], TO_BUILD[1], TO_BUILD[2], UMU])
+}
+
+// ---------------------------------------------------------------- the setup tools
+
+/// The commit of `tag` in `git ls-remote --tags` output; of an annotated tag the one it names.
+fn tag_commit(out: &str, tag: &str) -> Option<String> {
+    let of = |name: String| out.lines().find_map(|l| l.split_once('\t').filter(|(_, n)| *n == name).map(|(sha, _)| sha.to_string()));
+    of(format!("refs/tags/{tag}^{{}}")).or_else(|| of(format!("refs/tags/{tag}")))
+}
+
+fn remove_dir(lang: &str, dir: &Path) -> Result<(), String> {
+    match fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(write_err(lang, dir, &e)),
+        _ => Ok(()),
+    }
+}
+
+/// The folder with the tools of release `version`, built when it is not there yet.
+pub fn tools(run: &Run, git: &dyn Git, version: &str) -> Result<PathBuf, String> {
+    let base = folder().ok_or_else(|| tr(run.lang, "err.state_path").to_string())?;
+    let repo = format!("https://github.com/{}/{}", crate::lmb::OWNER, crate::lmb::REPO);
+    tools_in(run, git, &base, &repo, version, &program_dirs())
+}
+
+fn tools_in(run: &Run, git: &dyn Git, base: &Path, repo: &str, version: &str, dirs: &[PathBuf]) -> Result<PathBuf, String> {
+    let lang = run.lang;
+    let tag = format!("v{version}");
+    if version.contains('/') || !branch_ok(&tag) {
+        return Err(trf(lang, "err.branch_invalid", &[("branch", &tag)]));
+    }
+    let all = base.join("tools");
+    let dest = all.join(version);
+    if TOOLS.iter().all(|t| is_program(&dest.join(t))) {
+        return Ok(dest);
+    }
+    let missing = missing_in(dirs, &TO_BUILD);
+    if !missing.is_empty() {
+        return Err(trf(lang, "err.lmb_missing", &[("names", &missing.join(", "))]));
+    }
+    run.say("msg.lmb_tools", &[("tag", version)]);
+    fs::create_dir_all(&all).map_err(|e| write_err(lang, &all, &e))?;
+    let src = source(run, git, base, repo, version, &tag)?;
+
+    let cargo = find(dirs, "cargo").unwrap_or_else(|| "cargo".into());
+    // rustup's cargo and the build scripts find their programs where we did
+    let path = std::env::join_paths(dirs.iter().filter(|d| !d.as_os_str().is_empty())).unwrap_or_default();
+    let partial = all.join(format!("{version}.partial"));
+    remove_dir(lang, &partial)?;
+    fs::create_dir_all(&partial).map_err(|e| write_err(lang, &partial, &e))?;
+    for tool in TOOLS {
+        let target = src.join("target").join(tool);
+        let mut cmd = Command::new(&cargo);
+        cmd.args(["build", "--release", "--locked", "--manifest-path"]).arg(src.join("tools").join(tool).join("Cargo.toml"));
+        // inside the clone, so that its rust-toolchain.toml applies
+        cmd.arg("--target-dir").arg(&target).current_dir(&src).env("PATH", &path);
+        run_streamed(cmd, &|l| (run.on_line)(&crate::procs::raw_line(l)), run.cancel).map_err(|end| match end {
+            RunEnd::Spawn(e) => trf(lang, "err.cargo_start", &[("e", &e)]),
+            RunEnd::Code(c) => trf(lang, "err.cargo_failed", &[("code", &c.map_or("?".to_string(), |c| c.to_string()))]),
+            RunEnd::Cancelled => tr(lang, "err.lmb_cancelled").to_string(),
+        })?;
+        let built = target.join("release").join(tool);
+        if !is_program(&built) {
+            return Err(trf(lang, "err.build_output_missing", &[("file", &built.display().to_string())]));
+        }
+        fs::copy(&built, partial.join(tool)).map_err(|e| write_err(lang, &partial.join(tool), &e))?;
+    }
+    remove_dir(lang, &dest)?;
+    fs::rename(&partial, &dest).map_err(|e| write_err(lang, &dest, &e))?;
+    // several GB that nothing needs any more, and the tools of other versions
+    let _ = fs::remove_dir_all(&src);
+    for e in fs::read_dir(&all).into_iter().flatten().flatten().filter(|e| e.path() != dest) {
+        let _ = fs::remove_dir_all(e.path());
+    }
+    Ok(dest)
+}
+
+/// The source of `tag` with the one submodule the tools need. It stays until they are built, so a
+/// build that was stopped goes on where it was.
+fn source(run: &Run, git: &dyn Git, base: &Path, repo: &str, version: &str, tag: &str) -> Result<PathBuf, String> {
+    let lang = run.lang;
+    let net = |dir: &Path, step: &str, args: &[&str]| {
+        git.run_net(dir, args, run.cancel).map_err(|e| match run.cancel.load(Ordering::SeqCst) {
+            true => tr(lang, "err.lmb_cancelled").to_string(),
+            false => trf(lang, "err.build_git", &[("step", step), ("e", &e)]),
+        })
+    };
+    let refs = [format!("refs/tags/{tag}"), format!("refs/tags/{tag}^{{}}")];
+    let out = net(base, "ls-remote", &["ls-remote", "--tags", "--", repo, &refs[0], &refs[1]])?;
+    let no_tag = |e: &str| trf(lang, "err.build_git", &[("step", "ls-remote"), ("e", e)]);
+    let commit = tag_commit(&out, tag).ok_or_else(|| no_tag(&format!("no tag {tag}")))?;
+    let head = |dir: &Path| git.run(dir, &["rev-parse", "--verify", "HEAD"]).unwrap_or_default();
+    let src = base.join(format!("src-{version}"));
+    if src.join(".git").exists() && head(&src) == commit {
+        return Ok(src);
+    }
+    remove_dir(lang, &src)?;
+    let partial = base.join(format!("src-{version}.partial"));
+    remove_dir(lang, &partial)?;
+    (run.on_line)(&trf(lang, "msg.build_clone", &[("repo", repo)]));
+    let to = partial.to_string_lossy();
+    net(base, "clone", &["-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1", "--branch", tag, "--", repo, &to])?;
+    // `--branch` would also take a branch of that name
+    if head(&partial) != commit {
+        return Err(no_tag(&format!("{tag} is not {commit}")));
+    }
+    net(&partial, "submodule", &["submodule", "--quiet", "update", "--init", "--depth", "1", "--", LIBDEFLATE])?;
+    fs::rename(&partial, &src).map_err(|e| write_err(lang, &src, &e))?;
+    Ok(src)
+}
+
+// ---------------------------------------------------------------- start
+
+/// The Wine prefix: the user's `WINEPREFIX`, else one of our own.
+pub fn prefix() -> Option<PathBuf> {
+    let own = std::env::var_os("WINEPREFIX").filter(|v| !v.is_empty()).map(PathBuf::from).filter(|p| p.is_absolute());
+    own.or_else(|| Some(folder()?.join("pfx")))
+}
+
+/// A path as a Windows program in `prefix` means it. A relative one has its backslashes turned.
+pub fn unix_path(value: &str, prefix: &Path) -> PathBuf {
+    let turned = value.replace('\\', "/");
+    match turned.split_once(':') {
+        Some((drive, rest)) if drive.len() == 1 && drive.as_bytes()[0].is_ascii_alphabetic() => {
+            let root = match drive.to_ascii_lowercase().as_str() {
+                "z" => PathBuf::from("/"),
+                "c" => prefix.join("drive_c"),
+                d => prefix.join("dosdevices").join(format!("{d}:")),
+            };
+            root.join(rest.trim_start_matches('/'))
+        }
+        _ => PathBuf::from(turned),
+    }
+}
+
+/// Their engine's default data folder in `prefix`, if it is there. Proton names the user itself.
+pub fn default_data(prefix: &Path) -> Option<PathBuf> {
+    let users = fs::read_dir(prefix.join("drive_c").join("users")).ok()?;
+    users.flatten().map(|u| u.path().join("AppData/Local/larp/data")).find(|d| d.is_dir())
+}
+
+/// Whether what `start` started still runs: Proton may work for minutes before their program shows
+/// among the processes.
+static STARTED: AtomicBool = AtomicBool::new(false);
+
+pub fn started() -> bool {
+    STARTED.load(Ordering::SeqCst)
+}
+
+/// How long `start` waits to tell a start that fails at once.
+const EARLY: Duration = Duration::from_millis(2500);
+
+/// Whether this is a Zen 5 processor and `dir` has their runtime for it. Their launcher then
+/// expects its own setup to have installed that and would ask for it again.
+fn wants_zen5(dir: &Path, cpuinfo: &str) -> bool {
+    dir.join("tools/larp_runtime_znver5.dll").is_file()
+        && cpuinfo.lines().find(|l| l.starts_with("cpu family")).is_some_and(|l| l.ends_with(": 26"))
+}
+
+/// Starts larp-more-better in `dir` under Proton: the game (`play`), else its window. It goes on
+/// when the launcher is closed.
+pub fn start(lang: &str, dir: &Path, play: bool) -> Result<(), String> {
+    let umu = find(&program_dirs(), UMU).ok_or_else(|| trf(lang, "err.lmb_missing", &[("names", UMU)]))?;
+    let base = folder().ok_or_else(|| tr(lang, "err.state_path").to_string())?;
+    let prefix = prefix().ok_or_else(|| tr(lang, "err.state_path").to_string())?;
+    let cpuinfo = fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
+    if STARTED.swap(true, Ordering::SeqCst) {
+        return Err(tr(lang, "err.lmb_busy").into());
+    }
+    let r =
+        start_with(lang, command(&umu, dir, &prefix, play, wants_zen5(dir, &cpuinfo)), &base, || STARTED.store(false, Ordering::SeqCst));
+    if r.is_err() {
+        STARTED.store(false, Ordering::SeqCst);
+    }
+    r
+}
+
+fn command(umu: &Path, dir: &Path, prefix: &Path, play: bool, zen5: bool) -> Command {
+    let mut cmd = Command::new(umu);
+    for (name, _) in std::env::vars_os() {
+        // ours, and larp's with Linux paths
+        let n = name.to_string_lossy();
+        if n.starts_with("LARP_") || n == "WEBKIT_DISABLE_DMABUF_RENDERER" {
+            cmd.env_remove(&name);
+        }
+    }
+    if play && zen5 {
+        cmd.arg(dir.join("larp.exe"));
+    } else {
+        cmd.arg(dir.join(EXE)).args(play.then_some("--play"));
+    }
+    // GAMEID and PROTONPATH stay the user's; without them umu takes its own defaults. No Wayland is
+    // what their Steam shortcut for Proton sets (`steam_shortcut.rs`).
+    cmd.env("WINEPREFIX", prefix).env("WAYLAND_DISPLAY", "").current_dir(dir);
+    cmd
+}
+
+fn start_with(lang: &str, mut cmd: Command, base: &Path, ended: impl FnOnce() + Send + 'static) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    let fail = |e: &dyn std::fmt::Display| trf(lang, "err.lmb_start", &[("e", &e.to_string())]);
+    let log = base.join("start.log");
+    fs::create_dir_all(base).map_err(|e| fail(&e))?;
+    let out = fs::File::create(&log).map_err(|e| fail(&e))?;
+    let err = out.try_clone().map_err(|e| fail(&e))?;
+    // its own group: Ctrl+C in the terminal the launcher runs in does not end the game
+    let mut child = cmd.stdin(Stdio::null()).stdout(out).stderr(err).process_group(0).spawn().map_err(|e| fail(&e))?;
+    let end = Instant::now() + EARLY;
+    while Instant::now() < end {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                ended();
+                if status.success() {
+                    return Ok(());
+                }
+                let text = String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()).into_owned();
+                let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+                let last = lines[lines.len().saturating_sub(5)..].join("\n");
+                return Err(if last.is_empty() { fail(&status) } else { fail(&last) });
+            }
+            _ => std::thread::sleep(Duration::from_millis(50)),
+        }
+    }
+    std::thread::spawn(move || {
+        let _ = child.wait();
+        ended();
+    });
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "lmb_tools_tests.rs"]
+mod tests;

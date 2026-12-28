@@ -32,6 +32,10 @@ mod launch;
 #[cfg(target_os = "linux")]
 mod linux;
 mod lmb;
+#[cfg(target_os = "linux")]
+mod lmb_linux;
+#[cfg(target_os = "linux")]
+mod lmb_tools;
 mod loadorder;
 mod logs;
 mod modgit;
@@ -1003,6 +1007,37 @@ struct LmbInfo {
     ready: bool,
     /// Why the release list could not be read.
     error: Option<String>,
+    /// None on Windows, where their own setup does this.
+    linux: Option<LmbLinux>,
+}
+
+/// What larp-more-better needs on Linux besides its release (`src/lmb_linux.rs`).
+#[derive(Serialize)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+struct LmbLinux {
+    /// The chosen game folder, else larp's; empty when there is none.
+    game_dir: String,
+    /// The programs that setting up and playing need and this PC does not have.
+    missing: Vec<String>,
+    /// Our setup is complete, for the installed release and this game folder.
+    set_up: bool,
+}
+
+#[cfg(target_os = "linux")]
+fn lmb_linux_info(st: &paths::LauncherState, dir: &Path, installed: Option<&str>) -> Option<LmbLinux> {
+    let game_dir = lmb_game_dir_of(st);
+    let set_up = installed.is_some_and(|v| lmb_linux::set_up(dir, v, Path::new(&game_dir)));
+    Some(LmbLinux { game_dir, missing: lmb_tools::missing(), set_up })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn lmb_linux_info(_: &paths::LauncherState, _: &Path, _: Option<&str>) -> Option<LmbLinux> {
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn lmb_game_dir_of(st: &paths::LauncherState) -> String {
+    st.lmb_game_dir.clone().unwrap_or_else(|| launch::game_dir_setting(&larp_dir(st)))
 }
 
 fn lmb_dir_of(st: &paths::LauncherState) -> PathBuf {
@@ -1020,6 +1055,8 @@ fn lmb_taken(st: &paths::LauncherState) -> Vec<PathBuf> {
     taken.push(larp_dir(st));
     taken.extend(local.iter().flat_map(|l| [l.join("larp"), l.join("larp-launcher")]));
     taken.extend(paths::cache_dir().and_then(|c| c.parent().map(Path::to_path_buf)));
+    #[cfg(target_os = "linux")]
+    taken.extend([linux::data_root(), linux::cache_root(), lmb_tools::folder()].into_iter().flatten());
     taken
 }
 
@@ -1064,7 +1101,8 @@ async fn lmb_info(refresh: bool) -> Result<LmbInfo, String> {
         };
         LmbInfo {
             update: matches!((&latest, &installed), (Some(l), Some(i)) if lmb::newer(l, i)),
-            ready: installed.is_some() && lmb::ready(&dir),
+            ready: installed.is_some() && lmb_ready(&dir),
+            linux: lmb_linux_info(&st, &dir, installed.as_deref()),
             dir: dir.to_string_lossy().into_owned(),
             installed,
             latest,
@@ -1144,6 +1182,84 @@ fn run_lmb_install(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Lates
     Ok(JobOk { msg: trf(lang, done, &[("tag", &version)]), warnings: Vec::new(), commit_warning: None })
 }
 
+/// Whether the game can be started: a setup of ours that stopped halfway must run again first.
+fn lmb_ready(dir: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    if lmb_linux::is_interrupted(dir) {
+        return false;
+    }
+    lmb::ready(dir)
+}
+
+/// Remembers the user's game folder for `start_lmb_setup`; an empty one goes back to larp's. It is
+/// only read, here and later.
+#[cfg(target_os = "linux")]
+#[tauri::command]
+async fn lmb_set_game_dir(dir: String) -> Result<(), String> {
+    blocking(move || {
+        let lang = paths::load_state().lang().to_string();
+        let dir = dir.trim().trim_matches('"').trim();
+        if !dir.is_empty() {
+            lmb_linux::find_source(&lang, Path::new(dir))?;
+        }
+        let _state = lock(&STATE_LOCK);
+        need_no_job(&lang)?;
+        let mut st = paths::load_state();
+        st.lmb_game_dir = Some(dir.to_string()).filter(|d| !d.is_empty());
+        save_state_locked(&lang, &st)
+    })
+    .await?
+}
+
+/// Sets the installed larp-more-better up from the user's game files as a job: builds its tools
+/// if needed, converts and bakes. Ok(false): a job already runs.
+#[cfg(target_os = "linux")]
+#[tauri::command]
+async fn start_lmb_setup(app: AppHandle) -> Result<bool, String> {
+    let (dir, lang) = blocking(lmb_installed).await??;
+    let (d, l) = (dir.clone(), lang.clone());
+    let Some(guard) = blocking(move || take_slot(&l, &d)).await?? else { return Ok(false) };
+    CANCEL.store(false, Ordering::SeqCst);
+    let (d, l) = (dir.clone(), lang.clone());
+    let (game, version, plan, guard) = blocking(move || {
+        if procs::larp_running_strict() {
+            return Err(procs::running_text(&l).to_string());
+        }
+        let st = paths::load_state();
+        lmb::check_target(&l, &d, &lmb_taken(&st))?;
+        lmb::check_idle(&l, &d)?;
+        let game = lmb_game_dir_of(&st);
+        if game.is_empty() {
+            return Err(tr(&l, "err.no_game_dir").to_string());
+        }
+        let guard = lock_target(&l, &d, guard)?;
+        // again, now that no other window can work there
+        let version = lmb::installed_version(&d).ok_or_else(|| trf(&l, "err.dir_not_found", &[("p", &d.display().to_string())]))?;
+        let plan = lmb_linux::check(&l, &d, Path::new(&game))?;
+        Ok::<_, String>((PathBuf::from(game), version, plan, guard))
+    })
+    .await??;
+    let _ = app.emit("job-cancellable", true);
+    spawn_job(app, guard, lang.clone(), dir.clone(), move |app| {
+        let run = lmb_linux::Run {
+            lang: &lang,
+            cancel: &CANCEL,
+            on_line: &|l| emit_line(app, l),
+            cancellable: &|on| {
+                let _ = app.emit("job-cancellable", on);
+            },
+            proc: Path::new("/proc"),
+        };
+        let tools = lmb_tools::tools(&run, &UiGit(&lang), &version)?;
+        // building took a while
+        lmb::check_idle(&lang, &dir)?;
+        let _theirs = lmb::lock(&lang, &dir, &[lmb::START_LOCK, lmb::SETUP_LOCK])?;
+        lmb_linux::setup(&run, &plan, &tools, &version, &game)?;
+        Ok(JobOk { msg: trf(&lang, "msg.lmb_set_up", &[("tag", &version)]), warnings: Vec::new(), commit_warning: None })
+    });
+    Ok(true)
+}
+
 /// The installed folder, for a button of the card.
 fn lmb_installed() -> Result<(PathBuf, String), String> {
     let st = paths::load_state();
@@ -1169,12 +1285,20 @@ async fn lmb_open(play: bool) -> Result<(), String> {
         if procs::larp_running() {
             return Err(procs::running_text(&lang).to_string());
         }
-        let mut cmd = std::process::Command::new(dir.join(lmb::EXE));
-        cmd.current_dir(&dir);
-        if play && lmb::ready(&dir) {
-            cmd.arg("--play");
+        let play = play && lmb_ready(&dir);
+        #[cfg(target_os = "linux")]
+        {
+            lmb_tools::start(&lang, &dir, play)
         }
-        cmd.spawn().map(drop).map_err(|e| trf(&lang, "err.lmb_start", &[("e", &e.to_string())]))
+        #[cfg(not(target_os = "linux"))]
+        {
+            let mut cmd = std::process::Command::new(dir.join(lmb::EXE));
+            cmd.current_dir(&dir);
+            if play {
+                cmd.arg("--play");
+            }
+            cmd.spawn().map(drop).map_err(|e| trf(&lang, "err.lmb_start", &[("e", &e.to_string())]))
+        }
     })
     .await?
 }
@@ -5227,6 +5351,10 @@ fn main() {
             lmb_info,
             lmb_set_dir,
             start_lmb_install,
+            #[cfg(target_os = "linux")]
+            lmb_set_game_dir,
+            #[cfg(target_os = "linux")]
+            start_lmb_setup,
             lmb_open,
             lmb_backup,
             lmb_open_folder,

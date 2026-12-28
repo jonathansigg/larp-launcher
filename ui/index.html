@@ -385,7 +385,7 @@
         <ul id="inst-list" class="inst-list" data-i18n-aria-label="inst.heading"></ul>
       </section>
 
-      <section id="lmb" class="card windows-only" aria-labelledby="lmb-heading">
+      <section id="lmb" class="card" aria-labelledby="lmb-heading">
         <div class="card-head">
           <h2 id="lmb-heading" tabindex="-1">larp-more-better</h2>
           <span class="spacer"></span>
@@ -398,9 +398,22 @@
           <button id="lmb-pick" class="link" type="button" data-i18n="dir.pick"></button>
         </div>
         <div id="lmb-error" class="error hidden"></div>
+        <!-- Linux only (lmb.js shows it when lmb_info has `linux`) -->
+        <div id="lmb-linux" class="hidden">
+          <p class="hint" data-i18n="lmb.experimental"></p>
+          <div class="dir-row">
+            <span id="lmb-game-label" class="dir-label" data-i18n="lmb.game_dir"></span>
+            <input id="lmb-game-dir" class="dir-input" type="text" spellcheck="false" aria-labelledby="lmb-game-label">
+            <button id="lmb-game-pick" class="link" type="button" data-i18n="dir.pick"></button>
+          </div>
+          <div id="lmb-game-error" class="error hidden"></div>
+          <div id="lmb-missing" class="pf-warning hidden"></div>
+          <p class="muted small" data-i18n="lmb.setup_note"></p>
+        </div>
         <div class="rt-actions">
           <button id="lmb-play" class="btn small-btn primary hidden" type="button" data-i18n="lmb.play"></button>
           <button id="lmb-install" class="btn small-btn hidden" type="button"></button>
+          <button id="lmb-setup" class="btn small-btn hidden" type="button" data-i18n="lmb.setup"></button>
           <button id="lmb-settings" class="btn small-btn hidden" type="button" data-i18n="lmb.settings"></button>
           <button id="lmb-backup" class="btn small-btn hidden" type="button" data-i18n="lmb.backup"></button>
           <button id="lmb-folder" class="link hidden" type="button" data-i18n="src.open_folder"></button>

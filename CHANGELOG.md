@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **larp-more-better on Linux** (experimental): its card on the Installations page now also installs, updates and backs it up on Linux, sets it up from your own game files (the launcher builds its three setup tools from source on your PC, which needs cargo and git) and starts it with Proton through umu-run.
 - **A larp that Windows cannot remove is recognised (Windows).** After a crash while ending, larp's process can stay behind: no window, a lot of memory, and nothing ends it. The launcher used to say "Game is running" forever. It now says that Windows must be restarted once the process has been in that state for a minute, also after its own restart. Nothing is written to larp's files until then, as before.
 - **Stopping the shader preparation reports a failure** instead of ignoring it, and a preparation whose larp is stuck ends in the launcher too.
 - **A finished shader preparation no longer counts as failed on Windows** when larp hung while closing and the launcher ended it. *Play afterwards* follows, and the next start is not in Safe Mode because of it.

@@ -11,7 +11,7 @@ What is not obvious from the code. Each source file starts with a comment that d
 | Install, update, releases | `install`, `releases`, `update`, `source`, `joblock` | `source.js` |
 | Build larp from a branch | `build` | `source.js` |
 | Several installations | `installs` | `installs.js` |
-| larp-more-better, the second engine (Windows) | `lmb`, its commands in `main.rs` | `lmb.js`, card `#lmb` on the Installations page |
+| larp-more-better, the second engine (on Linux also its setup and Proton start) | `lmb`, `lmb_linux`, `lmb_tools`, its commands in `main.rs` | `lmb.js`, card `#lmb` on the Installations page |
 | Start the game, prepare shaders | `launch`, `prepare`, `procs` (find and stop larp), `stuck` (a larp Windows cannot remove), `gamedir`, `gamepads` | `app.js`, `prepare.js`, `gamepads.js` |
 | Screen the game opens on (Windows) | `screen` | `screen.js`, `rendersize.js` |
 | Settings | `settings`, `stores`, `ini`, `options`, `firststart`, `titlevalues` | `app.js`, `titlevalue.js`, `larp-settings-i18n.js` (generated), `setting-texts-extra.js` |
@@ -27,6 +27,8 @@ What is not obvious from the code. Each source file starts with a comment that d
 | Launcher itself | `selfupdate`, `uninstall`, `i18n`, `durable`, `paths` | `selfupdate.js`, `uninstall.js`, `i18n.js`, `langpicker.js`, `flags.js`, `nav.js` (pages), `cselect.js` (dropdowns) |
 
 ## Where things are stored
+
+larp-more-better on Linux keeps its built tools, Proton prefix and start log in `~/.local/share/larp-launcher/lmb`. The launcher never ships those tools: it builds them from upstream's source at the installed release's tag (chosen over shipping GPL binaries or requiring the Blood compiler).
 
 - `launcher.json` in `%APPDATA%/larp-launcher`: the launcher's own preferences, including the list of installations. Trying things out: set `LARP_LAUNCHER_DIR` to a temp copy of larp; it forces the **larp** folder only, `launcher.json` stays the real one.
 - larp's own files (`settings.ini`, `controls.ini`) are edited in place and shared with larp's F10 menu, so a change in one shows in the other. `stores.rs` says which option lives where. The old `options.ini` is only migrated.

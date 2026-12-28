@@ -1,8 +1,8 @@
 //! larp-more-better, a second engine beside larp (issue #15). It has its own launcher for setup and
 //! settings; this module only installs and updates its release zip in a folder of its own, starts
 //! it and copies its saves. It never writes anything that `release-manifest.json` does not name, and
-//! never replaces or removes what is the user's, even if the manifest names it. Windows only: the
-//! release is.
+//! never replaces or removes what is the user's, even if the manifest names it. The release is for
+//! Windows; what Linux needs besides is in `lmb_linux` and `lmb_tools`.
 
 use crate::i18n::{tr, trf};
 use crate::mods::write_err;
@@ -518,13 +518,30 @@ fn override_of(text: &str, key: &str) -> Option<String> {
 fn moved_data(dir: &Path) -> Option<PathBuf> {
     let text = fs::read(dir.join("lmb.toml")).ok()?;
     let value = override_of(&String::from_utf8_lossy(&text), "LARP_DATA_DIR")?;
-    let moved = if value.is_empty() {
-        let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty())?);
-        Some(local.join("larp").join("data")).filter(|d| d.is_dir())?
-    } else {
-        dir.join(value)
-    };
+    let moved = if value.is_empty() { default_data()? } else { dir.join(named_path(&value)?) };
     (!crate::uninstall::same_path(&moved, &dir.join("data"))).then_some(moved)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn default_data() -> Option<PathBuf> {
+    let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty())?);
+    Some(local.join("larp").join("data")).filter(|d| d.is_dir())
+}
+
+#[cfg(target_os = "linux")]
+fn default_data() -> Option<PathBuf> {
+    crate::lmb_tools::default_data(&crate::lmb_tools::prefix()?)
+}
+
+/// The path a setting in `lmb.toml` names; on Linux it is one inside Wine.
+#[cfg(not(target_os = "linux"))]
+fn named_path(value: &str) -> Option<PathBuf> {
+    Some(PathBuf::from(value))
+}
+
+#[cfg(target_os = "linux")]
+fn named_path(value: &str) -> Option<PathBuf> {
+    Some(crate::lmb_tools::unix_path(value, &crate::lmb_tools::prefix()?))
 }
 
 /// Whether a file or folder of this name is worth a backup: saves, achievements and settings,

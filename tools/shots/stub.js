@@ -54,6 +54,9 @@
     // ?scene=prepare: the shaders are being prepared
     preparing: q.get("scene") === "prepare",
     driveFiles: null,
+    // ?os=linux: larp-more-better's Linux state; ?scene=lmb-setup is the one before its setup
+    lmbGameDir: "/home/player/Games/TheGame",
+    lmbSetUp: q.get("scene") !== "lmb-setup",
     // ?scene=branch: the current installation builds main + extensions (the Source shot)
     branch: q.get("scene") === "branch",
   };
@@ -536,7 +539,7 @@
       dir_exists: true,
       damaged: false,
       launcher: "larp Launcher " + (window.__SHOTS_VERSION || "0.0.0"),
-      os: "windows",
+      os: q.get("os") === "linux" ? "linux" : "windows",
       safe_next: new URLSearchParams(location.search).get("scene") === "safe",
     }),
     set_lang: () => null,
@@ -740,10 +743,27 @@
     }),
     prepare_cancel: () => true,
     prepare_start: () => null,
-    lmb_info: () => ({ dir: S.lmbDir || "D:\\Games\\larp-more-better", installed: "0.9.0", latest: "0.9.1", update: true, ready: true, error: null }),
+    lmb_info: () => {
+      const linux = q.get("os") === "linux";
+      return {
+        dir: S.lmbDir || (linux ? "/home/player/Games/larp-more-better" : "D:\\Games\\larp-more-better"),
+        installed: "0.9.0", latest: "0.9.1", update: true, ready: true, error: null,
+        linux: linux ? { game_dir: S.lmbGameDir, missing: S.lmbSetUp ? [] : ["umu-run"], set_up: S.lmbSetUp } : null,
+      };
+    },
     lmb_set_dir: ({ dir }) => {
       S.lmbDir = dir;
       return null;
+    },
+    lmb_set_game_dir: ({ dir }) => {
+      if (!dir) throw "This folder does not hold the game.";
+      S.lmbGameDir = dir;
+      return null;
+    },
+    start_lmb_setup: () => {
+      S.lmbSetUp = true;
+      setTimeout(() => emit("job-done", { ok: true, msg: "", warnings: [] }), 50);
+      return true;
     },
     start_lmb_install: () => null,
     lmb_open: () => null,

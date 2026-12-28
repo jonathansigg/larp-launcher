@@ -285,6 +285,9 @@ pub struct LauncherState {
     /// The folder of larp-more-better (`src/lmb.rs`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lmb_dir: Option<String>,
+    /// The game folder larp-more-better is set up from (Linux, `src/lmb_linux.rs`); None: larp's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lmb_game_dir: Option<String>,
     /// "x" or "s"
     pub series: String,
     /// UI language (one of `i18n::LANGS`); None until the UI has picked one.
@@ -388,6 +391,7 @@ impl Default for LauncherState {
             default_install: None,
             ai_agents: crate::aiagents::AiSettings::default(),
             lmb_dir: None,
+            lmb_game_dir: None,
             adapted_recs: BTreeMap::new(),
             presentmon: false,
             screen: None,

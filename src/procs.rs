@@ -233,10 +233,11 @@ pub fn running_in(dir: &Path) -> bool {
     pids[..count].iter().filter_map(|p| image(*p)).any(|p| Path::new(&crate::source::install_key(Path::new(&p))).starts_with(&dir))
 }
 
-/// Only larp-more-better asks, which is there on Windows alone.
-#[cfg(not(windows))]
-pub fn running_in(_dir: &Path) -> bool {
-    false
+/// Whether larp-more-better works in the folder `dir`: a program from it, the game or a setup tool
+/// runs, or Proton is about to start one.
+#[cfg(target_os = "linux")]
+pub fn running_in(dir: &Path) -> bool {
+    crate::lmb_tools::started() || crate::lmb_linux::running_in(Path::new("/proc"), dir)
 }
 
 /// First line of `<larp_dir>/BUILD-LOCAL.txt` after the "Gebaut aus git: " prefix, else "Release".
