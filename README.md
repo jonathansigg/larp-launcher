@@ -8,7 +8,7 @@ larp Launcher is a free, open-source launcher for Windows and Linux that install
 
 ⭐ If the launcher helps you, a star on GitHub helps others find it. And if you like, you can [buy me a coffee ☕](https://buymeacoffee.com/jonathansigg) – the launcher is and stays free.
 
-The app is in German by default and also speaks Swiss German (Zurich dialect), English, Spanish, French and Brazilian Portuguese. Button names below are quoted as they appear in English.
+The app follows your system's language: German, Swiss German (Zurich dialect), English, Spanish, French or Brazilian Portuguese (English otherwise); you can change it at any time. Button names below are quoted as they appear in English.
 
 ![A short tour: Start page, Google Drive backup, Source, graphics settings, Logs with the AI analysis, System](docs/images/demo.gif)
 
@@ -62,11 +62,11 @@ Requirements: Windows 10 or 11 (x64) with the WebView2 runtime (already on curre
 
 - **Start:** play, choose input mode, skip the intro, start once without mods ("Start without mods"). The game folder and crash help are here. The arrow beside PLAY prepares the shaders first, with percent, time left and a stop button, and can start the game afterwards (on Linux with KDE Plasma without a visible window). A row of dots shows what is ready: game folder, runtimes, shaders, recommended settings.
 - **Source:** choose where larp comes from, for each larp folder.
-  - **Release:** a finished version from GitHub, with size, release notes and a shader-cache note. Downloads are checked against size and checksum.
+  - **Release:** a finished version from larp's releases (by default from GTA HUB's mirror), with size, release notes and a shader-cache note. Downloads are checked against size and checksum.
   - **Branch:** build a branch on your PC with git and Rust, optionally with extra branches merged in (for example fork branches). A branch that does not merge cleanly is left out with a note. You can pick Branch from the very first install; the launcher fetches the base files from the newest release and builds on top. Branch mode builds and runs the code of the repositories you choose, so only pick ones you trust.
   - Every install or build backs up what it replaces; "Restore previous version" puts it back. Your settings and the `data`, `cache`, `mods`, `mfg` and `logs` folders are never overwritten. Long jobs show a log and can be cancelled.
   - If a virus scanner removed `bin\larp.exe`, the launcher offers a repair that keeps your settings, mods and game folder.
-- **Graphics & display** and **Controls:** the game's settings, in your language, split into graphics/display and controls (key mapping, mouse sensitivity, profiles). Each field shows its default and can be reset. You can edit settings before the first game start; only options that cannot be known before a first run (for example the pipeline-cache folder) stay locked until then. A recommended-settings dialog suggests values for your GPU; you tick what you want and nothing is applied until you confirm. The launcher uses the same files as larp's in-game F10 menu and never writes them while the game runs.
+- **Graphics & display** and **Controls:** the game's settings, in your language, split into graphics/display and controls (key mapping, mouse sensitivity, profiles). Each field shows its default and can be reset. You can edit settings before the first game start; only options that cannot be known before a first run (for example the pipeline-cache folder) stay locked until then. All output sizes your larp has are offered, ultrawide and 16:10 ones included, with a note when the picture will not fill your screen. A recommended-settings dialog suggests values for your GPU and monitor; you tick what you want and nothing is applied until you confirm. The launcher uses the same files as larp's in-game F10 menu and never writes them while the game runs.
 - **Mods:** see below.
 - **Backup:** saves and settings as a zip, into a folder after every session, or into your own Google Drive (see below). A backup always holds `data\<title>\saves` **and** `data\<title>\storage` together, because larp needs both.
 - **System:** a check of Windows, GPU, VRAM, monitor and whether the larp package is complete. **Runtimes** compares the graphics files beside larp (Direct3D 12, AMD FidelityFX, NVIDIA DLSS) with their makers' official ones and fetches missing ones from there; SDL3 (more controllers) and NVIDIA Streamline can be added. The uninstaller lives here too.
@@ -78,7 +78,7 @@ Requirements: Windows 10 or 11 (x64) with the WebView2 runtime (already on curre
 
 ## Roadmap
 
-![Roadmap: Done in 0.6.0, Now, Next and Later](docs/images/roadmap.svg)
+![Roadmap: Done up to 0.6.3, Now, Next and Later](docs/images/roadmap.svg)
 
 The full list is in [ROADMAP.md](ROADMAP.md).
 
@@ -158,7 +158,7 @@ Windows releases are not code-signed at the moment, so Windows SmartScreen may w
 
 - Committers and reviewers: [jonathansigg](https://github.com/jonathansigg) (pull requests from others are reviewed before merging)
 - Approvers (each signing request): [jonathansigg](https://github.com/jonathansigg)
-- Privacy: see the [privacy policy](https://larplauncher.app/privacy.html). The launcher only contacts GTA HUB's mirror of larp (git.gtahub.st, files from lucia.st; up to version 0.5.6 larp's own server git.larpcity.xyz), GitHub (launcher updates, mods), the sites of the mods you choose and, if you sign in, your own Google Drive; nothing else is sent unless you ask for it.
+- Privacy: see the [privacy policy](https://larplauncher.app/privacy.html). The launcher only contacts GTA HUB's mirror of larp (git.gtahub.st, files from lucia.st; up to version 0.5.6 larp's own server git.larpcity.xyz), GitHub (launcher updates, mods, some runtime files, PresentMon), nuget.org (the Direct3D 12 runtime), PortWatch (the mod list on the Mods page), the sites of the mods you choose and, if you sign in, your own Google Drive; nothing else is sent unless you ask for it.
 
 ## License
 

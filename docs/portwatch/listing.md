@@ -2,6 +2,8 @@
 
 What larp Launcher's entry on [PortWatch](https://portwatch-vi.xyz/mods/) says, field by field, so it can be copied into the form and kept in step with the app. The repository proves it is ours with the file [`.portwatch`](../../.portwatch).
 
+Submitted on 2026-12-18 with the tag v0.5.6. The texts below have been updated since; once the listing is live, bring its texts, version and release URL up to date.
+
 ## Form fields
 
 **Mod name:** larp Launcher
@@ -19,13 +21,13 @@ What larp Launcher's entry on [PortWatch](https://portwatch-vi.xyz/mods/) says, 
 ```markdown
 **larp Launcher** installs, updates and starts larp, and keeps everything around it in one window. Windows and Linux, free and open source (GPL-3.0).
 
-You need your own legal copy of the game. The launcher never ships or downloads game files: it gets larp from larp's own releases and checks every download against its size and, where the release gives one, its checksum.
+You need your own legal copy of the game. The launcher never ships or downloads game files: it gets larp's releases (by default from GTA HUB's read-only mirror of larp's page) and checks every download against its size and, where the release gives one, its checksum.
 
 ## What it does
 
 - **Install and update larp** with one click: pick a release, read its notes and see whether the shader cache stays. Anything it replaces is backed up first, and *Restore previous version* puts it back.
 - **Prepare the shaders** before you play, with percent, time left and a stop button.
-- **Graphics & display:** larp's settings with plain explanations, and *Recommended settings* for your PC (GPU, VRAM, monitor, HDR).
+- **Graphics & display:** larp's settings with plain explanations, ultrawide output sizes, and *Recommended settings* for your PC (GPU, VRAM, monitor, HDR).
 - **Mods:** install, update and switch off mods, VISE and its scripts, and the load order. *Discover mods* lists PortWatch's directory.
 - **Backup:** saves and settings into your own Google Drive or any folder, automatically after every session. No server in between.
 - **Crash help and performance:** reads larp's log after a crash or a slow session, explains what went wrong and what to try, with FPS, VRAM and a frame-rate curve.

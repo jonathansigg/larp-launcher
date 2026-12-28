@@ -1,6 +1,6 @@
 # Builds the roadmap image: python tools/gen-roadmap.py en docs/images/roadmap.svg
 #                            python tools/gen-roadmap.py de site/assets/roadmap-de.svg
-# (copy the English one to site/assets/roadmap.svg; texts live in this file, keep them in step with ROADMAP.md)
+# (texts live in this file; keep them in step with ROADMAP.md)
 """Generate the roadmap SVG (EN + DE) for larp Launcher."""
 import sys
 from xml.sax.saxutils import escape
@@ -13,12 +13,12 @@ T = {
         "title": "Roadmap",
         "sub": "What's done, what's being worked on, and what comes later",
         "cols": [
-            ("done", "Done", "0.6.0", [
+            ("done", "Done", "0.6.3", [
+                "All ultrawide sizes, radar at the screen edges",
+                "Linux: the launcher updates itself",
                 "larp from GTA HUB's mirror by default",
                 "Swiss German (Züritüütsch) as a sixth language",
-                "larp from its new server, git.larpcity.xyz",
-                "More mods install with one click",
-                "Crash help: the NVIDIA command that fits your PC",
+                "Crash help that names the cause and the fix",
                 "Choose the screen the game opens on (Windows)",
                 "HDR on Linux (KDE Plasma with Wayland)",
                 "Prepare the shaders before you play",
@@ -29,12 +29,14 @@ T = {
             ]),
             ("next", "Next", "planned", [
                 "Steam Deck: adapt the Linux version",
-                "Linux: the launcher updates itself",
+                "larp-more-better as a second engine (exploring)",
+                "Linux setup for larp-more-better (exploring)",
             ]),
             ("later", "Later", "ideas", [
                 "Signed exe, no SmartScreen warning",
                 "Changelog page on the website",
                 "Optional direct OneDrive sign-in (free, no own server)",
+                "Rewrite in Blood (exploring)",
             ]),
         ],
         "foot": "Ideas and wishes: open an issue on GitHub",
@@ -45,12 +47,12 @@ T = {
         "title": "Roadmap",
         "sub": "Was fertig ist, woran gearbeitet wird und was später kommt",
         "cols": [
-            ("done", "Fertig", "0.6.0", [
+            ("done", "Fertig", "0.6.3", [
+                "Alle Ultrawide-Größen, Radar am Bildschirmrand",
+                "Linux: der Launcher aktualisiert sich selbst",
                 "larp standardmäßig vom Spiegel bei GTA HUB",
                 "Schweizerdeutsch (Züritüütsch) als sechste Sprache",
-                "larp vom neuen Server git.larpcity.xyz",
-                "Mehr Mods mit einem Klick installieren",
-                "Absturzhilfe: der passende NVIDIA-Befehl",
+                "Absturzhilfe, die Ursache und Lösung nennt",
                 "Bildschirm für das Spiel wählen (Windows)",
                 "HDR unter Linux (KDE Plasma mit Wayland)",
                 "Shader vor dem Spielen vorbereiten",
@@ -61,12 +63,14 @@ T = {
             ]),
             ("next", "Als Nächstes", "geplant", [
                 "Steam Deck: die Linux-Version anpassen",
-                "Linux: der Launcher aktualisiert sich selbst",
+                "larp-more-better als zweite Engine (wird geprüft)",
+                "Linux-Einrichtung für larp-more-better (wird geprüft)",
             ]),
             ("later", "Später", "Ideen", [
                 "Signierte exe, keine SmartScreen-Warnung",
                 "Changelog-Seite auf der Website",
                 "Optionale direkte Anmeldung bei OneDrive (kostenlos, ohne eigenen Server)",
+                "Neu in Blood geschrieben (wird geprüft)",
             ]),
         ],
         "foot": "Ideen und Wünsche: eröffne ein Issue auf GitHub",

@@ -15,9 +15,9 @@ Please do not post settings files or logs that still contain personal paths.
 
 ## Translations
 
-All launcher texts live in `ui/i18n.js` (interface) and `src/i18n.rs` (messages from the backend), one block per language. To add or fix a language:
+All launcher texts live in `ui/i18n.js` (interface) and `src/i18n.rs` (messages from the backend). `ui/i18n.js` has one block per language, `src/i18n.rs` one row per message with all six texts. To add or fix a language:
 
-1. Copy the English block and translate every value. Keep `{placeholders}` exactly as they are.
+1. Copy the English block in `ui/i18n.js` (and the English text in each row of `src/i18n.rs`) and translate every value. Keep `{placeholders}` exactly as they are.
 2. Keep the tone short and plain, like the existing texts.
 3. Run `cargo test`: a test checks that every language has every key.
 

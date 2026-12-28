@@ -1,13 +1,13 @@
 # Google OAuth client for the Google Drive backup
 
-The Google Drive backup (System page, **Sichern & Wiederherstellen**, `src/gdrive.rs`) signs in with Google through the OAuth 2.0 flow for desktop apps. It needs one OAuth client of the type **Desktop app**. Creating it is free, and no server is involved: the launcher talks to Google directly.
+The Google Drive backup (Backup page, **Google Drive** card, `src/gdrive.rs`) signs in with Google through the OAuth 2.0 flow for desktop apps. It needs one OAuth client of the type **Desktop app**. Creating it is free, and no server is involved: the launcher talks to Google directly.
 
 The client ID and client secret are compiled into the exe from two environment variables:
 
 - `LARP_GOOGLE_CLIENT_ID`
 - `LARP_GOOGLE_CLIENT_SECRET`
 
-Without them the build still works; the Google Drive section then shows "In dieser Version nicht verfügbar". The secret of a desktop client is not confidential (Google says so for installed apps: anyone can read it from the exe). PKCE protects the sign-in instead. Still, keep it in repository secrets rather than in the source.
+Without them the build still works; the Google Drive card then says it is not available in this build. The secret of a desktop client is not confidential (Google says so for installed apps: anyone can read it from the exe). PKCE protects the sign-in instead. Still, keep it in repository secrets rather than in the source.
 
 ## 1. Create the project
 
@@ -65,6 +65,6 @@ cargo build --release
 - Opens `https://accounts.google.com/o/oauth2/v2/auth` in the system browser (code flow with PKCE S256, a random `state`, scopes `openid email https://www.googleapis.com/auth/drive.file`) and listens on `127.0.0.1` on a free port for exactly one redirect with that `state`, for at most 5 minutes.
 - Exchanges the code at `https://oauth2.googleapis.com/token`, keeps the refresh token in the Windows Credential Manager (target `larp-launcher/google-drive`; on Linux the keyring, through `secret-tool`) and only the account's email in `launcher.json`.
 - Uses `https://www.googleapis.com/drive/v3` and `/upload/drive/v3` for the folder "larp Launcher Backups", the uploads, the list, downloads and moving old backups to the trash.
-- **Abmelden** revokes the token at `https://oauth2.googleapis.com/revoke` and deletes the credential.
+- **Sign out** revokes the token at `https://oauth2.googleapis.com/revoke` and deletes the credential.
 
 Users can also remove the launcher's access at any time on <https://myaccount.google.com/permissions>.

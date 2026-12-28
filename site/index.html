@@ -269,7 +269,7 @@
           <li class="step reveal">
             <span class="step-num" aria-hidden="true">1</span>
             <h3 data-i18n="how.1.t">Download &amp; run</h3>
-            <p data-i18n="how.1.d">Download <code>larp-launcher.exe</code> and run it. No installer – it's one portable file, and it updates itself. On Linux: unpack the archive and start <code>larp-launcher</code>; updates are manual for now. A <code>.sha256</code> file sits next to it on the Releases page.</p>
+            <p data-i18n="how.1.d">Download <code>larp-launcher.exe</code> and run it. No installer – it's one portable file, and it updates itself. On Linux: unpack the archive and start <code>larp-launcher</code>; it updates itself there too. A <code>.sha256</code> file sits next to it on the Releases page.</p>
           </li>
           <li class="step reveal">
             <span class="step-num" aria-hidden="true">2</span>
@@ -370,7 +370,7 @@
 
         <!-- Timeline is rendered by script.js from the ROADMAP array (EN + DE). -->
         <ol class="rm-timeline reveal" id="rm-timeline" aria-label="Roadmap"></ol>
-        <noscript><p class="roadmap-ideas">The roadmap is listed in <a href="https://github.com/jonathansigg/larp-launcher/blob/main/ROADMAP.md">ROADMAP.md</a> on GitHub.</p></noscript>
+        <noscript><p class="roadmap-ideas">The roadmap is listed in <a href="https://github.com/jonathansigg/larp-launcher/blob/master/ROADMAP.md">ROADMAP.md</a> on GitHub.</p></noscript>
 
         <p class="roadmap-ideas reveal" data-i18n="rm.ideas">Ideas and wishes: <a href="https://github.com/jonathansigg/larp-launcher/issues">open an issue on GitHub</a>.</p>
       </div>
@@ -455,7 +455,7 @@
             <summary data-i18n="faq.req.q">What do I need to run it?</summary>
             <div class="faq-a" data-i18n="faq.req.a">
               <p>Windows 10 or 11 (x64) with the WebView2 runtime, which current Windows 11 and most updated Windows 10 already have. Building a branch from source additionally needs git, Rust and the MSVC Build Tools – the Source page links to each.</p>
-              <p><strong>Linux:</strong> a 64-bit desktop with WebKitGTK 4.1, plus larp's Linux build, umu-launcher and winetricks, as larp runs through Proton. Not there yet: building a branch, updating itself, the page file and Resizable BAR checks and frame-time recording.</p>
+              <p><strong>Linux:</strong> a 64-bit desktop with WebKitGTK 4.1, plus larp's Linux build, umu-launcher and winetricks, as larp runs through Proton. Not there yet: building a branch, the uninstaller, the page file and Resizable BAR checks and frame-time recording.</p>
             </div>
           </details>
           <details class="reveal">

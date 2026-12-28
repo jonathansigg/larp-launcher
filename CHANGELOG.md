@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Documentation brought up to date**, and the built-in AI assistant now knows the Backup and Controls pages and that the launcher also runs on Linux.
+
 ## 0.6.3
 
 - **More output sizes:** 3840x1200, 2880x1800, 2560x1600, 1920x1200 and 1280x800 are offered, recommended and picked for a chosen screen where your larp has them. The launcher reads that from `larp.exe`, so it stays right after an update or a downgrade.
