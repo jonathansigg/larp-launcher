@@ -269,7 +269,8 @@ fn fills((w, h): (u32, u32), screen: (u32, u32)) -> bool {
 
 /// The `resolution` for a monitor of `monitor`, of the sizes the installed larp takes (`sizes`):
 /// its own, else (not 16:9, where `default` leaves bars) the `current` one if it fills the
-/// screen, else the smallest that does, else `default`.
+/// screen, else the largest that does without being larger than it, else the smallest that does
+/// (as `screenFit` in ui/rendersize.js names it), else `default`.
 fn resolution_for(monitor: (u32, u32), current: &str, sizes: &[String]) -> String {
     let size = |v: &str| -> Option<(u32, u32)> {
         let (w, h) = v.split_once('x')?;
@@ -284,7 +285,12 @@ fn resolution_for(monitor: (u32, u32), current: &str, sizes: &[String]) -> Strin
             return current.to_string();
         }
         let alike = sizes.iter().filter_map(|s| size(s)).filter(|s| fills(*s, monitor));
-        if let Some((w, h)) = alike.min_by_key(|&(w, h)| u64::from(w) * u64::from(h)) {
+        let near = alike.max_by_key(|&(w, h)| {
+            let area = i64::from(w) * i64::from(h);
+            let inside = w <= monitor.0 && h <= monitor.1;
+            (inside, if inside { area } else { -area })
+        });
+        if let Some((w, h)) = near {
             return format!("{w}x{h}");
         }
     }
@@ -792,7 +798,7 @@ mod tests {
         }
         // the current one stays also where a smaller one fills
         assert_eq!(resolution_for((3456, 2160), "2560x1600", &sizes), "2560x1600");
-        assert_eq!(resolution_for((3456, 2160), "1920x1080", &sizes), "1280x800");
+        assert_eq!(resolution_for((3456, 2160), "1920x1080", &sizes), "2880x1800");
         assert_eq!(resolution_for((1280, 1024), "3440x1440", &sizes), "default");
         assert_eq!(resolution_for((1366, 768), "default", &sizes), "default");
         // a current value the installed larp does not take is not kept
