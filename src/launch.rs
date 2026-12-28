@@ -145,7 +145,7 @@ fn fit_to_screen(
     picked: Option<&str>,
 ) -> Option<(String, String)> {
     launcher.hdr &= screen.hdr_on;
-    let size = crate::screen::resolution_for(screen, picked, &current_resolution(install), &crate::settings::resolution_choices())?;
+    let size = crate::screen::resolution_for(screen, picked, &current_resolution(install), &crate::settings::installed_sizes(install))?;
     Some(("LARP_RESOLUTION".into(), size))
 }
 

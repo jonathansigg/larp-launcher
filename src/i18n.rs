@@ -3589,7 +3589,7 @@ console.log(out.join("\n"));
     #[test]
     fn render_size_keys_exist() {
         let ui = ui_keys();
-        for key in ["render.hint", "render.hint_off", "render.monitor"] {
+        for key in ["render.hint", "render.hint_off", "render.monitor", "render.no_fill", "render.no_fill_near"] {
             for lang in LANGS {
                 assert!(ui[lang].iter().any(|k| k == key), "{lang}: {key}");
             }
@@ -3625,6 +3625,28 @@ console.log(out.join(" "));
             String::from_utf8_lossy(&res.stdout).trim(),
             "3408x960 2976x832 2560x720 1712x480 5120x1440 2560x1440 3408x960 null 5120,1440 null"
         );
+    }
+
+    /// `screenFit` of ui/rendersize.js: which screens get a note about black bars. Runs under node.
+    #[test]
+    fn screen_fit_notes_the_screens_without_a_size() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+        let script = r#"
+const { screenFit } = require(process.argv[1]);
+const c = ["default", "5120x1440", "3440x1440", "3840x2160", "2560x1440", "1920x1080"];
+const f = (w, h, picked = "default", choices = c) => {
+  const r = screenFit(w, h, choices, picked);
+  return r ? String(r.near) : "fits";
+};
+console.log([f(2560, 1440), f(1366, 768), f(3440, 1440), f(2560, 1080), f(3840, 1600), f(3840, 1600, "3440x1440"),
+  f(3840, 1080), f(1920, 1200), f(1280, 1024), f(1280, 1024, "default", ["default"])].join(" "));
+"#;
+        let Ok(res) = std::process::Command::new("node").arg("-e").arg(script).arg(dir.join("rendersize.js")).output() else {
+            eprintln!("node not found: screen_fit test skipped");
+            return;
+        };
+        assert!(res.status.success(), "{}", String::from_utf8_lossy(&res.stderr));
+        assert_eq!(String::from_utf8_lossy(&res.stdout).trim(), "fits fits fits 3440x1440 3440x1440 fits 5120x1440 null null fits");
     }
 
     /// `aspectLabel` of ui/rendersize.js names the ratio of a resolution. Runs under node.

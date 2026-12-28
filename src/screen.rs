@@ -51,7 +51,7 @@ fn fits(screen: &Screen, (w, h): (u32, u32)) -> bool {
 }
 
 /// larp's output sizes (`all`) that suit `screen`, the largest first. Empty when larp has none of
-/// its shape (16:10).
+/// its shape (5:4).
 pub fn sizes_for(screen: &Screen, all: &[String]) -> Vec<String> {
     let mut sizes: Vec<(u32, u32)> = all.iter().filter_map(|s| size_of(s)).filter(|s| fits(screen, *s)).collect();
     sizes.sort_unstable_by(|a, b| b.cmp(a));
@@ -59,14 +59,15 @@ pub fn sizes_for(screen: &Screen, all: &[String]) -> Vec<String> {
 }
 
 /// The output size for this run (`LARP_RESOLUTION`): the user's `picked` one for this screen, else
-/// the largest that suits it when the one in settings.ini (`current`) does not. None keeps
+/// the largest that suits it when the one in settings.ini (`current`) does not, or is none the
+/// installed larp takes (`all`). None keeps
 /// `current`, also when larp has no size of that screen's shape.
 pub fn resolution_for(screen: &Screen, picked: Option<&str>, current: &str, all: &[String]) -> Option<String> {
     let sizes = sizes_for(screen, all);
     if let Some(p) = picked.filter(|p| sizes.iter().any(|s| s == p)) {
         return Some(p.to_string());
     }
-    if size_of(current).is_some_and(|s| fits(screen, s)) {
+    if all.iter().any(|a| a == current) && size_of(current).is_some_and(|s| fits(screen, s)) {
         return None;
     }
     sizes.into_iter().next()
@@ -320,8 +321,13 @@ mod tests {
         // it suits: the user's own value stays, also a smaller one of the same shape
         assert_eq!(res(5120, 1440, "5120x1440"), None);
         assert_eq!(res(3840, 2160, "2560x1440"), None);
-        // larp has no 16:10 size
-        assert_eq!(res(1920, 1200, "1920x1080"), None);
+        // 16:10, and the nearly equal shape of 3840x1600 and 3440x1440
+        assert_eq!(res(1920, 1200, "1920x1080").as_deref(), Some("1920x1200"));
+        assert_eq!(res(3840, 1600, "1920x1080").as_deref(), Some("3440x1440"));
+        assert_eq!(res(3840, 1200, "5120x1440").as_deref(), Some("3840x1200"));
+        // an older larp without 16:10 sizes: the file's value stays
+        let base = crate::settings::BASE_SIZES.map(String::from);
+        assert_eq!(resolution_for(&screen("s", 0, 1920, 1200), None, "1920x1080", &base), None);
     }
 
     #[test]
@@ -330,7 +336,8 @@ mod tests {
         let tv = screen("tv", 2560, 1920, 1080);
         assert_eq!(sizes_for(&tv, &all), ["1920x1080", "1664x936", "1280x720"]);
         assert_eq!(sizes_for(&screen("uw", 0, 5120, 1440), &all), ["5120x1440"]);
-        assert!(sizes_for(&screen("s", 0, 1920, 1200), &all).is_empty());
+        assert_eq!(sizes_for(&screen("s", 0, 1920, 1200), &all), ["1920x1200", "1280x800"]);
+        assert!(sizes_for(&screen("s", 0, 1280, 1024), &all).is_empty());
         assert_eq!(resolution_for(&tv, Some("1280x720"), "1920x1080", &all).as_deref(), Some("1280x720"));
         // picked before Windows' own resolution of the TV went down, or edited by hand
         assert_eq!(resolution_for(&tv, Some("3840x2160"), "5120x1440", &all).as_deref(), Some("1920x1080"));

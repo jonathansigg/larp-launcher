@@ -13,14 +13,18 @@
 //! - NVIDIA RTX: upscaler `dlss`, reflex `on`, frame generator `dlss` from the 40 series on,
 //!   else `fsr`. AMD: upscaler and frame generator `fsr`. Any other GPU (Intel, a GTX, unknown):
 //!   no upscaler, frame generator or frame_generation, as frame generation needs DLSS or FSR.
-//! - With a monitor found: its resolution if larp lists it, else `default`; HUD `centered` when
-//!   wider than 16:9; hdr `on` or `off` as Windows HDR is on that monitor.
+//! - With a monitor found: its resolution if the installed larp takes it, else on a screen that
+//!   is not 16:9 the current one or the smallest one of nearly its shape, else `default`
+//!   (`resolution_for`); HUD `screen edges`
+//!   (the radar at the edges; larp applies it at its ultrawide output sizes) when wider than
+//!   16:9; hdr `on` or `off` as Windows HDR is on that monitor.
 //! - display_mode `borderless`, frame_rate `60`; keep_graphics_pipelines `on` with 64 GB RAM,
 //!   in the section the file has it in (top or [layer]), else added under [layer].
 //! - Without settings.ini (before larp's first start) every Settings value is left out.
 //!
-//! Every value is one of the key's values in larp v1.2.3's settings.ini and in larp main
-//! (checked against the user's file and larp v1.2.3's default file in `tests/fixtures`). The
+//! Every value is one of the key's values in larp main; all but the output sizes added since
+//! are also in larp v1.2.3's settings.ini (checked against the user's file and larp v1.2.3's
+//! default file in `tests/fixtures`; a size the installed file does not list is left out). The
 //! preview leaves out a Settings key the installed file does not have (except hud_placement
 //! and keep_graphics_pipelines, which are added) or whose values do not take the
 //! recommendation, so applying never fails on an older larp. It also leaves out a recommendation
@@ -162,9 +166,20 @@ pub fn missing_appendable(game: &[ini::Setting]) -> Vec<ini::Setting> {
 }
 
 /// The output sizes larp lists for `resolution` that a monitor can have natively (larp main,
-/// larp-daily commit ffc3e9c, `crates/larp-game/src/settings.rs` `SETTINGS` "resolution";
-/// left out: its 1664x936 and 1280x720).
-pub const RESOLUTIONS: &[(u32, u32)] = &[(5120, 1440), (3440, 1440), (3840, 2160), (2560, 1440), (1920, 1080)];
+/// `crates/larp-game/src/settings.rs` `SETTINGS` "resolution"; left out: its 1664x936 and
+/// 1280x720). Older larp versions take only some of them (`settings::installed_sizes`).
+pub const RESOLUTIONS: &[(u32, u32)] = &[
+    (5120, 1440),
+    (3440, 1440),
+    (3840, 1200),
+    (3840, 2160),
+    (2880, 1800),
+    (2560, 1600),
+    (1920, 1200),
+    (2560, 1440),
+    (1920, 1080),
+    (1280, 800),
+];
 
 /// Every key a recommendation can set, with the UI key of its label (ui/i18n.js).
 pub const LABELS: &[(&str, &str)] = &[
@@ -214,9 +229,9 @@ pub fn recommend(hw: &Hardware, game_available: bool) -> Vec<Rec> {
     if let Some(m) = &hw.monitor {
         let native = RESOLUTIONS.contains(&(m.width, m.height)).then(|| format!("{}x{}", m.width, m.height));
         add(Store::Settings, PICTURE, "resolution", native.as_deref().unwrap_or("default"));
-        // wider than 16:9
-        if u64::from(m.width) * 9 > u64::from(m.height) * 16 {
-            add(Store::Settings, PICTURE, "hud_placement", "centered");
+        // wider than 16:9, by more than larp's 1 % (1366x768 is 16:9)
+        if u64::from(m.width) * 9 * 100 > u64::from(m.height) * 16 * 101 {
+            add(Store::Settings, PICTURE, "hud_placement", "screen edges");
         }
     }
     add(Store::Settings, PICTURE, "frame_rate", "60");
@@ -243,6 +258,54 @@ pub fn recommend(hw: &Hardware, game_available: bool) -> Vec<Rec> {
         add(Store::Settings, LAYER, PIPELINES, "on");
     }
     out
+}
+
+/// Whether a picture of `size` fills a screen of `screen`: larp stretches one whose shape differs
+/// by under 1 % from the window's over the whole window (`planes.rs` `aspect_viewport`).
+fn fills((w, h): (u32, u32), screen: (u32, u32)) -> bool {
+    let (w, h, sw, sh) = (u64::from(w), u64::from(h), u64::from(screen.0), u64::from(screen.1));
+    (sw * h).abs_diff(w * sh) * 100 < w * sh
+}
+
+/// The `resolution` for a monitor of `monitor`, of the sizes the installed larp takes (`sizes`):
+/// its own, else (not 16:9, where `default` leaves bars) the `current` one if it fills the
+/// screen, else the largest that does without being larger than it, else the smallest that does
+/// (as `screenFit` in ui/rendersize.js names it), else `default`.
+fn resolution_for(monitor: (u32, u32), current: &str, sizes: &[String]) -> String {
+    let size = |v: &str| -> Option<(u32, u32)> {
+        let (w, h) = v.split_once('x')?;
+        Some((w.parse().ok()?, h.parse().ok()?))
+    };
+    let native = format!("{}x{}", monitor.0, monitor.1);
+    if sizes.contains(&native) {
+        return native;
+    }
+    if !fills((16, 9), monitor) {
+        if sizes.iter().any(|s| s == current) && size(current).is_some_and(|s| fills(s, monitor)) {
+            return current.to_string();
+        }
+        let alike = sizes.iter().filter_map(|s| size(s)).filter(|s| fills(*s, monitor));
+        let near = alike.max_by_key(|&(w, h)| {
+            let area = i64::from(w) * i64::from(h);
+            let inside = w <= monitor.0 && h <= monitor.1;
+            (inside, if inside { area } else { -area })
+        });
+        if let Some((w, h)) = near {
+            return format!("{w}x{h}");
+        }
+    }
+    "default".to_string()
+}
+
+/// `recommend` for the files of `all`: the resolution by what the installed larp takes and the
+/// value set now (`resolution_for`).
+pub fn recommend_for(hw: &Hardware, all: &AllSettings) -> Vec<Rec> {
+    let mut recs = recommend(hw, !all.game.is_empty());
+    let current = all.game.iter().rev().find(|s| s.section == PICTURE && s.key == "resolution").map_or("", |s| s.value.as_str());
+    if let (Some(m), Some(r)) = (&hw.monitor, recs.iter_mut().find(|r| r.key == "resolution")) {
+        r.value = resolution_for((m.width, m.height), current, &all.sizes);
+    }
+    recs
 }
 
 /// The multiplier of a frame_generation value (`2x` → 2); None for `default`, `off` or
@@ -448,7 +511,7 @@ pub fn select(lang: &str, previews: &[Preview], picks: &[Pick]) -> Result<Vec<Re
 /// caller checks that larp does not run.
 pub fn apply_selected(lang: &str, install: &Path, hw: &Hardware, layer: Option<Layer>, picks: &[Pick]) -> Result<(), String> {
     let all = settings::load_all(lang, install)?;
-    let previews = preview_adapted(&all, recommend(hw, !all.game.is_empty()), layer);
+    let previews = preview_adapted(&all, recommend_for(hw, &all), layer);
     let recs = select(lang, &previews, picks)?;
     if recs.is_empty() {
         return Ok(());
@@ -549,7 +612,7 @@ mod tests {
                 r(Store::Menu, "", "display_mode", "borderless"),
                 r(Store::Launcher, "", "hdr", "on"),
                 pic("resolution", "5120x1440"),
-                pic("hud_placement", "centered"),
+                pic("hud_placement", "screen edges"),
                 pic("frame_rate", "60"),
                 pic("upscaler", "dlss"),
                 pic("upscaler_mode", "quality"),
@@ -596,7 +659,7 @@ mod tests {
         assert_eq!(find(&recs, "upscaler_mode"), Some("quality"));
         assert_eq!(find(&recs, "reflex"), None);
         assert_eq!(find(&recs, "resolution"), Some("3440x1440"));
-        assert_eq!(find(&recs, "hud_placement"), Some("centered"));
+        assert_eq!(find(&recs, "hud_placement"), Some("screen edges"));
     }
 
     #[test]
@@ -655,6 +718,103 @@ mod tests {
         assert_eq!(find(&recs, "display_mode"), Some("borderless"));
     }
 
+    /// A larp folder whose bin\larp.exe holds the words of `sizes`, as the program does.
+    fn exe_with(d: &Path, sizes: &str) {
+        fs::create_dir_all(d.join("bin")).unwrap();
+        fs::write(d.join("bin").join("larp.exe"), format!("MZ\0\x01{sizes}3840x21605120x1440")).unwrap();
+    }
+
+    fn resolution_row(d: &Path, h: &Hardware) -> Option<String> {
+        let all = settings::load_all("en", d).unwrap();
+        preview(&all, recommend_for(h, &all)).into_iter().find(|p| p.rec.key == "resolution").map(|p| p.rec.value)
+    }
+
+    fn monitor(width: u32, height: u32) -> Hardware {
+        let mut h = rtx5080();
+        h.monitor = Some(Monitor { width, height, refresh_hz: 60, hdr_on: false });
+        h
+    }
+
+    /// settings.ini's `Values:` are those of the larp that created it: the installed program
+    /// decides what is offered, recommended and saved, after an update and after a downgrade.
+    #[test]
+    fn stale_values_comments_do_not_decide_the_sizes() {
+        let h = monitor(1920, 1200);
+        for (name, listed, program, offered) in [
+            ("updated", "default, 3440x1440", "3840x12001920x12001280x800", true),
+            ("downgraded", "default, 3440x1440, 1920x1200", "3840x1200", false),
+        ] {
+            let d = temp_install(&format!("stale-{name}"));
+            exe_with(&d, program);
+            let path = stores::store_path(&d, Store::Settings);
+            fs::write(&path, format!("[picture]\n; Values: {listed}. Output size\nresolution = default\n")).unwrap();
+            let all = settings::load_all("en", &d).unwrap();
+            let res = all.game.iter().find(|s| s.key == "resolution").unwrap();
+            assert_eq!(res.choices.iter().any(|c| c == "1920x1200"), offered, "{name}");
+            assert_eq!(resolution_row(&d, &h).is_some(), offered, "{name}");
+            let change = Change { store: Store::Settings, section: "picture".into(), key: "resolution".into(), value: "1920x1200".into() };
+            assert_eq!(settings::save("en", &d, &[change]).is_ok(), offered, "{name}");
+            assert_eq!(settings::installed_sizes(&d).iter().any(|s| s == "1920x1200"), offered, "{name}");
+            let _ = fs::remove_dir_all(&d);
+        }
+    }
+
+    /// Before larp's first start there is no settings.ini: the program decides there too.
+    #[test]
+    fn without_settings_file_the_program_decides_the_sizes() {
+        for (name, program, offered) in [("new", "1920x1200", true), ("old", "", false)] {
+            let d = temp_install(&format!("nofile-{name}"));
+            exe_with(&d, program);
+            let h = monitor(1920, 1200);
+            assert_eq!(resolution_row(&d, &h).as_deref(), offered.then_some("1920x1200"), "{name}");
+            let change = Change { store: Store::Settings, section: "picture".into(), key: "resolution".into(), value: "1920x1200".into() };
+            assert_eq!(settings::save("en", &d, &[change]).is_ok(), offered, "{name}");
+            let _ = fs::remove_dir_all(&d);
+        }
+    }
+
+    /// The options.ini migration moves no size the installed larp does not take.
+    #[test]
+    fn migration_moves_only_sizes_the_program_takes() {
+        for (name, program, moved) in [("new", "1920x1200", true), ("old", "", false)] {
+            let d = temp_install(&format!("migrate-{name}"));
+            exe_with(&d, program);
+            let path = stores::store_path(&d, Store::Settings);
+            fs::write(&path, "[picture]\n; Values: default, 3440x1440, 1920x1200. x\nresolution = default\n").unwrap();
+            fs::write(d.join("options.ini"), "resolution = 1920x1200\n").unwrap();
+            stores::migrate_options(&d).unwrap();
+            assert_eq!(fs::read_to_string(&path).unwrap().contains("resolution = 1920x1200"), moved, "{name}");
+            let _ = fs::remove_dir_all(&d);
+        }
+    }
+
+    /// No exact size: a value that fills the screen stays, else the smallest that does.
+    #[test]
+    fn resolution_that_fills_is_kept() {
+        let sizes: Vec<String> = settings::resolution_choices();
+        for (w, h) in [(2560, 1080), (3840, 1600), (5120, 2160)] {
+            assert_eq!(resolution_for((w, h), "3440x1440", &sizes), "3440x1440", "{w}x{h}");
+            assert_eq!(resolution_for((w, h), "default", &sizes), "3440x1440", "{w}x{h}");
+        }
+        // the current one stays also where a smaller one fills
+        assert_eq!(resolution_for((3456, 2160), "2560x1600", &sizes), "2560x1600");
+        assert_eq!(resolution_for((3456, 2160), "1920x1080", &sizes), "2880x1800");
+        assert_eq!(resolution_for((1280, 1024), "3440x1440", &sizes), "default");
+        assert_eq!(resolution_for((1366, 768), "default", &sizes), "default");
+        // a current value the installed larp does not take is not kept
+        assert_eq!(resolution_for((3456, 2160), "2560x1600", &["1280x800".to_string()]), "1280x800");
+        let d = temp_install("keeps-filling");
+        fs::write(stores::store_path(&d, Store::Settings), "[picture]\nresolution = 3440x1440\n").unwrap();
+        assert_eq!(resolution_row(&d, &monitor(2560, 1080)), None);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn nearly_16_9_keeps_the_hud() {
+        assert_eq!(find(&recommend(&monitor(1366, 768), true), "hud_placement"), None);
+        assert_eq!(find(&recommend(&monitor(2560, 1080), true), "hud_placement"), Some("screen edges"));
+    }
+
     /// Every hardware profile the tests know, for the checks against real files.
     fn profiles() -> Vec<Hardware> {
         let mut out = vec![rtx5080()];
@@ -673,7 +833,7 @@ mod tests {
     }
 
     /// The hard rule: a Settings value is one of the real file's `Values:` for that key, in the
-    /// section the preview resolves it to. The user's file lacks hud_placement (the preview adds
+    /// section the preview resolves it to (output sizes newer than these files aside). The user's file lacks hud_placement (the preview adds
     /// it from APPENDABLE, checked against the default file's values here too); larp's default
     /// file has every key.
     #[test]
@@ -695,6 +855,10 @@ mod tests {
                             d
                         }
                     };
+                    // a size newer than v1.2.3: left out of the preview for these files
+                    if rec.key == "resolution" && !settings::BASE_SIZES.contains(&rec.value.as_str()) {
+                        continue;
+                    }
                     settings::validate_game_value("en", s, &rec.value).unwrap_or_else(|e| panic!("{} {rec:?}: {e}", h.gpu_name));
                     if text == DEFAULT_SETTINGS {
                         assert!(!s.choices.is_empty(), "{rec:?} has values in larp's file");
@@ -734,7 +898,7 @@ mod tests {
             [
                 ("display_mode", "windowed", "borderless", "opt.display_mode"),
                 ("resolution", "default", "5120x1440", "opt.resolution"),
-                ("hud_placement", "default", "centered", "opt.hud_placement"),
+                ("hud_placement", "default", "screen edges", "opt.hud_placement"),
                 ("upscaler", "default", "dlss", "quick.upscaler"),
                 ("upscaler_mode", "balanced", "quality", "quick.upscaler_mode"),
                 // reflex boost is on and more: no row
@@ -809,7 +973,7 @@ style = classic
         assert!(has(Store::Settings, "picture", "reflex", "on"));
         // changes, as in the preview
         assert!(has(Store::Menu, "", "display_mode", "borderless"));
-        assert!(has(Store::Settings, "picture", "hud_placement", "centered"));
+        assert!(has(Store::Settings, "picture", "hud_placement", "screen edges"));
         let preview_keys = preview(&all, recommend(&rtx5080(), true)).len();
         assert!(got.len() > preview_keys);
         let _ = fs::remove_dir_all(&d);
@@ -833,6 +997,7 @@ style = classic
                 migrated: Vec::new(),
                 migration_error: None,
                 title_values: Default::default(),
+                sizes: Vec::new(),
             };
             preview(&all, vec![r(Store::Settings, "layer", "keep_graphics_pipelines", "on")])
                 .into_iter()
@@ -881,7 +1046,7 @@ style = classic
         let text = fs::read_to_string(stores::store_path(&d, Store::Settings)).unwrap();
         assert_eq!(
             text,
-            "[picture]\nresolution = 5120x1440\nframe_rate = 60\nupscaler = dlss\nupscaler_mode = quality\nhud_placement = centered\nframe_generation = 2x\nframe_generator = dlss\nreflex = on\n\n[layer]\nkeep_graphics_pipelines = on\n"
+            "[picture]\nresolution = 5120x1440\nframe_rate = 60\nupscaler = dlss\nupscaler_mode = quality\nhud_placement = screen edges\nframe_generation = 2x\nframe_generator = dlss\nreflex = on\n\n[layer]\nkeep_graphics_pipelines = on\n"
         );
         let _ = fs::remove_dir_all(&d);
     }

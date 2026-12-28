@@ -40,6 +40,7 @@ pub(crate) fn all() -> AllSettings {
         migrated: Vec::new(),
         migration_error: None,
         title_values: Default::default(),
+        sizes: Vec::new(),
     }
 }
 

@@ -105,6 +105,7 @@ node --check ui/<changed file>.js
 - The old specs in `docs/superpowers/` are no longer accurate in detail.
 
 - **`menu_style.ini` switches are `0` and `1`:** larp compares the exact word (its `settings/extra.rs`, `STARTS`) and takes any other, `on` too, as the default, without a message. `launcher-options.ini` is the launcher's own and does use `on`/`off`.
+- **Output sizes differ between larp versions** (3840x1200 from v1.3.1-rc.4, the 16:10 ones from v1.4.0). settings.ini's `Values:` are written when larp creates the file and never updated, so `settings::installed_sizes` looks for the newer sizes' words in `bin\larp.exe` (works for source builds too; no version table). `settings::apply_sizes` puts them into the resolution setting on every load and save. larp stretches a picture whose shape differs by under 1 % from the window's over the whole window (`planes.rs` `aspect_viewport`), so 3440x1440 fills 2560x1080 and 3840x1600. `hud_placement` acts only at larp's native ultrawide output sizes, not at `default` or 16:9.
 
 ## Decisions and why
 

@@ -31,7 +31,7 @@ function parseResolution(value) {
 
 // The marketing names of ratios that are not exactly what they are called: ultrawide 21:9 is
 // 64:27, 43:18, 12:5 or 7:3 on the real panels, 16:10 is 8:5.
-const ASPECT_NAMES = { "64:27": "21:9", "43:18": "21:9", "12:5": "21:9", "7:3": "21:9", "8:5": "16:10" };
+const ASPECT_NAMES = { "64:27": "21:9", "43:18": "21:9", "12:5": "21:9", "7:3": "21:9", "8:5": "16:10", "16:5": "32:10" };
 
 // "16:9" for 1920x1080: the ratio reduced by the greatest common divisor, under its common name;
 // near 16:9 (1366x768) it is 16:9; else the reduced ratio when both parts are at most 50, else
@@ -46,6 +46,25 @@ function aspectLabel(w, h) {
   return w / g <= 50 && h / g <= 50 ? key : `${(w / h).toFixed(2)}:1`;
 }
 
+// Whether the picture fills a screen of width x height with the output sizes `choices`,
+// `picked` being the pending one. null when it does (a 16:9 screen, a size of exactly the
+// screen's, or one of its shape picked) or nothing is known; else { screen, near }: near is a
+// size of nearly the same shape, which fills the screen too, or null when there is none and
+// the picture gets black bars. larp stretches a picture whose shape differs by under 1 %
+// from its window's over the whole window (planes.rs aspect_viewport).
+function screenFit(width, height, choices, picked) {
+  if (!(width > 0 && height > 0)) return null;
+  const same = (w, h) => Math.abs(width / height - w / h) / (w / h) < 0.01;
+  const sizes = choices.map(parseResolution).filter(Boolean);
+  const p = parseResolution(picked);
+  if (!sizes.length || same(16, 9) || (p && same(...p))) return null;
+  if (sizes.some(([w, h]) => w === width && h === height)) return null;
+  // the largest that is not larger than the screen, else the smallest
+  const alike = sizes.filter((s) => same(...s)).sort((a, b) => b[0] - a[0]);
+  const near = alike.find(([w, h]) => w <= width && h <= height) || alike[alike.length - 1];
+  return { screen: `${width}x${height}`, near: near ? near.join("x") : null };
+}
+
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { UPSCALER_SCALE, OWN_UPSCALER_SCALE, renderSize, parseResolution, aspectLabel };
+  module.exports = { UPSCALER_SCALE, OWN_UPSCALER_SCALE, renderSize, parseResolution, aspectLabel, screenFit };
 }

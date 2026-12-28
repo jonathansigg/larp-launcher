@@ -39,6 +39,8 @@ pub struct AllSettings {
     /// The title's own values of its settings (key → larp's value word) from larp's last run
     /// (`titlevalues`); empty while none are known.
     pub title_values: std::collections::BTreeMap<String, String>,
+    /// The output sizes the installed larp takes (`installed_sizes`).
+    pub sizes: Vec<String>,
 }
 
 fn no_newline(lang: &str, key: &str, value: &str) -> Result<(), String> {
@@ -85,25 +87,80 @@ pub fn validate_game_value(lang: &str, s: &Setting, value: &str) -> Result<(), S
     Err(trf(lang, "err.invalid_allowed", &[("key", &s.key), ("value", value), ("allowed", &s.choices.join(", "))]))
 }
 
-/// The output sizes larp lists for `resolution` (larp main's `Values:`, the v1 options.ini
-/// rule in `options.rs`): `default`, the native sizes of `recommend::RESOLUTIONS`, then 1664x936
-/// and 1280x720, without repeats.
-pub fn resolution_choices() -> Vec<String> {
-    let mut out = vec!["default".to_string()];
-    let sizes = crate::recommend::RESOLUTIONS.iter().map(|(w, h)| format!("{w}x{h}"));
-    for v in sizes.chain(["1664x936".to_string(), "1280x720".to_string()]) {
-        if !out.contains(&v) {
-            out.push(v);
+/// The output sizes every larp with the `resolution` setting takes (v1.2.3).
+pub const BASE_SIZES: [&str; 8] = ["default", "5120x1440", "3440x1440", "3840x2160", "2560x1440", "1920x1080", "1664x936", "1280x720"];
+
+fn base_sizes() -> Vec<String> {
+    BASE_SIZES.iter().map(|v| v.to_string()).collect()
+}
+
+/// The output sizes the larp of `install` takes: `BASE_SIZES`, and every newer one of
+/// `recommend::RESOLUTIONS` whose word is in its bin\larp.exe (the choices of larp's setting
+/// are text in the program). settings.ini's `Values:` do not say this: larp writes them when it
+/// creates the file and never again. The program also tells for a build from source, and after
+/// an update or a downgrade, where a version number is missing or has to be kept in a table.
+/// `BASE_SIZES` alone when there is no exe to read.
+pub fn installed_sizes(install: &Path) -> Vec<String> {
+    type Seen = (std::path::PathBuf, u64, Option<std::time::SystemTime>, Vec<String>);
+    // one entry: the exe is some tens of MB, and the settings load often
+    static CACHE: std::sync::Mutex<Option<Seen>> = std::sync::Mutex::new(None);
+    let exe = install.join("bin").join("larp.exe");
+    let Ok(meta) = std::fs::metadata(&exe) else { return base_sizes() };
+    let (len, time) = (meta.len(), meta.modified().ok());
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, _, _, sizes)) = cache.as_ref().filter(|c| c.0 == exe && c.1 == len && c.2 == time) {
+        return sizes.clone();
+    }
+    let Ok(program) = std::fs::read(&exe) else { return base_sizes() };
+    let newer: Vec<String> =
+        crate::recommend::RESOLUTIONS.iter().map(|(w, h)| format!("{w}x{h}")).filter(|s| !BASE_SIZES.contains(&s.as_str())).collect();
+    let mut found = vec![false; newer.len()];
+    // every size has one `x`: compare around those only
+    let around: Vec<usize> = newer.iter().map(|s| s.find('x').unwrap_or(0)).collect();
+    for (i, _) in program.iter().enumerate().filter(|(_, b)| **b == b'x') {
+        for (n, word) in newer.iter().enumerate() {
+            found[n] |= i.checked_sub(around[n]).is_some_and(|a| program[a..].starts_with(word.as_bytes()));
         }
     }
-    out
+    let mut sizes = base_sizes();
+    sizes.extend(newer.into_iter().zip(found).filter_map(|(s, f)| f.then_some(s)));
+    *cache = Some((exe, len, time, sizes.clone()));
+    sizes
+}
+
+/// Makes the choices of [picture] `resolution` the sizes the installed larp takes (`sizes`,
+/// `installed_sizes`), in the file's order, the missing ones after. The file's own value stays a
+/// choice, so it shows and is kept.
+pub fn apply_sizes(game: &mut [Setting], sizes: &[String]) {
+    for s in game.iter_mut().filter(|s| s.section == "picture" && s.key == "resolution") {
+        let mut choices: Vec<String> = s.choices.iter().filter(|c| sizes.contains(c)).cloned().collect();
+        for size in sizes {
+            if !choices.contains(size) {
+                choices.push(size.clone());
+            }
+        }
+        if !s.value.trim().is_empty() && !choices.contains(&s.value) {
+            choices.push(s.value.clone());
+        }
+        s.choices = choices;
+    }
+}
+
+/// Every output size larp main lists for `resolution` (the v1 options.ini rule in
+/// `options.rs`): `default`, the native sizes of `recommend::RESOLUTIONS`, then 1664x936 and
+/// 1280x720.
+#[cfg(test)]
+pub fn resolution_choices() -> Vec<String> {
+    let sizes = crate::recommend::RESOLUTIONS.iter().map(|(w, h)| format!("{w}x{h}"));
+    ["default".to_string()].into_iter().chain(sizes).chain(["1664x936".to_string(), "1280x720".to_string()]).collect()
 }
 
 /// Fills in the values of keys larp knows that an older settings.ini, or a line the launcher
 /// appended, lists without a `Values:` line, which would else be free text that larp ignores
 /// when mistyped: [picture] `resolution` (v1.2.3 has it under "Untested", with larp's sizes),
 /// and the keys `recommend::APPENDABLE` may add (hud_placement as the options.ini migration
-/// appends it, keep_graphics_pipelines). The file's own value stays one of the choices even
+/// appends it, keep_graphics_pipelines). A `resolution` gets `BASE_SIZES` here; the loads and
+/// saves put the installed larp's sizes there (`apply_sizes`). The file's own value stays one of the choices even
 /// when it is not in the list, so it shows and is kept.
 fn add_known_choices(game: &mut [Setting]) {
     for s in game.iter_mut() {
@@ -111,7 +168,7 @@ fn add_known_choices(game: &mut [Setting]) {
             continue;
         }
         let known = if s.section == "picture" && s.key == "resolution" {
-            Some(resolution_choices())
+            Some(base_sizes())
         } else {
             crate::recommend::known_values(&s.section, &s.key).map(|v| v.iter().map(|c| c.to_string()).collect())
         };
@@ -150,14 +207,15 @@ fn to_tuples(changes: &[&Change]) -> Vec<(String, String, String)> {
 /// The new settings.ini text, or None when nothing changes. Only keys the file has are taken.
 #[cfg(test)]
 fn prepare_game(lang: &str, text: &str, changes: &[&Change]) -> Result<Option<String>, String> {
-    prepare_game_with(lang, text, changes, &[])
+    prepare_game_with(lang, text, changes, &[], &base_sizes())
 }
 
 /// The new settings.ini text, or None when nothing changes. Only keys the file has are taken,
 /// and the keys of `added` (validated by their values) when the file lacks them; set_values
-/// appends those to their section.
-fn prepare_game_with(lang: &str, text: &str, changes: &[&Change], added: &[Setting]) -> Result<Option<String>, String> {
-    let current = parse_game(text);
+/// appends those to their section. `sizes`: the installed larp's (`installed_sizes`).
+fn prepare_game_with(lang: &str, text: &str, changes: &[&Change], added: &[Setting], sizes: &[String]) -> Result<Option<String>, String> {
+    let mut current = parse_game(text);
+    apply_sizes(&mut current, sizes);
     for c in changes {
         let s = current
             .iter()
@@ -188,11 +246,13 @@ pub fn load_all(lang: &str, install: &Path) -> Result<AllSettings, String> {
     let ran = stores::larp_has_run(install);
     let minimal = game_text.as_deref().is_some_and(firststart::is_minimal);
     let defaults = !ran && (game_text.is_none() || minimal);
-    let game = match &game_text {
+    let mut game = match &game_text {
         Some(t) if minimal => firststart::overlay(t),
         Some(t) => parse_game(t),
         None => firststart::known_game(),
     };
+    let sizes = installed_sizes(install);
+    apply_sizes(&mut game, &sizes);
     Ok(AllSettings {
         start,
         game_available: !defaults,
@@ -202,6 +262,7 @@ pub fn load_all(lang: &str, install: &Path) -> Result<AllSettings, String> {
         migrated: Vec::new(),
         migration_error: None,
         title_values: Default::default(),
+        sizes,
     })
 }
 
@@ -255,13 +316,14 @@ pub fn save_with(lang: &str, install: &Path, changes: &[Change], added: &[Settin
             match existing {
                 // larp's own file: its lines are edited in place; a file with a BOM keeps it
                 Some((text, bom)) if !firststart::is_minimal(&text) => {
-                    prepare_game_with(lang, &text, &mine, added)?.map(|t| Some(if bom { format!("\u{feff}{t}") } else { t }))
+                    prepare_game_with(lang, &text, &mine, added, &installed_sizes(install))?
+                        .map(|t| Some(if bom { format!("\u{feff}{t}") } else { t }))
                 }
                 // before larp's first start: the launcher's file of just the changed keys
                 other => {
                     let text = other.as_ref().map_or("", |(t, _)| t.as_str());
                     let ran = stores::larp_has_run(install);
-                    match firststart::prepare(lang, text, other.is_some(), ran, &mine)? {
+                    match firststart::prepare_sized(lang, text, other.is_some(), ran, &mine, &installed_sizes(install))? {
                         Outcome::Keep => None,
                         Outcome::Write(t) => Some(Some(t)),
                         Outcome::Remove => Some(None),
@@ -721,10 +783,6 @@ mod tests {
     /// sizes (the v1 options.ini rule) and refuses anything else on save.
     #[test]
     fn resolution_without_values_gets_larps_sizes() {
-        assert_eq!(
-            resolution_choices(),
-            ["default", "5120x1440", "3440x1440", "3840x2160", "2560x1440", "1920x1080", "1664x936", "1280x720"]
-        );
         for c in resolution_choices() {
             crate::options::validate_option("en", "resolution", &c).unwrap();
         }
@@ -735,7 +793,7 @@ mod tests {
         let all = load_all("en", &d).unwrap();
         let res = all.game.iter().find(|s| s.key == "resolution").unwrap();
         assert_eq!((res.section.as_str(), res.value.as_str()), ("picture", "default"));
-        assert_eq!(res.choices, resolution_choices());
+        assert_eq!(res.choices, BASE_SIZES);
         for bad in ["5120×1440", "1024x768", "5120x1440 "] {
             assert!(save("en", &d, &[gchange("picture", "resolution", bad)]).is_err(), "{bad}");
             assert_eq!(fs::read_to_string(&path).unwrap(), real);
@@ -753,13 +811,13 @@ mod tests {
         assert_eq!(res.choices.last().map(String::as_str), Some("1024x768"));
         save("en", &d, &[gchange("picture", "resolution", "1024x768"), gchange("picture", "reflex", "on")]).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), odd.replace("reflex = boost", "reflex = on"));
-        // larp's newer file has its own values (the same sizes): left as they are
+        // larp's own file lists its values (the same sizes): left as they are
         let default = parse_game(include_str!("../tests/fixtures/settings-v1.2.3-default.ini"));
         let res = default.iter().find(|s| s.key == "resolution").unwrap();
         assert_eq!(res.choices[1], "3840x2160", "the file's own order");
         let mut own = res.choices.clone();
         own.sort();
-        let mut ours = resolution_choices();
+        let mut ours = base_sizes();
         ours.sort();
         assert_eq!(own, ours);
         let _ = fs::remove_dir_all(&d);
@@ -800,7 +858,7 @@ mod tests {
         let get = |k: &str| game.iter().find(|s| s.key == k).unwrap().choices.clone();
         assert_eq!(get("hud_placement"), ["default", "centered", "screen edges"]);
         assert_eq!(get("keep_graphics_pipelines"), ["default", "off", "on"]);
-        assert_eq!(get("resolution"), resolution_choices());
+        assert_eq!(get("resolution"), BASE_SIZES);
         assert!(get("language").is_empty());
         let d = temp_larp("hudvalues");
         let path = store_path(&d, Store::Settings);

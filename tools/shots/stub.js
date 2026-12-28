@@ -541,6 +541,7 @@
       start: START,
       game,
       game_available: true,
+      sizes: ["default", "5120x1440", "3440x1440", "3840x2160", "2560x1440", "1920x1080", "1664x936", "1280x720"],
       game_defaults: false,
       first_start_only: [],
       migrated: [],
