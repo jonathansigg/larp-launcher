@@ -35,10 +35,11 @@ fn zip_of(dir: &Path, version: &str, files: &[(&str, &str)], unlisted: &[&str]) 
 fn install_and_update_keep_what_is_the_users() {
     let t = tmp("update");
     let dir = t.join("lmb");
-    let first = zip_of(&t, "0.9.0", &[(EXE, "one"), ("bin/a.dll", "a1")], &["extra.txt"]);
+    let first = zip_of(&t, "0.9.0", &[(EXE, "one"), ("bin/a.dll", "a1"), ("bin/fsr/x.dll", "f")], &["extra.txt"]);
     assert_eq!(install_zip("en", &dir, &first).unwrap(), "0.9.0");
     assert_eq!(installed_version(&dir).as_deref(), Some("0.9.0"));
     assert!(!dir.join("extra.txt").exists(), "only the manifest's files are written");
+    assert!(!crate::paths::is_damaged_larp_dir(&dir) && crate::paths::check_target("en", &dir).is_err());
     put(&dir.join("lmb.toml"), "mine");
     put(&dir.join("data/ABC/saves/slot"), "save");
     put(&dir.join("larp.exe"), "converted");
@@ -64,29 +65,240 @@ fn a_failed_write_puts_the_old_files_back() {
     assert_eq!(installed_version(&dir).as_deref(), Some("0.9.0"));
 }
 
+/// What `dir` holds, folders with a `/`, but for the `PREVIOUS` folder.
+fn tree(dir: &Path) -> Vec<String> {
+    fn walk(base: &Path, at: &Path, out: &mut Vec<String>) {
+        for e in fs::read_dir(at).unwrap().flatten() {
+            let rel = e.path().strip_prefix(base).unwrap().to_string_lossy().replace('\\', "/");
+            if e.path().is_dir() && rel != PREVIOUS {
+                out.push(format!("{rel}/"));
+                walk(base, &e.path(), out);
+            } else if rel != PREVIOUS {
+                out.push(rel);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out);
+    out.sort();
+    out
+}
+
+/// A zip whose last program file is damaged: the install fails after the others are written.
+fn broken_zip(t: &Path, version: &str, files: &[(&str, &str)]) -> PathBuf {
+    let marker = "DAMAGED-CONTENT-OF-THE-LAST-FILE";
+    let good = {
+        let path = t.join(format!("{version}.zip"));
+        let mut z = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        let all: Vec<(&str, &str)> = files.iter().copied().chain([("zz/last.dll", marker)]).collect();
+        let listed: Vec<String> = all.iter().map(|(n, _)| format!("\"{n}\":{{}}")).collect();
+        let manifest = format!("{{\"package_format\":\"moonshot-v1\",\"version\":\"{version}\",\"files\":{{{}}}}}", listed.join(","));
+        for (name, text) in all.into_iter().chain([(MANIFEST, manifest.as_str())]) {
+            z.start_file(name, stored).unwrap();
+            z.write_all(text.as_bytes()).unwrap();
+        }
+        z.finish().unwrap();
+        path
+    };
+    let mut bytes = fs::read(&good).unwrap();
+    let at = bytes.windows(marker.len()).position(|w| w == marker.as_bytes()).unwrap();
+    bytes[at] = b'X';
+    fs::write(&good, bytes).unwrap();
+    good
+}
+
+#[test]
+fn a_failed_first_install_leaves_nothing_and_can_be_retried() {
+    let t = tmp("retry");
+    let dir = t.join("lmb");
+    assert!(install_zip("en", &dir, &broken_zip(&t, "0.9.0", &[(EXE, "one"), ("bin/fsr/x.dll", "f")])).is_err());
+    assert_eq!(tree(&dir), Vec::<String>::new());
+    assert!(!dir.join(PREVIOUS).exists());
+    install_zip("en", &dir, &zip_of(&t, "0.9.1", &[(EXE, "one")], &[])).unwrap();
+}
+
+#[test]
+fn an_update_removes_dropped_files_and_a_failed_one_brings_them_back() {
+    let t = tmp("dropped");
+    let dir = t.join("lmb");
+    let first = [(EXE, "one"), ("tools/old/variant.dll", "v"), ("bin/a.dll", "a"), ("packs/p", "p"), ("bin/dxgi.dll", "d")];
+    install_zip("en", &dir, &zip_of(&t, "0.9.0", &first, &[])).unwrap();
+    // what only a first install brings is the user's from then on
+    assert!(dir.join("packs/p").is_file() && dir.join("bin/dxgi.dll").is_file());
+    // a manifest that names a file outside of the folder
+    put(&t.join("outside"), "mine");
+    let manifest = fs::read_to_string(dir.join(MANIFEST)).unwrap().replace("\"bin/a.dll\"", "\"../outside\":{},\"bin/a.dll\"");
+    fs::write(dir.join(MANIFEST), &manifest).unwrap();
+    let before = tree(&dir);
+    assert!(install_zip("en", &dir, &broken_zip(&t, "0.9.1", &[(EXE, "two"), ("new/n.dll", "n")])).is_err());
+    assert_eq!(tree(&dir), before);
+    assert_eq!(fs::read_to_string(dir.join(EXE)).unwrap(), "one");
+    // their "previous version" is no longer offered, its files stay
+    put(&dir.join(".update-rollback/committed"), "1");
+    put(&dir.join(".update-rollback/lmb.toml.bak"), "mine");
+    install_zip("en", &dir, &zip_of(&t, "0.9.2", &[(EXE, "two")], &[])).unwrap();
+    assert!(!dir.join("tools").exists() && !dir.join("bin/a.dll").exists());
+    assert!(dir.join("packs/p").is_file() && dir.join("bin/dxgi.dll").is_file() && t.join("outside").is_file());
+    assert!(!dir.join(".update-rollback/committed").exists() && dir.join(".update-rollback/lmb.toml.bak").is_file());
+}
+
+#[test]
+fn a_killed_install_is_undone_by_the_next_one() {
+    let t = tmp("killed");
+    let dir = t.join("lmb");
+    let plan = |old: &[&str], new: &[&str], dirs: &[&str]| {
+        let list = |l: &[&str]| l.iter().map(|s| s.to_string()).collect();
+        serde_json::to_string(&Plan { old: list(old), new: list(new), dirs: list(dirs) }).unwrap()
+    };
+    // a first install: no manifest yet, but larp's `bin\fsr`
+    put(&dir.join("bin/fsr/x.dll"), "half");
+    put(&dir.join("lmb.toml"), "made since");
+    put(&dir.join(PREVIOUS).join(PLAN), &plan(&[], &["bin/fsr/x.dll", "lmb.toml", "gone.dll"], &["bin", "bin/fsr"]));
+    assert!(is_lmb_dir(&dir) && !crate::paths::is_damaged_larp_dir(&dir) && installed_version(&dir).is_none());
+    install_zip("en", &dir, &zip_of(&t, "0.9.0", &[(EXE, "one"), ("a.dll", "a1"), ("lmb.toml", "theirs")], &[])).unwrap();
+    assert!(!dir.join("bin").exists() && !dir.join(PREVIOUS).exists());
+    assert_eq!(fs::read_to_string(dir.join("lmb.toml")).unwrap(), "made since");
+    // an update: the old exe is set aside, the new one is there in part
+    fs::create_dir_all(dir.join(PREVIOUS).join(KEPT)).unwrap();
+    fs::rename(dir.join(EXE), dir.join(PREVIOUS).join(KEPT).join(EXE)).unwrap();
+    put(&dir.join(EXE), "tw");
+    put(&dir.join(PREVIOUS).join(PLAN), &plan(&[EXE, "a.dll"], &["b.dll"], &[]));
+    assert!(installed_version(&dir).is_none(), "a mixed version is never started");
+    assert!(check_target("en", &dir, &[]).is_ok());
+    // the next try fails too: the old version is whole again
+    assert!(install_zip("en", &dir, &broken_zip(&t, "0.9.1", &[(EXE, "two")])).is_err());
+    assert_eq!(fs::read_to_string(dir.join(EXE)).unwrap(), "one");
+    assert_eq!(installed_version(&dir).as_deref(), Some("0.9.0"));
+}
+
+#[test]
+fn what_cannot_go_back_is_kept() {
+    let t = tmp("kept");
+    let dir = t.join("lmb");
+    install_zip("en", &dir, &zip_of(&t, "0.9.0", &[(EXE, "one")], &[])).unwrap();
+    put(&dir.join(PREVIOUS).join(KEPT).join("a.dll"), "old");
+    put(&dir.join(PREVIOUS).join(PLAN), "{\"old\":[\"a.dll\"],\"new\":[],\"dirs\":[]}");
+    // a folder in the way
+    put(&dir.join("a.dll/x"), "");
+    assert!(install_zip("en", &dir, &zip_of(&t, "0.9.1", &[(EXE, "two")], &[])).is_err());
+    assert_eq!(fs::read_to_string(dir.join(PREVIOUS).join(KEPT).join("a.dll")).unwrap(), "old");
+    assert_eq!(fs::read_to_string(dir.join(EXE)).unwrap(), "one");
+}
+
+#[test]
+fn a_zip_without_a_listed_file_is_refused() {
+    let t = tmp("missing");
+    let path = t.join("m.zip");
+    let mut z = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    z.start_file(EXE, options).unwrap();
+    z.start_file(MANIFEST, options).unwrap();
+    z.write_all(b"{\"package_format\":\"moonshot-v1\",\"version\":\"1\",\"files\":{\"larp-launcher.exe\":{},\"b.dll\":{}}}").unwrap();
+    z.finish().unwrap();
+    assert_eq!(install_zip("en", &t.join("lmb"), &path), Err(tr("en", "err.zip_layout").to_string()));
+    assert!(!t.join("lmb").exists());
+}
+
 #[test]
 fn only_a_folder_of_its_own_is_taken() {
     let t = tmp("target");
-    assert!(check_target("en", &t.join("new")).is_ok());
+    let check = |p: &Path| check_target("en", p, &[t.join("later"), t.join("games/larp")]);
+    assert!(check(&t.join("new")).is_ok());
     put(&t.join("larp/bin/larp.exe"), "");
-    assert!(check_target("en", &t.join("larp")).is_err());
+    fs::create_dir_all(t.join("larp/mods")).unwrap();
+    assert!(check(&t.join("larp")).is_err() && check(&t.join("larp/mods")).is_err());
+    // listed, but not installed yet
+    fs::create_dir_all(t.join("later/data")).unwrap();
+    fs::create_dir_all(t.join("games")).unwrap();
+    assert!(check(&t.join("later")).is_err() && check(&t.join("later/data")).is_err());
+    assert!(check(&t.join("games")).is_err(), "contains one");
+    assert!(check(&t.join("later-lmb")).is_ok());
     put(&t.join("other/file"), "");
-    assert!(check_target("en", &t.join("other")).is_err());
-    assert!(check_target("en", Path::new("relative")).is_err());
+    let shown = t.join("other").display().to_string();
+    assert_eq!(check(&t.join("other")), Err(trf("en", "err.lmb_not_empty", &[("p", &shown)])));
+    assert!(check(Path::new("relative")).is_err());
+    assert!(check(&t.join("no/parent")).is_err());
+    let system = crate::paths::system_dirs();
+    assert!(system.iter().all(|s| check(&s.join("lmb")).is_err()));
+    // lock files and backups of an earlier install do not count
+    put(&t.join("left").join(START_LOCK), "");
+    put(&t.join("left").join(BACKUPS).join("1/lmb.toml"), "");
+    assert!(check(&t.join("left")).is_ok());
+}
+
+#[test]
+fn larp_never_takes_its_folder() {
+    let t = tmp("notlarp");
+    let dir = t.join("lmb");
+    install_zip("en", &dir, &zip_of(&t, "0.9.0", &[(EXE, "one"), ("bin/larp.exe", "x"), ("bin/fsr/x.dll", "f")], &[])).unwrap();
+    assert!(!crate::paths::is_larp_dir(&dir) && !crate::paths::is_damaged_larp_dir(&dir));
+    for p in [dir.clone(), dir.join("new")] {
+        assert_eq!(crate::paths::check_target("en", &p), Err(trf("en", "err.larp_lmb_dir", &[("p", &p.display().to_string())])));
+    }
+    assert!(check_target("en", &dir, &[]).is_ok());
+}
+
+#[test]
+fn their_locks_and_their_pending_update_are_respected() {
+    let t = tmp("locks");
+    let busy = Some(tr("en", "err.lmb_busy").to_string());
+    let held = lock("en", &t, &[START_LOCK, SETUP_LOCK]).unwrap();
+    assert_eq!(lock("en", &t, &[START_LOCK]).err(), busy);
+    drop(held);
+    assert!(lock("en", &t, &[START_LOCK]).is_ok());
+    // an older setup marks its work with text in the file
+    fs::write(t.join(SETUP_LOCK), "busy").unwrap();
+    assert_eq!(lock("en", &t, &[SETUP_LOCK]).err(), busy);
+    assert!(check_idle("en", &t).is_ok());
+    fs::create_dir(t.join(THEIR_UPDATE)).unwrap();
+    assert_eq!(check_idle("en", &t).err(), Some(tr("en", "err.lmb_pending").to_string()));
 }
 
 #[test]
 fn backup_copies_saves_and_settings_only() {
     let t = tmp("backup");
     assert_eq!(backup("en", &t, 1).unwrap(), None);
-    put(&t.join("data/ABC/saves/slot"), "save");
-    put(&t.join("data/ABC/storage/s"), "s");
-    put(&t.join("data/ABC/cache/c"), "c");
-    put(&t.join("lmb.toml"), "mine");
+    let wanted = [
+        "data/ABC/saves/slot",
+        "data/ABC/storage/s",
+        "data/ABC/save-backups/1/slot",
+        "data/ABC/achievements.json",
+        "data/ABC/settings.ini",
+        "data/ABC/controls.ini",
+        "settings.ini",
+        "controls.ini",
+        "lmb.toml",
+        "lmb.toml.bak",
+    ];
+    for f in wanted.iter().chain(&["data/ABC/cache/c", "data/sites/s", "cache/c", EXE]) {
+        put(&t.join(f), "x");
+    }
     let to = backup("en", &t, 1).unwrap().unwrap();
-    assert!(to.join("data/ABC/saves/slot").is_file() && to.join("data/ABC/storage/s").is_file() && to.join("lmb.toml").is_file());
-    assert!(!to.join("data/ABC/cache").exists());
+    let mut files: Vec<String> = tree(&to).into_iter().filter(|f| !f.ends_with('/')).collect();
+    files.sort();
+    let mut wanted = wanted.map(str::to_string).to_vec();
+    wanted.sort();
+    assert_eq!(files, wanted);
     assert_ne!(backup("en", &t, 1).unwrap().unwrap(), to);
+}
+
+#[test]
+fn backup_follows_a_moved_data_folder() {
+    let t = tmp("moved");
+    let dir = t.join("lmb");
+    let moved = t.join("else where");
+    put(&moved.join("ABC/saves/slot"), "save");
+    put(&dir.join("lmb.toml"), &format!("[graphics]\nx = 1\n[overrides]\nlarp_data_dir = '{}' # moved\n", moved.display()));
+    let to = backup("en", &dir, 1).unwrap().unwrap();
+    assert!(to.join("LARP_DATA_DIR/ABC/saves/slot").is_file() && to.join("lmb.toml").is_file());
+    let of = |text: &str| override_of(text, "LARP_DATA_DIR");
+    assert_eq!(of("[overrides]\r\n\"LARP_DATA_DIR\" = \"E:\\\\Saves\" # x\r\n").as_deref(), Some("E:\\Saves"));
+    assert_eq!(of("[overrides]\nLARP_DATA_DIR = \"\"").as_deref(), Some(""));
+    assert_eq!(of("[other]\nLARP_DATA_DIR = \"x\"\n[overrides]\n# LARP_DATA_DIR = \"y\"\n"), None);
+    // named, but the usual one
+    fs::write(dir.join("lmb.toml"), "[overrides]\nLARP_DATA_DIR = \"data\"").unwrap();
+    assert_eq!(moved_data(&dir), None);
 }
 
 #[test]
@@ -108,4 +320,8 @@ fn the_newest_stable_zip_with_a_checksum_is_offered() {
     let l = latest(&json).unwrap();
     assert_eq!((l.version.as_str(), l.asset.sha256.as_deref()), ("0.10.0", Some("ab")));
     assert!(newer("0.10.0", "0.9.1") && !newer("0.9.1", "0.9.1"));
+    // a hotfix is no lower version; of equal ones the newer release, listed first, counts
+    assert!(!newer("0.9.1", "0.9.1-hotfix") && newer("0.9.1-hotfix", "0.9.0"));
+    let json = format!("[{},{}]", release("v0.9.1-hotfix", false, ok), release("v0.9.1", false, ok));
+    assert_eq!(latest(&json).unwrap().version, "0.9.1-hotfix");
 }

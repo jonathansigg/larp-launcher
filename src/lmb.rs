@@ -1,12 +1,14 @@
 //! larp-more-better, a second engine beside larp (issue #15). It has its own launcher for setup and
 //! settings; this module only installs and updates its release zip in a folder of its own, starts
 //! it and copies its saves. It never writes anything that `release-manifest.json` does not name, and
-//! nothing of the user's even if the manifest names it. Windows only: the release is.
+//! never replaces or removes what is the user's, even if the manifest names it. Windows only: the
+//! release is.
 
 use crate::i18n::{tr, trf};
+use crate::mods::write_err;
 use crate::releases::Asset;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -18,10 +20,53 @@ pub const EXE: &str = "larp-launcher.exe";
 const MANIFEST: &str = "release-manifest.json";
 const FORMAT: &str = "moonshot-v1";
 const BACKUPS: &str = "launcher-backups";
+/// What an install replaces, until all of it is in place; `PLAN` in it says how to undo it.
 const PREVIOUS: &str = ".launcher-update-previous";
+const PLAN: &str = "plan.json";
+/// The folder in `PREVIOUS` with the replaced files.
+const KEPT: &str = "files";
+/// Held by their launcher while it starts the game, changes saves or updates itself.
+pub const START_LOCK: &str = ".launcher-start.lock";
+/// Held by their setup and updater. One that is not empty is an older setup at work.
+pub const SETUP_LOCK: &str = "moonshot-setup.lock";
+/// The journal of their own updater: there while an update waits for its end.
+const THEIR_UPDATE: &str = ".launcher-update";
+/// What their updater keeps for its "previous version" button.
+const THEIR_ROLLBACK: &str = ".update-rollback";
 
-/// First path parts the zip may never write, whatever its manifest says.
-const USERS: [&str; 11] = ["data", "mods", "packs", "cache", "logs", "reports", "lmb.toml", "larp.exe", "game-dir.txt", BACKUPS, PREVIOUS];
+/// First path parts that are the user's or what their setup made (their updater's
+/// `is_protected_user_path`, and the settings files beside it).
+const USERS: [&str; 24] = [
+    "data",
+    "saves",
+    "mods",
+    "mfg",
+    "packs",
+    "shaders",
+    "cache",
+    "logs",
+    "reports",
+    "settings-backup",
+    "settings.ini",
+    "controls.ini",
+    "bindings.ini",
+    "options.ini",
+    "env.ini",
+    "game-dir.txt",
+    "larp.exe",
+    "larp-game-dir.txt",
+    "larp-hosted-legacy.json",
+    "larp_hal.dll",
+    "larp_runtime.dll",
+    "moonshot-setup.json",
+    SETUP_LOCK,
+    BACKUPS,
+];
+/// The same as beginnings of the first part. A dot: working files, theirs and ours.
+const USERS_START: [&str; 5] = [".", "cache-", "lmb.toml", "larp-manifest.", "native"];
+/// The user's own additions in `bin`, by the beginning of the second part.
+const USERS_BIN: [&str; 11] =
+    ["dlssnr", "mfg", "sm86", "xinput1_4.dll", "vise", "vicehook.dll", "plugins", "scripts", "mods", "dxgi.dll", "d3d12.dll"];
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -35,12 +80,22 @@ fn parse_manifest(text: &str) -> Option<Manifest> {
     serde_json::from_str::<Manifest>(text).ok().filter(|m| m.package_format == FORMAT)
 }
 
-/// The version installed in `dir`; None when larp-more-better is not there.
+fn manifest_of(dir: &Path) -> Option<Manifest> {
+    parse_manifest(&fs::read_to_string(dir.join(MANIFEST)).ok()?)
+}
+
+/// Whether `dir` is larp-more-better's folder, also with files missing or an install of ours
+/// that did not finish. Such a folder is never a larp folder (`paths`).
+pub fn is_lmb_dir(dir: &Path) -> bool {
+    manifest_of(dir).is_some() || plan_of(dir).is_some()
+}
+
+/// The version installed in `dir`; None when larp-more-better is not there, or only a part of it.
 pub fn installed_version(dir: &Path) -> Option<String> {
-    if !dir.join(EXE).is_file() {
+    if !dir.join(EXE).is_file() || plan_of(dir).is_some() {
         return None;
     }
-    parse_manifest(&fs::read_to_string(dir.join(MANIFEST)).ok()?).map(|m| m.version)
+    manifest_of(dir).map(|m| m.version)
 }
 
 /// Whether their setup has run, so `--play` can start the game.
@@ -77,8 +132,10 @@ struct RawAsset {
     digest: Option<String>,
 }
 
+/// The numbers of a version; what follows them (`-hotfix`) does not count.
 fn numbers(version: &str) -> Vec<u64> {
-    version.trim_start_matches('v').split('.').map(|p| p.parse().unwrap_or(0)).collect()
+    let core = version.trim_start_matches('v').split(['-', '+']).next().unwrap_or("");
+    core.split('.').map(|p| p.parse().unwrap_or(0)).collect()
 }
 
 /// Whether `latest` is a higher version than `installed`.
@@ -89,7 +146,9 @@ pub fn newer(latest: &str, installed: &str) -> bool {
 /// The highest stable release with its zip and a sha256, from GitHub's release list.
 pub fn latest(json: &str) -> Option<Latest> {
     let list: Vec<RawRelease> = serde_json::from_str(json).ok()?;
+    // from the oldest, so that of equal versions (a hotfix) the newer release counts
     list.into_iter()
+        .rev()
         .filter(|r| !r.draft && !r.prerelease)
         .filter_map(|r| {
             let version = r.tag_name.trim_start_matches('v').to_string();
@@ -101,46 +160,160 @@ pub fn latest(json: &str) -> Option<Latest> {
         .max_by_key(|l| numbers(&l.version))
 }
 
-/// `dir` may take an install: new, empty (but for our lock and backups) or already larp-more-better.
-pub fn check_target(lang: &str, dir: &Path) -> Result<(), String> {
+/// The one of the `taken` folders that `dir` is, lies in or contains.
+fn overlap<'a>(dir: &Path, taken: &'a [PathBuf]) -> Option<&'a PathBuf> {
+    let key = |p: &Path| PathBuf::from(crate::source::install_key(p));
+    let d = key(dir);
+    taken.iter().find(|t| {
+        let t = key(t);
+        d.starts_with(&t) || t.starts_with(&d)
+    })
+}
+
+/// `dir` may take an install: new, empty (but for lock files and our backups) or already
+/// larp-more-better's, and apart from the `taken` folders and every larp folder.
+pub fn check_target(lang: &str, dir: &Path, taken: &[PathBuf]) -> Result<(), String> {
     let shown = dir.display().to_string();
-    if !dir.is_absolute() || dir.parent().is_none_or(|p| !p.is_dir()) {
-        return Err(trf(lang, "err.dir_not_found", &[("p", &shown)]));
+    let err = |key: &str| Err(trf(lang, key, &[("p", &shown)]));
+    if !dir.is_absolute() {
+        return err("err.target_relative");
     }
-    if crate::paths::is_larp_dir(dir) || crate::paths::is_damaged_larp_dir(dir) {
-        return Err(trf(lang, "err.lmb_larp_dir", &[("p", &shown)]));
+    if dir.ancestors().any(|a| crate::paths::is_larp_dir(a) || crate::paths::is_damaged_larp_dir(a)) {
+        return err("err.lmb_larp_dir");
     }
+    if let Some(t) = overlap(dir, taken) {
+        return Err(trf(lang, "err.lmb_overlap", &[("p", &shown), ("q", &t.display().to_string())]));
+    }
+    // our own exe has the name of theirs
     let own_folder = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
-    if own_folder.is_some_and(|f| fs::canonicalize(f).ok().is_some_and(|f| fs::canonicalize(dir).ok() == Some(f))) {
-        return Err(trf(lang, "err.target_not_empty", &[("p", &shown)]));
+    if own_folder.is_some_and(|f| crate::uninstall::same_path(&f, dir)) {
+        return err("err.lmb_not_empty");
     }
-    let empty = match fs::read_dir(dir) {
-        Ok(entries) => entries.flatten().all(|e| {
-            let n = e.file_name().to_string_lossy().into_owned();
-            n == crate::joblock::LOCK_FILE || n == BACKUPS
-        }),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => true,
-        Err(_) => false,
+    if is_lmb_dir(dir) {
+        return Ok(());
+    }
+    crate::paths::check_place(lang, dir, &crate::paths::system_dirs())?;
+    let ours = |n: &str| [crate::joblock::LOCK_FILE, BACKUPS, PREVIOUS, START_LOCK, SETUP_LOCK].contains(&n);
+    match fs::read_dir(dir) {
+        Ok(mut entries) => {
+            let empty = entries.all(|e| e.is_ok_and(|e| ours(&e.file_name().to_string_lossy())));
+            if empty {
+                Ok(())
+            } else {
+                err("err.lmb_not_empty")
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(_) => err("err.lmb_not_empty"),
+    }
+}
+
+/// Err while larp-more-better must not be changed: one of its programs runs (its window, the
+/// setup's tools, the game) or an update of its own waits for its end.
+pub fn check_idle(lang: &str, dir: &Path) -> Result<(), String> {
+    if crate::procs::running_in(dir) {
+        return Err(tr(lang, "err.lmb_busy").into());
+    }
+    if dir.join(THEIR_UPDATE).exists() {
+        return Err(tr(lang, "err.lmb_pending").into());
+    }
+    Ok(())
+}
+
+/// Takes their lock files `names` in `dir` as their launcher does, so that it waits for us; Err
+/// while it holds one. Dropping the files lets go.
+pub fn lock(lang: &str, dir: &Path, names: &[&str]) -> Result<Vec<fs::File>, String> {
+    let take = |name: &&str| {
+        let path = dir.join(name);
+        let fail = |e: io::Error| write_err(lang, &path, &e);
+        let file = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path).map_err(fail)?;
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(fs::TryLockError::WouldBlock) => return Err(tr(lang, "err.lmb_busy").into()),
+            Err(fs::TryLockError::Error(e)) => return Err(fail(e)),
+        }
+        if *name == SETUP_LOCK && file.metadata().map_err(fail)?.len() > 0 {
+            return Err(tr(lang, "err.lmb_busy").into());
+        }
+        Ok(file)
     };
-    if empty || installed_version(dir).is_some() {
-        Ok(())
-    } else {
-        Err(trf(lang, "err.target_not_empty", &[("p", &shown)]))
-    }
+    names.iter().map(take).collect()
 }
 
 fn is_users(rel: &str) -> bool {
-    let first = rel.split('/').next().unwrap_or("").to_ascii_lowercase();
-    USERS.contains(&first.as_str()) || first.starts_with("cache-")
+    let rel = rel.to_ascii_lowercase();
+    let mut parts = rel.split('/');
+    let first = parts.next().unwrap_or("");
+    let second = parts.next().unwrap_or("");
+    USERS.contains(&first)
+        || USERS_START.iter().any(|s| first.starts_with(s))
+        || first == "bin" && (USERS_BIN.iter().any(|s| second.starts_with(s)) || second.starts_with("reshade") || second.contains(".addon"))
+        || rel.split('/').any(is_achievements)
 }
 
-fn write_err(lang: &str, file: &Path, e: &dyn std::fmt::Display) -> String {
-    trf(lang, "err.write_file", &[("file", &file.display().to_string()), ("e", &e.to_string())])
+fn is_achievements(name: &str) -> bool {
+    ["achievements.", "achievements-", "achievement-"].iter().any(|s| name.starts_with(s))
 }
 
-/// Installs or updates from the verified `zip`. On a failed write everything is as before.
+/// How to undo an install: the files it moves to `PREVIOUS`, the files and folders it adds.
+#[derive(Serialize, Deserialize, Default)]
+struct Plan {
+    old: Vec<String>,
+    new: Vec<String>,
+    dirs: Vec<String>,
+}
+
+/// The plan of an install that did not finish.
+fn plan_of(dir: &Path) -> Option<Plan> {
+    serde_json::from_str(&fs::read_to_string(dir.join(PREVIOUS).join(PLAN)).ok()?).ok()
+}
+
+/// Whether a link at or above `target` would let a write leave `dir`.
+fn linked(dir: &Path, target: &Path) -> bool {
+    target.ancestors().take_while(|a| *a != dir).any(crate::install::is_link)
+}
+
+/// Undoes an install that did not finish. What cannot go back stays in `PREVIOUS`, with the
+/// plan, for the next try. `earlier`: one of an earlier run, after which the user may have
+/// used the folder: nothing that may be theirs is removed.
+fn restore(lang: &str, dir: &Path, earlier: bool) -> Result<(), String> {
+    let previous = dir.join(PREVIOUS);
+    let Some(plan) = plan_of(dir) else { return Ok(()) };
+    let safe = |rel: &&String| crate::install::safe_rel(rel) && !linked(dir, &dir.join(rel));
+    let mut failed = None;
+    for rel in plan.new.iter().filter(safe).filter(|r| !(earlier && is_users(r))) {
+        let target = dir.join(rel);
+        if fs::symlink_metadata(&target).is_ok() {
+            if let Err(e) = fs::remove_file(&target) {
+                failed.get_or_insert(write_err(lang, &target, &e));
+            }
+        }
+    }
+    for rel in plan.old.iter().filter(safe) {
+        let (kept, target) = (previous.join(KEPT).join(rel), dir.join(rel));
+        // not there: it was not moved yet, or is back already
+        if kept.is_file() {
+            let back = fs::create_dir_all(target.parent().unwrap_or(dir)).and_then(|()| fs::rename(&kept, &target));
+            if let Err(e) = back {
+                failed.get_or_insert(write_err(lang, &target, &e));
+            }
+        }
+    }
+    for rel in plan.dirs.iter().rev().filter(safe) {
+        let _ = fs::remove_dir(dir.join(rel)); // only succeeds when empty
+    }
+    if let Some(e) = failed {
+        return Err(e);
+    }
+    fs::remove_file(previous.join(PLAN)).map_err(|e| write_err(lang, &previous, &e))?;
+    let _ = fs::remove_dir_all(&previous);
+    Ok(())
+}
+
+/// Installs or updates from the verified `zip`: writes the files its manifest names and removes
+/// those only the installed version's manifest names. On a failed write everything is as before.
 pub fn install_zip(lang: &str, dir: &Path, zip: &Path) -> Result<String, String> {
-    check_target(lang, dir)?;
+    check_target(lang, dir, &[])?;
     let layout = || tr(lang, "err.zip_layout").to_string();
     let invalid = |e: &dyn std::fmt::Display| trf(lang, "err.zip_invalid", &[("e", &e.to_string())]);
     let file = fs::File::open(zip).map_err(|e| invalid(&e))?;
@@ -157,60 +330,100 @@ pub fn install_zip(lang: &str, dir: &Path, zip: &Path) -> Result<String, String>
     archive.by_index(index).map_err(|e| invalid(&e))?.read_to_string(&mut text).map_err(|e| invalid(&e))?;
     let manifest = parse_manifest(&text).ok_or_else(layout)?;
 
-    // the manifest goes in last: it says which version is there
-    let mut wanted: Vec<(usize, String)> = files
+    let listed: Vec<(usize, String)> = files
         .iter()
         .filter_map(|(i, n, _)| n.strip_prefix(&root).map(|rel| (*i, rel.to_string())))
-        .filter(|(_, rel)| manifest.files.contains_key(rel) && !is_users(rel) && rel != MANIFEST)
+        .filter(|(_, rel)| manifest.files.contains_key(rel))
         .collect();
-    if !wanted.iter().any(|(_, rel)| rel == EXE) {
+    let names: BTreeSet<String> = listed.iter().map(|(_, rel)| rel.to_lowercase()).collect();
+    // each file once, none missing, their launcher among them
+    if names.len() != listed.len() || listed.len() != manifest.files.len() || !names.contains(EXE) {
         return Err(layout());
     }
-    wanted.push((index, MANIFEST.to_string()));
 
-    fs::create_dir_all(dir).map_err(|e| write_err(lang, dir, &e))?;
+    restore(lang, dir, true)?;
+    let installed = manifest_of(dir);
+    let exists = |rel: &str| fs::symlink_metadata(dir.join(rel)).is_ok();
+    // a first install also brings what is the user's from then on
+    let left_out = |rel: &str| {
+        let reserved = rel.starts_with('.') || rel.starts_with(BACKUPS);
+        rel == MANIFEST || reserved || is_users(rel) && (installed.is_some() || exists(rel))
+    };
+    let mut wanted: Vec<(usize, String)> = listed.into_iter().filter(|(_, rel)| !left_out(rel)).collect();
+    // the manifest goes in last: it says which version is there
+    wanted.push((index, MANIFEST.to_string()));
+    let retired: Vec<String> = installed
+        .iter()
+        .flat_map(|m| m.files.keys())
+        .filter(|rel| crate::install::safe_rel(rel) && !is_users(rel) && *rel != MANIFEST && !names.contains(&rel.to_lowercase()))
+        .filter(|rel| dir.join(rel).is_file() && !linked(dir, &dir.join(rel)))
+        .cloned()
+        .collect();
+
+    let mut plan = Plan { old: retired.clone(), ..Plan::default() };
+    for (_, rel) in &wanted {
+        let target = dir.join(rel);
+        if linked(dir, &target) || target.is_dir() {
+            return Err(write_err(lang, &target, &"link or folder"));
+        }
+        if exists(rel) { &mut plan.old } else { &mut plan.new }.push(rel.clone());
+        for (at, _) in rel.match_indices('/') {
+            let parent = &rel[..at];
+            if !exists(parent) && !plan.dirs.iter().any(|d| d == parent) {
+                plan.dirs.push(parent.to_string());
+            }
+        }
+    }
     let previous = dir.join(PREVIOUS);
-    let _ = fs::remove_dir_all(&previous);
-    let mut done: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
+    let keep_plan = || -> io::Result<()> {
+        if previous.exists() {
+            fs::remove_dir_all(&previous)?;
+        }
+        fs::create_dir_all(&previous)?;
+        let new = previous.join("plan.new");
+        fs::write(&new, serde_json::to_vec(&plan)?)?;
+        fs::OpenOptions::new().write(true).open(&new)?.sync_all()?;
+        fs::rename(&new, previous.join(PLAN))
+    };
+    keep_plan().map_err(|e| write_err(lang, &previous, &e))?;
+
+    let set_aside = |rel: &str| -> io::Result<()> {
+        let kept = previous.join(KEPT).join(rel);
+        fs::create_dir_all(kept.parent().unwrap_or(dir))?;
+        fs::rename(dir.join(rel), kept)
+    };
     let mut put = |i: usize, rel: &str| -> Result<(), String> {
         let target = dir.join(rel);
-        // a link below the folder would let the write leave it
-        let mut parents = target.ancestors().take_while(|a| *a != dir);
-        if parents.any(crate::install::is_link) {
-            return Err(write_err(lang, &target, &"link"));
-        }
         let fail = |e: io::Error| write_err(lang, &target, &e);
+        if exists(rel) {
+            set_aside(rel).map_err(fail)?;
+        }
         fs::create_dir_all(target.parent().unwrap_or(dir)).map_err(fail)?;
-        let kept = if target.exists() {
-            let kept = previous.join(rel);
-            fs::create_dir_all(kept.parent().unwrap_or(dir)).map_err(fail)?;
-            fs::rename(&target, &kept).map_err(fail)?;
-            Some(kept)
-        } else {
-            None
-        };
-        done.push((target.clone(), kept));
         let mut from = archive.by_index(i).map_err(|e| invalid(&e))?;
         let mut to = fs::File::create(&target).map_err(fail)?;
         io::copy(&mut from, &mut to).map_err(fail)?;
         to.sync_all().map_err(fail)
     };
-    let result = wanted.iter().try_for_each(|(i, rel)| put(*i, rel));
+    let result = retired
+        .iter()
+        .try_for_each(|rel| set_aside(rel).map_err(|e| write_err(lang, &dir.join(rel), &e)))
+        .and_then(|()| wanted.iter().try_for_each(|(i, rel)| put(*i, rel)))
+        // without its plan the install counts as done
+        .and_then(|()| fs::remove_file(previous.join(PLAN)).map_err(|e| write_err(lang, &previous, &e)));
     if let Err(e) = result {
-        let mut restored = true;
-        for (target, kept) in done.iter().rev() {
-            let _ = fs::remove_file(target);
-            if let Some(kept) = kept {
-                restored &= fs::rename(kept, target).is_ok();
-            }
-        }
-        // what could not go back stays in the folder for the user
-        if restored {
-            let _ = fs::remove_dir_all(&previous);
-        }
+        let _ = restore(lang, dir, false);
         return Err(e);
     }
     let _ = fs::remove_dir_all(&previous);
+    for rel in &retired {
+        let target = dir.join(rel);
+        // the folders it leaves empty
+        let _ = target.ancestors().skip(1).take_while(|a| *a != dir).try_for_each(fs::remove_dir);
+    }
+    // "previous version" in their launcher would now mix an older version into this one. Without
+    // this marker it is not offered; the copies, with a lmb.toml among them, stay
+    let theirs = dir.join(THEIR_ROLLBACK);
+    let _ = fs::rename(theirs.join("committed"), theirs.join("outdated"));
     Ok(manifest.version)
 }
 
@@ -231,7 +444,71 @@ fn copy_tree(from: &Path, to: &Path, copied: &mut usize) -> io::Result<()> {
     Ok(())
 }
 
-/// Copies saves, storage and `lmb.toml` into `launcher-backups\<stamp>\`. None: nothing to copy.
+/// The value of `key` in the `[overrides]` of a `lmb.toml`.
+fn override_of(text: &str, key: &str) -> Option<String> {
+    let mut inside = false;
+    for line in text.trim_start_matches('\u{feff}').lines().map(str::trim) {
+        if let Some(section) = line.strip_prefix('[') {
+            inside = section.split(']').next().is_some_and(|s| s.trim() == "overrides");
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=').filter(|_| inside) else { continue };
+        if !k.trim().trim_matches(['"', '\'']).trim().eq_ignore_ascii_case(key) {
+            continue;
+        }
+        let v = v.trim();
+        return match v.strip_prefix('\'') {
+            Some(literal) => literal.split('\'').next().map(str::to_string),
+            // a basic string has JSON's escapes; a comment may follow
+            None => serde_json::Deserializer::from_str(v).into_iter::<String>().next()?.ok(),
+        };
+    }
+    None
+}
+
+/// The data folder outside of `dir` that `LARP_DATA_DIR` in `lmb.toml` names; set but empty it is
+/// the engine's default.
+fn moved_data(dir: &Path) -> Option<PathBuf> {
+    let text = fs::read(dir.join("lmb.toml")).ok()?;
+    let value = override_of(&String::from_utf8_lossy(&text), "LARP_DATA_DIR")?;
+    let moved = if value.is_empty() {
+        PathBuf::from(std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty())?).join("larp").join("data")
+    } else {
+        dir.join(value)
+    };
+    (!crate::uninstall::same_path(&moved, &dir.join("data"))).then_some(moved)
+}
+
+/// Whether a file or folder of this name is worth a backup: saves, achievements and settings,
+/// not the caches beside them.
+fn backed_up(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    ["saves", "storage", "save-backups"].contains(&name.as_str())
+        || ["settings.ini", "controls.ini", "bindings.ini", "options.ini", "env.ini", "lmb.toml"].iter().any(|s| name.starts_with(s))
+        || is_achievements(&name)
+}
+
+/// Copies what is `backed_up` in `from`, and with `titles` also in the folders in it.
+fn copy_wanted(from: &Path, to: &Path, titles: bool, copied: &mut usize) -> io::Result<()> {
+    let entries = match fs::read_dir(from) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        r => r?,
+    };
+    for e in entries {
+        let e = e?;
+        let (path, to) = (e.path(), to.join(e.file_name()));
+        if backed_up(&e.file_name().to_string_lossy()) {
+            // a saves folder moved elsewhere by a link is followed, links below it are not
+            copy_tree(&fs::canonicalize(&path).unwrap_or(path), &to, copied)?;
+        } else if titles && path.is_dir() {
+            copy_wanted(&path, &to, false, copied)?;
+        }
+    }
+    Ok(())
+}
+
+/// Copies saves, achievements and settings into `launcher-backups\<stamp>\`, those of a data
+/// folder outside of `dir` into `LARP_DATA_DIR` there. None: nothing to copy.
 pub fn backup(lang: &str, dir: &Path, stamp: u64) -> Result<Option<PathBuf>, String> {
     let mut dest = dir.join(BACKUPS).join(stamp.to_string());
     let mut n = 1;
@@ -241,17 +518,17 @@ pub fn backup(lang: &str, dir: &Path, stamp: u64) -> Result<Option<PathBuf>, Str
     }
     let mut copied = 0;
     let mut run = || -> io::Result<()> {
-        if let Ok(titles) = fs::read_dir(dir.join("data")) {
-            for title in titles {
-                let title = title?;
-                for part in ["saves", "storage"] {
-                    copy_tree(&title.path().join(part), &dest.join("data").join(title.file_name()).join(part), &mut copied)?;
-                }
-            }
+        copy_wanted(&dir.join("data"), &dest.join("data"), true, &mut copied)?;
+        if let Some(moved) = moved_data(dir) {
+            copy_wanted(&moved, &dest.join("LARP_DATA_DIR"), true, &mut copied)?;
         }
-        copy_tree(&dir.join("lmb.toml"), &dest.join("lmb.toml"), &mut copied)
+        copy_wanted(dir, &dest, false, &mut copied)
     };
-    run().map_err(|e| write_err(lang, &dest, &e))?;
+    if let Err(e) = run() {
+        // a part of a backup must not pass for one
+        let _ = fs::remove_dir_all(&dest);
+        return Err(write_err(lang, &dest, &e));
+    }
     Ok((copied > 0).then_some(dest))
 }
 

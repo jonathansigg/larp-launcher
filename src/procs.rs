@@ -116,6 +116,51 @@ fn running_of(out: io::Result<std::process::Output>, on_error: bool) -> bool {
     }
 }
 
+/// Whether a program from the folder `dir` runs, whatever its name; true when Windows does not
+/// say which programs run.
+#[cfg(windows)]
+pub fn running_in(dir: &Path) -> bool {
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::ProcessStatus::EnumProcesses;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    let mut pids = vec![0u32; 1024];
+    let count = loop {
+        let size = (pids.len() * 4) as u32;
+        let mut used = 0;
+        // SAFETY: `size` is the buffer's size in bytes
+        if unsafe { EnumProcesses(pids.as_mut_ptr(), size, &mut used) }.is_err() {
+            return true;
+        }
+        if used < size {
+            break used as usize / 4;
+        }
+        pids.resize(pids.len() * 2, 0);
+    };
+    let image = |pid: u32| -> Option<String> {
+        let mut buf = vec![0u16; 32 * 1024];
+        let mut len = buf.len() as u32;
+        // SAFETY: the handle is closed right after, `len` is the buffer's length
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let r = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len);
+            let _ = CloseHandle(process);
+            r.ok()?;
+        }
+        Some(String::from_utf16_lossy(&buf[..len as usize]))
+    };
+    let dir = crate::source::install_key(dir);
+    pids[..count].iter().filter_map(|p| image(*p)).any(|p| Path::new(&crate::source::install_key(Path::new(&p))).starts_with(&dir))
+}
+
+/// Only larp-more-better asks, which is there on Windows alone.
+#[cfg(not(windows))]
+pub fn running_in(_dir: &Path) -> bool {
+    false
+}
+
 /// First line of `<larp_dir>/BUILD-LOCAL.txt` after the "Gebaut aus git: " prefix, else "Release".
 pub fn current_build(larp_dir: &Path) -> String {
     let Ok(bytes) = std::fs::read(larp_dir.join("BUILD-LOCAL.txt")) else {
@@ -256,6 +301,16 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_running_program_is_found_by_its_folder() {
+        let exe = std::env::current_exe().unwrap();
+        assert!(running_in(exe.parent().unwrap()));
+        let d = temp_dir("running-in");
+        assert!(!running_in(&d));
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

@@ -154,6 +154,21 @@ fn larp_folder_that_is_larps_data_root_is_listed_once() {
 }
 
 #[test]
+fn a_larp_more_better_folder_is_never_removed_as_larp() {
+    let root = root_dir("lmb");
+    let mut env = fake(&root);
+    for dir in [root.join("D").join("lmb"), env.local.clone().unwrap().join(LARP_ROOT)] {
+        env.larp_dir = dir.clone();
+        make_larp(&dir);
+        fs::write(dir.join("release-manifest.json"), r#"{"package_format":"moonshot-v1","version":"0.9.1"}"#).unwrap();
+        let inv = inventory("en", &env);
+        let items: Vec<_> = inv.items.iter().filter(|i| same_path(Path::new(&i.path), &dir)).collect();
+        assert!(!items.is_empty() && items.iter().all(|i| i.refused.is_some()), "{items:?}");
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn larp_data_root_beside_another_larp_folder() {
     let root = root_dir("tworoots");
     let env = fake(&root);

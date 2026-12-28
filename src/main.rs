@@ -720,16 +720,23 @@ fn folder_lock(lang: &str, dir: &Path) -> Result<joblock::FolderLock, String> {
 /// `check_target` said so), takes its lock file, and checks again that it is still empty, now
 /// that no other window can start there. A folder this created is removed again when the job
 /// leaves it empty (`UpdatingGuard`).
-fn prepare_fresh(lang: &str, dir: &Path, mut guard: UpdatingGuard) -> Result<UpdatingGuard, String> {
+fn prepare_fresh(lang: &str, dir: &Path, guard: UpdatingGuard) -> Result<UpdatingGuard, String> {
+    let guard = lock_target(lang, dir, guard)?;
+    if paths::check_target(lang, dir)? != paths::Target::Fresh {
+        return Err(trf(lang, "err.target_not_empty", &[("p", &dir.display().to_string())]));
+    }
+    Ok(guard)
+}
+
+/// Creates the folder of a job if it is missing (gone again if the job leaves it empty) and
+/// takes its lock file.
+fn lock_target(lang: &str, dir: &Path, mut guard: UpdatingGuard) -> Result<UpdatingGuard, String> {
     if !dir.exists() {
         std::fs::create_dir(dir)
             .map_err(|e| trf(lang, "err.write_file", &[("file", &dir.display().to_string()), ("e", &e.to_string())]))?;
         guard.remove_if_empty = Some(dir.to_path_buf());
     }
     *lock(&guard.folder_lock) = Some(folder_lock(lang, dir)?);
-    if paths::check_target(lang, dir)? != paths::Target::Fresh {
-        return Err(trf(lang, "err.target_not_empty", &[("p", &dir.display().to_string())]));
-    }
     Ok(guard)
 }
 
@@ -1000,6 +1007,41 @@ fn lmb_dir_of(st: &paths::LauncherState) -> PathBuf {
     }
 }
 
+/// The folders larp-more-better must keep apart from: the larp installations', larp's own data
+/// folder and the launcher's.
+fn lmb_taken(st: &paths::LauncherState) -> Vec<PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()).map(PathBuf::from);
+    let mut taken: Vec<PathBuf> = st.installations.iter().map(|i| PathBuf::from(&i.dir)).collect();
+    taken.push(larp_dir(st));
+    taken.extend(local.iter().flat_map(|l| [l.join("larp"), l.join("larp-launcher")]));
+    taken.extend(paths::cache_dir().and_then(|c| c.parent().map(Path::to_path_buf)));
+    taken
+}
+
+/// Remembers the folder `dir` typed or picked for larp-more-better, checked by
+/// `lmb::check_target`; an empty one goes back to the suggested folder. Nothing is created.
+#[tauri::command]
+async fn lmb_set_dir(dir: String) -> Result<(), String> {
+    blocking(move || {
+        let _state = lock(&STATE_LOCK);
+        let mut st = paths::load_state();
+        let lang = st.lang().to_string();
+        need_no_job(&lang)?;
+        st.lmb_dir = checked_lmb_dir(&lang, &st, &dir)?;
+        save_state_locked(&lang, &st)
+    })
+    .await?
+}
+
+fn checked_lmb_dir(lang: &str, st: &paths::LauncherState, dir: &str) -> Result<Option<String>, String> {
+    let dir = dir.trim().trim_matches('"').trim();
+    if dir.is_empty() {
+        return Ok(None);
+    }
+    lmb::check_target(lang, Path::new(dir), &lmb_taken(st))?;
+    Ok(Some(dir.to_string()))
+}
+
 fn lmb_latest(lang: &str, refresh: bool) -> Result<lmb::Latest, String> {
     let json = releases::fetch_repo_releases(lang, lmb::OWNER, lmb::REPO, refresh)?;
     lmb::latest(&json).ok_or_else(|| trf(lang, "err.releases_fetch", &[("e", "no release with a checksum")]))
@@ -1030,23 +1072,28 @@ async fn lmb_info(refresh: bool) -> Result<LmbInfo, String> {
 /// Installs or updates larp-more-better in `dir` as a job. Ok(false): a job already runs.
 #[tauri::command]
 async fn start_lmb_install(app: AppHandle, dir: String) -> Result<bool, String> {
-    let dir = PathBuf::from(dir.trim());
+    let dir = PathBuf::from(dir.trim().trim_matches('"').trim());
     let (_, lang) = blocking(current).await?;
     let (d, l) = (dir.clone(), lang.clone());
     let Some(guard) = blocking(move || take_slot(&l, &d)).await?? else { return Ok(false) };
     CANCEL.store(false, Ordering::SeqCst);
     let (d, l) = (dir.clone(), lang.clone());
-    let release = blocking(move || {
+    let (release, guard) = blocking(move || {
         if procs::larp_running_strict() {
             return Err(tr(&l, "err.running").to_string());
         }
-        lmb::check_target(&l, &d)?;
+        let taken = lmb_taken(&paths::load_state());
+        lmb::check_target(&l, &d, &taken)?;
+        lmb::check_idle(&l, &d)?;
         let release = lmb_latest(&l, false)?;
+        let guard = lock_target(&l, &d, guard)?;
+        // again, now that no other window can start there
+        lmb::check_target(&l, &d, &taken)?;
         let _state = lock(&STATE_LOCK);
         let mut st = paths::load_state();
         st.lmb_dir = Some(d.to_string_lossy().into_owned());
         save_state_locked(&l, &st)?;
-        Ok(release)
+        Ok::<_, String>((release, guard))
     })
     .await??;
     let _ = app.emit("job-cancellable", true);
@@ -1077,14 +1124,19 @@ fn run_lmb_install(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Lates
     if procs::larp_running_strict() {
         return Err(tr(lang, "err.running").into());
     }
-    if lmb::installed_version(dir).is_some() {
-        if let Some(to) = lmb::backup(lang, dir, launch::unix_now())? {
-            emit_line(app, &trf(lang, "msg.lmb_backup", &[("p", &to.display().to_string())]));
-        }
+    lmb::check_idle(lang, dir)?;
+    // nothing of theirs is in a new folder yet that could take the locks
+    let names: &[&str] = if lmb::is_lmb_dir(dir) { &[lmb::START_LOCK, lmb::SETUP_LOCK] } else { &[] };
+    let _theirs = lmb::lock(lang, dir, names)?;
+    if let Some(to) = lmb::backup(lang, dir, launch::unix_now())? {
+        emit_line(app, &trf(lang, "msg.lmb_backup", &[("p", &to.display().to_string())]));
     }
+    // also when an update that did not finish is made up for
+    let update = lmb::installed_version(dir).is_some() || lmb::ready(dir);
     let version = lmb::install_zip(lang, dir, &zip)?;
     let _ = std::fs::remove_file(&zip);
-    Ok(JobOk { msg: trf(lang, "msg.install_done", &[("tag", &version)]), warnings: Vec::new(), commit_warning: None })
+    let done = if update { "msg.lmb_updated" } else { "msg.install_done" };
+    Ok(JobOk { msg: trf(lang, done, &[("tag", &version)]), warnings: Vec::new(), commit_warning: None })
 }
 
 /// The installed folder, for a button of the card.
@@ -1105,6 +1157,9 @@ async fn lmb_open(play: bool) -> Result<(), String> {
         let (dir, lang) = lmb_installed()?;
         if UPDATING.load(Ordering::SeqCst) {
             return Err(tr(&lang, "err.updating").to_string());
+        }
+        if joblock::held_elsewhere(&dir) {
+            return Err(tr(&lang, "err.other_launcher").to_string());
         }
         if procs::larp_running() {
             return Err(tr(&lang, "err.running").to_string());
@@ -1127,6 +1182,9 @@ async fn lmb_backup() -> Result<Option<String>, String> {
         if procs::larp_running_strict() {
             return Err(tr(&lang, "err.running").to_string());
         }
+        need_no_job(&lang)?;
+        // their launcher changes saves only while it holds this one
+        let _theirs = lmb::lock(&lang, &dir, &[lmb::START_LOCK])?;
         lmb::backup(&lang, &dir, launch::unix_now()).map(|p| p.map(|p| p.display().to_string()))
     })
     .await?
@@ -5106,6 +5164,7 @@ fn main() {
             discard_previous,
             open_install_folder,
             lmb_info,
+            lmb_set_dir,
             start_lmb_install,
             lmb_open,
             lmb_backup,
@@ -5840,6 +5899,21 @@ mod tests {
         assert_eq!(installed_release(&root.join("moved-away"), &src), None);
         make_larp(&root.join("Old"));
         assert_eq!(installed_release(&root.join("Old"), &src).as_deref(), Some("v1.2.3"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_lmb_folder_keeps_apart_from_larp() {
+        let root = tmp("lmbdir");
+        let mut st = paths::LauncherState { larp_dir: Some(root.join("Larp").display().to_string()), ..Default::default() };
+        installs::add(&mut st, "en", "Two", &root.join("Two"), None, "").unwrap();
+        let check = |p: &str| checked_lmb_dir("en", &st, p);
+        let new = root.join("lmb").display().to_string();
+        assert_eq!(check(&format!(" \"{new}\" ")), Ok(Some(new)));
+        assert_eq!(check("  "), Ok(None), "back to the suggested folder");
+        for taken in ["Larp", "Two", "Two/data"] {
+            assert!(check(&root.join(taken).display().to_string()).is_err(), "{taken}");
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 
