@@ -1,11 +1,13 @@
 # Status
 
-Last updated: 2026-12-22. Update this file at the end of every piece of work (see [CLAUDE.md](../CLAUDE.md)).
+Last updated: 2026-12-28. Update this file at the end of every piece of work (see [CLAUDE.md](../CLAUDE.md)).
 
 ## Next session (written 2026-12-18 on Linux)
 
 - **Ask the maintainer first:** has PortWatch decided on the listing (see *Waiting on others*), and was *Publish branding* clicked at Google (due by 2026-12-22)?
 - `master` is pushed and clean; the Windows clone needs `git pull --ff-only`. Latest release: v0.6.2 (the crash help names the real cause of exit 78).
+
+- `install.sh` (build and install on Linux, PR from `feat/linux-install-script`): waiting for the maintainer to merge. README *Linux* still says the launcher cannot update itself there, which 0.6.1 changed; to correct.
 
 0. **v0.6.0 (2026-12-18):** larp from GTA HUB's copy by default (`source::DEFAULT_REPO`), a clear message for blocked servers, **Swiss German (`de-CH`, Züritüütsch) as the sixth language** (launcher and website), the video tour in README and on the site. Swiss German was translated by AI from the German texts: ask the maintainer to read through it in the app and note wording to fix. Not tried in the launcher itself on Windows or Linux; `cargo test` ran in CI only.
    - larp has not moved again: GTA HUB calls its page a read-only copy of git.larpcity.xyz. GitHub blocked larpcity/larp on 2026-12-16 after a DMCA notice (HTTP 451). A whole download from the mirror was not checked, because the provider's malware filter blocks lucia.st and git.larpcity.xyz on the PC used.

@@ -139,6 +139,8 @@ cargo test
 
 The binary is `target/release/larp-launcher.exe`. On Linux it is `target/release/larp-launcher`; building needs WebKitGTK 4.1 and GTK 3, playing needs larp's Linux build, umu-launcher and winetricks. After a larp update, regenerate the game settings' texts with `python tools/import-larp-locales.py <larp-source-folder>`, which writes `ui/larp-settings-i18n.js`.
 
+On Linux, `./install.sh` builds the launcher and installs it with a menu entry into `~/.local`; run it again after `git pull` to update.
+
 ## Troubleshooting
 
 - **Play is greyed out:** larp is not installed or the game folder is not set. Use **Source**, then pick the game folder on **Start**.
