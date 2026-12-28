@@ -1,0 +1,49 @@
+/// Refuses to work while the game, its launcher or a setup tool runs.
+namespace setup
+
+priv const BUSY: [str; 13] = [
+    "larp.exe", "larp-launcher.exe", "game_scarlett_master.exe", "scarlett.exe",
+    "larp-convert", "larp-convert.exe", "larp-baker", "larp-baker.exe", "scarlett-gut",
+    "scarlett-gut.exe", "larp-shader-baker", "larp-shader-baker.exe", "larp-lmb-setup",
+]
+
+/// The kernel cuts a process name to this many bytes in `/proc/PID/comm`.
+priv const COMM_BYTES: u64 = 15
+
+/// Which busy program a process is, from its first argument (Wine shows a Windows path there)
+/// and its `comm` name. Any program started from the release folder `root` counts too.
+pub fn busy_name(argv0: str, comm: str, root: str) -> Option<str> {
+    let path = lower(argv0.replace("\\", "/"))
+    let parts = path.split("/")
+    let file = parts[parts.len() - 1].clone()
+    let short = lower(comm.trim())
+    for name in BUSY {
+        let cut = std.num.min(name.len(), COMM_BYTES)
+        if file == name || short == name[0..cut] { return .Some(name.clone()) }
+    }
+    if path.starts_with("${lower(root)}/") || path.starts_with("z:${lower(root)}/") { return .Some(file) }
+    .None
+}
+
+/// The first NUL-terminated text of a `/proc` file, or nothing when the process is gone.
+priv fn proc_text(path: str) -> str needs { std.sys.Fs } {
+    let bytes = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return "" }
+    let first = std.bytes.Bytes.new()
+    for b in bytes {
+        if b == 0 { break }
+        first.push_byte(b)
+    }
+    first.to_str() ?? ""
+}
+
+pub fn ensure_idle(proc: str, root: str) needs { std.sys.Fs, std.sys.Process } fails { Problem, std.sys.IoError } {
+    let own = "${std.sys.Process.pid()}"
+    for entry in std.sys.Fs.list(proc)? {
+        let pid = entry.name.clone()
+        let numeric = try { std.num.parse_u64(pid)?; true } catch { _ => false }
+        if !numeric || pid == own { continue }
+        if busy_name(proc_text("$proc/$pid/cmdline"), proc_text("$proc/$pid/comm"), root) is .Some(name) {
+            fail Problem { text: "$name is running (process $pid). Close it, then run setup again" }
+        }
+    }
+}
