@@ -17,7 +17,7 @@ First:
 
 Recent work:
 
-- **Stuck larp on Windows** (2026-12-28): recognised and reported, see item 4 below.
+- **Stuck larp on Windows** (2026-12-28): recognised and reported, see item 4 below. PR #24 merged with the maintainer's ok.
 - **Claude instructions** from jonathansigg/ai-tools installed in `.claude/` and updated (2026-12-28); the root `CLAUDE.md` is unchanged. `.claude/instructions.json` sets `autoMerge` to false: task pull requests wait for the maintainer's ok.
 
 - **Documentation** brought up to date on 2026-12-28; the roadmap (and its image) now counts up to 0.6.3 and lists #15 to #17 as exploring. The screenshots and the demo GIF were not redone for 0.6.3.
