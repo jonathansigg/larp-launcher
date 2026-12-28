@@ -5,7 +5,7 @@ Last updated: 2026-12-28. Update this file at the end of every piece of work (se
 ## Next session (written 2026-12-18 on Linux)
 
 - **Ask the maintainer first:** has PortWatch decided on the listing (see *Waiting on others*), and was *Publish branding* clicked at Google (due by 2026-12-22)?
-- `master` is pushed and clean; the Windows clone needs `git pull --ff-only`. Latest release: v0.6.2 (the crash help names the real cause of exit 78).
+- `master` is pushed and clean; the Windows clone needs `git pull --ff-only`. Latest release: v0.6.3 (ultrawide: all output sizes, radar at the screen edges, a note for unfillable screens).
 
 - **Ultrawide (PR #14, 2026-12-28):** new output sizes, HUD *screen edges* recommended on wider than 16:9, a note for screens larp has no size for. The maintainer tried the test build on Linux and confirmed it; not tried on Windows; the *screen edges* radar on Series S is unchecked. The sizes come from scanning `bin\larp.exe`; checked read-only against a real larp.exe.
 - Issue #11 (faster CI): `LOCAL_RUNNER` set to `false` on 2026-12-28; pull requests skip the release build. The `master` run of the same day saved the Windows cache.
@@ -32,9 +32,10 @@ Last updated: 2026-12-28. Update this file at the end of every piece of work (se
 
 ## Now
 
+- **Latest release:** v0.6.3 (2026-12-28): better ultrawide support (PR #14). Not tried on Windows; roadmap and screenshots were not redone.
 - **Video tour (2026-12-18):** 7 YouTube videos (en, de, Swiss German, es, fr, it, pt-BR), linked in the README and on the website (`VIDEO_URLS` in `site/script.js`, en/de). Made from the web demo frames (tools/shots scenes) with the maintainer's own voice recordings and music; the build scripts are not in the repo. The README picture is `docs/images/video-tour.jpg`.
 
-- **Latest release:** v0.6.2 (2026-12-22): the crash help names the real cause of exit 78 (a D3D12 device failure under Wine vs. a GPU without ray tracing).
+- Before it v0.6.2 (2026-12-22): the crash help names the real cause of exit 78 (a D3D12 device failure under Wine vs. a GPU without ray tracing).
 - Before it v0.6.1 (2026-12-18): the launcher updates itself on Linux too.
 - Before it v0.6.0 (2026-12-18): larp from GTA HUB's copy by default, Swiss German, video tour.
 - Before it v0.5.6 (2026-12-15): larp from git.larpcity.xyz (stored GitHub sources switch by themselves, `source::moved`), larp's UPDATE zips install again (`install::zip_root` refused their loose `INSTALL-UPDATE.txt`), problem reports go to larp's new server.

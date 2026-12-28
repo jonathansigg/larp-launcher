@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.3
 
 - **More output sizes:** 3840x1200, 2880x1800, 2560x1600, 1920x1200 and 1280x800 are offered, recommended and picked for a chosen screen where your larp has them. The launcher reads that from `larp.exe`, so it stays right after an update or a downgrade.
 - **Radar at the screen edges on ultrawide:** *Recommended settings* now proposes HUD placement *screen edges* instead of *centered* on monitors wider than 16:9.
