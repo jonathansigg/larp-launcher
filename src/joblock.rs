@@ -159,7 +159,7 @@ mod tests {
         let d = tmp_dir("proc");
         let path = d.join(LOCK_FILE);
         let script =
-            format!("$f = [System.IO.File]::Open('{}', 'OpenOrCreate', 'ReadWrite', 'None'); Start-Sleep -Seconds 30", path.display());
+            format!("$f = [System.IO.File]::Open('{}', 'OpenOrCreate', 'ReadWrite', 'None'); Start-Sleep -Seconds 120", path.display());
         let mut child = std::process::Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
             .stdin(std::process::Stdio::null())
@@ -168,7 +168,8 @@ mod tests {
             .spawn()
             .expect("powershell");
         let mut held = false;
-        for _ in 0..100 {
+        // PowerShell alone took over 10 s to start on a slow CI runner
+        for _ in 0..600 {
             if held_elsewhere(&d) {
                 held = true;
                 break;
