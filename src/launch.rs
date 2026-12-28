@@ -269,6 +269,7 @@ where
     });
     let lang = lang.to_string();
     let ended = install.to_path_buf();
+    let prepare = mode.prepare;
     thread::spawn(move || {
         let status = child.wait();
         // the pipes close with the game; a stray grandchild holding them would delay this
@@ -278,12 +279,16 @@ where
         let tail = err.and_then(|e| e.join().ok()).unwrap_or_default();
         // every line is in play.log now; its handle goes before the callback reads the file
         drop(log);
-        let code = status.as_ref().ok().and_then(|s| s.code());
+        let mut code = status.as_ref().ok().and_then(|s| s.code());
+        if prepare {
+            let log = || String::from_utf8_lossy(&std::fs::read(ended.join("logs").join("play.log")).unwrap_or_default()).into_owned();
+            code = crate::prepare::exit_code(code, log);
+        }
         crate::diag::note_end(&ended, code, unix_now());
         on_end(code);
         match status {
-            Ok(s) if s.success() => {}
-            Ok(s) => on_failure(Failure { message: procs::play_failure_message(&lang, s.code(), &tail), code: s.code(), started_unix }),
+            Ok(_) if code == Some(0) => {}
+            Ok(_) => on_failure(Failure { message: procs::play_failure_message(&lang, code, &tail), code, started_unix }),
             Err(e) => on_failure(Failure { message: trf(&lang, "err.wait_game", &[("e", &e.to_string())]), code: None, started_unix }),
         }
     });

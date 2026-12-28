@@ -170,7 +170,7 @@ function renderRecButton() {
   const btn = $("rec-btn");
   const locked = app.running || app.updating;
   btn.disabled = locked;
-  btn.title = t(locked ? "rec.running" : "rec.button");
+  btn.title = t(locked ? runningKey("rec.running") : "rec.button");
   if (recOpen()) $("rec-apply").disabled = locked || rec.busy || rec.selected.size === 0;
 }
 

@@ -314,6 +314,22 @@ static TEXTS: &[Row] = &[
         "O jogo está em execução – feche-o primeiro",
         "S Spiil lauft – zerscht beände",
     ]),
+    ("err.larp_stuck", [
+        "larp ist beendet, aber Windows wird seinen Prozess nicht los. Starte Windows neu, vorher geht das nicht",
+        "larp has ended, but Windows cannot remove its process. Restart Windows; this is not possible before that",
+        "larp ha terminado, pero Windows no puede eliminar su proceso. Reinicia Windows; antes no es posible",
+        "larp est terminé, mais Windows n’arrive pas à supprimer son processus. Redémarrez Windows ; ce n’est pas possible avant",
+        "O larp foi encerrado, mas o Windows não consegue remover o processo. Reinicie o Windows; antes disso não é possível",
+        "larp isch beändet, aber Windows wird sin Prozäss nöd los. Start Windows neu, vorher gaht das nöd",
+    ]),
+    ("err.stop_failed", [
+        "larp ließ sich nicht beenden und läuft weiter. Schließe es selbst, notfalls im Task-Manager. Klappt auch das nicht, starte Windows neu",
+        "larp could not be stopped and is still running. Close it yourself, in the Task Manager if needed. If that fails too, restart Windows",
+        "No se pudo detener larp y sigue en marcha. Ciérralo tú mismo, si hace falta en el Administrador de tareas. Si tampoco funciona, reinicia Windows",
+        "Impossible d’arrêter larp, il tourne encore. Fermez-le vous-même, au besoin dans le Gestionnaire des tâches. Si cela échoue aussi, redémarrez Windows",
+        "Não foi possível parar o larp e ele continua em execução. Feche-o você mesmo, se preciso no Gerenciador de Tarefas. Se isso também falhar, reinicie o Windows",
+        "larp hät sich nöd la beände und lauft wiiter. Mach s sälber zue, zur Not im Task-Manager. Gaht das au nöd, start Windows neu",
+    ]),
     ("err.play_start", [
         "Spiel konnte nicht gestartet werden: {e}",
         "Could not start the game: {e}",

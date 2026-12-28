@@ -904,7 +904,7 @@ function perfLabel(id, key) {
 // "Anwenden": one value through the settings' own save (save_settings), after a confirmation.
 async function perfApply(s) {
   if (app.running) {
-    toast(t("logs.apply_running"), true);
+    toast(t(runningKey("logs.apply_running")), true);
     return;
   }
   if (changedIds().length || ctlDirty()) {

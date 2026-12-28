@@ -275,7 +275,7 @@ function afxCard(p, box) {
 
 // Why nothing may be written now (an i18n key), or null.
 function afxBlocked() {
-  if (app.running) return "aifix.refused_running";
+  if (app.running) return runningKey("aifix.refused_running");
   if (changedIds().length || (typeof ctlDirty === "function" && ctlDirty())) return "aifix.refused_unsaved";
   return null;
 }

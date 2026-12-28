@@ -608,7 +608,7 @@ pub async fn use_installation(id: String) -> Result<(), String> {
         let lang = st.lang().to_string();
         need_free(&lang)?;
         if crate::procs::larp_running() {
-            return Err(tr(&lang, "err.running").to_string());
+            return Err(crate::procs::running_text(&lang).to_string());
         }
         switch_to(&mut st, &lang, &id, &crate::build::local_now())?;
         save(&st)
@@ -668,7 +668,7 @@ pub async fn create_installation(
         let lang = st.lang().to_string();
         need_free(&lang)?;
         if crate::procs::larp_running() {
-            return Err(tr(&lang, "err.running").to_string());
+            return Err(crate::procs::running_text(&lang).to_string());
         }
         let dir = dir.trim().trim_matches('"').trim().to_string();
         if dir.is_empty() {

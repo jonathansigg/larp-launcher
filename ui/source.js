@@ -1031,7 +1031,7 @@ function missingPrereqs() {
 // Why nothing may touch the larp folder now: larp runs or is starting (the window after a Play
 // click, before the state poll sees it), or a job, restore or discard runs. [key] or null.
 function runBlock() {
-  if (app.running) return ["src.reason_running"];
+  if (app.running) return [runningKey("src.reason_running")];
   if (Date.now() < app.startingUntil) return ["src.reason_starting"];
   if (app.updating || SRC.job || SRC.busy) return ["src.reason_job"];
   return null;

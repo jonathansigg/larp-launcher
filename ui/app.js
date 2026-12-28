@@ -200,6 +200,7 @@ const INPUT_MODES = {
 
 const app = {
   running: false,
+  stuck: false, // `running` is a larp that ended but does not go away (get_state.stuck)
   updating: false,
   larpDir: "",
   // the larp folder has bin\larp.exe; false before a first install (the welcome state)
@@ -274,6 +275,7 @@ async function refreshState() {
     const st = await invoke("get_state");
     const ended = app.running && !st.running;
     app.running = st.running;
+    app.stuck = !!st.stuck;
     app.updating = st.updating;
     app.larpDir = st.larp_dir;
     app.safeNext = !!st.safe_next;
@@ -320,6 +322,10 @@ async function refreshState() {
   }
 }
 
+// `key`, a text for "not while larp runs", or the one for a larp that only a restart of Windows
+// removes: "close it first" would not help there.
+const runningKey = (key) => (app.stuck ? "run.stuck_blocked" : key);
+
 // Why Play cannot start larp yet: no larp installed, or no game folder set. A key or "".
 function playBlock() {
   if (!app.installed) return app.damaged ? "play.need_repair" : "play.need_install";
@@ -347,14 +353,17 @@ function renderRunState() {
   const play = $("play");
   const blocked = playBlock();
   play.disabled = app.running || app.updating || starting || !!blocked;
-  play.classList.toggle("busy", app.running || starting);
-  setI18n($("play-label"), app.running ? "play.running" : starting ? "play.starting" : "play.button");
+  play.classList.toggle("busy", (app.running && !app.stuck) || starting);
+  setI18n($("play-label"), app.running && !app.stuck ? "play.running" : starting ? "play.starting" : "play.button");
   const rs = $("run-status");
-  rs.classList.toggle("running", app.running);
+  rs.classList.toggle("running", app.running && !app.stuck);
+  $("stuck-note").classList.toggle("hidden", !app.stuck);
   const status = PREP.active
     ? "prep.heading"
     : app.running
-    ? "run.running"
+    ? app.stuck
+      ? "run.stuck"
+      : "run.running"
     : app.updating
       ? "job.running"
       : starting
@@ -1054,7 +1063,7 @@ function updateSaveState() {
   const bad = app.bad.size > 0 || ctl.badSens;
   const hint = $("save-hint");
   let key = "";
-  if (app.running && changed) key = "settings.running";
+  if (app.running && changed) key = runningKey("settings.running");
   else if (app.updating && changed) key = "job.busy";
   else if (bad) key = "settings.invalid";
   if (key) setI18n(hint, key);

@@ -160,6 +160,7 @@ function renderDebugMode() {
   const sess = s.session;
   const box = $("dbg-session");
   if (!sess) setI18n(box, "dbg.session_none");
+  else if (sess.stuck) setI18n(box, "run.stuck_blocked");
   else if (sess.running) setI18n(box, "dbg.session_running", { start: dbgTime(sess.started_unix) });
   else if (sess.ended_unix) {
     const min = Math.max(1, Math.round((sess.ended_unix - sess.started_unix) / 60));
@@ -171,7 +172,7 @@ function renderDebugMode() {
   $("dbg-shots").replaceChildren(...shots.map(dbgShotRow));
   $("dbg-shots-none").classList.toggle("hidden", shots.length > 0);
 
-  const noSession = !sess ? ["dbg.need_session"] : sess.running ? ["dbg.wait_end"] : null;
+  const noSession = !sess ? ["dbg.need_session"] : sess.running ? [sess.stuck ? "run.stuck_blocked" : "dbg.wait_end"] : null;
   setBlocked($("dbg-bundle"), null, DBG.busy ? ["dbg.busy"] : noSession);
   setBlocked($("dbg-copy"), null, noSession);
   setBlocked($("dbg-issue"), $("dbg-issue-why"), block);

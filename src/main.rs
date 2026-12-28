@@ -53,6 +53,7 @@ mod selfupdate;
 mod settings;
 mod source;
 mod stores;
+mod stuck;
 mod titlevalues;
 mod uninstall;
 mod update;
@@ -65,7 +66,7 @@ use source::{Git, Source, SystemGit, UiGit};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{AppHandle, Emitter};
 
 /// True while a job (an install or a build), a restore or a tidy runs in this process: one at
@@ -131,6 +132,9 @@ struct StateInfo {
     /// The sidebar pill's short text (`procs::build_label`); `build` is its tooltip.
     build_short: String,
     running: bool,
+    /// `running` is a larp that ended but does not go away; only restarting Windows helps
+    /// (`procs::larp_stuck`).
+    stuck: bool,
     updating: bool,
     /// The larp folder has `bin\larp.exe`; false before a first install.
     installed: bool,
@@ -174,6 +178,7 @@ fn state_of(st: &paths::LauncherState, dir: &Path, running: bool) -> StateInfo {
         damaged: !installed && paths::is_damaged_larp_dir(dir),
         lang: st.lang.clone(),
         running,
+        stuck: running && procs::larp_stuck(),
         updating: UPDATING.load(Ordering::SeqCst),
         launcher: window_title(),
         os: std::env::consts::OS,
@@ -738,7 +743,7 @@ fn prepare_fresh(lang: &str, dir: &Path, mut guard: UpdatingGuard) -> Result<Upd
 /// first install (`paths::check_target`) is fine too. Ok(true): it is one.
 fn job_precheck(lang: &str, dir: &Path, allow_fresh: bool) -> Result<bool, String> {
     if procs::larp_running_strict() {
-        return Err(tr(lang, "err.running").into());
+        return Err(procs::running_text(lang).into());
     }
     job_precheck_dir(lang, dir, allow_fresh)
 }
@@ -1151,7 +1156,7 @@ async fn start_build(app: AppHandle, first: Option<bool>) -> Result<bool, String
     let (d, l) = (dir.clone(), lang.clone());
     let (src, base) = blocking(move || {
         if procs::larp_running_strict() {
-            return Err(tr(&l, "err.running").to_string());
+            return Err(procs::running_text(&l).to_string());
         }
         let fresh = build_precheck_dir(&l, &d, first)?;
         let src = source_of(&l, &d).0;
@@ -1229,7 +1234,7 @@ async fn restore_previous() -> Result<(), String> {
         let (dir, lang) = current();
         let Some(_guard) = take_slot(&lang, &dir)? else { return Err(tr(&lang, "err.updating").to_string()) };
         if procs::larp_running_strict() {
-            return Err(tr(&lang, "err.running").into());
+            return Err(procs::running_text(&lang).into());
         }
         // a staging folder alone (an install killed during extraction) changed nothing; it
         // goes, and the restore below is only refused for want of a backup
@@ -1264,7 +1269,7 @@ async fn discard_previous() -> Result<(), String> {
         let (dir, lang) = current();
         let Some(_guard) = take_slot(&lang, &dir)? else { return Err(tr(&lang, "err.updating").to_string()) };
         if procs::larp_running_strict() {
-            return Err(tr(&lang, "err.running").into());
+            return Err(procs::running_text(&lang).into());
         }
         install::discard_previous(&lang, &dir)?;
         set_pending_why(&dir, None);
@@ -1519,7 +1524,7 @@ fn run_mod_install(
     }
     let _ = app.emit("job-cancellable", false);
     if procs::larp_running_strict() {
-        return Err(tr(lang, "err.running").into());
+        return Err(procs::running_text(lang).into());
     }
     let rec = mod_record_of(dir, entry.id);
     let dl = mods::Downloaded { path: &file, asset_name: &release.asset.name, sums: sums.as_deref() };
@@ -1707,7 +1712,7 @@ async fn start_runtime_install(app: AppHandle, id: String) -> Result<bool, Strin
                 }
                 let _ = app.emit("job-cancellable", false);
                 if procs::larp_running_strict() {
-                    return Err(tr(&lang, "err.running").into());
+                    return Err(procs::running_text(&lang).into());
                 }
                 Ok(())
             },
@@ -1785,7 +1790,7 @@ async fn install_launcher_update(app: AppHandle, tag: String) -> Result<selfupda
             &|done, total| {
                 let _ = handle.emit("selfupdate-progress", JobProgress { done, total });
             },
-            &|| procs::larp_running_strict().then(|| tr(&lang, "err.running").to_string()),
+            &|| procs::larp_running_strict().then(|| procs::running_text(&lang).to_string()),
             &selfupdate::start_exe,
         )?;
         if applied == selfupdate::Applied::NotWritable {
@@ -1894,7 +1899,7 @@ async fn move_in_order(folder: loadorder::Folder, file: String, up: bool) -> Res
         need_larp(&lang, &dir)?;
         let Some(_guard) = take_slot(&lang, &dir)? else { return Err(tr(&lang, "err.updating").to_string()) };
         if procs::larp_running_strict() {
-            return Err(tr(&lang, "err.running").to_string());
+            return Err(procs::running_text(&lang).to_string());
         }
         let _l = lock(&STATE_LOCK);
         let mut st = paths::load_state();
@@ -2140,7 +2145,7 @@ fn run_custom_install(
         emit_line(app, &trf(lang, "msg.mod_custom_unchecked", &[("name", &asset.name)]));
     }
     if procs::larp_running_strict() {
-        return Err(tr(lang, "err.running").into());
+        return Err(procs::running_text(lang).into());
     }
     let st = paths::load_state();
     let old = custom_mods::custom_of(&st, dir, repo);
@@ -2281,7 +2286,7 @@ async fn set_custom_plugin_enabled(repo: String, on: bool) -> Result<(), String>
         need_larp(&lang, &dir)?;
         let Some(_guard) = take_slot(&lang, &dir)? else { return Err(tr(&lang, "err.updating").to_string()) };
         if procs::larp_running_strict() {
-            return Err(tr(&lang, "err.running").to_string());
+            return Err(procs::running_text(&lang).to_string());
         }
         let entry = custom_mods::custom_of(&paths::load_state(), &dir, repo.trim())
             .ok_or_else(|| trf(&lang, "err.mod_custom_unknown", &[("repo", repo.trim())]))?;
@@ -2419,7 +2424,7 @@ fn run_vise_install(
     let prep = bundle::prepare(lang, &file, &release.asset.name, &sums)?;
     emit_line(app, &trf(lang, "msg.mod_sums_ok", &[("name", &release.asset.name)]));
     if procs::larp_running_strict() {
-        return Err(tr(lang, "err.running").into());
+        return Err(procs::running_text(lang).into());
     }
     let old = bundle::record_of(&paths::load_state(), dir);
     let save = |r: Option<&bundle::BundleRecord>| save_bundle(lang, dir, r.cloned());
@@ -2500,7 +2505,7 @@ async fn set_vise_enabled(on: bool) -> Result<(), String> {
         need_larp(&lang, &dir)?;
         let Some(_guard) = take_slot(&lang, &dir)? else { return Err(tr(&lang, "err.updating").to_string()) };
         if procs::larp_running_strict() {
-            return Err(tr(&lang, "err.running").to_string());
+            return Err(procs::running_text(&lang).to_string());
         }
         let rec = bundle::record_of(&paths::load_state(), &dir)
             .ok_or_else(|| trf(&lang, "err.mod_not_installed", &[("name", bundle::VISE_NAME)]))?;
@@ -2518,7 +2523,7 @@ async fn set_vise_script_enabled(name: String, on: bool) -> Result<(), String> {
         need_larp(&lang, &dir)?;
         let Some(_guard) = take_slot(&lang, &dir)? else { return Err(tr(&lang, "err.updating").to_string()) };
         if procs::larp_running_strict() {
-            return Err(tr(&lang, "err.running").to_string());
+            return Err(procs::running_text(&lang).to_string());
         }
         vise_scripts::set_script_enabled(&lang, &dir, &name, on)
     })
@@ -2568,7 +2573,7 @@ fn start_larp(app: AppHandle, no_mods: bool, no_safe: bool, prepare: bool) -> Re
         return Err(tr(&lang, "err.other_launcher").into());
     }
     if procs::larp_running() || lock(&PREPARING).is_some() {
-        return Err(tr(&lang, "err.running").into());
+        return Err(procs::running_text(&lang).into());
     }
     if no_safe {
         prepare::skip_safe_mode(&paths::larp_cache_dir(&dir));
@@ -2578,13 +2583,16 @@ fn start_larp(app: AppHandle, no_mods: bool, no_safe: bool, prepare: bool) -> Re
     let install = dir.clone();
     let ended = dir.clone();
     let ended_app = app.clone();
+    // a preparation reported as stuck that ends after all: the user has heard about it
+    let reported = Arc::new(AtomicBool::new(false));
+    let was_reported = Arc::clone(&reported);
     let on_end = move |code: Option<i32>| {
         debugmode::end(&ended);
         if prepare::all_made(&play_log_text(&ended)) {
             prepare::note_ready(&ended, &prepare::build_of(&ended), launch::unix_now());
         }
         if prepare {
-            end_preparation(&ended_app, &ended, code);
+            was_reported.store(!end_preparation(&ended_app, &ended, run, code), Ordering::SeqCst);
             return;
         }
         store_title_values(&ended);
@@ -2598,7 +2606,7 @@ fn start_larp(app: AppHandle, no_mods: bool, no_safe: bool, prepare: bool) -> Re
     let failed_app = app.clone();
     let started = launch::start(&lang, &dir, mode, on_end, move |f: launch::Failure| {
         // a preparation the user stopped did not fail
-        if prepare && PREPARE_STOPPED.load(Ordering::SeqCst) {
+        if prepare && (PREPARE_STOPPED.load(Ordering::SeqCst) || reported.load(Ordering::SeqCst)) {
             return;
         }
         let ctx = crash::capture(&install, &hardware_cached().hw, f.code, f.started_unix);
@@ -2607,9 +2615,9 @@ fn start_larp(app: AppHandle, no_mods: bool, no_safe: bool, prepare: bool) -> Re
     })?;
     if prepare {
         PREPARE_STOPPED.store(false, Ordering::SeqCst);
-        *preparing = Some(Preparation { dir: dir.clone(), pid: started.pid, started_unix: started.started_unix });
-        let (dir, pid) = (dir.clone(), started.pid);
-        std::thread::spawn(move || end_hung_preparation(&dir, pid));
+        *preparing = Some(Preparation { run, dir: dir.clone(), pid: started.pid, started_unix: started.started_unix });
+        let (app, dir, pid) = (app.clone(), dir.clone(), started.pid);
+        std::thread::spawn(move || end_hung_preparation(&app, &dir, run, pid));
     }
     drop(preparing);
     // from now on larp has run from this folder (`stores::larp_has_run`)
@@ -2629,6 +2637,8 @@ fn start_larp(app: AppHandle, no_mods: bool, no_safe: bool, prepare: bool) -> Re
 
 /// The shader preparation that runs (`prepare`).
 struct Preparation {
+    /// `RUN` at its start.
+    run: u64,
     dir: PathBuf,
     pid: u32,
     started_unix: u64,
@@ -2643,27 +2653,60 @@ fn play_log_text(dir: &Path) -> String {
 }
 
 /// Ends a preparation that is through but hangs while ending (`prepare::left`). larp gets some
-/// seconds to end by itself; everything is on disk by then.
-fn end_hung_preparation(dir: &Path, pid: u32) {
+/// seconds to end by itself; everything is on disk by then. Watches it until it is gone or stuck
+/// (Windows, `procs::is_stuck`), whoever ended it: a stuck larp never reaches `end_preparation`.
+fn end_hung_preparation(app: &AppHandle, dir: &Path, run: u64, pid: u32) {
     const GRACE: std::time::Duration = std::time::Duration::from_secs(5);
-    let runs = || lock(&PREPARING).as_ref().is_some_and(|p| p.pid == pid);
+    const STEP: std::time::Duration = std::time::Duration::from_secs(1);
+    let runs = || lock(&PREPARING).as_ref().is_some_and(|p| p.run == run);
     while runs() && !prepare::left(&play_log_text(dir)) {
-        std::thread::sleep(std::time::Duration::from_secs(1));
+        if procs::is_stuck(pid) {
+            return report_stuck_preparation(app, dir, run);
+        }
+        std::thread::sleep(STEP);
     }
     std::thread::sleep(GRACE);
-    if runs() {
-        procs::stop_larp(pid);
-        // Wine's other programs may hold run.sh up
+    if !runs() {
+        return;
+    }
+    if procs::stop_larp(pid) == stuck::Stop::Refused {
+        let _ = app.emit("prepare-stop-failed", tr(&lang(), "err.stop_failed"));
+    }
+    // Wine's other programs may hold run.sh up
+    #[cfg(target_os = "linux")]
+    {
         std::thread::sleep(GRACE * 2);
-        #[cfg(target_os = "linux")]
         if runs() {
             linux::kill_group(pid);
         }
     }
+    #[cfg(not(target_os = "linux"))]
+    while runs() {
+        if procs::is_stuck(pid) {
+            return report_stuck_preparation(app, dir, run);
+        }
+        std::thread::sleep(STEP);
+    }
+}
+
+/// Ends a preparation whose larp is stuck for the launcher: `prepare-done` with `stuck`. larp's
+/// files stay as they are (Safe Mode marker included), they may still be in use.
+fn report_stuck_preparation(app: &AppHandle, dir: &Path, run: u64) {
+    if lock(&PREPARING).take_if(|p| p.run == run).is_none() {
+        return;
+    }
+    if prepare::all_made(&play_log_text(dir)) {
+        prepare::note_ready(dir, &prepare::build_of(dir), launch::unix_now());
+    }
+    let _ = app.emit("prepare-done", PrepareDone { ok: false, stopped: PREPARE_STOPPED.load(Ordering::SeqCst), stuck: true });
 }
 
 /// Reports a preparation's end as `prepare-done` once larp is gone, so that PLAY can follow.
-fn end_preparation(app: &AppHandle, dir: &Path, code: Option<i32>) {
+/// False, and nothing done, when `run` was reported as stuck before: a newer preparation may run.
+fn end_preparation(app: &AppHandle, dir: &Path, run: u64, code: Option<i32>) -> bool {
+    if lock(&PREPARING).as_ref().is_none_or(|p| p.run != run) {
+        return false;
+    }
     let stopped = PREPARE_STOPPED.load(Ordering::SeqCst);
     for _ in 0..40 {
         if !procs::larp_running() {
@@ -2671,18 +2714,22 @@ fn end_preparation(app: &AppHandle, dir: &Path, code: Option<i32>) {
         }
         std::thread::sleep(std::time::Duration::from_millis(250));
     }
-    if let Some(p) = lock(&PREPARING).take() {
-        if stopped {
-            prepare::forget_kill(&paths::larp_cache_dir(dir), p.started_unix);
-        }
+    let Some(p) = lock(&PREPARING).take_if(|p| p.run == run) else { return false };
+    // code 0 on Windows may be a run that `end_hung_preparation` killed once it was through
+    // (`prepare::exit_code`); one that ended by itself has taken its marker away
+    if stopped || (cfg!(windows) && code == Some(0)) {
+        prepare::forget_kill(&paths::larp_cache_dir(dir), p.started_unix);
     }
-    let _ = app.emit("prepare-done", PrepareDone { ok: code == Some(0) && !stopped, stopped });
+    let _ = app.emit("prepare-done", PrepareDone { ok: code == Some(0) && !stopped, stopped, stuck: false });
+    true
 }
 
 #[derive(Serialize, Clone)]
 struct PrepareDone {
     ok: bool,
     stopped: bool,
+    /// larp ended but its process does not go away: Windows must be restarted.
+    stuck: bool,
 }
 
 /// Starts larp's preload run: it makes the shaders and ends by itself. Refused like PLAY.
@@ -2723,20 +2770,28 @@ async fn prepare_status() -> Result<PrepareState, String> {
 }
 
 /// Stops the preparation; what is made so far stays in larp's cache. False: none runs, or larp
-/// itself has not started yet (Proton's folder may be in the making).
+/// itself has not started yet (Proton's folder may be in the making). Err when larp could not be
+/// ended and runs on. True although it is still there while Windows ends it: `prepare-done`
+/// follows, with `stuck` if it never goes.
 #[tauri::command]
 async fn prepare_cancel() -> Result<bool, String> {
     blocking(|| {
-        let preparing = lock(&PREPARING);
-        let Some(p) = preparing.as_ref() else { return false };
-        if !prepare::progress(&play_log_text(&p.dir)).can_cancel {
-            return false;
+        let pid = {
+            let preparing = lock(&PREPARING);
+            let Some(p) = preparing.as_ref() else { return Ok(false) };
+            if !prepare::progress(&play_log_text(&p.dir)).can_cancel {
+                return Ok(false);
+            }
+            PREPARE_STOPPED.store(true, Ordering::SeqCst);
+            p.pid
+        };
+        if procs::stop_larp(pid) == stuck::Stop::Refused {
+            PREPARE_STOPPED.store(false, Ordering::SeqCst);
+            return Err(tr(&lang(), "err.stop_failed").to_string());
         }
-        PREPARE_STOPPED.store(true, Ordering::SeqCst);
-        procs::stop_larp(p.pid);
-        true
+        Ok(true)
     })
-    .await
+    .await?
 }
 
 /// The chosen screen for PLAY when it is connected. A preparation has nothing to look at.
@@ -2929,7 +2984,7 @@ async fn diag_export(path: String) -> Result<DiagDone, String> {
         let last = diag::load_last_run(&dir);
         let session = diag::session(last.as_ref(), &figures, play.modified, now);
         if session.as_ref().is_some_and(|s| s.open) && procs::larp_running() {
-            return Err(tr(&lang, "err.running").to_string());
+            return Err(procs::running_text(&lang).to_string());
         }
         let shots = session
             .as_ref()
@@ -3121,6 +3176,8 @@ struct DebugSessionView {
     ended_unix: Option<u64>,
     /// Not ended and larp runs.
     running: bool,
+    /// `running` is a larp that only a restart of Windows removes (`procs::larp_stuck`).
+    stuck: bool,
     env: Vec<(String, String)>,
 }
 
@@ -3174,11 +3231,15 @@ async fn debug_state() -> Result<DebugState, String> {
                     cache_neutral: o.cache_neutral,
                 })
                 .collect(),
-            session: f.session.as_ref().map(|s| DebugSessionView {
-                started_unix: s.started_unix,
-                ended_unix: s.ended_unix,
-                running: s.ended_unix.is_none() && procs::larp_running(),
-                env: s.env.clone(),
+            session: f.session.as_ref().map(|s| {
+                let running = s.ended_unix.is_none() && procs::larp_running();
+                DebugSessionView {
+                    started_unix: s.started_unix,
+                    ended_unix: s.ended_unix,
+                    running,
+                    stuck: running && procs::larp_stuck(),
+                    env: s.env.clone(),
+                }
             }),
             screenshots,
             issue_allowed: issue::is_official_repo(&repo),
@@ -3300,7 +3361,7 @@ async fn debug_bundle(path: String, screenshots: Vec<String>) -> Result<BundleDo
         need_larp(&lang, &dir)?;
         let session = last_session(&lang, &dir)?;
         if session.ended_unix.is_none() && procs::larp_running() {
-            return Err(tr(&lang, "err.running").to_string());
+            return Err(procs::running_text(&lang).to_string());
         }
         let end = debugmode::session_end(&session, launch::unix_now());
         let shots: Vec<debugmode::Shot> = debugmode::find_screenshots(&debugmode::screenshot_dirs(&dir), session.started_unix, end)
@@ -3453,7 +3514,7 @@ fn save_settings_in(lang: &str, dir: &Path, changes: &[Change], running: bool) -
     need_larp(lang, dir)?;
     need_no_job(lang)?;
     if running {
-        return Err(tr(lang, "err.running").into());
+        return Err(procs::running_text(lang).into());
     }
     // settings.ini keys the file lacks that load_settings offers (missing_appendable)
     let text = stores::read_or_empty(&stores::store_path(dir, stores::Store::Settings))
@@ -3576,7 +3637,7 @@ async fn apply_recommendations(picks: Vec<recommend::Pick>) -> Result<(), String
         need_larp(&lang, &dir)?;
         need_no_job(&lang)?;
         if procs::larp_running_strict() {
-            return Err(tr(&lang, "err.running").into());
+            return Err(procs::running_text(&lang).into());
         }
         let layer = adapted_layer(&lang, &dir);
         let layer = layer.as_ref().map(|(adapted, refs, now)| recommend::Layer { adapted, refs, now });
@@ -3642,7 +3703,7 @@ async fn set_game_dir(p: String) -> Result<String, String> {
             return Err(tr(&lang, "err.other_launcher").into());
         }
         if procs::larp_running_strict() {
-            return Err(tr(&lang, "err.running").into());
+            return Err(procs::running_text(&lang).into());
         }
         gamedir::set_game_dir(&lang, &dir, &p).map(|d| d.to_string_lossy().into_owned())
     })
@@ -3694,7 +3755,7 @@ async fn save_controls(ops: Vec<controls::ControlOp>) -> Result<controls::Contro
         need_larp(&lang, &dir)?;
         need_no_job(&lang)?;
         if procs::larp_running_strict() {
-            return Err(tr(&lang, "err.running").into());
+            return Err(procs::running_text(&lang).into());
         }
         controls::save(&lang, &dir, &ops)
     })
@@ -3749,7 +3810,7 @@ struct UninstallDone {
 /// or (the larp folder's lock file) another one.
 fn uninstall_slot(lang: &str, dir: &Path) -> Result<UpdatingGuard, String> {
     if procs::larp_running_strict() {
-        return Err(tr(lang, "err.running").into());
+        return Err(procs::running_text(lang).into());
     }
     if UPDATING.swap(true, Ordering::SeqCst) {
         return Err(tr(lang, "err.updating").into());
@@ -3893,7 +3954,7 @@ fn backup_precheck(lang: &str, dir: &Path) -> Result<(), String> {
     need_larp(lang, dir)?;
     need_no_job(lang)?;
     if procs::larp_running_strict() {
-        return Err(tr(lang, "err.running").into());
+        return Err(procs::running_text(lang).into());
     }
     Ok(())
 }
@@ -4525,7 +4586,7 @@ fn cache_reporter(app: AppHandle, phase: &'static str) -> impl Fn(u64, u64) {
 fn cache_slot(lang: &str, dir: &Path) -> Result<UpdatingGuard, String> {
     need_larp(lang, dir)?;
     if procs::larp_running_strict() {
-        return Err(tr(lang, "err.running").into());
+        return Err(procs::running_text(lang).into());
     }
     take_slot(lang, dir)?.ok_or_else(|| tr(lang, "err.updating").to_string())
 }

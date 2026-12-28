@@ -106,6 +106,17 @@ pub fn left(log: &str) -> bool {
     log.lines().any(|l| l.contains("pipelines: ") && strip_ansi(l).contains(LEAVING))
 }
 
+/// The exit code a preload run counts with on Windows: 0 for one that was through (`log`) when
+/// the launcher ended it, which leaves code 1. A crash's own code stays.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn exit_code(code: Option<i32>, log: impl FnOnce() -> String) -> Option<i32> {
+    if code == Some(1) && left(&log()) {
+        Some(0)
+    } else {
+        code
+    }
+}
+
 /// Whether a run's `play.log` says that every queued pipeline was made.
 pub fn all_made(log: &str) -> bool {
     log.lines().any(|l| l.contains("pipelines: ") && strip_ansi(l).contains(ALL_MADE))
@@ -208,6 +219,18 @@ mod tests {
         assert!(all_made(&log) && !left(&log));
         log += "\u{1b}[2m2026-12-15T07:29:20.663776Z\u{1b}[0m \u{1b}[32m INFO\u{1b}[0m larp_gpu::pipeline::make: pipelines: preload done, leaving made=89081\n";
         assert!(left(&log));
+    }
+
+    #[test]
+    fn a_run_ended_when_it_was_through_did_not_fail() {
+        let through =
+            || "2026-12-15T07:29:20.663776Z  INFO larp_gpu::pipeline::make: pipelines: preload done, leaving made=89081\n".to_string();
+        assert_eq!(exit_code(Some(1), through), Some(0));
+        assert_eq!(exit_code(Some(1), || DONE.to_string()), Some(1));
+        let crash = 0xC000_0005_u32 as i32;
+        assert_eq!(exit_code(Some(crash), through), Some(crash));
+        assert_eq!(exit_code(Some(0), || unreachable!()), Some(0));
+        assert_eq!(exit_code(None, through), None);
     }
 
     #[test]

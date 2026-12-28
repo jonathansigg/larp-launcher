@@ -39,7 +39,7 @@ const cbkConnected = () => !!(typeof DRV !== "undefined" && DRV.info && DRV.info
 // Why "Cache sichern" and "Cache wiederherstellen" cannot run now: a key or null.
 function cbkBlock() {
   if (CBK.running) return "cachebk.busy";
-  if (app.running) return "backup.blocked_running";
+  if (app.running) return runningKey("backup.blocked_running");
   if (app.updating) return "backup.blocked_job";
   if (typeof BK !== "undefined" && BK.busy) return "backup.busy";
   if (CBK.previewing) return "cachebk.busy";

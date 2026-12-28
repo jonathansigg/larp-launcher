@@ -48,7 +48,9 @@
 
   const S = {
     updating: false,
-    running: q.get("scene") === "prepare",
+    running: ["prepare", "stuck"].includes(q.get("scene")),
+    // ?scene=stuck: larp ended, but Windows does not get rid of its process
+    stuck: q.get("scene") === "stuck",
     // ?scene=prepare: the shaders are being prepared
     preparing: q.get("scene") === "prepare",
     driveFiles: null,
@@ -527,6 +529,7 @@
       build: S.branch ? "larp main a9d03b7 (own build, 2026-12-08, + 2 extensions)" : "larp v1.3.0 (8c41f0e, 2026-11-30, release)",
       build_short: S.branch ? "main a9d03b7" : "v1.3.0",
       running: S.running,
+      stuck: S.stuck,
       updating: S.updating,
       installed: true,
       target_error: null,

@@ -310,7 +310,7 @@ fn unique_dir(install: &Path, prefix: &str) -> PathBuf {
 /// ends a pending restore. Refused while larp runs.
 pub fn discard_previous(lang: &str, install: &Path) -> Result<(), String> {
     if larp_running() {
-        return Err(tr(lang, "err.running").to_string());
+        return Err(crate::procs::running_text(lang).to_string());
     }
     // `.old` first and `previous` last: should a rename fail half-way despite the roll-back,
     // a lone `.old` is never left next to a missing `previous` it would be promoted over
@@ -912,7 +912,7 @@ pub fn has_previous(install: &Path) -> bool {
 /// Err `err.nothing_to_restore` when there is no backup.
 pub fn restore(lang: &str, install: &Path) -> Result<(), String> {
     if larp_running() {
-        return Err(tr(lang, "err.running").to_string());
+        return Err(crate::procs::running_text(lang).to_string());
     }
     // the last restore put the live files back but left the older backup in `previous.old`:
     // finish that
@@ -1118,7 +1118,7 @@ struct Planned {
 /// `Manifest::commit_warning` and the backup left pending.
 pub fn install_zip(lang: &str, install: &Path, zip_path: &Path, from_full: bool, on_line: &dyn Fn(&str)) -> Result<Manifest, String> {
     if larp_running() {
-        return Err(tr(lang, "err.running").to_string());
+        return Err(crate::procs::running_text(lang).to_string());
     }
     if !install.is_dir() {
         return Err(trf(lang, "err.dir_not_found", &[("p", &install.display().to_string())]));
@@ -1191,7 +1191,7 @@ pub fn install_zip(lang: &str, install: &Path, zip_path: &Path, from_full: bool,
 
     // back up
     if larp_running() {
-        return Err(tr(lang, "err.running").to_string());
+        return Err(crate::procs::running_text(lang).to_string());
     }
     on_line(tr(lang, "msg.install_backup"));
     let replaced: Vec<&str> = plan.iter().filter(|p| p.exists).map(|p| p.rel.as_str()).collect();
@@ -1325,7 +1325,7 @@ pub fn install_first(
     on_line: &dyn Fn(&str),
 ) -> Result<Manifest, String> {
     if larp_running() {
-        return Err(tr(lang, "err.running").to_string());
+        return Err(crate::procs::running_text(lang).to_string());
     }
     let shown = install.display().to_string();
     if !crate::paths::is_fresh_dir(install) {

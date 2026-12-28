@@ -39,7 +39,8 @@ plus the local web server that serves `ui/` with the stub injected.
 
 - `make_shots.py` – the scenes (what each screenshot shows) and the GIF script
 - `stub.js` – the fake `window.__TAURI__` (`core.invoke`, `event.listen`) and the demo data;
-  `?lang=de|en`, `?scene=branch` (the Source shot: main + 2 extensions). In the GIF the flows
+  `?lang=de|en`, `?scene=branch` (the Source shot: main + 2 extensions), `?scene=stuck` (larp ended, but Windows
+  cannot remove its process). In the GIF the flows
   (build log, AI answer, Drive upload) wait for the driver (`__shots.manual`, `__shots.open("step")`)
 - `cdp.py` – browser, web server; reads `tests/fixtures/play-perf-sample.log`,
   `tests/fixtures/settings-v1.2.3.ini` and the controls tables of `src/controls.rs`

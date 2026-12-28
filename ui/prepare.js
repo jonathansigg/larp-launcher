@@ -1,7 +1,7 @@
 "use strict";
 
 // Shader preparation on the Start page (src/prepare.rs: prepare_start, prepare_status,
-// prepare_cancel, event prepare-done): PLAY's menu ("play now", "prepare and play", "only
+// prepare_cancel, events prepare-done and prepare-stop-failed): PLAY's menu ("play now", "prepare and play", "only
 // prepare"), the card with percent, time left and Stop, and the row of dots that says what is
 // ready (game folder, runtimes, shaders, recommended settings). Uses play() and the run state of
 // app.js, which calls initPrepare() and renderPrepare().
@@ -72,7 +72,7 @@ async function prepCancel() {
   renderPrepare();
 }
 
-// prepare-done { ok, stopped }: larp has ended. A failure shows as for PLAY (play-failed).
+// prepare-done { ok, stopped, stuck }: larp has ended. A failure shows as for PLAY (play-failed).
 async function prepDone(p) {
   clearTimeout(PREP.timer);
   const playAfter = p.ok && $("prep-after").checked;
@@ -85,7 +85,8 @@ async function prepDone(p) {
     play();
     return;
   }
-  if (p.ok) toast(t("prep.done"));
+  if (p.stuck) toast(t("prep.stuck"), true);
+  else if (p.ok) toast(t("prep.done"));
   else if (p.stopped) toast(t("prep.stopped"));
 }
 
@@ -186,5 +187,7 @@ function initPrepare() {
     if (b) showPage(b.dataset.page, { focus: true });
   });
   window.__TAURI__.event.listen("prepare-done", (e) => prepDone(e.payload || {}));
+  // larp hung at the end of a preparation and could not be ended
+  window.__TAURI__.event.listen("prepare-stop-failed", (e) => toast(errText(e.payload), true));
   prepPoll();
 }
