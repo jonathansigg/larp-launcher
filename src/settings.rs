@@ -85,25 +85,29 @@ pub fn validate_game_value(lang: &str, s: &Setting, value: &str) -> Result<(), S
     Err(trf(lang, "err.invalid_allowed", &[("key", &s.key), ("value", value), ("allowed", &s.choices.join(", "))]))
 }
 
-/// The output sizes larp lists for `resolution` (larp main's `Values:`, the v1 options.ini
-/// rule in `options.rs`): `default`, the native sizes of `recommend::RESOLUTIONS`, then 1664x936
-/// and 1280x720, without repeats.
+/// The output sizes every larp with the `resolution` setting takes (v1.2.3): what a
+/// settings.ini that does not list its own gets.
+pub const BASE_SIZES: [&str; 8] = ["default", "5120x1440", "3440x1440", "3840x2160", "2560x1440", "1920x1080", "1664x936", "1280x720"];
+
+fn base_sizes() -> Vec<String> {
+    BASE_SIZES.iter().map(|v| v.to_string()).collect()
+}
+
+/// Every output size larp main lists for `resolution` (the v1 options.ini rule in
+/// `options.rs`): `default`, the native sizes of `recommend::RESOLUTIONS`, then 1664x936 and
+/// 1280x720.
+#[cfg(test)]
 pub fn resolution_choices() -> Vec<String> {
-    let mut out = vec!["default".to_string()];
     let sizes = crate::recommend::RESOLUTIONS.iter().map(|(w, h)| format!("{w}x{h}"));
-    for v in sizes.chain(["1664x936".to_string(), "1280x720".to_string()]) {
-        if !out.contains(&v) {
-            out.push(v);
-        }
-    }
-    out
+    ["default".to_string()].into_iter().chain(sizes).chain(["1664x936".to_string(), "1280x720".to_string()]).collect()
 }
 
 /// Fills in the values of keys larp knows that an older settings.ini, or a line the launcher
 /// appended, lists without a `Values:` line, which would else be free text that larp ignores
 /// when mistyped: [picture] `resolution` (v1.2.3 has it under "Untested", with larp's sizes),
 /// and the keys `recommend::APPENDABLE` may add (hud_placement as the options.ini migration
-/// appends it, keep_graphics_pipelines). The file's own value stays one of the choices even
+/// appends it, keep_graphics_pipelines). A `resolution` without them gets `BASE_SIZES` only,
+/// as the larp that reads it may not take the newer sizes. The file's own value stays one of the choices even
 /// when it is not in the list, so it shows and is kept.
 fn add_known_choices(game: &mut [Setting]) {
     for s in game.iter_mut() {
@@ -111,7 +115,7 @@ fn add_known_choices(game: &mut [Setting]) {
             continue;
         }
         let known = if s.section == "picture" && s.key == "resolution" {
-            Some(resolution_choices())
+            Some(base_sizes())
         } else {
             crate::recommend::known_values(&s.section, &s.key).map(|v| v.iter().map(|c| c.to_string()).collect())
         };
@@ -721,10 +725,6 @@ mod tests {
     /// sizes (the v1 options.ini rule) and refuses anything else on save.
     #[test]
     fn resolution_without_values_gets_larps_sizes() {
-        assert_eq!(
-            resolution_choices(),
-            ["default", "5120x1440", "3440x1440", "3840x2160", "2560x1440", "1920x1080", "1664x936", "1280x720"]
-        );
         for c in resolution_choices() {
             crate::options::validate_option("en", "resolution", &c).unwrap();
         }
@@ -735,7 +735,7 @@ mod tests {
         let all = load_all("en", &d).unwrap();
         let res = all.game.iter().find(|s| s.key == "resolution").unwrap();
         assert_eq!((res.section.as_str(), res.value.as_str()), ("picture", "default"));
-        assert_eq!(res.choices, resolution_choices());
+        assert_eq!(res.choices, BASE_SIZES);
         for bad in ["5120×1440", "1024x768", "5120x1440 "] {
             assert!(save("en", &d, &[gchange("picture", "resolution", bad)]).is_err(), "{bad}");
             assert_eq!(fs::read_to_string(&path).unwrap(), real);
@@ -753,13 +753,13 @@ mod tests {
         assert_eq!(res.choices.last().map(String::as_str), Some("1024x768"));
         save("en", &d, &[gchange("picture", "resolution", "1024x768"), gchange("picture", "reflex", "on")]).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), odd.replace("reflex = boost", "reflex = on"));
-        // larp's newer file has its own values (the same sizes): left as they are
+        // larp's own file lists its values (the same sizes): left as they are
         let default = parse_game(include_str!("../tests/fixtures/settings-v1.2.3-default.ini"));
         let res = default.iter().find(|s| s.key == "resolution").unwrap();
         assert_eq!(res.choices[1], "3840x2160", "the file's own order");
         let mut own = res.choices.clone();
         own.sort();
-        let mut ours = resolution_choices();
+        let mut ours = base_sizes();
         ours.sort();
         assert_eq!(own, ours);
         let _ = fs::remove_dir_all(&d);
@@ -800,7 +800,7 @@ mod tests {
         let get = |k: &str| game.iter().find(|s| s.key == k).unwrap().choices.clone();
         assert_eq!(get("hud_placement"), ["default", "centered", "screen edges"]);
         assert_eq!(get("keep_graphics_pipelines"), ["default", "off", "on"]);
-        assert_eq!(get("resolution"), resolution_choices());
+        assert_eq!(get("resolution"), BASE_SIZES);
         assert!(get("language").is_empty());
         let d = temp_larp("hudvalues");
         let path = store_path(&d, Store::Settings);

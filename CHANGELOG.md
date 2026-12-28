@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **More output sizes:** 3840x1200, 2880x1800, 2560x1600, 1920x1200 and 1280x800 are offered, recommended and picked for a chosen screen where your larp lists them.
+- **Radar at the screen edges on ultrawide:** *Recommended settings* now proposes HUD placement *screen edges* instead of *centered* on monitors wider than 16:9.
+- **A note when the picture will not fill the screen:** under the resolution and in *Recommended settings*, for a main monitor that larp has no output size of, with the size of nearly the same shape if there is one (for 2560x1080 and 3840x1600: 3440x1440).
 - **Faster checks on pull requests:** they skip the release build, which pushes to `master` still do.
 - **One step to build and install:** `./install.sh` on Linux and `install.cmd` on Windows build the launcher and install it for the current user with a menu entry.
 

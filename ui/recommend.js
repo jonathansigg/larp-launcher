@@ -292,11 +292,13 @@ function renderRecDialog() {
   else setRaw(intro, "");
   const notes = $("rec-notes");
   notes.replaceChildren();
-  const note = (key) => {
+  const note = (key, params) => {
     const d = document.createElement("div");
-    setI18n(d, key);
+    setI18n(d, key, params);
     notes.append(d);
   };
+  const fit = !rec.busy && screenFitNote();
+  if (fit) note(fit.key, fit.params);
   if (!rec.busy && rec.previews.length && changedIds().length) note("rec.discard");
   $("rec-apply").classList.toggle("hidden", !rec.busy && rec.previews.length === 0);
   setI18n($("rec-cancel"), !rec.busy && rec.previews.length === 0 ? "rec.close" : "rec.cancel");

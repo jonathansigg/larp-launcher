@@ -2813,7 +2813,7 @@ struct Screens {
 async fn screens() -> Result<Screens, String> {
     blocking(|| {
         let (dir, _) = current();
-        let (now, all) = (launch::current_resolution(&dir), settings::resolution_choices());
+        let (now, all) = (launch::current_resolution(&dir), launch::output_sizes(&dir));
         let view = |s: screen::Screen| ScreenView {
             sizes: screen::sizes_for(&s, &all),
             auto: screen::resolution_for(&s, None, &now, &all).unwrap_or_else(|| now.clone()),

@@ -699,6 +699,7 @@ function modeSizeText(word) {
 // The line under the upscaler mode, and its choices' sizes again, after the resolution, the
 // upscaler or the mode changed (before saving) or the language did.
 function renderSizeHint() {
+  screenFitHint();
   const modeId = pictureId("upscaler_mode");
   const f = app.fields.get(modeId);
   if (!f || !app.cur.has(modeId)) return;
@@ -720,6 +721,35 @@ function renderSizeHint() {
     setI18n(h, "render.hint", { size: modeSizeText(app.cur.get(modeId)), out: out.join("x") + ` (${aspectLabel(out[0], out[1])})` });
   }
   h.classList.toggle("hidden", !h.textContent);
+}
+
+// The note for a primary monitor larp's output sizes do not fill (rendersize.js screenFit) with
+// the pending resolution, as { key, params }; null when there is nothing to say, also before
+// larp's first start, when its sizes are not known.
+function screenFitNote() {
+  const id = pictureId("resolution");
+  const s = app.settings.get(id);
+  const mon = app.hw && app.hw.monitor;
+  if (!s || !mon || !app.gameAvailable) return null;
+  const fit = screenFit(mon.width, mon.height, s.choices, app.cur.get(id));
+  if (!fit) return null;
+  return { key: fit.near ? "render.no_fill_near" : "render.no_fill", params: fit };
+}
+
+// That note under the resolution setting.
+function screenFitHint() {
+  const f = app.fields.get(pictureId("resolution"));
+  if (!f) return;
+  let h = f.querySelector(".render-hint");
+  if (!h) {
+    h = document.createElement("div");
+    h.className = "render-hint";
+    f.append(h);
+  }
+  const note = screenFitNote();
+  if (note) setI18n(h, note.key, note.params);
+  else setRaw(h, "");
+  h.classList.toggle("hidden", !note);
 }
 
 // " (21:9)" after a resolution choice, plus " · dein Monitor" when it is the primary monitor's
@@ -1389,6 +1419,7 @@ async function loadHardware() {
     console.error(e);
     app.hw = null;
   }
+  renderSizeHint();
   renderRunState();
   renderSysCheck();
   renderSource(); // the line select names the GPU vendor

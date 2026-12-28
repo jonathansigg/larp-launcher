@@ -150,7 +150,7 @@ mod tests {
         assert_eq!(reflex.choices, ["default", "off", "on", "boost"]);
         let res = t.iter().find(|s| s.key == "resolution").unwrap();
         // larp's own order, the same sizes
-        let (mut own, mut ours) = (res.choices.clone(), settings::resolution_choices());
+        let (mut own, mut ours) = (res.choices.clone(), settings::BASE_SIZES.map(String::from).to_vec());
         own.sort();
         ours.sort();
         assert_eq!(own, ours);
