@@ -25,7 +25,7 @@ function uninOpen() {
 
 // Why the dialog cannot start now: larp runs or a job runs. A key or null.
 function uninBlock() {
-  if (app.running) return "uninst.blocked_running";
+  if (app.running) return runningKey("uninst.blocked_running");
   if (app.updating) return "uninst.blocked_job";
   return null;
 }

@@ -88,7 +88,7 @@ function instVersionText(v) {
 // Why the current installation cannot change now: a key, or null.
 function instBlock() {
   if (INST.list && INST.list.locked) return "inst.reason_locked";
-  if (app.running || Date.now() < app.startingUntil) return "inst.reason_running";
+  if (app.running || Date.now() < app.startingUntil) return runningKey("inst.reason_running");
   if (app.updating || SRC.job || SRC.busy || INST.busy) return "inst.reason_job";
   return null;
 }

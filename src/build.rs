@@ -923,7 +923,7 @@ const SHADERS: &str = "bin/shader-replace";
 /// (`err.install_commit`); the backup stays pending until the user restores or discards it.
 pub fn copy_outputs(lang: &str, install: &Path, dir: &Path, build: &LocalBuild, on_line: &dyn Fn(&str)) -> Result<Option<String>, String> {
     if install::larp_running() {
-        return Err(tr(lang, "err.running").to_string());
+        return Err(crate::procs::running_text(lang).to_string());
     }
     if !install.is_dir() {
         return Err(trf(lang, "err.dir_not_found", &[("p", &install.display().to_string())]));
@@ -956,8 +956,8 @@ pub fn copy_outputs(lang: &str, install: &Path, dir: &Path, build: &LocalBuild, 
     // the backup took a moment: check again right before the first live file is written
     if install::larp_running() {
         return Err(match install::unstage_backup(lang, install) {
-            Ok(()) => tr(lang, "err.running").to_string(),
-            Err(re) => trf(lang, "err.install_restore_failed", &[("e", tr(lang, "err.running")), ("restore", &re)]),
+            Ok(()) => crate::procs::running_text(lang).to_string(),
+            Err(re) => trf(lang, "err.install_restore_failed", &[("e", crate::procs::running_text(lang)), ("restore", &re)]),
         });
     }
 

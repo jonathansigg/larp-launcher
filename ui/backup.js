@@ -35,7 +35,7 @@ const bkParts = () => ({ settings: $("backup-settings").checked, saves: $("backu
 
 // Why export and import cannot run now: a key or null.
 function bkBlock() {
-  if (app.running) return "backup.blocked_running";
+  if (app.running) return runningKey("backup.blocked_running");
   if (app.updating) return "backup.blocked_job";
   if (BK.busy) return "backup.busy";
   return null;

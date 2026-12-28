@@ -226,7 +226,10 @@ function ctlRunState() {
   const locked = ctlLocked();
   for (const el of card.querySelectorAll("button, input, select")) el.disabled = locked;
   const note = card.querySelector(".ctl-running");
-  if (note) note.classList.toggle("hidden", !locked);
+  if (note) {
+    note.classList.toggle("hidden", !locked);
+    setI18n(note, runningKey("ctl.running"));
+  }
   ctlEnabledState();
   if (locked && ctl.capture) closeCapture(null);
   if (locked && ctl.confirm) closeConfirm(false);

@@ -817,7 +817,7 @@ pub fn run(
     on_line: &dyn Fn(&str),
 ) -> Result<Outcome, String> {
     if crate::install::larp_running() {
-        return Err(tr(lang, "err.running").to_string());
+        return Err(crate::procs::running_text(lang).to_string());
     }
     let inv = inventory(lang, env);
     let mut out = Outcome::default();
