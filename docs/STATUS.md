@@ -7,7 +7,6 @@ Last updated: 2026-12-28. Update this file at the end of every piece of work (se
 First:
 
 - Check `git status`, then `git pull --ff-only` (the Windows clone needs it too).
-- Check that v0.6.3 is published with all six files (`gh release view v0.6.3`; its release workflow was still running when this was written) and compare a hash.
 - **Ask the maintainer:** was *Publish branding* clicked at Google? The deadline (2026-12-22) has passed and the state is to be checked; if it expired, the brand verification has to be done again. Has PortWatch decided on the listing (see *Waiting on others*)?
 - **Ask which new issue comes first** (none is started, no order chosen):
   - [#15](https://github.com/jonathansigg/larp-launcher/issues/15) support larp-more-better as a second engine. Open choice: A) delegate setup and settings to its own UI (proposed) or B) full integration. Its release is Windows only.
@@ -45,7 +44,7 @@ Still open from earlier:
 
 ## Now
 
-- **Latest version:** v0.6.3, tagged 2026-12-28 (better ultrawide support, PR #14); publication still to be checked. Not tried on Windows; screenshots were not redone.
+- **Latest version:** v0.6.3, published 2026-12-28 with all six files, the Windows hashes checked (better ultrawide support, PR #14). Not tried on Windows; screenshots were not redone.
 - **Video tour (2026-12-18):** 7 YouTube videos (en, de, Swiss German, es, fr, it, pt-BR), linked in the README and on the website (`VIDEO_URLS` in `site/script.js`, en/de). Made from the web demo frames (tools/shots scenes) with the maintainer's own voice recordings and music; the build scripts are not in the repo. The README picture is `docs/images/video-tour.jpg`.
 
 - Before it v0.6.2 (2026-12-22): the crash help names the real cause of exit 78 (a D3D12 device failure under Wine vs. a GPU without ray tracing).
