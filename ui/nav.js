@@ -35,6 +35,7 @@ function showPage(id, opts = {}) {
   }
   // the banner's "Zur Quelle" depends on the page; it re-renders the menu too (renderNav)
   renderBannerAction();
+  renderLmb(); // lmb.js loads its card when its page is first shown
   let f = opts.focus || (lost ? true : null);
   if (f && f !== true && !f.offsetParent) f = true;
   if (f && f !== true) {

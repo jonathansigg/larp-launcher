@@ -279,13 +279,14 @@ fn refusal(lang: &str, env: &Env, game: Option<&Path>, p: &Path) -> Option<Strin
 }
 
 /// A larp folder as the launcher knows it: `bin\larp.exe`, a damaged one, a BUILD file or the
-/// launcher's backup manifest.
+/// launcher's backup manifest. Never larp-more-better's folder.
 fn recognised_larp(p: &Path) -> bool {
-    crate::paths::is_larp_dir(p)
-        || crate::paths::is_damaged_larp_dir(p)
-        || p.join("BUILD.txt").is_file()
-        || p.join("BUILD-LOCAL.txt").is_file()
-        || p.join("bin").join("previous").join("manifest.json").is_file()
+    !crate::lmb::is_lmb_dir(p)
+        && (crate::paths::is_larp_dir(p)
+            || crate::paths::is_damaged_larp_dir(p)
+            || p.join("BUILD.txt").is_file()
+            || p.join("BUILD-LOCAL.txt").is_file()
+            || p.join("bin").join("previous").join("manifest.json").is_file())
 }
 
 /// The top-level folders of a larp folder that larp, its release zips and the launcher write
@@ -328,7 +329,7 @@ fn larp_entry(name: &str, is_dir: bool) -> bool {
 
 /// larp's own data root (`%LOCALAPPDATA%\larp`): one of its folders is in it.
 fn recognised_root(p: &Path) -> bool {
-    LARP_ROOT_DIRS.iter().any(|d| p.join(d).is_dir())
+    !crate::lmb::is_lmb_dir(p) && LARP_ROOT_DIRS.iter().any(|d| p.join(d).is_dir())
 }
 
 // ---------------------------------------------------------------- inventory

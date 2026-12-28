@@ -25,20 +25,22 @@ pub fn larp_dir_override() -> Option<PathBuf> {
     (!s.is_empty()).then(|| PathBuf::from(s))
 }
 
-/// A larp folder has `bin\larp.exe`.
+/// A larp folder has `bin\larp.exe`, and is not larp-more-better's, which may have one too.
 pub fn is_larp_dir(p: &Path) -> bool {
-    p.join("bin").join("larp.exe").is_file()
+    p.join("bin").join("larp.exe").is_file() && !crate::lmb::is_lmb_dir(p)
 }
 
 /// A larp folder that lost `bin\larp.exe` (a virus scanner's quarantine, say): a real folder
 /// with a `bin` folder that still holds larp's own parts (`shader-replace`, `dlss`, `fsr`, the
 /// launcher's backup `previous`) or a `BUILD.txt`. A repair (a full install into it, with the
 /// usual backup) gets larp back without losing the settings, mods and game folder there.
+/// larp-more-better's folder has a `bin\fsr` as well and is none.
 pub fn is_damaged_larp_dir(p: &Path) -> bool {
     let real = std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink());
     let bin = p.join("bin");
     real && !is_larp_dir(p)
         && bin.is_dir()
+        && !crate::lmb::is_lmb_dir(p)
         && (["shader-replace", "dlss", "fsr", "previous"].iter().any(|d| bin.join(d).is_dir()) || p.join("BUILD.txt").is_file())
 }
 
@@ -181,6 +183,21 @@ fn check_target_with(lang: &str, dir: &Path, system: &[PathBuf]) -> Result<Targe
     if is_damaged_larp_dir(dir) {
         return Ok(Target::Damaged);
     }
+    let err = |key: &str| Err(i18n::trf(lang, key, &[("p", &dir.display().to_string())]));
+    if dir.ancestors().any(crate::lmb::is_lmb_dir) {
+        return err("err.larp_lmb_dir");
+    }
+    check_place(lang, dir, system)?;
+    if is_fresh_dir(dir) {
+        Ok(Target::Fresh)
+    } else {
+        err("err.target_not_empty")
+    }
+}
+
+/// Whether something may be installed at `dir`, whatever is in it: a full path outside the
+/// `system` folders and the game, no link, and the folder or at least its parent exists.
+pub(crate) fn check_place(lang: &str, dir: &Path, system: &[PathBuf]) -> Result<(), String> {
     let shown = dir.display().to_string();
     let err = |key: &str| Err(i18n::trf(lang, key, &[("p", &shown)]));
     if !dir.is_absolute() || dir.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
@@ -196,7 +213,7 @@ fn check_target_with(lang: &str, dir: &Path, system: &[PathBuf]) -> Result<Targe
     match std::fs::symlink_metadata(dir) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             if dir.parent().is_some_and(Path::is_dir) {
-                Ok(Target::Fresh)
+                Ok(())
             } else {
                 let parent = dir.parent().unwrap_or(dir).display().to_string();
                 Err(i18n::trf(lang, "err.dir_not_found", &[("p", &parent)]))
@@ -204,8 +221,7 @@ fn check_target_with(lang: &str, dir: &Path, system: &[PathBuf]) -> Result<Targe
         }
         Err(e) => Err(i18n::trf(lang, "err.read_file", &[("file", &shown), ("e", &e.to_string())])),
         Ok(m) if m.file_type().is_symlink() => err("err.target_link"),
-        Ok(_) if is_fresh_dir(dir) => Ok(Target::Fresh),
-        Ok(_) => err("err.target_not_empty"),
+        Ok(_) => Ok(()),
     }
 }
 
@@ -266,6 +282,9 @@ where
 #[serde(default)]
 pub struct LauncherState {
     pub larp_dir: Option<String>,
+    /// The folder of larp-more-better (`src/lmb.rs`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lmb_dir: Option<String>,
     /// "x" or "s"
     pub series: String,
     /// UI language (one of `i18n::LANGS`); None until the UI has picked one.
@@ -368,6 +387,7 @@ impl Default for LauncherState {
             installations: Vec::new(),
             default_install: None,
             ai_agents: crate::aiagents::AiSettings::default(),
+            lmb_dir: None,
             adapted_recs: BTreeMap::new(),
             presentmon: false,
             screen: None,

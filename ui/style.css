@@ -899,6 +899,7 @@ input.bad { border-color: var(--err); }
 .dir-label { color: var(--muted); font-size: 11.5px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; }
 .dir { font-family: var(--mono); color: #b5bac6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 .dir-input { flex: 1; min-width: 200px; }
+#lmb-error { margin-bottom: 12px; }
 
 /* ---------- installations (installs.js) ---------- */
 .inst-card { margin-bottom: 14px; }
