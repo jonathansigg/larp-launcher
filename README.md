@@ -126,7 +126,7 @@ larp runs through Proton, started by its own `linux/run.sh`.
 
 **HDR** works on KDE Plasma with Wayland: switch it on for your main screen in the system settings and in the launcher (*Graphics & display*); the launcher then starts the game through Wayland.
 
-Not there yet on Linux: building a branch, updating itself, the uninstaller, frame-time recording, the page file and Resizable BAR checks.
+Not there yet on Linux: building a branch, the uninstaller, frame-time recording, the page file and Resizable BAR checks.
 
 ## Building from source
 
@@ -139,7 +139,7 @@ cargo test
 
 The binary is `target/release/larp-launcher.exe`. On Linux it is `target/release/larp-launcher`; building needs WebKitGTK 4.1 and GTK 3, playing needs larp's Linux build, umu-launcher and winetricks. After a larp update, regenerate the game settings' texts with `python tools/import-larp-locales.py <larp-source-folder>`, which writes `ui/larp-settings-i18n.js`.
 
-On Linux, `./install.sh` builds the launcher and installs it with a menu entry into `~/.local`; run it again after `git pull` to update.
+To build and install in one step, run `./install.sh` on Linux (into `~/.local`, with a menu entry) or double-click `install.cmd` on Windows (into `%LOCALAPPDATA%\Programs`, with a Start menu entry). Run it again after `git pull` to update.
 
 ## Troubleshooting
 

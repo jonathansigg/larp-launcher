@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **One command to build and install on Linux:** `./install.sh` builds the launcher and puts it into `~/.local` with an icon and a menu entry.
+- **One step to build and install:** `./install.sh` on Linux and `install.cmd` on Windows build the launcher and install it for the current user with a menu entry.
 
 ## 0.6.2
 
