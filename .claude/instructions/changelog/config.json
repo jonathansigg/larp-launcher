@@ -1,0 +1,19 @@
+{
+  "defaults": {
+    "active": true,
+    "file": "CHANGELOG.md"
+  },
+  "options": {
+    "active": {
+      "values": [
+        true,
+        false
+      ],
+      "description": "false switches the whole instruction off."
+    },
+    "file": {
+      "values": "any file path relative to the project root",
+      "description": "The changelog file that is maintained."
+    }
+  }
+}

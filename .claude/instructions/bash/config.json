@@ -1,0 +1,23 @@
+{
+  "defaults": {
+    "active": false,
+    "shell": "auto"
+  },
+  "options": {
+    "active": {
+      "values": [
+        true,
+        false
+      ],
+      "description": "false switches the whole instruction off."
+    },
+    "shell": {
+      "values": [
+        "auto",
+        "posix",
+        "bash"
+      ],
+      "description": "Shell for new scripts. auto: follow existing scripts, else POSIX sh unless bash features are needed."
+    }
+  }
+}

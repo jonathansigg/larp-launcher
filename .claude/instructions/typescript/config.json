@@ -1,0 +1,25 @@
+{
+  "defaults": {
+    "active": false,
+    "packageManager": "auto"
+  },
+  "options": {
+    "active": {
+      "values": [
+        true,
+        false
+      ],
+      "description": "false switches the whole instruction off."
+    },
+    "packageManager": {
+      "values": [
+        "auto",
+        "npm",
+        "pnpm",
+        "yarn",
+        "bun"
+      ],
+      "description": "Package manager for installs and scripts. auto: follow the lockfile, else npm."
+    }
+  }
+}

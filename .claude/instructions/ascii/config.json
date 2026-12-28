@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "active": false,
+    "charset": "unicode"
+  },
+  "options": {
+    "active": {
+      "values": [
+        true,
+        false
+      ],
+      "description": "false switches the whole instruction off."
+    },
+    "charset": {
+      "values": [
+        "ascii",
+        "unicode"
+      ],
+      "description": "ascii: printable ASCII only. unicode: single-width symbols such as box drawing and block characters are allowed too."
+    }
+  }
+}
