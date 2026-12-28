@@ -8,8 +8,8 @@ First:
 
 - Check `git status`, then `git pull --ff-only` (the Windows clone needs it too).
 - **Ask the maintainer:** was *Publish branding* clicked at Google? The deadline (2026-12-22) has passed and the state is to be checked; if it expired, the brand verification has to be done again. Has PortWatch decided on the listing (see *Waiting on others*)?
-- **Ask which new issue comes first** (none is started, no order chosen):
-  - [#15](https://github.com/jonathansigg/larp-launcher/issues/15) support larp-more-better as a second engine. Open choice: A) delegate setup and settings to its own UI (proposed) or B) full integration. Its release is Windows only.
+- **Review the pull request for #15**, then ask which issue comes next (#16 and #17 are not started):
+  - [#15](https://github.com/jonathansigg/larp-launcher/issues/15) larp-more-better as a second engine (Windows only): **implemented in a pull request** (card on the Installations page: install, update, start, back up; setup and settings stay in its own window). **Not yet tried on Windows or in the app.** The maintainer approves the [design note](superpowers/specs/2026-12-28-larp-more-better-design.md) at review. To check on Windows: install into a new folder, run its setup, Play, update, back up, and choose the folder again after its setup moved it.
   - [#16](https://github.com/jonathansigg/larp-launcher/issues/16) Linux setup for it, written in Blood.
   - [#17](https://github.com/jonathansigg/larp-launcher/issues/17) rewrite the launcher in Blood (a spike first).
 
