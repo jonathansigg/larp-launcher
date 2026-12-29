@@ -694,7 +694,7 @@ fn prepare_managed(lang: &str, git: &dyn Git, repo: &str, dir: &Path, on_line: &
                 }
             }
         }
-        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let ts = crate::common::unix_now();
         let mut aside = sibling(dir, &format!(".broken-{ts}"));
         let mut n = 1;
         while aside.exists() {
@@ -815,16 +815,8 @@ fn join_rel(base: &Path, rel: &str) -> PathBuf {
 
 /// The local time as `yyyy-MM-dd HH:mm`, as the old script wrote it.
 pub(crate) fn local_now() -> String {
-    #[cfg(windows)]
-    {
-        let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-        format!("{:04}-{:02}-{:02} {:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute)
-    }
-    #[cfg(not(windows))]
-    {
-        let [y, mo, d, h, mi, _] = crate::linux::local_time();
-        format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}")
-    }
+    let [y, mo, d, h, mi, _] = crate::common::local_time();
+    format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}")
 }
 
 const SHADERS: &str = "bin/shader-replace";

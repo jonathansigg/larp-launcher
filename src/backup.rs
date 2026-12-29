@@ -973,7 +973,7 @@ impl LastBackup {
 
     /// A backup of `kind` made now; None for a kind that is not one of `KINDS`.
     pub fn now(kind: &str) -> Option<LastBackup> {
-        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let at = crate::common::unix_now();
         Self::KINDS.contains(&kind).then(|| LastBackup { at, kind: kind.to_string() })
     }
 }
@@ -1080,23 +1080,9 @@ pub fn with_slot<G, T>(
 
 // ---------------------------------------------------------------- time
 
-/// Local time as (year, month, day, hour, minute, second).
-fn local_time() -> [u16; 6] {
-    #[cfg(windows)]
-    {
-        // SAFETY: plain call without arguments.
-        let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-        [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond]
-    }
-    #[cfg(not(windows))]
-    {
-        crate::linux::local_time()
-    }
-}
-
 /// Now as (`YYYY-MM-DD`, `YYYY-MM-DD_HHMMSS`, `YYYY-MM-DDTHH:MM:SS`).
 pub fn now_stamps() -> (String, String, String) {
-    let [y, mo, d, h, mi, s] = local_time();
+    let [y, mo, d, h, mi, s] = crate::common::local_time();
     (
         format!("{y:04}-{mo:02}-{d:02}"),
         format!("{y:04}-{mo:02}-{d:02}_{h:02}{mi:02}{s:02}"),

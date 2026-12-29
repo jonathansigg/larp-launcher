@@ -15,7 +15,7 @@
 
 use crate::i18n::{tr, trf};
 pub use crate::records::AiSettings;
-use crate::{adapted, aifix};
+use crate::{adapted, aifix, AppHandle};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -24,7 +24,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
 
 /// A supported agent CLI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -265,7 +265,7 @@ fn abandon(lang: &str, install: &Path, which: &[PathBuf]) -> Result<(), String> 
 
 /// `bin\<prefix><unix seconds>` (with `-N` when taken), not created yet.
 fn unique_dir(install: &Path, prefix: &str) -> PathBuf {
-    let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let ts = crate::common::unix_now();
     let bin = install.join("bin");
     let mut dest = bin.join(format!("{prefix}{ts}"));
     let mut n = 1;

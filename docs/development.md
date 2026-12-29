@@ -4,7 +4,7 @@ What is not obvious from the code. Each source file starts with a comment that d
 
 ## Code map
 
-`src/main.rs` holds the Tauri commands; the logic is in one module per topic, its tests in `<module>_tests.rs`. `ui/` has roughly one JS file per card or page, loaded by `ui/index.html`.
+`src/main.rs` holds the Tauri commands; `src/table.rs` lists them and is the one door the UI calls them through. The logic is in one module per topic, its tests in `<module>_tests.rs`. `ui/` has roughly one JS file per card or page, loaded by `ui/index.html`.
 
 | Topic | Backend (`src/`) | UI (`ui/`) |
 | --- | --- | --- |
@@ -65,6 +65,7 @@ node --check ui/<changed file>.js
 - **Asking Windows interfaces under Proton:** a small C program built with `clang --target=x86_64-pc-windows-msvc`, import libraries from `llvm-dlltool` and `lld-link` runs with `umu-run` in a `WINEPREFIX` of its own. That is how the HDR state of the screens was read, without larp.
 - **CI** (`ci.yml`): own pushes can run on a self-hosted runner (label `larp-pc`) when the repository variable `LOCAL_RUNNER` is `true`. If that PC is off or runs Linux, pushes wait: set the variable to something else. Leaving it off also keeps the Windows cache filled: a pull request can only use caches of `master` or its own, and the local runner never saves one there, so with it on every pull request builds Windows from nothing. Pull requests skip the release build. Branches other than `master` and pull requests never use it. Linux is tested on `ubuntu-latest`.
 - **Checks** (`ci.yml`): *Windows · test and build* (tests, Clippy for the Windows code, build), *Linux · test and build* (tests, the Python tools' tests, build), *Lint* (`cargo fmt --check`, Clippy with `-D warnings`, `node --check` on every `.js`, Python syntax, actionlint). The master ruleset requires checks by job **name**: renaming a job means changing the ruleset too. `pr-title.yml` checks that a pull request's title follows Conventional Commits (squash merge makes it the commit). `sources.yml` checks each morning and after changes to `src/source.rs` that `HOME_REPO` and `DEFAULT_REPO` answer (page, releases API, `git ls-remote`); it is not required, an outage there must not block work.
+- **Comparison tool** (`src/compare.rs`, for [blood-migration.md](blood-migration.md)): runs a command by name on a copy of a folder, through `table::handle` like the UI, and reports its answer and every file with its SHA-256. `cargo test` does this for 89 commands: one listed in `table::PORTED` is compared with the Rust one. By hand: `LARP_COMPARE_COMMAND=load_settings cargo test one_command -- --ignored --nocapture` (arguments and own folders: see `one_command`). To port a command, add it to `PORTED` and, if missing, to `compare::COMMANDS` with a case in `compare_tests.rs`; the Rust function stays. In tests the launcher runs on Tauri's stand-in without windows (`Rt` in `main.rs`). Take the time only from `common::unix_now` and `common::local_time`, which the tool stops.
 - **Formatting:** `rustfmt.toml` (width 140). The whole code base was reformatted once with the CI change (squash-merged, so blame shows that commit for many lines; `git log -L` or `git blame <commit>^ -- file` looks past it).
 
 ## Parallel work

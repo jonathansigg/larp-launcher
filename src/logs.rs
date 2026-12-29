@@ -10,14 +10,14 @@
 //! `LARP_DATA_DIR`) and `bin\vise.log` (VISE).
 
 use crate::common::strip_ansi;
-use crate::{perf, settings, stores};
+use crate::{perf, settings, stores, AppHandle};
 use serde::Serialize;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
 
 /// What a viewer loads at once, from the end ("Ältere laden" loads the piece before).
 pub const CHUNK_BYTES: u64 = 2 * 1024 * 1024;

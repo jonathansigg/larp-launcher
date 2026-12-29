@@ -145,10 +145,11 @@ fn support_link_is_fixed() {
     let host = rest.split('/').next().unwrap();
     assert_eq!(host, "buymeacoffee.com");
     assert_eq!(SUPPORT_URL, "https://buymeacoffee.com/jonathansigg");
-    let main = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("main.rs")).unwrap().replace("\r\n", "\n");
+    let source = |name: &str| fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(name)).unwrap();
+    let main = source("main.rs").replace("\r\n", "\n");
     assert!(main.contains("async fn open_support_link() -> Result<(), String> {"), "no arguments");
     assert!(main.contains("crash::open_url(selfupdate::SUPPORT_URL)"));
-    assert!(main.contains("            open_support_link,\n"), "registered");
+    assert!(source("table.rs").lines().any(|l| l.trim() == "open_support_link,"), "registered");
 }
 
 fn files(dir: &Path) -> Vec<String> {
