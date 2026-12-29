@@ -1,12 +1,14 @@
 # Roadmap
 
-![larp Launcher roadmap: Done up to 0.7.0, Now, Next and Later](docs/images/roadmap.svg)
+![larp Launcher roadmap: Done up to 0.8.0, Now, Next and Later](docs/images/roadmap.svg)
 
 What is planned for larp Launcher. Plans can change; nothing here is a promise or a date. larp Launcher is an unofficial community tool, not affiliated with or endorsed by LarpCity or the game's publisher.
 
-## Done in 0.5.0 to 0.7.0
+## Done in 0.5.0 to 0.8.0
 
-- [x] **[larp-more-better](https://github.com/larp-more-better/larp-more-better) as a second engine** beside larp (experimental): install, settings, mods, controls, backup, building a branch on Windows
+- [x] **Shared saves and settings** between larp and larp-more-better (experimental)
+- [x] **Choose the release** of larp-more-better, also an older one
+- [x] **[larp-more-better](https://github.com/larp-more-better/larp-more-better) as a second engine** beside larp (experimental): install, settings, mods, controls, backup, building a branch
 - [x] **larp-more-better on Linux** (experimental): setup from your own game files, start with Proton
 - [x] **A stuck larp on Windows** is recognised and reported
 - [x] **Ultrawide**: all of larp's output sizes, the radar at the screen edges, a note when a screen cannot be filled
@@ -28,7 +30,7 @@ What is planned for larp Launcher. Plans can change; nothing here is a promise o
 
 Earlier releases and all details: [changelog](CHANGELOG.md).
 
-## Now (0.7.x)
+## Now (0.8.x)
 
 - [ ] Try larp-more-better support on real setups and fix what turns up
 - [ ] Settings profiles (for example "Performance" and "Quality") to save and switch between
