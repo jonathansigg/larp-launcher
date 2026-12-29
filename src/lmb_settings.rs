@@ -372,14 +372,14 @@ pub struct OptionInfo {
     pub id: String,
     group: &'static str,
     /// larp's settings.ini key with the label and the explanation.
-    text: &'static str,
+    pub text: &'static str,
     /// "bool", "int", "number" (with `step`) or "choice".
     kind: &'static str,
     choices: Vec<String>,
     min: f64,
     max: f64,
     step: f64,
-    default: &'static str,
+    pub default: &'static str,
     pub value: String,
     /// The variable in `[overrides]` that decides instead; the setting has no effect.
     pub fixed: Option<&'static str>,
@@ -397,7 +397,7 @@ pub struct Loaded {
     pub error: Option<String>,
 }
 
-#[derive(Deserialize, Debug, Clone)]
+#[derive(Deserialize, Debug, Clone, PartialEq)]
 pub struct Change {
     pub id: String,
     pub value: String,
@@ -632,6 +632,19 @@ pub fn load(lang: &str, dir: &Path) -> Loaded {
 /// Every option's id and default, for the presets.
 pub fn defaults() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
     OPTIONS.iter().map(|o| (o.section, o.key, o.default))
+}
+
+/// The id of the option with larp's key `text`, and `value` as the file has it; None: it does not
+/// take that.
+pub(crate) fn taken(text: &str, value: &str) -> Option<(String, String)> {
+    let o = OPTIONS.iter().find(|o| o.text == text)?;
+    Some((o.id(), o.accepted(spelled(o.key, value))?))
+}
+
+/// The text of a first `lmb.toml` with `changes`; None: they are all its defaults.
+pub(crate) fn first_file(lang: &str, changes: &[Change]) -> Result<Option<String>, String> {
+    let mut doc = DocumentMut::new();
+    Ok(change(lang, &mut doc, changes)?.then(|| doc.to_string()))
 }
 
 /// `[display] hdr` of the install in `dir`, for its start under Proton.

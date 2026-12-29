@@ -849,6 +849,21 @@
     lmb_drive_list: () => [{ id: "l1", name: "larp-more-better-backup.zip", size: 1810432, createdTime: iso(93600) }],
     lmb_drive_get: () => S.lmbBackups[0].id,
     lmb_drive_delete: () => null,
+    // ?share=ask: the saves of both engines differ; ?share=failed: they cannot be synced
+    share_state: () => ({ available: q.get("lmb") !== "none", enabled: true, at: Math.floor(Date.now() / 1000) - 7200 }),
+    share_set: () => null,
+    share_sync: ({ choice }) => {
+      const side = (files, size, ago) => ({ files, size, newest: Math.floor(Date.now() / 1000) - ago });
+      if (q.get("share") === "failed") return { status: "failed", error: "larp-more-better has not finished an exchange of saves of its own", outcome: null };
+      if (q.get("share") === "ask" && !choice)
+        return { status: "ask", error: null, outcome: { from: null, seen: "1", larp: side(12, 4400000, 90000), lmb: side(14, 4600000, 7200) } };
+      return { status: "off", error: null, outcome: null };
+    },
+    share_settings_offer: () =>
+      q.get("engine") === "lmb"
+        ? { rows: [{ key: "upscaler_mode", id: "graphics.upscaler_mode", larp: null, from: "quality", to: "perf" }, { key: "frame_rate", id: "display.frame_rate", larp: null, from: "0", to: "60" }], skipped: ["frame_generator"] }
+        : { rows: [{ key: "upscaler_mode", id: "", larp: { store: "settings", section: "picture", key: "upscaler_mode", value: "balanced" }, from: "quality", to: "balanced" }], skipped: ["display_mode"] },
+    share_settings_larp: () => null,
     lmb_save_settings: ({ changes }) => {
       for (const c of changes) S.lmb.options.find((o) => o.id === c.id).value = c.value;
       return null;

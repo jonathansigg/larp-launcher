@@ -694,6 +694,7 @@ body.lmb-start .play-row .play.play { border-radius: 16px; }
 /* its Mods and Backup pages (lmbpages.js) */
 :is(#lmods, #lbackup, #ldrive) p { margin: 0 0 12px; max-width: 75ch; line-height: 1.5; }
 :is(#lmods, #lbackup, #ldrive) .rec-list { margin: 12px 0; max-height: none; }
+#share-card .backup-go { margin-top: 12px; }
 #lmods .check { min-width: 58px; }
 #lmods-clean-row, #lmods-shared:not(:empty) { margin: 12px 0; }
 #lset-controller .field > label { white-space: normal; }

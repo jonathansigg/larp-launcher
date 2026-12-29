@@ -38,6 +38,7 @@ async function prepRefresh() {
 }
 
 async function prepStart(playAfter) {
+  if (!(await shareBefore())) return; // share.js
   const noSafe = noSafeStart();
   app.startingUntil = Date.now() + 15000;
   PREP.active = true;
