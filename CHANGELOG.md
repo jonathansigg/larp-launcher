@@ -3,6 +3,7 @@
 ## Unreleased
 
 - For developers: a spike and a migration plan for a rewrite in Blood (`docs/blood-migration.md`). The app itself is unchanged.
+- For developers: the backend texts moved from `src/i18n.rs` to the data file `src/texts.json`. No text changed.
 
 ## 0.7.0
 
