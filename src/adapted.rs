@@ -32,7 +32,7 @@ pub enum Source {
 pub struct Basis {
     /// The main GPU's driver version ("32.0.15.6614 (NVIDIA 566.14)"); empty when unknown.
     pub driver: String,
-    /// The larp build (`procs::build_label`); empty when unknown.
+    /// The larp build (`source::build_label`); empty when unknown.
     pub larp: String,
 }
 
@@ -201,7 +201,7 @@ static DRIVER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 /// The driver and larp build now, for `install`.
 pub fn basis_now(install: &Path) -> Basis {
     let driver = DRIVER.get_or_init(|| crate::debugmode::cpu_and_driver(&crate::hardware_cached().hw.gpu_name).1).clone();
-    let larp = if crate::paths::is_larp_dir(install) { crate::procs::build_label(install) } else { String::new() };
+    let larp = if crate::paths::is_larp_dir(install) { crate::source::build_label(install) } else { String::new() };
     Basis { driver, larp }
 }
 

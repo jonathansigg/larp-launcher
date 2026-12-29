@@ -122,7 +122,7 @@ fn the_same_name_on_two_hosts_stays_apart() {
             .map(|k| cache_name(&Repo::from_key(k)))
             .collect();
     assert_eq!(names.len(), 5, "{names:?}");
-    assert!(names.iter().all(|n| crate::install::safe_rel(n)));
+    assert!(names.iter().all(|n| crate::common::safe_rel(n)));
 }
 
 #[test]

@@ -613,7 +613,7 @@ pub const NEAR_BUDGET: f64 = 0.9;
 
 /// The figures of play.log's text `text` (ANSI codes allowed).
 pub fn figures(text: &str) -> Figures {
-    let clean: Vec<String> = text.lines().map(crate::logs::strip_ansi).collect();
+    let clean: Vec<String> = text.lines().map(crate::common::strip_ansi).collect();
     let lines: Vec<&str> = clean.iter().map(String::as_str).collect();
     let s = scan(&lines);
     let in_play = in_play_windows(&s);
@@ -650,7 +650,7 @@ pub fn figures(text: &str) -> Figures {
 
 /// Analyses play.log's text with the settings in `ctx`.
 pub fn analyze(text: &str, ctx: &Context) -> Analysis {
-    let clean: Vec<String> = text.lines().map(crate::logs::strip_ansi).collect();
+    let clean: Vec<String> = text.lines().map(crate::common::strip_ansi).collect();
     let lines: Vec<&str> = clean.iter().map(String::as_str).collect();
     let s = scan(&lines);
     let ev = |n: usize| evidence(&lines, n);
@@ -998,14 +998,14 @@ mod tests {
     fn parses_the_real_report_lines() {
         let p = parse_line("\u{1b}[2m2026-12-09T10:21:10.192844Z\u{1b}[0m x");
         assert!(p.time.is_none(), "ANSI codes are removed before parsing");
-        let line = crate::logs::strip_ansi(REAL.lines().find(|l| l.contains("times between presents")).unwrap());
+        let line = crate::common::strip_ansi(REAL.lines().find(|l| l.contains("times between presents")).unwrap());
         let p = parse_line(&line);
         assert_eq!(p.time, Some("10:21:10"));
         let w = parse_presents(p.text).unwrap();
         assert_eq!((w.frames, w.median, w.p99, w.longest, w.step_p95), (70.0, 21.0, 1132.9, 2799.7, 62.4));
-        let line = crate::logs::strip_ansi(REAL.lines().find(|l| l.contains(" ms/frame (")).unwrap());
+        let line = crate::common::strip_ansi(REAL.lines().find(|l| l.contains(" ms/frame (")).unwrap());
         assert_eq!(parse_frame(parse_line(&line).text), Some((12.7, 78.9, 0.0, 88877.0, Some(1.0))));
-        let line = crate::logs::strip_ansi(REAL.lines().find(|l| l.contains("card memory, the system")).unwrap());
+        let line = crate::common::strip_ansi(REAL.lines().find(|l| l.contains("card memory, the system")).unwrap());
         assert_eq!(parse_card_mem(&line), Some((1333.0, 15209.0)));
         assert_eq!(field_num("x interval=16.667ms", "interval"), Some(16.667));
         assert_eq!(field("a keep_graphics_pipelines=true b", "keep_graphics_pipelines"), Some("true"));
@@ -1026,7 +1026,7 @@ mod tests {
         assert_eq!(a.findings[1].params["headroom"], "57816");
         assert!(a.findings[1].suggestions.iter().all(|s| s.set.is_none()), "keep_graphics_pipelines is off already");
         // the real settings line is read
-        let s = scan(&REAL.lines().map(crate::logs::strip_ansi).collect::<Vec<_>>().iter().map(String::as_str).collect::<Vec<_>>());
+        let s = scan(&REAL.lines().map(crate::common::strip_ansi).collect::<Vec<_>>().iter().map(String::as_str).collect::<Vec<_>>());
         assert_eq!(s.log_settings.get("upscaler_mode").map(String::as_str), Some("balanced"));
         assert_eq!(s.ram_gib, Some(61.0));
         assert!(s.nvidia && s.fg_available);

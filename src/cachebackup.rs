@@ -25,8 +25,9 @@
 //! the free space first (size + 10 %). Only entries under the manifest's subfolders with a safe
 //! relative path are written, never through a link.
 
+use crate::common::{is_link, safe_rel};
 use crate::i18n::{tr, trf};
-use crate::install::{fmt_size, is_link, safe_rel};
+use crate::install::fmt_size;
 use crate::paths::larp_cache_dir;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -36,8 +37,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// `<larp>\cache`.
-pub const CACHE_DIR: &str = "cache";
 /// The subfolders a cache backup may hold, in this order.
 pub const SUBDIRS: [&str; 4] = ["pipelines", "shaders", "dstorage", "images"];
 /// What the card ticks first: the two that take long to build again.

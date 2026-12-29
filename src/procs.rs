@@ -1,11 +1,11 @@
 use crate::i18n::{tr, trf};
 use crate::stuck::{Presence, Stop};
 use std::io::{self, BufRead, BufReader, Read};
-use std::path::Path;
 use std::process::Command;
-#[cfg(windows)]
 use std::process::Stdio;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Mutex};
+use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -194,91 +194,6 @@ fn tasklist_text(out: io::Result<std::process::Output>) -> Option<String> {
     out.ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
-/// Whether a program from the folder `dir` runs, whatever its name; true when Windows does not
-/// say which programs run.
-#[cfg(windows)]
-pub fn running_in(dir: &Path) -> bool {
-    use windows::core::PWSTR;
-    use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::ProcessStatus::EnumProcesses;
-    use windows::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
-    let mut pids = vec![0u32; 1024];
-    let count = loop {
-        let size = (pids.len() * 4) as u32;
-        let mut used = 0;
-        // SAFETY: `size` is the buffer's size in bytes
-        if unsafe { EnumProcesses(pids.as_mut_ptr(), size, &mut used) }.is_err() {
-            return true;
-        }
-        if used < size {
-            break used as usize / 4;
-        }
-        pids.resize(pids.len() * 2, 0);
-    };
-    let image = |pid: u32| -> Option<String> {
-        let mut buf = vec![0u16; 32 * 1024];
-        let mut len = buf.len() as u32;
-        // SAFETY: the handle is closed right after, `len` is the buffer's length
-        unsafe {
-            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-            let r = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len);
-            let _ = CloseHandle(process);
-            r.ok()?;
-        }
-        Some(String::from_utf16_lossy(&buf[..len as usize]))
-    };
-    let dir = crate::source::install_key(dir);
-    pids[..count].iter().filter_map(|p| image(*p)).any(|p| Path::new(&crate::source::install_key(Path::new(&p))).starts_with(&dir))
-}
-
-/// Whether larp-more-better works in the folder `dir`: a program from it, the game or a setup tool
-/// runs, or Proton is about to start one.
-#[cfg(target_os = "linux")]
-pub fn running_in(dir: &Path) -> bool {
-    crate::lmb_tools::started() || crate::lmb_linux::running_in(Path::new("/proc"), dir)
-}
-
-/// First line of `<larp_dir>/BUILD-LOCAL.txt` after the "Gebaut aus git: " prefix, else "Release".
-pub fn current_build(larp_dir: &Path) -> String {
-    let Ok(bytes) = std::fs::read(larp_dir.join("BUILD-LOCAL.txt")) else {
-        return "Release".into();
-    };
-    let text = String::from_utf8_lossy(&bytes);
-    let first = text.trim_start_matches('\u{feff}').lines().next().unwrap_or("").trim();
-    let build = first.strip_prefix("Gebaut aus git: ").unwrap_or(first).trim();
-    if build.is_empty() {
-        "Release".into()
-    } else {
-        build.to_string()
-    }
-}
-
-/// The short text of the sidebar's build pill: `<short commit> · <branch>`, plus ` (+N ext)` when
-/// N extra branches are merged in. A build file in the old format (no Branch line) gives the
-/// short commit alone, anything unreadable `current_build`'s text. The pill's tooltip keeps the
-/// full `current_build` line.
-pub fn build_label(larp_dir: &Path) -> String {
-    let Ok(bytes) = std::fs::read(larp_dir.join("BUILD-LOCAL.txt")) else {
-        return current_build(larp_dir);
-    };
-    match crate::source::parse_build_local(&String::from_utf8_lossy(&bytes)) {
-        Some(b) if !b.short.is_empty() => {
-            let mut out = b.short.clone();
-            if let Some(branch) = b.branch.as_deref().filter(|b| !b.is_empty()) {
-                out.push_str(" · ");
-                out.push_str(branch);
-            }
-            if !b.extras.is_empty() {
-                out.push_str(&format!(" (+{} ext)", b.extras.len()));
-            }
-            out
-        }
-        _ => current_build(larp_dir),
-    }
-}
-
 /// Most stderr lines of larp kept for a failure message.
 pub const PLAY_TAIL_LINES: usize = 20;
 
@@ -332,11 +247,89 @@ fn pump_lines<R: Read>(reader: R, on_line: &(dyn Fn(String) + Send + Sync)) {
     }
 }
 
+/// How a streamed child process ended, when not with success.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum RunEnd {
+    Spawn(String),
+    Code(Option<i32>),
+    Cancelled,
+}
+
+/// Kills `child` and its descendants (cargo leaves rustc running otherwise).
+fn kill_tree(child: &mut std::process::Child) {
+    kill_descendants(child);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Runs `cmd`, passing its stdout and stderr lines to `on_line` on this thread, until it exits
+/// or `cancel` is set. The readers are detached threads, so a grandchild that keeps a pipe
+/// open cannot hold this up for more than a moment after the exit.
+pub(crate) fn run_streamed(mut cmd: Command, on_line: &dyn Fn(&str), cancel: &AtomicBool) -> Result<(), RunEnd> {
+    // a group of its own, so `kill_tree` reaches its children
+    #[cfg(not(windows))]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    let mut child =
+        cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| RunEnd::Spawn(e.to_string()))?;
+    let (tx, rx) = mpsc::channel::<String>();
+    let pipes: Vec<Box<dyn Read + Send>> = [
+        child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
+        child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    for pipe in pipes {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            tail_lines(pipe, 0, &move |l: &str| {
+                let _ = tx.send(l.to_string());
+            });
+        });
+    }
+    drop(tx);
+    let mut exited: Option<(std::process::ExitStatus, Instant)> = None;
+    loop {
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(line) => on_line(&line),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                if exited.is_some() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        match exited {
+            None => {
+                if cancel.load(Ordering::SeqCst) {
+                    kill_tree(&mut child);
+                    return Err(RunEnd::Cancelled);
+                }
+                match child.try_wait() {
+                    Ok(Some(st)) => exited = Some((st, Instant::now())),
+                    Ok(None) => {}
+                    Err(e) => {
+                        kill_tree(&mut child);
+                        return Err(RunEnd::Spawn(e.to_string()));
+                    }
+                }
+            }
+            Some((_, at)) if at.elapsed() > Duration::from_secs(2) => break,
+            Some(_) => {}
+        }
+    }
+    let (status, _) = exited.expect("loop ends only after the exit");
+    if status.success() {
+        Ok(())
+    } else {
+        Err(RunEnd::Code(status.code()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
-    use std::path::PathBuf;
 
     #[test]
     fn raw_lines_are_marked_and_split() {
@@ -380,23 +373,6 @@ mod tests {
         let out = "\r\nlarp.exe      12345 Console   1   210.000 K\r\nLARP-PROBE.EXE 7 Console 1 1 K\r\nnotlarp.exe 9 Console 1 1 K\r\nlarp.exe ? x\r\n";
         assert_eq!(tasklist_pids(out), [12345, 7, 0]);
         assert!(tasklist_pids("").is_empty());
-    }
-
-    fn temp_dir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("larp-launcher-test-{}-{}", name, std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn a_running_program_is_found_by_its_folder() {
-        let exe = std::env::current_exe().unwrap();
-        assert!(running_in(exe.parent().unwrap()));
-        let d = temp_dir("running-in");
-        assert!(!running_in(&d));
-        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -457,50 +433,5 @@ b
     #[test]
     fn tasklist_other_process_is_false() {
         assert!(!tasklist_has("notlarp.exe 1 Console 1 1 K\r\n"));
-    }
-
-    #[test]
-    fn current_build_reads_prefix_line() {
-        let d = temp_dir("build-present");
-        fs::write(d.join("BUILD-LOCAL.txt"), "Gebaut aus git: abc1234 fix stuff\r\nAm: 2026-12-07 10:00\r\n").unwrap();
-        assert_eq!(current_build(&d), "abc1234 fix stuff");
-        let _ = fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn current_build_without_prefix_uses_first_line() {
-        let d = temp_dir("build-noprefix");
-        fs::write(d.join("BUILD-LOCAL.txt"), "something else\nmore\n").unwrap();
-        assert_eq!(current_build(&d), "something else");
-        let _ = fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn build_label_is_short_commit_branch_and_extras() {
-        let d = temp_dir("build-label");
-        let file = d.join("BUILD-LOCAL.txt");
-        let full = "\u{feff}Gebaut aus git: abc1234 Merge x\r\nCommit: abc1234def\r\nBranch: local/daily\r\nExtra: o/r fix/a 1111111\r\nExtra: o/r fix/b 2222222\r\nAm: 2026-12-09 10:00\r\n";
-        fs::write(&file, full).unwrap();
-        assert_eq!(build_label(&d), "abc1234 · local/daily (+2 ext)");
-        // the tooltip keeps the whole line
-        assert_eq!(current_build(&d), "abc1234 Merge x");
-        fs::write(&file, full.replace("Extra: o/r fix/a 1111111\r\nExtra: o/r fix/b 2222222\r\n", "")).unwrap();
-        assert_eq!(build_label(&d), "abc1234 · local/daily");
-        // the old script's file: no branch
-        fs::write(&file, "\u{feff}Gebaut aus git: 122f313 Merge branch 'x'\r\nAm: 2026-12-07 22:34\r\n").unwrap();
-        assert_eq!(build_label(&d), "122f313");
-        // not a build file of ours: the first line, as the tooltip has it
-        fs::write(&file, "something else\nmore\n").unwrap();
-        assert_eq!(build_label(&d), "something else");
-        fs::remove_file(&file).unwrap();
-        assert_eq!(build_label(&d), "Release");
-        let _ = fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn current_build_absent_is_release() {
-        let d = temp_dir("build-absent");
-        assert_eq!(current_build(&d), "Release");
-        let _ = fs::remove_dir_all(&d);
     }
 }

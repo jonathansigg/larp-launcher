@@ -190,9 +190,9 @@ pub(crate) struct RawRelease {
 }
 
 /// A plain file name, safe as a download name and as a recorded name: one part by the rules of
-/// `install::safe_rel` (no folder, no device name, no 8.3 alias, no odd characters).
+/// `common::safe_rel` (no folder, no device name, no 8.3 alias, no odd characters).
 pub(crate) fn plain_name(name: &str) -> bool {
-    !name.contains('/') && crate::install::safe_rel(name)
+    !name.contains('/') && crate::common::safe_rel(name)
 }
 
 pub(crate) fn to_asset(a: &RawAsset) -> Asset {
@@ -302,7 +302,7 @@ pub fn dll_from_zip(lang: &str, zip_path: &Path, dll: &str) -> Result<Vec<u8>, S
     let invalid = |e: &dyn std::fmt::Display| trf(lang, "err.zip_invalid", &[("e", &e.to_string())]);
     let f = fs::File::open(zip_path).map_err(|e| invalid(&e))?;
     let mut archive = zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| invalid(&e))?;
-    let files = crate::install::checked_files(lang, &mut archive)?;
+    let files = crate::common::checked_files(lang, &mut archive)?;
     let hits: Vec<&(usize, String, u64)> =
         files.iter().filter(|(_, name, _)| name.rsplit('/').next().is_some_and(|n| n.eq_ignore_ascii_case(dll))).collect();
     let (index, size) = match hits.as_slice() {

@@ -289,7 +289,7 @@ fn releases_without_a_digest_are_not_offered() {
     assert!(parse_releases(mfg(), &mfg_json).is_empty());
 }
 
-/// Recorded and asset names follow `install::safe_rel` for one part: no device names, no 8.3
+/// Recorded and asset names follow `common::safe_rel` for one part: no device names, no 8.3
 /// aliases, no folders.
 #[test]
 fn plain_names_are_safe_single_parts() {

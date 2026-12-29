@@ -12,6 +12,12 @@ const LARP_DIR_NAME: &str = "CNF-Larp-v1.2.3";
 const STATE_FILE: &str = "launcher.json";
 /// The launcher's folder under `%APPDATA%`.
 const STATE_DIR: &str = "larp-launcher";
+/// The staging folder inside the larp folder, so the final moves stay on one volume.
+pub const STAGING: &str = ".larp-launcher-staging";
+/// The game's exe in the game folder.
+pub const GAME_EXE: &str = "game_scarlett_master.exe";
+/// `<larp>\cache`.
+pub const CACHE_DIR: &str = "cache";
 /// An environment variable that, when set and not empty, forces the larp folder (over
 /// launcher.json and the default). For development: point it at a temp copy so the
 /// launcher never migrates or writes a real install.
@@ -123,7 +129,7 @@ pub enum Target {
 /// job lock and a staging folder.
 fn launcher_own(name: &std::ffi::OsStr) -> bool {
     let n = name.to_string_lossy();
-    n.eq_ignore_ascii_case(crate::joblock::LOCK_FILE) || n.eq_ignore_ascii_case(crate::install::STAGING)
+    n.eq_ignore_ascii_case(crate::joblock::LOCK_FILE) || n.eq_ignore_ascii_case(STAGING)
 }
 
 /// Whether `p` is missing, or a folder that holds nothing but the launcher's own entries
@@ -159,8 +165,7 @@ pub(crate) fn system_dirs() -> Vec<PathBuf> {
 /// `game_scarlett_master.exe`, directly or in its `game` or `Content` subfolder.
 pub(crate) fn in_game_dir(p: &Path) -> bool {
     p.ancestors().any(|a| {
-        !a.as_os_str().is_empty()
-            && [a.to_path_buf(), a.join("game"), a.join("Content")].iter().any(|d| d.join(crate::launch::GAME_EXE).is_file())
+        !a.as_os_str().is_empty() && [a.to_path_buf(), a.join("game"), a.join("Content")].iter().any(|d| d.join(GAME_EXE).is_file())
     })
 }
 
@@ -223,17 +228,6 @@ pub(crate) fn check_place(lang: &str, dir: &Path, system: &[PathBuf]) -> Result<
         Ok(m) if m.file_type().is_symlink() => err("err.target_link"),
         Ok(_) => Ok(()),
     }
-}
-
-/// Reads the `$src = '...'` line of update-from-git.ps1.
-pub fn build_src(update_script: &str) -> Option<String> {
-    update_script.lines().find_map(|line| {
-        let rest = line.trim().strip_prefix("$src")?.trim_start();
-        let rest = rest.strip_prefix('=')?.trim_start();
-        let rest = rest.strip_prefix('\'')?;
-        let end = rest.find('\'')?;
-        Some(rest[..end].to_string())
-    })
 }
 
 /// Keeps the `sources` entries that parse; a bad one (or a bad map) must not cost the rest of
@@ -496,7 +490,7 @@ pub fn larp_cache_dir(install: &Path) -> PathBuf {
             return d;
         }
     }
-    install.join(crate::cachebackup::CACHE_DIR)
+    install.join(CACHE_DIR)
 }
 
 /// The user's name, the computer's and the profile folder: what `aihelp::redact` takes out of
@@ -627,24 +621,6 @@ mod tests {
         std::fs::create_dir_all(d.join("bin").join("fsr")).unwrap();
         assert!(package_check(&d).iter().all(|i| i.ok));
         let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn build_src_reads_line() {
-        let script = "# comment\n$src = 'C:\\Users\\example\\source\\larp-daily'\n$x = 1\n";
-        assert_eq!(build_src(script).as_deref(), Some(r"C:\Users\example\source\larp-daily"));
-    }
-
-    #[test]
-    fn build_src_reads_crlf() {
-        let script = "$src = 'C:\\a b'\r\nfoo\r\n";
-        assert_eq!(build_src(script).as_deref(), Some(r"C:\a b"));
-    }
-
-    #[test]
-    fn build_src_none() {
-        assert_eq!(build_src("# $src mentioned in comment\n$x = 1\n"), None);
-        assert_eq!(build_src(""), None);
     }
 
     #[test]
@@ -815,7 +791,7 @@ mod tests {
         std::fs::create_dir_all(&empty).unwrap();
         assert_eq!(check(&empty), Ok(Target::Fresh));
         std::fs::write(empty.join(crate::joblock::LOCK_FILE), b"").unwrap();
-        std::fs::create_dir_all(empty.join(crate::install::STAGING).join("bin")).unwrap();
+        std::fs::create_dir_all(empty.join(STAGING).join("bin")).unwrap();
         assert_eq!(check(&empty), Ok(Target::Fresh));
         assert!(is_fresh_dir(&empty) && is_fresh_dir(&root.join("Larp")));
         // a larp folder that lost larp.exe (quarantined): damaged, repaired in place
@@ -854,7 +830,7 @@ mod tests {
         let gta = root.join("Grand Theft Auto VI");
         let game = gta.join("game");
         std::fs::create_dir_all(&game).unwrap();
-        std::fs::write(game.join(crate::launch::GAME_EXE), b"").unwrap();
+        std::fs::write(game.join(GAME_EXE), b"").unwrap();
         assert_eq!(check(&game), msg("err.target_game", &game));
         assert_eq!(check(&game.join("Larp")), msg("err.target_game", &game.join("Larp")));
         assert_eq!(check(&gta.join("Larp")), msg("err.target_game", &gta.join("Larp")));

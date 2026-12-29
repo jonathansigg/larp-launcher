@@ -4,11 +4,12 @@
 //!
 //! All of it is kept in `folder()`: `tools/<version>`, `pfx` (the Wine prefix) and `start.log`.
 
-use crate::build::{branch_ok, run_streamed, RunEnd};
+use crate::build::branch_ok;
 use crate::i18n::{tr, trf};
 use crate::lmb::EXE;
 use crate::lmb_linux::Run;
 use crate::mods::write_err;
+use crate::procs::{run_streamed, RunEnd};
 use crate::source::Git;
 use std::ffi::OsString;
 use std::fs;

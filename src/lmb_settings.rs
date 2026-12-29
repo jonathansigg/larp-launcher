@@ -547,7 +547,7 @@ pub(crate) fn read(lang: &str, dir: &Path) -> Result<(String, DocumentMut), Stri
     let path = dir.join(FILE);
     let open_once = || tr(lang, "err.lmb_settings_open").to_string();
     // a link could lead the write to a file that is not theirs
-    if crate::install::is_link(&path) || dir.join(PENDING).exists() {
+    if crate::common::is_link(&path) || dir.join(PENDING).exists() {
         return Err(open_once());
     }
     let text = match fs::read(&path) {
@@ -709,7 +709,7 @@ fn rendered(text: &str, doc: &DocumentMut) -> String {
 /// the previous one.
 fn keep(dir: &Path) -> io::Result<()> {
     let to = dir.join(BACKUP);
-    if [dir.join("launcher-backups"), to.clone()].iter().any(|p| crate::install::is_link(p)) {
+    if [dir.join("launcher-backups"), to.clone()].iter().any(|p| crate::common::is_link(p)) {
         return Err(io::Error::other("link"));
     }
     fs::create_dir_all(&to)?;

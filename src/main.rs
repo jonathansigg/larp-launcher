@@ -11,6 +11,7 @@ mod build;
 mod bundle;
 mod cachebackup;
 mod catalog;
+mod common;
 mod controls;
 mod crash;
 mod custom_mods;
@@ -143,7 +144,7 @@ struct StateInfo {
     /// None until the UI has picked a language.
     lang: Option<String>,
     build: String,
-    /// The sidebar pill's short text (`procs::build_label`); `build` is its tooltip.
+    /// The sidebar pill's short text (`source::build_label`); `build` is its tooltip.
     build_short: String,
     running: bool,
     /// `running` is a larp that ended but does not go away; only restarting Windows helps
@@ -182,8 +183,8 @@ async fn get_state() -> Result<StateInfo, String> {
 fn state_of(st: &paths::LauncherState, dir: &Path, running: bool) -> StateInfo {
     let installed = paths::is_larp_dir(dir);
     StateInfo {
-        build: procs::current_build(dir),
-        build_short: procs::build_label(dir),
+        build: source::current_build(dir),
+        build_short: source::build_label(dir),
         larp_dir: dir.to_string_lossy().into_owned(),
         engine: selected_engine(st, dir),
         // during a job the folder is its working state (a first install fills it)
@@ -463,7 +464,7 @@ fn tidy_new(lang: &str, dir: &Path) -> bool {
 
 /// Whether `dir` has a staging folder or a `bin\previous.trash-*` folder.
 fn has_leftovers(dir: &Path) -> bool {
-    std::fs::symlink_metadata(dir.join(install::STAGING)).is_ok()
+    std::fs::symlink_metadata(dir.join(paths::STAGING)).is_ok()
         || std::fs::read_dir(dir.join("bin"))
             .is_ok_and(|es| es.flatten().any(|e| e.file_name().to_string_lossy().to_lowercase().starts_with("previous.trash-")))
 }
@@ -1247,7 +1248,7 @@ fn lmb_put(app: &AppHandle, lang: &str, dir: &Path, zip: &Path) -> Result<(Strin
     // nothing of theirs is in a new folder yet that could take the locks
     let names: &[&str] = if lmb::is_lmb_dir(dir) { &[lmb::START_LOCK, lmb::SETUP_LOCK] } else { &[] };
     let _theirs = lmb::lock(lang, dir, names)?;
-    if let Some(to) = lmb::backup(lang, dir, launch::unix_now())? {
+    if let Some(to) = lmb::backup(lang, dir, common::unix_now())? {
         emit_line(app, &trf(lang, "msg.lmb_backup", &[("p", &to.display().to_string())]));
     }
     // also when an update that did not finish is made up for
@@ -1475,7 +1476,7 @@ async fn lmb_backup() -> Result<Option<String>, String> {
         lmb::check_idle(&lang, &dir)?;
         // their launcher changes saves only while it holds this one
         let _theirs = lmb::lock(&lang, &dir, &[lmb::START_LOCK])?;
-        lmb::backup(&lang, &dir, launch::unix_now()).map(|p| p.map(|p| p.display().to_string()))
+        lmb::backup(&lang, &dir, common::unix_now()).map(|p| p.map(|p| p.display().to_string()))
     })
     .await?
 }
@@ -3139,7 +3140,7 @@ fn start_larp(app: AppHandle, no_mods: bool, no_safe: bool, prepare: bool) -> Re
     let on_end = move |code: Option<i32>| {
         debugmode::end(&ended);
         if prepare::all_made(&play_log_text(&ended)) {
-            prepare::note_ready(&ended, &prepare::build_of(&ended), launch::unix_now());
+            prepare::note_ready(&ended, &prepare::build_of(&ended), common::unix_now());
         }
         if prepare {
             was_reported.store(!end_preparation(&ended_app, &ended, run, code), Ordering::SeqCst);
@@ -3246,7 +3247,7 @@ fn report_stuck_preparation(app: &AppHandle, dir: &Path, run: u64) {
         return;
     }
     if prepare::all_made(&play_log_text(dir)) {
-        prepare::note_ready(dir, &prepare::build_of(dir), launch::unix_now());
+        prepare::note_ready(dir, &prepare::build_of(dir), common::unix_now());
     }
     let _ = app.emit("prepare-done", PrepareDone { ok: false, stopped: PREPARE_STOPPED.load(Ordering::SeqCst), stuck: true });
 }
@@ -3310,7 +3311,7 @@ async fn prepare_status() -> Result<PrepareState, String> {
         let running = lock(&PREPARING).as_ref().map(|p| (p.dir.clone(), p.started_unix));
         if let Some((dir, started)) = running {
             let progress = Some(prepare::progress(&play_log_text(&dir)));
-            return PrepareState { progress, elapsed_s: launch::unix_now().saturating_sub(started), ready: false, hidden };
+            return PrepareState { progress, elapsed_s: common::unix_now().saturating_sub(started), ready: false, hidden };
         }
         let (dir, _) = current();
         let ready = prepare::is_ready(&dir, &paths::larp_cache_dir(&dir), &prepare::build_of(&dir));
@@ -3530,7 +3531,7 @@ async fn diag_export(path: String) -> Result<DiagDone, String> {
         let play_path = PathBuf::from(&play.path);
         let log = read_log(&play_path);
         let figures = perf::figures(&log);
-        let now = launch::unix_now();
+        let now = common::unix_now();
         let last = diag::load_last_run(&dir);
         let session = diag::session(last.as_ref(), &figures, play.modified, now);
         if session.as_ref().is_some_and(|s| s.open) && procs::larp_running() {
@@ -3688,7 +3689,7 @@ async fn ai_help_prompt(action: String, error: String, log: Vec<String>) -> Resu
             error,
             log,
             launcher_version: env!("CARGO_PKG_VERSION").to_string(),
-            build: if installed { procs::build_label(&dir) } else { "not installed".into() },
+            build: if installed { source::build_label(&dir) } else { "not installed".into() },
             larp_dir: dir.display().to_string(),
             windows: format!("{} ({})", hw.windows, if hw.x64 { "64-bit" } else { "not 64-bit" }),
             gpu: hw.gpu_name.clone(),
@@ -3758,7 +3759,7 @@ async fn debug_state() -> Result<DebugState, String> {
         let st = paths::load_state();
         let dir = larp_dir(&st);
         let f = debugmode::load(&dir);
-        let now = launch::unix_now();
+        let now = common::unix_now();
         let screenshots = f
             .session
             .as_ref()
@@ -3854,8 +3855,8 @@ fn debug_inputs(st: &paths::LauncherState, dir: &Path, session: Option<debugmode
         },
         versions: debugmode::Versions {
             launcher: env!("CARGO_PKG_VERSION").to_string(),
-            larp: procs::build_label(dir),
-            build: procs::current_build(dir),
+            larp: source::build_label(dir),
+            build: source::current_build(dir),
             release,
             repo: src.repo.clone(),
             mode,
@@ -3913,7 +3914,7 @@ async fn debug_bundle(path: String, screenshots: Vec<String>) -> Result<BundleDo
         if session.ended_unix.is_none() && procs::larp_running() {
             return Err(procs::running_text(&lang).to_string());
         }
-        let end = debugmode::session_end(&session, launch::unix_now());
+        let end = debugmode::session_end(&session, common::unix_now());
         let shots: Vec<debugmode::Shot> = debugmode::find_screenshots(&debugmode::screenshot_dirs(&dir), session.started_unix, end)
             .into_iter()
             .filter(|s| screenshots.contains(&s.path))
@@ -3964,7 +3965,7 @@ async fn issue_draft(exit_code: Option<i32>) -> Result<issue::IssueFields, Strin
                 (Some(s), p)
             }
             // a crash right after a debug session's start: its end was noted moments ago
-            (Some(s), Some(_)) if s.ended_unix.is_some_and(|e| launch::unix_now().saturating_sub(e) < 600) => {
+            (Some(s), Some(_)) if s.ended_unix.is_some_and(|e| common::unix_now().saturating_sub(e) < 600) => {
                 (Some(s), dir.join("logs").join("play.log"))
             }
             _ => (None, dir.join("logs").join("play.log")),
@@ -5821,7 +5822,7 @@ mod tests {
         assert_eq!(ok(&docs), Err(trf("de", "err.target_not_empty", &[("p", &shown(&docs))])));
         let game = root.join("GTA");
         std::fs::create_dir_all(&game).unwrap();
-        std::fs::write(game.join(launch::GAME_EXE), b"").unwrap();
+        std::fs::write(game.join(paths::GAME_EXE), b"").unwrap();
         assert_eq!(ok(&game), Err(trf("de", "err.target_game", &[("p", &shown(&game))])));
         if let Some(pf) = std::env::var_os("ProgramFiles") {
             let p = PathBuf::from(pf).join("Larp-test-not-created");
@@ -6264,7 +6265,7 @@ mod tests {
         // the game folder
         let gta = root.join("GTA");
         std::fs::create_dir_all(&gta).unwrap();
-        std::fs::write(gta.join(launch::GAME_EXE), b"").unwrap();
+        std::fs::write(gta.join(paths::GAME_EXE), b"").unwrap();
         assert_eq!(suggested_target("en", &gta), None);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -6411,9 +6412,9 @@ mod tests {
         assert_eq!(take_slot("de", &d).err(), Some(tr("de", "err.other_launcher").to_string()));
         assert!(!UPDATING.load(Ordering::SeqCst), "a refused slot is not left taken");
         // the other window's job blocks this window's tidy too, and hides its working state
-        std::fs::create_dir_all(d.join(install::STAGING)).unwrap();
+        std::fs::create_dir_all(d.join(paths::STAGING)).unwrap();
         tidy(&d);
-        assert!(d.join(install::STAGING).is_dir(), "tidy never clears another job's staging");
+        assert!(d.join(paths::STAGING).is_dir(), "tidy never clears another job's staging");
         drop(other);
         // free again: one slot per process
         let slot = take_slot("en", &d).unwrap().expect("taken");

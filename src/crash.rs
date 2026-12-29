@@ -15,7 +15,6 @@ use crate::hardware::{Hardware, Vendor};
 use crate::i18n::{self, tr, trf};
 use crate::ini;
 use crate::nvheap::{self, HeapAdvice};
-use crate::procs;
 use crate::stores::{self, Store};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -395,7 +394,7 @@ pub fn capture(install: &Path, hw: &Hardware, code: Option<i32>, started_unix: u
         .cloned();
     let heap = code.filter(|_| hw.vendor == Vendor::Nvidia).and_then(|c| nvheap::advice(install, c, hw.vram_gib));
     CrashContext {
-        build: procs::current_build(install),
+        build: crate::source::current_build(install),
         console: value("console"),
         input: value("controls"),
         hardware: hw.clone(),

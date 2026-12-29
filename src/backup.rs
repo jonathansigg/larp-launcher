@@ -26,8 +26,8 @@
 //! files aside and the new ones in. A failure moves everything back; what cannot be moved back
 //! is taken from the pre-import backup.
 
+use crate::common::{is_link, safe_rel};
 use crate::i18n::{tr, trf};
-use crate::install::{is_link, safe_rel};
 use crate::paths::LauncherState;
 use crate::source::Source;
 use crate::stores::FOLDER_MARKERS;

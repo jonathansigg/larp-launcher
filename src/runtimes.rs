@@ -11,9 +11,10 @@
 //! `docs/controls-and-input.md`). Intel XeSS is loaded by OptiScaler, not by larp; the DLSS INT8
 //! accelerator by neither.
 
+use crate::common::is_link;
 use crate::hardware::Vendor;
 use crate::i18n::{tr, trf};
-use crate::install::{self, is_link};
+use crate::install::{self};
 use crate::mods::{free_backup, sha256_file, write_err};
 use crate::releases::Asset;
 use serde::Serialize;

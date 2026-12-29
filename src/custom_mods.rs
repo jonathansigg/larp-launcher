@@ -375,7 +375,7 @@ pub fn files_from_download(lang: &str, path: &Path, asset_name: &str, sums: Opti
     let invalid = |e: &dyn std::fmt::Display| trf(lang, "err.zip_invalid", &[("e", &e.to_string())]);
     let f = fs::File::open(path).map_err(|e| invalid(&e))?;
     let mut archive = zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| invalid(&e))?;
-    let entries = crate::install::checked_files(lang, &mut archive)?;
+    let entries = crate::common::checked_files(lang, &mut archive)?;
     // (index, name in the zip, name in the target folder, size)
     let top: Vec<(usize, String, String, u64)> =
         entries.iter().filter(|(_, n, _)| !n.contains('/') && is_program(n)).map(|(i, n, s)| (*i, n.clone(), n.clone(), *s)).collect();
@@ -454,7 +454,7 @@ fn target_dir(install: &Path, kind: ModKind) -> PathBuf {
 /// Whether a recorded or zipped `name` may be written: a safe relative path that does not end in
 /// `.new` (the staging name) and, in `plugins\`, is not under `.disabled\`.
 fn name_ok(kind: ModKind, name: &str) -> bool {
-    crate::install::safe_rel(name)
+    crate::common::safe_rel(name)
         && !name.to_ascii_lowercase().ends_with(".new")
         && !(kind == ModKind::VisePlugin && name.split('/').next().is_some_and(|t| t.eq_ignore_ascii_case(DISABLED_DIR)))
 }

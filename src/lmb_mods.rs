@@ -10,7 +10,7 @@ use crate::custom_mods::{self, ModKind};
 use crate::i18n::{tr, trf};
 use crate::loadorder::rename_no_replace;
 use crate::mods::write_err;
-use crate::{durable, install, lmb};
+use crate::{durable, lmb};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -193,7 +193,7 @@ fn sorted(lang: &str, dir: &Path, picked: &[PathBuf]) -> Result<Vec<(String, Vec
             // as their own launcher sorts them: a plugin goes to VISE if that is there
             let plugin = got.kind == ModKind::VisePlugin || vise && !rel.contains('/') && last.ends_with(".asi");
             let to = format!("{}/{rel}", if plugin { PLUGINS } else { MODS });
-            if !install::safe_rel(&to) || lmb::linked(dir, &dir.join(&to)) {
+            if !crate::common::safe_rel(&to) || lmb::linked(dir, &dir.join(&to)) {
                 return Err(trf(lang, "err.zip_unsafe", &[("name", &rel)]));
             }
             if out.iter().any(|(o, _)| o.eq_ignore_ascii_case(&to)) {

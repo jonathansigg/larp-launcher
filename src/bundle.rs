@@ -178,7 +178,7 @@ pub fn prepare(lang: &str, zip_path: &Path, asset_name: &str, outer_sums: &str) 
     let invalid = |e: &dyn std::fmt::Display| trf(lang, "err.zip_invalid", &[("e", &e.to_string())]);
     let f = fs::File::open(zip_path).map_err(|e| invalid(&e))?;
     let mut archive = zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| invalid(&e))?;
-    let entries = crate::install::checked_files(lang, &mut archive)?;
+    let entries = crate::common::checked_files(lang, &mut archive)?;
     let layout = || tr(lang, "err.vise_layout").to_string();
     // one top folder holds everything
     let mut roots: Vec<&str> = entries.iter().map(|(_, n, _)| n.split_once('/').map_or("", |(r, _)| r)).collect();
@@ -440,7 +440,7 @@ fn current_path(bin: &Path, rel: &str, rec: Option<&BundleRecord>) -> PathBuf {
 
 /// A recorded path that stays inside `bin\` (a hand-edited launcher.json cannot point elsewhere).
 fn safe_recorded(rel: &str) -> bool {
-    crate::install::safe_rel(rel) && wanted(rel)
+    crate::common::safe_rel(rel) && wanted(rel)
 }
 
 fn proxy_is_ours(rec: Option<&BundleRecord>, p: &Path) -> bool {

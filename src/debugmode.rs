@@ -189,7 +189,7 @@ pub fn begin(install: &Path) -> Vec<(String, String)> {
             }
         }
     }
-    f.session = Some(Session { started_unix: crate::launch::unix_now(), ended_unix: None, env: env.clone() });
+    f.session = Some(Session { started_unix: crate::common::unix_now(), ended_unix: None, env: env.clone() });
     if let Err(e) = save(install, &f) {
         eprintln!("debug session not noted: {e}");
     }
@@ -201,7 +201,7 @@ pub fn begin(install: &Path) -> Vec<(String, String)> {
 pub fn end(install: &Path) {
     let mut f = load(install);
     let Some(s) = f.session.as_mut().filter(|s| s.ended_unix.is_none()) else { return };
-    s.ended_unix = Some(crate::launch::unix_now());
+    s.ended_unix = Some(crate::common::unix_now());
     let dir = debug_dir(install);
     let _ = std::fs::create_dir_all(&dir);
     if let Err(e) = std::fs::copy(install.join("logs").join("play.log"), dir.join("play.log")) {
@@ -502,9 +502,9 @@ pub struct SysInfo {
 #[derive(Serialize, Debug, Clone, Default, PartialEq)]
 pub struct Versions {
     pub launcher: String,
-    /// The build pill's text (`procs::build_label`).
+    /// The build pill's text (`source::build_label`).
     pub larp: String,
-    /// BUILD-LOCAL.txt's first line or "Release" (`procs::current_build`).
+    /// BUILD-LOCAL.txt's first line or "Release" (`source::current_build`).
     pub build: String,
     /// A release's tag and commit (BUILD.txt).
     pub release: Option<String>,

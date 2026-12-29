@@ -990,7 +990,7 @@ pub async fn ai_perf_prompt() -> Result<String, String> {
         let facts = PerfFacts {
             lang: lang.clone(),
             launcher_version: env!("CARGO_PKG_VERSION").to_string(),
-            build: if installed { crate::procs::build_label(&dir) } else { "not installed".into() },
+            build: if installed { crate::source::build_label(&dir) } else { "not installed".into() },
             windows: format!("{} ({})", hw.windows, if hw.x64 { "64-bit" } else { "not 64-bit" }),
             gpu: hw.gpu_name.clone(),
             vram_gib: hw.vram_gib,

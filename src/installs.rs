@@ -457,7 +457,7 @@ pub struct View {
     pub installed: bool,
     pub damaged: bool,
     pub dir_exists: bool,
-    /// The installed version (`procs::build_label`), empty when nothing is installed.
+    /// The installed version (`source::build_label`), empty when nothing is installed.
     pub version: String,
     /// The installed release, None for a local build or nothing installed.
     pub installed_tag: Option<String>,
@@ -484,7 +484,7 @@ pub fn view(st: &LauncherState, current: &Path, i: &Installation) -> View {
         installed,
         damaged: !installed && crate::paths::is_damaged_larp_dir(dir),
         dir_exists: dir.is_dir(),
-        version: if installed { crate::procs::build_label(dir) } else { String::new() },
+        version: if installed { crate::source::build_label(dir) } else { String::new() },
         installed_tag: source.as_ref().and_then(|s| crate::installed_release(dir, s)),
         source,
         copy_pending: i.copy_from.is_some(),

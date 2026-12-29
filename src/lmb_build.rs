@@ -9,10 +9,11 @@
 //!
 //! Windows only: the runtime needs Microsoft's compiler (docs/development.md, *Pitfalls*).
 
-use crate::build::{run_streamed, BuildPlan, RunEnd};
+use crate::build::BuildPlan;
 use crate::i18n::{tr, trf};
 use crate::lmb::MANIFEST;
 use crate::mods::{sha256_file, write_err};
+use crate::procs::{run_streamed, RunEnd};
 use crate::source::{Git, LocalBuild, Mode, Source};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
