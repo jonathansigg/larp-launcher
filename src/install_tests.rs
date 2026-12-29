@@ -211,6 +211,16 @@ fn unsafe_entries_rejected() {
     let _ = fs::remove_dir_all(&d);
 }
 
+/// The versioned saves are in folders named `<name>~<16 hex digits>`; they are no short names.
+#[test]
+fn save_folders_are_safe_paths_and_short_names_are_not() {
+    assert!(safe_rel("data/0A1B2C3D/saves/0009000000000001/cfg/slot~0123456789abcdef/v1/0"));
+    assert!(safe_rel("data/a~0123456789abcdef"));
+    for bad in ["OPTION~1.INI", "a~1", "x/LMB~2.TOM", "ABCDEF~1"] {
+        assert!(!safe_rel(bad), "{bad}");
+    }
+}
+
 #[test]
 fn protected_paths_rules() {
     let p = |s: &str, full: bool, exists: bool| is_protected(Path::new(s), full, exists, "My-Launcher.exe");

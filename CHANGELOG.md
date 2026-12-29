@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Shared saves for larp and larp-more-better** (Backup page, off by default): before every start the launcher copies the newer saves to the other engine, or on a click with *Sync now*. What is replaced is backed up first. If both changed, it asks which to keep; it never mixes them. Tested with made-up saves only.
+- **Take over settings between larp and larp-more-better** (Graphics & display): shows what would change, you tick what you want, and the settings from before are kept.
+- **Recommended settings for larp-more-better:** a button on its settings page, and set by themselves on a first install without settings. On Linux frame generation is left out.
+- Fixed: backups of larp left out most saves in the newer save format, and importing them was refused, because their folder names look like short Windows file names. **Make a new backup after this update.**
+
 ## 0.7.0
 
 **Highlight:** [larp-more-better](https://github.com/larp-more-better/larp-more-better) as a second engine beside larp.

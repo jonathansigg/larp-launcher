@@ -63,6 +63,9 @@ mod runtimes;
 mod screen;
 mod selfupdate;
 mod settings;
+mod share;
+mod share_pages;
+mod share_settings;
 mod source;
 mod stores;
 mod stuck;
@@ -1252,7 +1255,21 @@ fn lmb_put(app: &AppHandle, lang: &str, dir: &Path, zip: &Path) -> Result<(Strin
     }
     // also when an update that did not finish is made up for
     let update = lmb::installed_version(dir).is_some() || lmb::ready(dir);
-    Ok((lmb::install_zip(lang, dir, zip)?, update))
+    let version = lmb::install_zip(lang, dir, zip)?;
+    if !update {
+        lmb_first_settings(app, lang, dir);
+    }
+    Ok((version, update))
+}
+
+/// Gives larp-more-better the settings recommended for this PC while it has none. Without them it
+/// starts with its defaults, so a failure is only a line in the log.
+fn lmb_first_settings(app: &AppHandle, lang: &str, dir: &Path) {
+    match share_settings::first_settings(lang, dir, &hardware_cached().hw) {
+        Ok(true) => emit_line(app, tr(lang, "msg.lmb_recommended")),
+        Ok(false) => {}
+        Err(e) => emit_line(app, &e),
+    }
 }
 
 fn lmb_source_of(st: &paths::LauncherState) -> Source {
@@ -1410,6 +1427,7 @@ async fn start_lmb_setup(app: AppHandle) -> Result<bool, String> {
         lmb::check_idle(&lang, &dir)?;
         let _theirs = lmb::lock(&lang, &dir, &[lmb::START_LOCK, lmb::SETUP_LOCK])?;
         lmb_linux::setup(&run, &plan, &tools, &version, &game)?;
+        lmb_first_settings(app, &lang, &dir);
         Ok(JobOk { msg: trf(&lang, "msg.lmb_set_up", &[("tag", &version)]), warnings: Vec::new(), commit_warning: None })
     });
     Ok(true)
@@ -5592,6 +5610,11 @@ fn main() {
             lmb_pages::lmb_drive_list,
             lmb_pages::lmb_drive_get,
             lmb_pages::lmb_drive_delete,
+            share_pages::share_state,
+            share_pages::share_set,
+            share_pages::share_sync,
+            share_pages::share_settings_offer,
+            share_pages::share_settings_larp,
             lmb_save_settings,
             set_engine,
             open_prereq_link,

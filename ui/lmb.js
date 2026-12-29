@@ -200,6 +200,11 @@ async function lmbAct(action) {
 
 async function lmbOpen(play) {
   if (LMB.opening) return;
+  await LMB.setting; // the saves are those of the folder just typed
+  if (!LMB.dirError && !(await shareBefore())) {
+    app.startingUntil = 0;
+    return renderRunState();
+  }
   LMB.opening = true;
   renderRunState();
   const ok = await lmbAct(() => invoke("lmb_open", { play }));
@@ -255,6 +260,7 @@ function renderEngine() {
   document.body.classList.toggle("lmb-start", lmb && nav.page === "start");
   $("engine-panel").classList.toggle("hidden", !lmb);
   ctlSync();
+  renderShare(); // share.js
   $("engine-settings").disabled = $("lmods-window").disabled = $("lset-open").disabled = locked || !installed || !!LMB.dirError;
   if (!lmb) return;
   if (installed) setI18n($("engine-version"), "lmb.version", { tag: installed });
