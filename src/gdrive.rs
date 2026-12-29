@@ -1156,9 +1156,20 @@ pub fn upload(
     path: &Path,
     props: &BackupProps,
 ) -> Result<DriveFile, String> {
+    upload_as(lang, http, token, folder, path, &file_metadata(name, folder, props))
+}
+
+fn upload_as(
+    lang: &str,
+    http: &dyn Http,
+    token: &str,
+    folder: &str,
+    path: &Path,
+    metadata: &serde_json::Value,
+) -> Result<DriveFile, String> {
     id_checked(lang, folder)?;
     let size = std::fs::metadata(path).map_err(|e| gerr(lang, &e.to_string()))?.len();
-    let meta = file_metadata(name, folder, props).to_string();
+    let meta = metadata.to_string();
     if size <= MULTIPART_MAX {
         let data = std::fs::read(path).map_err(|e| gerr(lang, &e.to_string()))?;
         let boundary = format!("larp-launcher-{}", base64url(&random(12).map_err(|e| gerr(lang, &e))?));
@@ -1226,6 +1237,11 @@ pub fn prune(lang: &str, http: &dyn Http, token: &str, folder: &str, keep: u32) 
 /// "Löschen": moves our backup `id` in `folder` to the Drive trash, after Drive confirms it is
 /// one (`may_delete`); anything else is `err.gdrive_not_found`.
 pub fn delete(lang: &str, http: &dyn Http, token: &str, folder: &str, id: &str) -> Result<(), String> {
+    delete_if(lang, http, token, folder, id, |meta| may_delete(meta, id, folder))
+}
+
+/// Moves `id` to the Drive trash when Drive's answer about it is `ours`.
+fn delete_if(lang: &str, http: &dyn Http, token: &str, folder: &str, id: &str, ours: impl Fn(&DriveFile) -> bool) -> Result<(), String> {
     id_checked(lang, folder)?;
     id_checked(lang, id)?;
     let url = format!("{DRIVE_API}/files/{id}?fields={}", pct("id,name,parents,trashed,appProperties"));
@@ -1234,10 +1250,53 @@ pub fn delete(lang: &str, http: &dyn Http, token: &str, folder: &str, id: &str) 
         return Err(tr(lang, "err.gdrive_not_found").to_string());
     }
     let meta = parse_file(lang, &checked(lang, Ok(r))?)?;
-    if !may_delete(&meta, id, folder) {
+    if !ours(&meta) {
         return Err(tr(lang, "err.gdrive_not_found").to_string());
     }
     trash_file(lang, http, token, id)
+}
+
+// ---------------------------------------------------------------- larp-more-better's backups
+
+/// The `kind` app property of a backup of larp-more-better (`lmb_backup`).
+const KIND_LMB: &str = "lmb";
+
+/// Such a backup's metadata.
+fn lmb_metadata(name: &str, folder: &str) -> serde_json::Value {
+    serde_json::json!({
+        "name": name,
+        "parents": [folder],
+        "mimeType": "application/zip",
+        "appProperties": { APP_KEY: APP_FILE, PROP_KIND: KIND_LMB },
+    })
+}
+
+/// Whether `f` is one: its name pattern and app properties, not trashed. None is among
+/// `our_backups` or `cache_backups`, so larp's card neither lists nor prunes them.
+fn is_lmb(f: &DriveFile) -> bool {
+    !f.trashed
+        && crate::lmb_backup::is_zip_name(&f.name)
+        && f.app_properties.get(APP_KEY).map(String::as_str) == Some(APP_FILE)
+        && f.app_properties.get(PROP_KIND).map(String::as_str) == Some(KIND_LMB)
+}
+
+/// Uploads the zip `path` as `name` into `folder` as a backup of larp-more-better.
+pub fn upload_lmb(lang: &str, http: &dyn Http, token: &str, folder: &str, name: &str, path: &Path) -> Result<DriveFile, String> {
+    upload_as(lang, http, token, folder, path, &lmb_metadata(name, folder))
+}
+
+/// larp-more-better's backups in `folder`, newest first.
+pub fn list_lmb(lang: &str, http: &dyn Http, token: &str, folder: &str) -> Result<Vec<DriveFile>, String> {
+    id_checked(lang, folder)?;
+    let mut out = list_query(lang, http, token, &files_query(folder))?;
+    out.retain(is_lmb);
+    out.sort_by(|a, b| b.name.cmp(&a.name).then_with(|| b.id.cmp(&a.id)));
+    Ok(out)
+}
+
+/// Moves the backup `id` of larp-more-better in `folder` to the Drive trash.
+pub fn delete_lmb(lang: &str, http: &dyn Http, token: &str, folder: &str, id: &str) -> Result<(), String> {
+    delete_if(lang, http, token, folder, id, |f| f.id == id && is_lmb(f) && f.parents.iter().any(|p| p == folder))
 }
 
 // ---------------------------------------------------------------- cache backups
@@ -1421,18 +1480,7 @@ pub fn download_cache(lang: &str, http: &dyn Http, token: &str, id: &str, dest: 
 
 /// Moves our cache backup `id` in `folder` to the Drive trash, after Drive confirms it is one.
 pub fn delete_cache(lang: &str, http: &dyn Http, token: &str, folder: &str, id: &str) -> Result<(), String> {
-    id_checked(lang, folder)?;
-    id_checked(lang, id)?;
-    let url = format!("{DRIVE_API}/files/{id}?fields={}", pct("id,name,parents,trashed,appProperties"));
-    let r = http.send(Req::new("GET", url).auth(token)).map_err(|e| gerr(lang, &e))?;
-    if r.status == 404 {
-        return Err(tr(lang, "err.gdrive_not_found").to_string());
-    }
-    let meta = parse_file(lang, &checked(lang, Ok(r))?)?;
-    if !(meta.id == id && is_cache(&meta) && meta.parents.iter().any(|p| p == folder)) {
-        return Err(tr(lang, "err.gdrive_not_found").to_string());
-    }
-    trash_file(lang, http, token, id)
+    delete_if(lang, http, token, folder, id, |f| f.id == id && is_cache(f) && f.parents.iter().any(|p| p == folder))
 }
 
 /// How a chunked upload reports, stops and waits.

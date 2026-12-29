@@ -1020,3 +1020,22 @@ fn cache_backups_are_listed_apart_and_never_pruned() {
     let http = Fake::default().reply(200, meta);
     assert_eq!(delete("en", &http, "T", "F1", "c1").unwrap_err(), tr("en", "err.gdrive_not_found"));
 }
+
+#[test]
+fn the_two_engines_backups_never_mix() {
+    let body = r#"{"files":[
+        {"id":"larp","name":"larp-backup-2026-01-02_030405.zip","appProperties":{"larpLauncher":"backup"}},
+        {"id":"lmb","name":"larp-more-better-backup-2026-01-03_030405.zip","appProperties":{"larpLauncher":"backup","kind":"lmb"}},
+        {"id":"named","name":"larp-more-better-backup-2026-01-04_030405.zip"}]}"#;
+    let ids = |l: Vec<DriveFile>| l.into_iter().map(|f| f.id).collect::<Vec<_>>();
+    let files = parse_list(body).unwrap().0;
+    assert_eq!(ids(our_backups(&files)), ["larp"]);
+    assert!(cache_backups(&files).is_empty());
+    let http = Fake::default().reply(200, body);
+    assert_eq!(ids(list_lmb("en", &http, "T", "F1").unwrap()), ["lmb"]);
+    // larp's own backup is not deleted from the other list
+    let one = r#"{"id":"larp","name":"larp-backup-2026-01-02_030405.zip","parents":["F1"],"appProperties":{"larpLauncher":"backup"}}"#;
+    let http = Fake::default().reply(200, one);
+    assert!(delete_lmb("en", &http, "T", "F1", "larp").is_err());
+    assert_eq!(http.seen().len(), 1, "only looked at");
+}

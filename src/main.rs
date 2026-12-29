@@ -32,8 +32,12 @@ mod launch;
 #[cfg(target_os = "linux")]
 mod linux;
 mod lmb;
+mod lmb_backup;
+mod lmb_controls;
 #[cfg(target_os = "linux")]
 mod lmb_linux;
+mod lmb_mods;
+mod lmb_pages;
 mod lmb_settings;
 #[cfg(target_os = "linux")]
 mod lmb_tools;
@@ -1385,19 +1389,26 @@ async fn lmb_load_settings() -> Result<lmb_settings::Loaded, String> {
     blocking(|| lmb_installed().map(|(dir, lang)| lmb_settings::load(&lang, &dir))).await?
 }
 
+/// The installed folder for a change to its files: only while larp-more-better is selected and
+/// neither the game nor a job runs.
+fn lmb_writable() -> Result<(PathBuf, String), String> {
+    need_engine(LMB)?;
+    let (dir, lang) = lmb_installed()?;
+    need_no_job(&lang)?;
+    if joblock::held_elsewhere(&dir) {
+        return Err(tr(&lang, "err.other_launcher").to_string());
+    }
+    if procs::larp_running_strict() {
+        return Err(procs::running_text(&lang).to_string());
+    }
+    Ok((dir, lang))
+}
+
 /// Writes them, never while the game, a job or one of larp-more-better's programs runs.
 #[tauri::command]
 async fn lmb_save_settings(changes: Vec<lmb_settings::Change>) -> Result<(), String> {
     blocking(move || {
-        need_engine(LMB)?;
-        let (dir, lang) = lmb_installed()?;
-        need_no_job(&lang)?;
-        if joblock::held_elsewhere(&dir) {
-            return Err(tr(&lang, "err.other_launcher").to_string());
-        }
-        if procs::larp_running_strict() {
-            return Err(procs::running_text(&lang).to_string());
-        }
+        let (dir, lang) = lmb_writable()?;
         lmb_settings::save(&lang, &dir, &changes)
     })
     .await?
@@ -2030,6 +2041,7 @@ async fn start_mod_delete(app: AppHandle, id: String) -> Result<bool, String> {
     CANCEL.store(false, Ordering::SeqCst);
     let (d, l) = (dir.clone(), lang.clone());
     let entry = blocking(move || {
+        need_engine(LARP)?;
         job_precheck(&l, &d, false)?;
         mod_entry(&l, &id)
     })
@@ -2317,6 +2329,7 @@ async fn move_vise_load_order(file: String, up: bool) -> Result<LoadOrderMoved, 
 
 async fn move_in_order(folder: loadorder::Folder, file: String, up: bool) -> Result<LoadOrderMoved, String> {
     blocking(move || {
+        need_engine(LARP)?;
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
         let Some(_guard) = take_slot(&lang, &dir)? else { return Err(tr(&lang, "err.updating").to_string()) };
@@ -2632,6 +2645,7 @@ async fn start_custom_mod_install(
     let (d, l) = (dir.clone(), lang.clone());
     let picked = asset.as_deref().is_some_and(|a| !a.trim().is_empty());
     let (repo, release, chosen) = blocking(move || {
+        need_engine(LARP)?;
         job_precheck(&l, &d, false)?;
         let (repo, release, chosen) = match asset.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
             Some(name) => {
@@ -2680,6 +2694,7 @@ async fn start_custom_mod_delete(app: AppHandle, repo: String, forget: bool) -> 
     CANCEL.store(false, Ordering::SeqCst);
     let (d, l) = (dir.clone(), lang.clone());
     let entry = blocking(move || {
+        need_engine(LARP)?;
         job_precheck(&l, &d, false)?;
         custom_mods::custom_of(&paths::load_state(), &d, repo.trim())
             .ok_or_else(|| trf(&l, "err.mod_custom_unknown", &[("repo", repo.trim())]))
@@ -2704,6 +2719,7 @@ async fn start_custom_mod_delete(app: AppHandle, repo: String, forget: bool) -> 
 #[tauri::command]
 async fn set_custom_plugin_enabled(repo: String, on: bool) -> Result<(), String> {
     blocking(move || {
+        need_engine(LARP)?;
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
         let Some(_guard) = take_slot(&lang, &dir)? else { return Err(tr(&lang, "err.updating").to_string()) };
@@ -2873,6 +2889,7 @@ async fn start_vise_install(app: AppHandle, confirm_proxy: Option<bool>) -> Resu
     CANCEL.store(false, Ordering::SeqCst);
     let (d, l) = (dir.clone(), lang.clone());
     let release = blocking(move || {
+        need_engine(LARP)?;
         job_precheck(&l, &d, false)?;
         let rec = bundle::record_of(&paths::load_state(), &d);
         let st = bundle::bundle_state(&d, rec.as_ref());
@@ -2898,6 +2915,7 @@ async fn start_vise_delete(app: AppHandle) -> Result<bool, String> {
     CANCEL.store(false, Ordering::SeqCst);
     let (d, l) = (dir.clone(), lang.clone());
     let rec = blocking(move || {
+        need_engine(LARP)?;
         job_precheck(&l, &d, false)?;
         bundle::record_of(&paths::load_state(), &d).ok_or_else(|| trf(&l, "err.mod_not_installed", &[("name", bundle::VISE_NAME)]))
     })
@@ -2923,6 +2941,7 @@ async fn start_vise_delete(app: AppHandle) -> Result<bool, String> {
 #[tauri::command]
 async fn set_vise_enabled(on: bool) -> Result<(), String> {
     blocking(move || {
+        need_engine(LARP)?;
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
         let Some(_guard) = take_slot(&lang, &dir)? else { return Err(tr(&lang, "err.updating").to_string()) };
@@ -2941,6 +2960,7 @@ async fn set_vise_enabled(on: bool) -> Result<(), String> {
 #[tauri::command]
 async fn set_vise_script_enabled(name: String, on: bool) -> Result<(), String> {
     blocking(move || {
+        need_engine(LARP)?;
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
         let Some(_guard) = take_slot(&lang, &dir)? else { return Err(tr(&lang, "err.updating").to_string()) };
@@ -5148,6 +5168,7 @@ fn is_cache_download(path: &Path) -> bool {
 /// (`cache-progress`, `cache-done`). Ok(true): started.
 #[tauri::command]
 async fn cache_restore_start(app: AppHandle, path: String, parts: Vec<String>) -> Result<bool, String> {
+    blocking(|| need_engine(LARP)).await??;
     let (dir, lang) = blocking(current).await?;
     let (d, l) = (dir.clone(), lang.clone());
     let guard = blocking(move || cache_slot(&l, &d)).await??;
@@ -5447,6 +5468,20 @@ fn main() {
             lmb_backup,
             lmb_open_folder,
             lmb_load_settings,
+            lmb_pages::lmb_load_controls,
+            lmb_pages::lmb_save_controls,
+            lmb_pages::lmb_mods,
+            lmb_pages::lmb_mod_install,
+            lmb_pages::lmb_mod_set,
+            lmb_pages::lmb_mod_remove,
+            lmb_pages::lmb_backups,
+            lmb_pages::lmb_restore,
+            lmb_pages::lmb_export,
+            lmb_pages::lmb_import,
+            lmb_pages::lmb_drive_upload,
+            lmb_pages::lmb_drive_list,
+            lmb_pages::lmb_drive_get,
+            lmb_pages::lmb_drive_delete,
             lmb_save_settings,
             set_engine,
             open_prereq_link,

@@ -16,7 +16,7 @@ use toml_edit::{DocumentMut, Item, Table, Value};
 
 pub const FILE: &str = "lmb.toml";
 /// Their unfinished settings change; their launcher completes or undoes it at its next start.
-const PENDING: &str = "settings-backup/pending.json";
+pub(crate) const PENDING: &str = "settings-backup/pending.json";
 /// The copies made before a write: the file as it was before our first one, and before the last.
 const BACKUP: &str = "launcher-backups/lmb.toml";
 const FIRST: &str = "first.toml";
@@ -55,6 +55,16 @@ const fn display(key: &'static str, text: &'static str, kind: Kind, default: &'s
 
 const fn graphics(key: &'static str, text: &'static str, kind: Kind, default: &'static str, env: &'static str) -> Opt {
     Opt { group: "graphics", section: "graphics", key, text, kind, default, env }
+}
+
+/// A controller or mouse option, on the Controls page.
+const fn controller(key: &'static str, text: &'static str, kind: Kind, default: &'static str, env: &'static str) -> Opt {
+    Opt { group: "controller", section: "controls", key, text, kind, default, env }
+}
+
+/// On the Mods page.
+const fn mods(key: &'static str, text: &'static str, kind: Kind, default: &'static str, env: &'static str) -> Opt {
+    Opt { group: "mods", section: "mods", key, text, kind, default, env }
 }
 
 /// A field of the game larp-more-better has not tested; larp lists it as untested too.
@@ -98,6 +108,21 @@ const OPTIONS: &[Opt] = &[
     graphics("tree_tessellation", "tree_tessellation_enabled", Kind::Bool, "off", ""),
     graphics("lod_scale", "lod_scale", Kind::Choice(&["default", "0.25", "0.5", "0.75", "1", "1.5", "2", "4"]), DEFAULT, ""),
     graphics("stream_budget", "stream_budget", Kind::Int(0, 65536), "0", ""),
+    controller("prompts", "prompts", Kind::Choice(&["auto", "xbox", "playstation", "steam", "keys"]), "auto", "LARP_PROMPTS"),
+    controller("mixed_input", "mixed_input", Kind::Bool, "on", "LARP_MIXED_INPUT"),
+    controller("pad_first_person", "pad_first_person", Kind::Choice(&["off", "square_dpad_down", "stick_clicks", "steam_grip"]), "off", "LARP_PAD_FIRST_PERSON"),
+    controller("ds_haptics", "ds_haptics", Kind::Bool, "on", "LARP_DS_HAPTICS"),
+    controller("ds_haptics_gain", "ds_haptics_gain", Kind::Int(-12, 12), "0", "LARP_HAPTICS_GAIN_DB"),
+    controller("ds_ps5_feel", "ds_ps5_feel", Kind::Choice(&["auto", "on", "off"]), "auto", "LARP_DS_PS5_FEEL"),
+    controller("ds_triggers", "ds_triggers", Kind::Bool, "on", "LARP_DS_TRIGGERS"),
+    controller("ds_trigger_strength", "ds_trigger_strength", Kind::Int(0, 100), "100", "LARP_DS_TRIGGER_STRENGTH"),
+    controller("ds_trigger_rumble", "ds_trigger_rumble", Kind::Bool, "on", "LARP_DS_TRIGGER_RUMBLE"),
+    controller("ds_speaker", "ds_speaker", Kind::Bool, "on", "LARP_DS_SPEAKER"),
+    controller("ds_speaker_gain", "ds_speaker_gain", Kind::Int(-12, 12), "0", "LARP_DS_SPEAKER_GAIN_DB"),
+    controller("ds_police_radio", "ds_police_radio", Kind::Bool, "on", "LARP_DS_POLICE_RADIO"),
+    controller("ds_lightbar", "ds_lightbar", Kind::Bool, "on", "LARP_DS_LIGHTBAR"),
+    controller("ds_touchpad_map", "ds_touchpad_map", Kind::Bool, "on", "LARP_DS_TOUCHPAD_MAP"),
+    mods("clean_launch", "clean_launch", Kind::Bool, "off", "LARP_NO_MODS"),
     raw("desired_fps", Kind::Choice(&["30", "40", "60"])),
     raw("global_illumination_quality", QUALITY),
     raw("graphics_quality_preset", Kind::Choice(&["0", "1", "2", "3"])),
@@ -285,7 +310,7 @@ fn spelled<'a>(key: &str, text: &'a str) -> &'a str {
     }
 }
 
-fn scalar(item: &Item) -> Option<String> {
+pub(crate) fn scalar(item: &Item) -> Option<String> {
     match item.as_value()? {
         Value::String(s) => Some(s.value().clone()),
         Value::Integer(n) => Some(n.value().to_string()),
@@ -295,7 +320,7 @@ fn scalar(item: &Item) -> Option<String> {
     }
 }
 
-fn item<'a>(doc: &'a DocumentMut, section: &str, key: &str) -> Option<&'a Item> {
+pub(crate) fn item<'a>(doc: &'a DocumentMut, section: &str, key: &str) -> Option<&'a Item> {
     doc.get(section)?.as_table_like()?.get(key)
 }
 
@@ -313,7 +338,7 @@ fn old_layout(doc: &DocumentMut) -> bool {
 }
 
 /// The file's text without its byte order mark, and parsed. Err: a text for the user.
-fn read(lang: &str, dir: &Path) -> Result<(String, DocumentMut), String> {
+pub(crate) fn read(lang: &str, dir: &Path) -> Result<(String, DocumentMut), String> {
     let path = dir.join(FILE);
     let open_once = || tr(lang, "err.lmb_settings_open").to_string();
     // a link could lead the write to a file that is not theirs
@@ -332,7 +357,7 @@ fn read(lang: &str, dir: &Path) -> Result<(String, DocumentMut), String> {
     Ok((text, doc))
 }
 
-fn fixed(doc: &DocumentMut, env: &'static str) -> Option<&'static str> {
+pub(crate) fn fixed(doc: &DocumentMut, env: &'static str) -> Option<&'static str> {
     let list = doc.get("overrides")?.as_table_like()?;
     env.split(' ').find(|e| !e.is_empty() && list.iter().any(|(k, _)| k.eq_ignore_ascii_case(e)))
 }
@@ -398,22 +423,24 @@ fn set(doc: &mut DocumentMut, o: &Opt, value: Option<Value>) -> Result<(), ()> {
     Ok(())
 }
 
-/// The file's text with `changes`; None: nothing is different.
-fn changed(lang: &str, text: &str, mut doc: DocumentMut, changes: &[Change]) -> Result<Option<String>, String> {
+/// Makes `changes` in `doc`; whether anything is different then.
+fn change(lang: &str, doc: &mut DocumentMut, changes: &[Change]) -> Result<bool, String> {
     let mut any = false;
     for c in changes {
         let invalid = || trf(lang, "err.lmb_setting", &[("key", &c.id), ("v", &c.value)]);
         let o = OPTIONS.iter().find(|o| o.id() == c.id).ok_or_else(invalid)?;
         let value = o.accepted(&c.value).ok_or_else(invalid)?;
-        if info(&doc, o).value == value {
+        if info(doc, o).value == value {
             continue;
         }
-        set(&mut doc, o, o.toml(&value)).map_err(|()| invalid())?;
+        set(doc, o, o.toml(&value)).map_err(|()| invalid())?;
         any = true;
     }
-    if !any {
-        return Ok(None);
-    }
+    Ok(any)
+}
+
+/// `doc` as text, with the line ends and the byte order mark of the file's `text`.
+fn rendered(text: &str, doc: &DocumentMut) -> String {
     let mut out = doc.to_string();
     if text.contains("\r\n") {
         out = out.replace("\r\n", "\n").replace('\n', "\r\n");
@@ -421,7 +448,7 @@ fn changed(lang: &str, text: &str, mut doc: DocumentMut, changes: &[Change]) -> 
     if text.starts_with('\u{feff}') {
         out.insert(0, '\u{feff}');
     }
-    Ok(Some(out))
+    out
 }
 
 /// Copies the file before it is written: once as it was before our first write, and each time as
@@ -447,12 +474,20 @@ pub fn save(lang: &str, dir: &Path, changes: &[Change]) -> Result<(), String> {
 }
 
 fn write(lang: &str, dir: &Path, changes: &[Change]) -> Result<(), String> {
+    edit(lang, dir, |doc| change(lang, doc, changes))
+}
+
+/// Changes the file with `f`, which says whether anything is different; the file is copied first.
+/// As with `save` the caller has checked that nothing runs.
+pub(crate) fn edit(lang: &str, dir: &Path, f: impl FnOnce(&mut DocumentMut) -> Result<bool, String>) -> Result<(), String> {
     let _theirs = lmb::lock(lang, dir, &[lmb::START_LOCK])?;
-    let (text, doc) = read(lang, dir)?;
-    let Some(new) = changed(lang, &text, doc, changes)? else { return Ok(()) };
+    let (text, mut doc) = read(lang, dir)?;
+    if !f(&mut doc)? {
+        return Ok(());
+    }
     let fail = |e: io::Error| trf(lang, "err.write_file", &[("file", FILE), ("e", &e.to_string())]);
     keep(dir).map_err(fail)?;
-    durable::write_atomic(&dir.join(FILE), new.as_bytes()).map_err(fail)
+    durable::write_atomic(&dir.join(FILE), rendered(&text, &doc).as_bytes()).map_err(fail)
 }
 
 #[cfg(test)]

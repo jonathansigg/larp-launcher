@@ -57,6 +57,14 @@
     // ?scene=prepare: the shaders are being prepared
     preparing: q.get("scene") === "prepare",
     driveFiles: null,
+    lmbMods: [
+      { id: "mods/better-map.asi", name: "better-map.asi", folder: "mods", on: true, size: 184320 },
+      { id: "mods/photo-tools.dll.disabled", name: "photo-tools.dll", folder: "mods", on: false, size: 612352 },
+    ],
+    lmbBackups: [
+      { id: "1790000000", created: NOW - 7200, files: 9, size: 1863680 },
+      { id: "1789000000", created: NOW - 260000, files: 7, size: 1310720 },
+    ],
     // ?os=linux: larp-more-better's Linux state; ?scene=lmb-setup is the one before its setup
     lmbGameDir: "/home/player/Games/TheGame",
     lmbSetUp: q.get("scene") !== "lmb-setup",
@@ -782,6 +790,36 @@
       options: q.get("lset") === "old" ? [] : S.lmbOptions,
       error: q.get("lset") === "old" ? "The settings of larp-more-better (lmb.toml) cannot be changed here yet – open its own window once so it creates or updates them, then close it again" : null,
     }),
+    // the Mods, Controls and Backup pages with larp-more-better selected
+    lmb_load_controls: () => {
+      const more = [
+        { key: "partial_trigger", group: "triggers", default: "N" },
+        { key: "vehicle_throttle", group: "extras", default: "W" },
+        { key: "vehicle_brake", group: "extras", default: "S" },
+      ];
+      const c = H.load_controls();
+      c.view.bindings.push(...more.map((a) => ({ action: a.key, keys: [a.default] })));
+      return { ...c, actions: [...CT.actions, ...more], presets: [["modern", []], ["classic", CT.classic], ["vodka", CT.classic]] };
+    },
+    lmb_save_controls: () => H.lmb_load_controls().view,
+    lmb_mods: () => ({ files: S.lmbMods, vise: false, shared: ["shared-overlay.dll"] }),
+    lmb_mod_install: () => [],
+    lmb_mod_set: ({ id, on }) => {
+      S.lmbMods.find((m) => m.id === id).on = on;
+      return null;
+    },
+    lmb_mod_remove: ({ id }) => {
+      S.lmbMods = S.lmbMods.filter((m) => m.id !== id);
+      return "D:\\Games\\larp-more-better\\launcher-backups\\mods\\1";
+    },
+    lmb_backups: () => ({ list: S.lmbBackups, export_default: "larp-more-better-backup.zip" }),
+    lmb_restore: () => "D:\\Games\\larp-more-better\\launcher-backups\\1",
+    lmb_export: () => 7,
+    lmb_import: () => S.lmbBackups[0].id,
+    lmb_drive_upload: () => "larp-more-better-backup.zip",
+    lmb_drive_list: () => [{ id: "l1", name: "larp-more-better-backup.zip", size: 1810432, createdTime: iso(93600) }],
+    lmb_drive_get: () => S.lmbBackups[0].id,
+    lmb_drive_delete: () => null,
     lmb_save_settings: ({ changes }) => {
       for (const c of changes) S.lmbOptions.find((o) => o.id === c.id).value = c.value;
       return null;

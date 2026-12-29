@@ -9,9 +9,8 @@ const PAGES = ["start", "source", "mods", "settings", "controls", "backup", "sys
 // Pages that need an installed larp. The first install itself lives on Source (source.js), so
 // Source is never one of them.
 const NEEDS_INSTALL = new Set(["mods", "settings", "controls", "backup"]);
-// Pages that change larp's files only: blocked while larp-more-better is the engine (lmb.js).
+// With larp-more-better as the engine (lmb.js) the same pages need that one, and show its files.
 // System and Logs stay open with a note (.engine-note).
-const LARP_ONLY = new Set(["mods", "controls", "backup"]);
 
 const nav = {
   page: "start",
@@ -20,10 +19,7 @@ const nav = {
 const navButtons = () => [...$("side-nav").querySelectorAll(".nav-item")];
 // Why a page is blocked: a text key (also the id of its hidden text in index.html) or "".
 function pageBlocked(id) {
-  if (engine() === "lmb") {
-    if (LARP_ONLY.has(id)) return "nav.larp_only";
-    return id === "settings" && LMB.info && !LMB.info.installed ? "nav.needs_lmb" : "";
-  }
+  if (engine() === "lmb") return NEEDS_INSTALL.has(id) && LMB.info && !LMB.info.installed ? "nav.needs_lmb" : "";
   return !app.installed && NEEDS_INSTALL.has(id) ? "nav.needs_install" : "";
 }
 // the narrow sidebar shows icons only (style.css, the same width)

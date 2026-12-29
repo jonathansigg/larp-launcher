@@ -65,7 +65,6 @@
       </button>
     </nav>
     <span id="nav-needs-install" class="sr-only" data-i18n="nav.needs_install"></span>
-    <span id="nav-larp-only" class="sr-only" data-i18n="nav.larp_only"></span>
     <span id="nav-needs-lmb" class="sr-only" data-i18n="nav.needs_lmb"></span>
     <div class="side-foot">
       <div class="side-build installed-only" data-i18n-title="build.title">
@@ -721,6 +720,24 @@
         <nav id="catalog-pages" class="catalog-pages hidden" data-i18n-aria-label="mods.catalog.pages"></nav>
         <div class="mods-warning" role="note" data-i18n="mods.warning"></div>
       </section>
+
+      <!-- larp-more-better's mods instead of larp's cards while it is selected (lmbpages.js) -->
+      <section id="lmods" class="card" aria-labelledby="lmods-heading">
+        <div class="card-head"><h2 id="lmods-heading" data-i18n="lmods.heading"></h2></div>
+        <p data-i18n="lmods.text"></p>
+        <div class="backup-go">
+          <button id="lmods-add" class="btn primary" type="button" data-i18n="lmods.add"></button>
+          <button id="lmods-folder" class="link" type="button" data-i18n="lmods.folder"></button>
+        </div>
+        <div id="lmods-clean-row"><label class="check"><input id="lmods-clean" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="opt.clean_launch"></span></label></div>
+        <div id="lmods-error" class="error hidden" role="alert"></div>
+        <ul id="lmods-list" class="rec-list gdrive-list hidden" aria-labelledby="lmods-heading"></ul>
+        <p id="lmods-empty" class="muted hidden" data-i18n="lmods.empty"></p>
+        <div id="lmods-shared" class="muted small"></div>
+        <p class="muted small" data-i18n="lmods.why"></p>
+        <button id="lmods-window" class="btn small-btn" type="button" data-i18n="lset.open"></button>
+        <div class="mods-warning" role="note" data-i18n="mods.warning"></div>
+      </section>
     </div>
 
     <div id="page-settings" class="page hidden" data-page="settings">
@@ -800,6 +817,12 @@
       <section id="controls-card" class="card installed-only hidden"></section>
       <!-- In a controller mode there is no key mapping: says so instead of an empty page. -->
       <p id="controls-none" class="game-note installed-only hidden" data-i18n="controls.none"></p>
+      <!-- the controller options of larp-more-better, while it is selected (lmbsettings.js) -->
+      <section id="lset-controller-card" class="card hidden">
+        <div class="card-head"><h2 data-i18n="lset.controller"></h2></div>
+        <p class="muted small" data-i18n="lset.controller_note"></p>
+        <div id="lset-controller" class="grid"></div>
+      </section>
     </div>
 
     <!-- Backup: Google Drive, zip export and import, the automatic folder backup and the optional
@@ -811,6 +834,41 @@
           <p class="page-sub" data-i18n="page.backup.sub"></p>
         </div>
       </header>
+
+      <!-- larp-more-better's backups instead of larp's cards while it is selected (lmbpages.js) -->
+      <section id="lbackup" class="card" aria-labelledby="lbackup-heading">
+        <div class="card-head"><h2 id="lbackup-heading" data-i18n="lbackup.heading"></h2></div>
+        <p data-i18n="lbackup.text"></p>
+        <div class="backup-go">
+          <button id="lbackup-now" class="btn primary" type="button" data-i18n="lbackup.now"></button>
+          <button id="lbackup-export" class="btn" type="button" data-i18n="backup.export"></button>
+          <button id="lbackup-import" class="btn" type="button" data-i18n="backup.import"></button>
+          <button id="lbackup-folder" class="link" type="button" data-i18n="lmods.folder"></button>
+        </div>
+        <ul id="lbackup-list" class="rec-list gdrive-list hidden" aria-labelledby="lbackup-heading"></ul>
+        <p id="lbackup-empty" class="muted small hidden" data-i18n="lbackup.empty"></p>
+        <p class="muted small" data-i18n="lbackup.note"></p>
+      </section>
+      <section id="ldrive" class="card" aria-labelledby="ldrive-heading">
+        <div class="card-head"><h2 id="ldrive-heading" data-i18n="backup.gdrive_heading"></h2></div>
+        <p class="muted small" data-i18n="backup.gdrive_privacy"></p>
+        <div id="ldrive-none" class="hint hidden" data-i18n="backup.gdrive_unavailable"></div>
+        <div id="ldrive-out" class="backup-go hidden">
+          <button id="ldrive-sign-in" class="btn primary" type="button" data-i18n="backup.gdrive_sign_in"></button>
+          <span id="ldrive-wait" class="muted small hidden" role="status" data-i18n="backup.gdrive_waiting"></span>
+          <button id="ldrive-cancel" class="link hidden" type="button" data-i18n="backup.cancel"></button>
+        </div>
+        <div id="ldrive-in" class="hidden">
+          <div class="backup-go">
+            <button id="ldrive-upload" class="btn primary" type="button" data-i18n="backup.gdrive_upload"></button>
+            <button id="ldrive-refresh" class="link" type="button" data-i18n="backup.gdrive_refresh"></button>
+            <span id="ldrive-account" class="muted small"></span>
+          </div>
+          <ul id="ldrive-list" class="rec-list gdrive-list hidden" aria-labelledby="ldrive-heading"></ul>
+          <div id="ldrive-status" class="muted small" role="status"></div>
+          <p class="muted small" data-i18n="ldrive.note"></p>
+        </div>
+      </section>
 
       <div id="backup" class="backup-page installed-only">
         <!-- the backup into the user's own Google Drive, signed in with Google (backup.js, gdrive.rs) -->
@@ -1518,6 +1576,7 @@
   <script src="screen.js"></script>
   <script src="nav.js"></script>
   <script src="lmbsettings.js"></script>
+  <script src="lmbpages.js"></script>
   <script src="larp-settings-i18n.js"></script>
   <script src="setting-texts-extra.js"></script>
   <script src="rendersize.js"></script>

@@ -6,7 +6,8 @@
 // or saved from here. The labels are larp's (larpText in app.js); an explanation is shown only for
 // the game's own fields, as larp's other ones describe larp.
 // app.js calls lsetDirty() / lsetBad() in updateSaveState(), lsetSave() in save(), lsetRender() on
-// Discard and a language switch; lmb.js calls lsetSync() with every render.
+// Discard and a language switch; the controller options are a card of the Controls page, and
+// lmbpages.js has the one of the Mods page. lmb.js calls lsetSync() with every render.
 
 const LSET = {
   data: null, // lmb_load_settings
@@ -25,6 +26,10 @@ const LSET_NAMES = {
   reflex: "Reflex",
   reflex_boost: "Reflex + Boost",
   frame_warp: "Frame Warp",
+  square_dpad_down: "□ / X + ↓",
+  stick_clicks: "L3 + R3",
+  steam_grip: "Steam Grip",
+  steam: "Steam",
 };
 // what 0 means for a number, by the option's text name
 const LSET_ZERO = { frame_rate: "val.no_limit", hdr_max_nits: "val.auto", stream_budget: "val.auto" };
@@ -35,7 +40,7 @@ const lsetInstall = () => (LMB.info && LMB.info.installed ? `${LMB.info.installe
 
 // Loads the options when the page needs them; `again` also when it has them, unless edits are open.
 function lsetSync(again) {
-  if (engine() !== "lmb" || nav.page !== "settings" || !lsetInstall() || lsetDirty() || app.saving) return;
+  if (engine() !== "lmb" || !["settings", "controls", "mods"].includes(nav.page) || !lsetInstall() || lsetDirty() || app.saving) return;
   if (again || LSET.loadedFor !== lsetInstall()) lsetLoad();
 }
 
@@ -110,7 +115,7 @@ function lsetControl(o, labelId, changed) {
   num.value = value === word ? "" : value;
   const check = () => {
     const v = num.value.trim();
-    const ok = /^(0|[1-9]\d*)$/.test(v) && Number(v) >= o.min && Number(v) <= o.max;
+    const ok = /^(0|-?[1-9]\d*)$/.test(v) && Number(v) >= o.min && Number(v) <= o.max;
     num.classList.toggle("bad", !ok);
     changed(v, ok);
   };
@@ -191,7 +196,7 @@ function lsetRender(keep) {
   setRaw($("lset-error"), (data && data.error) || "");
   $("lset-error").classList.toggle("hidden", !(data && data.error));
   setRaw($("lset-file"), data ? data.file : "");
-  for (const group of ["display", "graphics", "untested"]) {
+  for (const group of ["display", "graphics", "untested", "controller"]) {
     const list = options.filter((o) => o.group === group);
     // an invalid number is not kept over a language switch
     for (const o of list) if (o.kind === "int" && LSET.cur.has(o.id) && !lsetNumberOk(o)) LSET.cur.delete(o.id);
@@ -203,7 +208,7 @@ function lsetRender(keep) {
 
 function lsetNumberOk(o) {
   const v = LSET.cur.get(o.id);
-  return v === "default" ? o.default === "default" : /^\d+$/.test(v) && Number(v) >= o.min && Number(v) <= o.max;
+  return v === "default" ? o.default === "default" : /^-?\d+$/.test(v) && Number(v) >= o.min && Number(v) <= o.max;
 }
 
 async function lsetSave() {
@@ -223,5 +228,8 @@ document.addEventListener("DOMContentLoaded", () => {
     $("lset-more-arrow").classList.toggle("open", open);
   });
   // its own window may have written meanwhile
-  window.addEventListener("focus", () => lsetSync(true));
+  window.addEventListener("focus", () => {
+    lsetSync(true);
+    if (engine() === "lmb" && nav.page === "controls") ctlSync(true);
+  });
 });

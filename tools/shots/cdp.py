@@ -90,7 +90,7 @@ def lmb_options():
             group, default = "display", "off"
         else:
             group, key, second = re.match(r'\s*(\w+)\("(\w+)", "?(\w+)', line).groups()
-            section, text = group, second
+            section, text = "controls" if group == "controller" else group, second
             if group == "raw":
                 group, section, text, default = "untested", "raw_block", key, "default"
             else:
