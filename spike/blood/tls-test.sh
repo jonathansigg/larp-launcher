@@ -13,7 +13,8 @@ windows=; [[ $(uname -s) == MINGW* ]] && windows=1
 finish() {
     kill $(jobs -p) 2>/dev/null || true
     if [[ -n $windows && -n ${TRUST:-} ]]; then certutil.exe -delstore Root "Spike Test CA" >/dev/null || true; fi
-    cd / && rm -rf "$dir"
+    wait 2>/dev/null || true
+    cd / && { rm -rf "$dir" || echo "left behind: $dir (still in use)"; }
 }
 trap finish EXIT
 cd "$dir"
