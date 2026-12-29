@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- For developers: a spike and a migration plan for a rewrite in Blood (`docs/blood-migration.md`). The app itself is unchanged.
+
 ## 0.7.0
 
 **Highlight:** [larp-more-better](https://github.com/larp-more-better/larp-more-better) as a second engine beside larp.

@@ -1,0 +1,94 @@
+/// Linux: libcurl, which checks certificates against the CA store of the distribution.
+namespace fetch
+
+@repr(transparent) @derive(Copy) priv struct Easy { priv raw: u64 }
+@repr(transparent) @derive(Copy) priv struct Multi { priv raw: u64 }
+@repr(transparent) @derive(Copy) priv struct CFile { priv raw: u64 }
+
+/// `CURLMsg`; `result` is the used half of its union.
+@repr(C) @derive(Copy) priv struct Message { kind: i32, easy: u64, result: i32 }
+
+pub extern service Curl {
+    priv fn easy_init() -> Option<Easy> = "curl_easy_init"
+    priv fn set_long(h: Easy, option: i32, ...value: i64) -> i32 = "curl_easy_setopt"
+    priv fn set_text(h: Easy, option: i32, ...value: std.ffi.CStr) -> i32 = "curl_easy_setopt"
+    priv fn set_file(h: Easy, option: i32, ...value: CFile) -> i32 = "curl_easy_setopt"
+    priv fn get_size(h: Easy, info: i32, ...mut value: i64) -> i32 = "curl_easy_getinfo"
+    priv fn easy_cleanup(h: Easy) = "curl_easy_cleanup"
+    priv fn easy_strerror(code: i32) -> std.ffi.CStr = "curl_easy_strerror"
+    priv fn multi_init() -> Option<Multi> = "curl_multi_init"
+    priv fn multi_add(m: Multi, h: Easy) -> i32 = "curl_multi_add_handle"
+    priv fn multi_perform(m: Multi, mut running: i32) -> i32 = "curl_multi_perform"
+    priv fn multi_poll(m: Multi, extra: u64, count: u32, wait_ms: i32, mut ready: i32) -> i32 = "curl_multi_poll"
+    priv fn multi_info(m: Multi, mut left: i32) -> Option<std.ffi.Ptr<Message>> = "curl_multi_info_read"
+    priv fn multi_remove(m: Multi, h: Easy) -> i32 = "curl_multi_remove_handle"
+    priv fn multi_cleanup(m: Multi) -> i32 = "curl_multi_cleanup"
+    priv fn fopen(path: std.ffi.CStr, mode: std.ffi.CStr) -> Option<CFile> = "fopen"
+    priv fn fclose(file: CFile) -> i32 = "fclose"
+}
+
+/// Each `(option, value)` is a `CURLOPT_*`. Verification is curl's default; it is set again here so
+/// that a reader can see it.
+priv const LONGS: [(i32, i64); 9] = [
+    (64, 1),    // SSL_VERIFYPEER
+    (81, 2),    // SSL_VERIFYHOST: the name must match
+    (32, 6),    // SSLVERSION: TLS 1.2 or newer
+    (52, 1),    // FOLLOWLOCATION
+    (45, 1),    // FAILONERROR: HTTP 4xx and 5xx are errors
+    (78, 30),   // CONNECTTIMEOUT in seconds
+    (19, 1), (20, 60), // LOW_SPEED_LIMIT, LOW_SPEED_TIME: stop when nothing arrives for a minute
+    (99, 1),    // NOSIGNAL
+]
+
+/// curl writes the body to the file itself; the loop here only waits and could report progress or
+/// stop. Without `proxy`, curl reads `https_proxy` from the environment.
+pub fn curl_download(url: str, path: str, proxy: str) -> u64 needs { Curl, std.sys.Stdio, std.Unsafe } fails { Problem, std.sys.IoError } {
+    provide { std.mem.Arena } {
+        let curl_url = std.ffi.CStr.from_str(url) catch { _ => fail Problem { text: "bad URL" } }
+        let curl_proxy = std.ffi.CStr.from_str(proxy) catch { _ => fail Problem { text: "bad proxy" } }
+        let c_path = std.ffi.CStr.from_str(path) catch { _ => fail Problem { text: "bad path" } }
+        let .Some(file) = Curl.fopen(c_path, c"wb") else { fail Problem { text: "cannot write $path" } }
+        let open = true
+        defer { if open { let _ = Curl.fclose(file) } }
+        let .Some(easy) = Curl.easy_init() else { fail Problem { text: "curl_easy_init failed" } }
+        defer Curl.easy_cleanup(easy)
+        let .Some(multi) = Curl.multi_init() else { fail Problem { text: "curl_multi_init failed" } }
+        defer { let _ = Curl.multi_cleanup(multi) }
+
+        for pair in LONGS { set(Curl.set_long(easy, pair.0, pair.1))? }
+        set(Curl.set_text(easy, 10002, curl_url))?
+        set(Curl.set_text(easy, 10318, c"https"))? // PROTOCOLS_STR
+        set(Curl.set_text(easy, 10319, c"https"))? // REDIR_PROTOCOLS_STR
+        set(Curl.set_text(easy, 10018, c"blood-spike"))?
+        if proxy != "" { set(Curl.set_text(easy, 10004, curl_proxy))? }
+        set(Curl.set_file(easy, 10001, file))?
+        if Curl.multi_add(multi, easy) != 0 { fail Problem { text: "curl_multi_add_handle failed" } }
+        defer { let _ = Curl.multi_remove(multi, easy) }
+
+        let running: i32 = 1
+        let turns: u64 = 0
+        while true {
+            if Curl.multi_perform(multi, mut running) != 0 { fail Problem { text: "curl_multi_perform failed" } }
+            if running == 0 { break }
+            let ready: i32 = 0
+            if Curl.multi_poll(multi, 0, 0, 500, mut ready) != 0 { fail Problem { text: "curl_multi_poll failed" } }
+            turns += 1
+        }
+        let left: i32 = 0
+        let .Some(message) = Curl.multi_info(multi, mut left) else { fail Problem { text: "curl gave no result" } }
+        set(message.read().result)?
+        let size: i64 = 0
+        set(Curl.get_size(easy, 0x600008, mut size))? // SIZE_DOWNLOAD_T
+        open = false
+        if Curl.fclose(file) != 0 { fail Problem { text: "cannot write $path" } }
+        say("libcurl: $turns waits while streaming")?
+        size.to_u64()
+    }
+}
+
+priv fn set(code: i32) needs { Curl } fails { Problem } {
+    if code != 0 {
+        let why = Curl.easy_strerror(code).to_str() ?? "?"
+        fail Problem { text: "libcurl error $code: $why" }
+    }
+}

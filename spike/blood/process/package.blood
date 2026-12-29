@@ -1,0 +1,7 @@
+/// Starting a program: arguments, folder, environment, captured output, and detached.
+Package {
+    name: "process"
+    version: "0.1.0"
+    entry: "process.main"
+    caps: [.Clock, .Env, .Fs, .Process, .Stdio]
+}

@@ -1,0 +1,4 @@
+Workspace {
+    members: ["fetch", "dialogs", "process", "window"]
+    toolchain: "0.0.26"
+}

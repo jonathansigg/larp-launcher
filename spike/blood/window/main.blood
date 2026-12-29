@@ -1,0 +1,40 @@
+/// A small launcher page: a title, a text field, a switch, a progress bar and buttons.
+namespace window
+
+pub enum Msg { Start, Reset, Keep(bool), Name(ui.FieldChange) }
+
+pub struct State { name: ui.TextField, steps: u64 = 0, keep: bool = true }
+
+priv fn changed(move change: ui.FieldChange) -> Msg { Msg.Name(move change) }
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let root = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(24.0) })
+    let title = v.style(ui.Style { font: ui.Font.sized(22.0, ui.FACE_BOLD) })
+    let button = v.style(ui.Style { bg: .Some(ui.Color.srgb(45, 90, 160, 1.0)), pad: ui.Insets.xy(12.0, 6.0), radius: 6.0 })
+    v.col("root", ui.Box { h: .Fill, gap: 14.0, style: root }) { mut v =>
+        v.text("title", "Blood spike: Grüße, façade, ação", title)
+        ui.kit.field(mut v, "name", "Name", s.name, .Dark, changed)
+        ui.kit.switch(mut v, "keep", "Keep a backup", s.keep, Msg.Keep(!s.keep), .Dark)
+        v.text("count", "Step ${s.steps} of 5", ui.StyleId.none())
+        ui.kit.progress_bar(mut v, "progress", s.steps.to_f32() / 5.0, 512.0, .Dark)
+        v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
+            v.button_styled("start", "Next step", button, .Start)
+            v.button_styled("reset", "Reset", button, .Reset)
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move msg {
+        .Start => s.steps = std.num.min(s.steps + 1, 5),
+        .Reset => s.steps = 0,
+        .Keep(on) => s.keep = on,
+        .Name(change) => { let _ = s.name.apply_change(change) },
+    }
+    move cmds
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } { ui.run("Blood spike", 560.0, 340.0, State { name: ui.TextField { value: "larp" } }, draw, on) }
+}
