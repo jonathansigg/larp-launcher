@@ -264,8 +264,14 @@ fn command(umu: &Path, dir: &Path, prefix: &Path, play: bool, zen5: bool) -> Com
         cmd.arg(dir.join(EXE)).args(play.then_some("--play"));
     }
     // GAMEID and PROTONPATH stay the user's; without them umu takes its own defaults. No Wayland is
-    // what their Steam shortcut for Proton sets (`steam_shortcut.rs`).
-    cmd.env("WINEPREFIX", prefix).env("WAYLAND_DISPLAY", "").current_dir(dir);
+    // what their Steam shortcut for Proton sets (`steam_shortcut.rs`); HDR has no other way to the
+    // screen, as with larp (`launch.rs`).
+    cmd.env("WINEPREFIX", prefix).current_dir(dir);
+    if play && crate::lmb_settings::hdr_on(dir) && crate::linux::wayland_for_hdr() {
+        cmd.env(crate::linux::PROTON_WAYLAND, "1");
+    } else {
+        cmd.env("WAYLAND_DISPLAY", "");
+    }
     const SHARED: &str = "PRESSURE_VESSEL_FILESYSTEMS_RO";
     if let Some(paths) = shared_read_only(dir, prefix, std::env::var_os(SHARED)) {
         cmd.env(SHARED, paths);

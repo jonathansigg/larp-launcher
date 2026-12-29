@@ -687,7 +687,9 @@ body.lmb-start .play-row .play.play { border-radius: 16px; }
 #lset { display: flex; flex-direction: column; gap: 14px; }
 #lset .card { margin: 0; }
 #lset .lset-toggle { margin-top: 0; }
-#lset-untested { margin-top: 12px; }
+#lset :is(#lset-hdr, #lset-experimental, #lset-untested) { margin-top: 12px; }
+#lset .lset-preset { margin-bottom: 14px; }
+#lset .field label { white-space: normal; overflow: visible; }
 .run-status { font-size: 13px; color: var(--muted); min-height: 18px; text-align: center; }
 .run-status.running { color: var(--ok); }
 .run-status.running::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 7px; vertical-align: 1px; box-shadow: 0 0 8px rgba(61, 220, 151, 0.8); }

@@ -741,6 +741,7 @@
           <p class="lset-intro"><span data-i18n="lset.intro"></span> <span data-i18n="lset.more"></span></p>
           <div id="lset-file" class="muted small lset-file"></div>
           <div id="lset-error" class="error hidden"></div>
+          <input id="lset-search" class="search hidden" type="search" data-i18n-placeholder="settings.search" />
           <div class="rt-actions"><button id="lset-open" class="btn small-btn" type="button" data-i18n="lset.open"></button></div>
         </section>
         <section id="lset-display-card" class="card hidden">
@@ -749,14 +750,40 @@
         </section>
         <section id="lset-graphics-card" class="card hidden">
           <div class="card-head"><h2 data-i18n="graphics.heading"></h2></div>
+          <div class="field lset-preset">
+            <label id="lset-preset-label" data-i18n="lset.preset"></label>
+            <div id="lset-preset" class="ctl"></div>
+            <div class="help" data-i18n="lset.preset_about"></div>
+          </div>
           <div id="lset-graphics" class="grid"></div>
         </section>
+        <section id="lset-start-card" class="card hidden">
+          <div class="card-head"><h2 data-i18n="lset.start"></h2></div>
+          <div id="lset-start" class="grid"></div>
+        </section>
+        <section id="lset-overlay-card" class="card hidden">
+          <div class="card-head"><h2 data-i18n="lset.overlay"></h2></div>
+          <div id="lset-overlay" class="grid"></div>
+        </section>
+        <section id="lset-hdr-card" class="card hidden">
+          <button class="drawer-toggle lset-toggle" type="button" aria-expanded="false" aria-controls="lset-hdr">
+            <span data-i18n="lset.hdr"></span><span class="arrow">▸</span>
+          </button>
+          <div id="lset-hdr" class="grid hidden"></div>
+        </section>
+        <section id="lset-experimental-card" class="card hidden">
+          <button class="drawer-toggle lset-toggle" type="button" aria-expanded="false" aria-controls="lset-experimental">
+            <span data-i18n="lset.experimental"></span><span class="arrow">▸</span>
+          </button>
+          <div id="lset-experimental" class="grid hidden"></div>
+        </section>
         <section id="lset-untested-card" class="card hidden">
-          <button id="lset-more-toggle" class="drawer-toggle lset-toggle" type="button" aria-expanded="false" aria-controls="lset-untested">
-            <span data-i18n="lset.untested"></span><span id="lset-more-arrow" class="arrow">▸</span>
+          <button class="drawer-toggle lset-toggle" type="button" aria-expanded="false" aria-controls="lset-untested">
+            <span data-i18n="lset.untested"></span><span class="arrow">▸</span>
           </button>
           <div id="lset-untested" class="grid hidden"></div>
         </section>
+        <p id="lset-none" class="muted hidden" data-i18n="lset.none"></p>
       </div>
 
       <div id="settings-error" class="error installed-only hidden"></div>
@@ -1517,6 +1544,7 @@
   <script src="prepare.js"></script>
   <script src="screen.js"></script>
   <script src="nav.js"></script>
+  <script src="lmb-texts.js"></script>
   <script src="lmbsettings.js"></script>
   <script src="larp-settings-i18n.js"></script>
   <script src="setting-texts-extra.js"></script>

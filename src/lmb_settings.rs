@@ -1,18 +1,22 @@
-//! The settings larp-more-better shares with larp, for the Settings page. Started by its own
-//! launcher it reads every setting from `lmb.toml` in its folder, not from the `settings.ini` and
-//! `menu_style.ini` beside its saves, so that is the file changed here: only the values of the
-//! keys in `OPTIONS`, everything else in it stays as it is.
+//! larp-more-better's settings, for the Settings page. Started by its own launcher it reads every
+//! setting from `lmb.toml` in its folder, not from the `settings.ini` and `menu_style.ini` beside
+//! its saves, so that is the file changed here: only the values of the keys in `OPTIONS`,
+//! everything else in it stays as it is.
 //!
-//! The keys, values and defaults are those of v0.9.1 (`larp-settings-core/src/registry.rs` there).
-//! What a later version no longer takes it ignores and logs.
+//! The keys, values and defaults are those of v0.9.1: its registry
+//! (`larp-settings-core/src/registry.rs`) and what only its in-game menu writes, the rows of
+//! `larp-game/src/settings.rs` in `[graphics.game]` and of `larp-hle/src/settings/extra.rs` in
+//! `[ui]`. What a later version no longer takes it ignores and logs. Not offered: `[meta]` but the
+//! console (its own state), `allow_custom_binary` (switches its check of larp.exe off),
+//! `skipped_version`, free `[overrides]`; the rest of `[controls]` is not graphics.
 
 use crate::i18n::{tr, trf};
-use crate::{durable, lmb};
+use crate::{durable, lmb, screen};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
 use std::path::Path;
-use toml_edit::{DocumentMut, Item, Table, Value};
+use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 
 pub const FILE: &str = "lmb.toml";
 /// Their unfinished settings change; their launcher completes or undoes it at its next start.
@@ -24,6 +28,8 @@ const PREVIOUS: &str = "previous.toml";
 /// The word for a key that is not in the file, where that leaves the value to the game.
 const DEFAULT: &str = "default";
 const RAW: &str = "raw_block";
+/// Where its in-game menu keeps the rows that have no place of their own, all as strings.
+const GAME: &str = "graphics.game";
 
 #[derive(Clone, Copy)]
 enum Kind {
@@ -33,6 +39,15 @@ enum Kind {
     Float(&'static [&'static str]),
     /// The words; the file has a string.
     Choice(&'static [&'static str]),
+    /// The numbers offered; the file has an integer.
+    IntChoice(&'static [&'static str]),
+    /// A whole number the file has as a string.
+    IntText(i64, i64),
+    /// A number with this many decimals, from `.0` to `.1` in steps of `.2`, all in units of the
+    /// last decimal; the file has it as a string.
+    Fine(i64, i64, i64, usize),
+    /// "primary", a number from 2 in the order of `screen::numbered`, or a `\\.\DISPLAYn`.
+    Monitor,
 }
 
 struct Opt {
@@ -62,6 +77,20 @@ const fn raw(key: &'static str, kind: Kind) -> Opt {
     Opt { group: "untested", section: RAW, key, text: key, kind, default: DEFAULT, env: "" }
 }
 
+const fn other(group: &'static str, section: &'static str, key: &'static str, kind: Kind, default: &'static str, env: &'static str) -> Opt {
+    Opt { group, section, key, text: key, kind, default, env }
+}
+
+/// A row only its in-game menu has.
+const fn game(group: &'static str, key: &'static str, kind: Kind, env: &'static str) -> Opt {
+    Opt { group, section: GAME, key, text: key, kind, default: DEFAULT, env }
+}
+
+const HUNDREDTHS_1: Kind = Kind::Fine(0, 100, 1, 2);
+const HUNDREDTHS_2: Kind = Kind::Fine(0, 200, 1, 2);
+const HUNDREDTHS_4: Kind = Kind::Fine(0, 400, 1, 2);
+const PERCENT: Kind = Kind::Int(0, 100);
+const OFF_ON: Kind = Kind::Choice(&["off", "on"]);
 const QUALITY: Kind = Kind::Choice(&["low", "medium", "high", "ultra"]);
 const BVH: Kind = Kind::Choice(&["low", "medium", "high", "ultra", "ultra+"]);
 const INHERITED: Kind = Kind::Choice(&["default", "low", "medium", "high", "ultra"]);
@@ -76,13 +105,42 @@ const OPTIONS: &[Opt] = &[
     display("hdr", "hdr", Kind::Bool, "off", "LARP_HDR"),
     display("hdr_peak_nits", "hdr_max_nits", Kind::Int(0, 10000), "0", "LARP_HDR_PEAK_NITS"),
     display("hdr_paper_white", "hdr_paper_white", Kind::Int(80, 500), "203", "LARP_HDR_PAPER_WHITE"),
+    display("monitor", "monitor", Kind::Monitor, "primary", "LARP_MONITOR"),
+    display("vsync", "vsync", Kind::Bool, "off", "LARP_VSYNC"),
+    display("frame_pacing", "frame_pacing", Kind::Choice(&["manual", "auto_vrr"]), "manual", "LARP_FRAME_PACING"),
+    display("no_tearing", "no_tearing", Kind::Bool, "off", "LARP_NO_TEARING"),
+    display("background_fps", "background_fps", Kind::Int(0, 240), "30", "LARP_UNFOCUSED_FPS"),
+    display("stretch", "stretch", Kind::Bool, "off", "LARP_STRETCH"),
+    display("hdr_auto", "hdr_auto", Kind::Bool, "on", "LARP_HDR_AUTO"),
+    display("hdr_brightness", "hdr_brightness", Kind::Float(&["0.25", "0.5", "0.55", "0.6", "0.65", "0.7", "0.75", "0.8", "0.85", "0.9", "0.95", "1", "1.05", "1.1", "1.15", "1.2", "1.25", "1.3", "1.35", "1.4", "1.45", "1.5", "1.55", "1.6", "1.65", "1.7", "1.75", "1.8", "1.85", "1.9", "1.95", "2", "2.5", "3", "4"]), "1", "LARP_HDR_BRIGHTNESS"),
+    display("hdr_tonemap", "hdr_tonemap", Kind::Choice(&["vanilla", "off", "renodrt", "renodx", "psychov", "aces", "dice", "reinhard"]), "vanilla", "LARP_HDR_TONEMAP"),
+    game("display", "exposure", Kind::Choice(&["-2.0", "-1.5", "-1.0", "-0.75", "-0.5", "-0.25", "0.0", "+0.25", "+0.5", "+0.75", "+1.0", "+1.5", "+2.0"]), "LARP_EXPOSURE"),
+    game("display", "hud_placement", Kind::Choice(&["centered", "screen edges"]), "LARP_HUD_PLACEMENT"),
+    game("display", "hud_scale", Kind::Choice(&["50%", "75%", "100%", "125%", "150%"]), "LARP_HUD_SCALE"),
     Opt { group: "display", section: "controls", key: "first_person", text: "first_person", kind: Kind::Bool, default: "off", env: "LARP_FIRST_PERSON" },
+    other("display", "controls", "first_person_fov", Kind::Int(60, 120), "0", ""),
     graphics("upscaler", "upscaler", Kind::Choice(&["off", "dlss", "fsr", "dittosr", "xess"]), "dlss", "LARP_UPSCALER"),
     graphics("upscaler_mode", "upscaler_mode", Kind::Choice(&["native", "ultra-quality", "quality", "balanced", "perf", "ultra-perf"]), "quality", "LARP_UPSCALER_SCALE"),
     graphics("sharpening", "upscaler_sharpening", Kind::Float(&["0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1"]), "0", "LARP_SHARPENING"),
     graphics("fg_multiplier", "frame_generation", Kind::Choice(&["off", "2x", "3x", "4x", "5x", "6x"]), "off", "LARP_FRAME_GENERATION LARP_XESS_FG"),
     graphics("fg_backend", "frame_generator", Kind::Choice(&["auto", "off", "dlss_streamline", "dlss_ngx", "fsr", "xess", "mvfg"]), "auto", "LARP_FG_BACKEND LARP_FRAME_GENERATOR LARP_XESS_FG"),
     graphics("latency_mode", "reflex", Kind::Choice(&["off", "reflex", "reflex_boost", "frame_warp"]), "reflex", "LARP_REFLEX LARP_FRAME_WARP"),
+    graphics("dlss_preset", "dlss_preset", Kind::Choice(&["default", "j", "k", "l", "m"]), DEFAULT, "LARP_DLSS_PRESET"),
+    graphics("ray_reconstruction", "ray_reconstruction", Kind::Bool, "off", "LARP_DLSS_RR LARP_UPSCALER"),
+    graphics("rr_mode", "rr_mode", Kind::Choice(&["default", "native", "quality", "balanced", "perf", "ultra-perf"]), DEFAULT, "LARP_DLSS_RR_SCALE"),
+    game("graphics", "rr_preset", Kind::Choice(&["auto", "d", "e", "f"]), "LARP_DLSS_RR_PRESET"),
+    graphics("rt_ultra", "rt_ultra", Kind::Choice(&["off", "auto", "crisp", "max", "raw", "rr"]), "off", "LARP_RT_ULTRA"),
+    graphics("fg_camera", "fg_camera", Kind::Choice(&["real", "projection"]), "real", "LARP_FG_CAMERA"),
+    graphics("sharpen_mode", "sharpen_mode", Kind::Choice(&["cas", "nis"]), "cas", "LARP_SHARPEN_MODE"),
+    graphics("texture_bias", "texture_bias", Kind::Choice(&["auto", "0", "0.25", "0.5", "0.75", "1", "1.25", "1.5", "2"]), "auto", "LARP_TEXTURE_BIAS"),
+    graphics("aniso_16", "aniso_16", Kind::Bool, "on", "LARP_ANISO_16"),
+    graphics("view_distance", "view_distance", Kind::Float(&["0.75", "1", "1.25", "1.5"]), "1", "LARP_LOD_SCALE_DEFAULT"),
+    graphics("sun_shadow_sharpness", "sun_shadow_sharpness", Kind::Choice(&["100", "150", "200", "300", "400", "500", "700", "1000", "2000"]), "100", "LARP_SUN_SHADOW_SHARPNESS"),
+    graphics("hair_tile_shadows", "hair_tile_shadows", Kind::Bool, "on", "LARP_HAIR_TILE_SHADOWS"),
+    graphics("depth_of_field", "depth_of_field", Kind::Bool, "on", "LARP_DOF"),
+    graphics("vignette", "vignette", Kind::Bool, "on", "LARP_VIGNETTE"),
+    graphics("aim_vignette", "aim_vignette", Kind::Bool, "on", "LARP_AIM_VIGNETTE"),
+    graphics("heatwave", "heatwave", Kind::Bool, "on", "LARP_SKIP_PIPELINES"),
     graphics("texture_detail", "texture_detail", Kind::Choice(&["full", "1 level down", "2 levels down"]), "full", "LARP_TEXTURE_DETAIL"),
     graphics("scaling_mode", "scaling_mode", Kind::Choice(&["default", "1/1", "1/2", "2/3", "3/4", "4/5", "5/6", "7/8", "9/10", "11/12", "14/15", "29/30"]), DEFAULT, ""),
     graphics("taa", "taa", Kind::Choice(&["default", "0", "1", "2"]), DEFAULT, ""),
@@ -97,11 +155,83 @@ const OPTIONS: &[Opt] = &[
     graphics("water_quality", "water_quality", INHERITED, DEFAULT, ""),
     graphics("tree_tessellation", "tree_tessellation_enabled", Kind::Bool, "off", ""),
     graphics("lod_scale", "lod_scale", Kind::Choice(&["default", "0.25", "0.5", "0.75", "1", "1.5", "2", "4"]), DEFAULT, ""),
-    graphics("stream_budget", "stream_budget", Kind::Int(0, 65536), "0", ""),
+    game("start", "language", Kind::Choice(&["en", "de", "fr", "es", "pt-BR", "pl", "tr", "ru", "zh-CN", "zh-TW"]), "LARP_LANGUAGE"),
+    other("start", "meta", "console", Kind::Choice(&["series-x", "series-s"]), "series-x", ""),
+    other("start", "graphics", "movies", Kind::Choice(&["off", "all"]), "off", ""),
+    other("start", "graphics", "low_memory", Kind::Choice(&["auto", "on", "off"]), "auto", "LARP_LOW_MEMORY"),
+    other("start", "graphics", "stream_budget", Kind::Int(0, 65536), "0", ""),
+    other("start", "graphics", "card_budget", Kind::Int(0, 65536), "0", ""),
+    other("start", "graphics", "vram_limit", Kind::Choice(&["off", "50", "55", "60", "65", "70", "75", "80", "85", "90", "95"]), "off", "LARP_CARD_BUDGET_PERCENT"),
+    game("start", "nvapi_cvv", OFF_ON, "LARP_CVV"),
+    other("start", "graphics", "ui_half", Kind::Choice(&["default", "off"]), DEFAULT, "LARP_UI_HALF"),
+    other("start", "graphics", "prewarm_tier", Kind::Choice(&["full", "smart", "essential", "fast", "off"]), "smart", "LARP_PREWARM_TIER"),
+    other("start", "graphics", "compile_speed", Kind::Choice(&["auto", "max", "high", "low"]), "auto", "LARP_PIPELINE_WORKERS"),
+    other("start", "graphics", "shader_replace", Kind::Choice(&["auto", "on", "off"]), "auto", "LARP_SHADER_REPLACE"),
+    Opt { group: "start", section: "overrides", key: "LARP_PIPELINE_WAIT_MS", text: "pipeline_wait", kind: Kind::IntText(0, 99), default: DEFAULT, env: "" },
+    Opt { group: "start", section: "updates", key: "check_on_startup", text: "check_updates", kind: Kind::Bool, default: "on", env: "" },
+    Opt { group: "start", section: "updates", key: "channel", text: "update_channel", kind: Kind::Choice(&["auto", "stable", "experimental"]), default: "auto", env: "" },
+    other("overlay", "ui", "perf_overlay", Kind::Choice(&["off", "mini", "medium"]), "mini", "LARP_PERF_OVERLAY"),
+    other("overlay", "ui", "perf_overlay_style", Kind::Choice(&["modern", "classic"]), "modern", "LARP_PERF_OVERLAY_STYLE"),
+    other("overlay", "ui", "panel_corner", Kind::Choice(&["top-left", "top-center", "top-right", "bottom-left", "bottom-right"]), "top-right", "LARP_PANEL_CORNER"),
+    other("overlay", "ui", "panel_small_detail", Kind::Choice(&["1", "0"]), "1", "LARP_PANEL_SMALL_DETAIL"),
+    other("overlay", "ui", "panel_scale", Kind::IntChoice(&["50", "60", "70", "80", "90", "100", "110", "120", "130", "140", "150"]), DEFAULT, "LARP_PANEL_SCALE"),
+    other("overlay", "ui", "panel_opacity", Kind::IntChoice(&["0", "25", "50", "75", "100"]), DEFAULT, "LARP_PANEL_OPACITY"),
+    other("overlay", "ui", "panel_color", Kind::Choice(&["graphite", "navy", "plum", "petrol", "forest", "wine", "violet", "brown", "midnight"]), DEFAULT, "LARP_PANEL_COLOR"),
+    other("overlay", "ui", "hud_specs", Kind::Bool, "off", "LARP_HUD_SPECS"),
+    other("overlay", "ui", "overlay_style", Kind::Choice(&["modern", "classic"]), "modern", "LARP_OVERLAY_STYLE"),
+    Opt { group: "overlay", section: "ui", key: "text", text: "menu_text", kind: Kind::Choice(&["small", "medium", "large", "xlarge"]), default: "small", env: "" },
+    Opt { group: "overlay", section: "ui", key: "see", text: "menu_see", kind: Kind::Choice(&["0", "10", "20", "30", "40", "50", "60", "70", "80"]), default: "20", env: "" },
+    other("overlay", "ui", "reduce_motion", Kind::Bool, "off", ""),
+    other("overlay", "ui", "pad_chord", Kind::Bool, "on", "LARP_OVERLAY_PAD_CHORD"),
+    other("overlay", "ui", "boot_hint", Kind::Bool, "on", "LARP_OVERLAY_HINT"),
+    other("overlay", "ui", "shader_toast", Kind::Bool, "on", "LARP_SHADER_TOAST"),
+    other("overlay", "ui", "advisor", Kind::Bool, "on", "LARP_NO_ADVISOR"),
+    Opt { group: "overlay", section: "achievements", key: "enabled", text: "achievements", kind: Kind::Bool, default: "on", env: "" },
+    game("hdr", "hdr_exposure", Kind::Fine(5, 400, 1, 2), "LARP_HDR_EXPOSURE"),
+    game("hdr", "hdr_highlights", HUNDREDTHS_4, "LARP_HDR_HIGHLIGHTS"),
+    game("hdr", "hdr_shadows", HUNDREDTHS_4, "LARP_HDR_SHADOWS"),
+    game("hdr", "hdr_contrast", HUNDREDTHS_4, "LARP_HDR_CONTRAST"),
+    game("hdr", "hdr_saturation", HUNDREDTHS_4, "LARP_HDR_SATURATION"),
+    game("hdr", "hdr_highlight_saturation", HUNDREDTHS_4, "LARP_HDR_HIGHLIGHT_SATURATION"),
+    game("hdr", "hdr_blowout", HUNDREDTHS_1, "LARP_HDR_BLOWOUT"),
+    game("hdr", "hdr_black_floor", Kind::Fine(0, 1000, 5, 3), "LARP_HDR_FLARE"),
+    game("hdr", "hdr_vignette", HUNDREDTHS_2, "LARP_HDR_VIGNETTE"),
+    game("hdr", "hdr_hue_correction", HUNDREDTHS_1, "LARP_HDR_HUE_CORRECTION"),
+    game("hdr", "hdr_grade_strength", HUNDREDTHS_2, "LARP_HDR_GRADE_STRENGTH"),
+    game("hdr", "hdr_dither", HUNDREDTHS_4, "LARP_HDR_DITHER"),
+    game("hdr", "hdr_white_clip", Kind::Fine(1, 500, 1, 0), "LARP_HDR_WHITE_CLIP"),
+    game("hdr", "hdr_gamma_correction", Kind::Choice(&["none", "2.2", "2.4"]), "LARP_HDR_GAMMA_CORRECTION"),
+    game("hdr", "hdr_hue_processor", Kind::Choice(&["oklab", "ictcp", "dtucs"]), "LARP_HDR_HUE_PROCESSOR"),
+    game("hdr", "hdr_per_channel", OFF_ON, "LARP_HDR_PER_CHANNEL"),
+    game("hdr", "hdr_blowout_restoration", HUNDREDTHS_1, "LARP_HDR_BLOWOUT_RESTORATION"),
+    game("hdr", "hdr_saturation_correction", HUNDREDTHS_1, "LARP_HDR_SATURATION_CORRECTION"),
+    game("hdr", "hdr_grade_hue_correction", HUNDREDTHS_1, "LARP_HDR_GRADE_HUE_CORRECTION"),
+    game("hdr", "hdr_renodx_upgrade", OFF_ON, "LARP_HDR_RENODX_UPGRADE"),
+    other("experimental", "graphics", "path_tracing", Kind::Choice(&["off", "lite", "full"]), "off", "LARP_PT_LITE"),
+    other("experimental", "graphics", "rt_gi_ultra", Kind::Bool, "off", "LARP_RT_GI_ULTRA"),
+    other("experimental", "graphics", "standalone_rtao", Kind::Bool, "off", "LARP_STANDALONE_RTAO"),
+    other("experimental", "graphics", "rt_distant_full", Kind::Bool, "off", "LARP_RT_DISTANT_FULL"),
+    other("experimental", "graphics", "dlss_nr", Kind::Bool, "off", "LARP_DLSS_NR"),
+    other("experimental", "graphics", "dlss_nr_intensity", PERCENT, "100", "LARP_DLSS_NR_INTENSITY"),
+    other("experimental", "graphics", "dlss_nr_structure", PERCENT, "50", "LARP_DLSS_NR_STRUCTURE"),
+    other("experimental", "graphics", "dlss_nr_tone", PERCENT, "50", "LARP_DLSS_NR_TONE"),
+    other("experimental", "graphics", "dlss_nr_skin", PERCENT, "50", "LARP_DLSS_NR_SKIN"),
+    other("experimental", "graphics", "dlss_nr_build", Kind::Choice(&["auto", "fp8", "fp16"]), "auto", "LARP_DLSS_NR_BUILD"),
+    other("experimental", "graphics", "mfg_unlocker", Kind::Choice(&["auto", "off"]), "auto", "LARP_MFG_UNLOCKER"),
+    other("experimental", "graphics", "frame_warp_with_fg", Kind::Bool, "off", "LARP_FRAME_WARP_WITH_FG"),
+    other("experimental", "graphics", "sm86_fg", OFF_ON, "off", "LARP_SM86_FG"),
+    other("experimental", "graphics", "sm86_fg_engine", Kind::Choice(&["xess", "dlss"]), "xess", "LARP_SM86_FG_ENGINE"),
+    other("experimental", "graphics", "sm86_fg_hud", Kind::Bool, "off", "LARP_SM86_FG_HUD"),
+    other("experimental", "graphics", "weather_fix", Kind::Bool, "on", "LARP_WEATHER_FIX"),
+    other("experimental", "graphics", "rain_fix", Kind::Bool, "on", "LARP_RAIN_FIX"),
+    other("experimental", "graphics", "water_disturber_order", Kind::Bool, "on", "LARP_WATER_DISTURBER_ORDER"),
+    other("experimental", "audio", "legacy_audio_clamp", Kind::Bool, "off", "LARP_AUDIO_RING_8"),
     raw("desired_fps", Kind::Choice(&["30", "40", "60"])),
     raw("global_illumination_quality", QUALITY),
     raw("graphics_quality_preset", Kind::Choice(&["0", "1", "2", "3"])),
     raw("lighting_quality", QUALITY),
+    raw("ambient_lighting_quality", QUALITY),
+    raw("particle_lighting_quality", QUALITY),
     raw("mirror_quality", QUALITY),
     raw("particle_quality", QUALITY),
     raw("subsurface_scatter_quality", QUALITY),
@@ -157,6 +287,7 @@ const OPTIONS: &[Opt] = &[
     raw("vehicle_max_texture_quality", QUALITY),
     raw("vehicle_hd_count", Kind::Choice(&["0", "1", "2", "3", "4", "6", "8"])),
     raw("volumetrics_lighting_quality", QUALITY),
+    raw("volumetrics_raymarch_quality", QUALITY),
     raw("volumetrics_raymarch_resolution_unclamped", Kind::Bool),
     raw("water_lighting_quality", QUALITY),
     raw("water_reflection_res_x", Kind::Choice(&["256", "512", "1024", "2048"])),
@@ -187,6 +318,27 @@ const OLD_GRAPHICS: [&str; 9] = [
     "tree_tessellation_enabled",
 ];
 const OLD_DISPLAY: [&str; 2] = ["display_mode", "hdr_game_nits"];
+/// The game's own fields with a place in `[display]` or `[graphics]`: larp-more-better moves them
+/// there from `[raw_block]`.
+const MOVED_BLOCK: [&str; 17] = [
+    "resolution",
+    "frame_rate",
+    "sync_interval",
+    "gamma",
+    "motion_blur",
+    "motion_blur_scale",
+    "motion_blur_limit",
+    "soft_shadows",
+    "lod_scale",
+    "tree_tessellation",
+    "directional_shadow_quality",
+    "local_shadow_quality",
+    "volumetrics_quality",
+    "reflection_quality",
+    "water_quality",
+    "scaling_mode",
+    "taa",
+];
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct OptionInfo {
@@ -195,11 +347,12 @@ pub struct OptionInfo {
     group: &'static str,
     /// larp's settings.ini key with the label and the explanation.
     text: &'static str,
-    /// "bool", "int" or "choice".
+    /// "bool", "int", "number" (with `step`) or "choice".
     kind: &'static str,
-    choices: Vec<&'static str>,
-    min: i64,
-    max: i64,
+    choices: Vec<String>,
+    min: f64,
+    max: f64,
+    step: f64,
     default: &'static str,
     pub value: String,
     /// The variable in `[overrides]` that decides instead; the setting has no effect.
@@ -210,6 +363,10 @@ pub struct OptionInfo {
 pub struct Loaded {
     pub file: String,
     pub options: Vec<OptionInfo>,
+    pub presets: Vec<crate::lmb_presets::Info>,
+    /// The connected screens in larp-more-better's order: the first is "primary", then "2" and so
+    /// on. Empty where only it can tell them (Linux).
+    pub screens: Vec<screen::Screen>,
     /// Why the file cannot be used; `options` is empty then.
     pub error: Option<String>,
 }
@@ -232,8 +389,9 @@ impl Opt {
     /// `text` as larp-more-better writes it, or None where it does not take it.
     fn accepted(&self, text: &str) -> Option<String> {
         let text = text.trim();
-        if text == DEFAULT && self.default == DEFAULT {
-            return Some(DEFAULT.into());
+        // also a default outside the range (0 for the game's own field of view)
+        if text == self.default {
+            return Some(text.into());
         }
         match self.kind {
             Kind::Bool => match text.to_ascii_lowercase().as_str() {
@@ -242,7 +400,24 @@ impl Opt {
                 _ => None,
             },
             Kind::Int(min, max) => text.parse::<i64>().ok().filter(|n| (min..=max).contains(n)).map(|n| n.to_string()),
-            Kind::Float(list) | Kind::Choice(list) => {
+            Kind::IntText(min, max) => text.parse::<i64>().ok().filter(|n| (min..=max).contains(n)).map(|n| n.to_string()),
+            Kind::Fine(min, max, step, decimals) => {
+                let units = text.parse::<f64>().ok()? * 10f64.powi(decimals as i32);
+                let n = units.round();
+                let mut n = ((n - units).abs() < 1e-6 && n >= min as f64 && n <= max as f64).then_some(n as i64)?;
+                // its list of this one goes on in fives from 100
+                if self.key == "hdr_white_clip" && n > 100 {
+                    n = (n + 2) / 5 * 5;
+                }
+                (n % step == 0).then(|| format!("{:.decimals$}", n as f64 / 10f64.powi(decimals as i32)))
+            }
+            Kind::Monitor => {
+                let device = text.to_ascii_uppercase().strip_prefix(r"\\.\DISPLAY").is_some_and(|n| n.parse::<u8>().is_ok());
+                let number = text.parse::<u8>().is_ok_and(|n| (2..=16).contains(&n));
+                let primary = text.eq_ignore_ascii_case("primary");
+                (device || number || primary).then(|| if primary { "primary".into() } else { text.into() })
+            }
+            Kind::Float(list) | Kind::Choice(list) | Kind::IntChoice(list) => {
                 list.iter().find(|c| c.eq_ignore_ascii_case(text) || same_number(c, text)).map(|c| c.to_string())
             }
         }
@@ -256,9 +431,9 @@ impl Opt {
         }
         Some(match self.kind {
             Kind::Bool => Value::from(value == "on"),
-            Kind::Int(..) => Value::from(value.parse::<i64>().unwrap_or_default()),
+            Kind::Int(..) | Kind::IntChoice(_) => Value::from(value.parse::<i64>().unwrap_or_default()),
             Kind::Float(_) => Value::from(value.parse::<f64>().unwrap_or_default()),
-            Kind::Choice(_) => Value::from(value),
+            Kind::Choice(_) | Kind::IntText(..) | Kind::Fine(..) | Kind::Monitor => Value::from(value),
         })
     }
 }
@@ -281,6 +456,27 @@ fn spelled<'a>(key: &str, text: &'a str) -> &'a str {
         ("fg_multiplier", "4") => "4x",
         ("fg_multiplier", "5") => "5x",
         ("fg_multiplier", "6") => "6x",
+        ("monitor", "1") => "primary",
+        ("frame_pacing", "auto") => "auto_vrr",
+        ("hdr_tonemap", "game") => "vanilla",
+        ("rr_mode", "performance") => "perf",
+        ("rr_mode", "ultra performance" | "ultra-performance") => "ultra-perf",
+        ("rr_mode" | "dlss_preset", "auto" | "0") => DEFAULT,
+        ("fg_camera", "synced" | "gpu" | "auto" | "default") => "real",
+        ("vram_limit" | "sun_shadow_sharpness", _) => text.trim().trim_end_matches('%').trim_end(),
+        ("movies", "intro") => "off",
+        ("movies", "on") => "all",
+        ("ui_half", "half" | "on" | "1" | "true") => DEFAULT,
+        ("ui_half", "0" | "false") => "off",
+        ("mfg_unlocker", "on" | "true" | "1" | "yes") => "auto",
+        ("mfg_unlocker" | "sm86_fg", "false" | "0" | "no") => "off",
+        ("sm86_fg", "true" | "1" | "yes") => "on",
+        ("dlss_nr_build", "standard") => "fp16",
+        ("first_person_fov", "default" | "59") => "0",
+        ("perf_overlay", "0" | "false") => "off",
+        ("perf_overlay", "1" | "true") => "medium",
+        ("overlay_style", "quick" | "default" | "new" | "v0.8") => "modern",
+        ("overlay_style", "legacy" | "og" | "v0.6.3" | "full") => "classic",
         _ => text,
     }
 }
@@ -295,21 +491,29 @@ fn scalar(item: &Item) -> Option<String> {
     }
 }
 
-fn item<'a>(doc: &'a DocumentMut, section: &str, key: &str) -> Option<&'a Item> {
-    doc.get(section)?.as_table_like()?.get(key)
+/// The table of `section`, which may be one in another (`graphics.game`).
+fn section<'a>(doc: &'a DocumentMut, name: &str) -> Option<&'a dyn TableLike> {
+    let mut parts = name.split('.');
+    let first = doc.get(parts.next()?)?.as_table_like()?;
+    parts.try_fold(first, |t, part| t.get(part)?.as_table_like())
+}
+
+fn item<'a>(doc: &'a DocumentMut, name: &str, key: &str) -> Option<&'a Item> {
+    section(doc, name)?.get(key)
 }
 
 fn old_layout(doc: &DocumentMut) -> bool {
-    let has = |section: &str, key: &str| item(doc, section, key).is_some();
-    let raw_key = |key: &str| OPTIONS.iter().any(|o| o.section == RAW && o.key == key);
-    let raw = doc.get(RAW).and_then(Item::as_table_like);
-    has("graphics", "game")
-        || OLD_GRAPHICS.iter().any(|k| has("graphics", k))
-        || OLD_DISPLAY.iter().any(|k| has("display", k))
+    let any = |name: &str, old: &dyn Fn(&str) -> bool| section(doc, name).is_some_and(|t| t.iter().any(|(k, _)| old(k)));
+    let old_graphics = |k: &str| OLD_GRAPHICS.contains(&k);
+    let old_display = |k: &str| OLD_DISPLAY.contains(&k);
+    // its in-game menu keeps rows of its own there; those with another place are an old file's
+    any(GAME, &|k| old_graphics(k) || old_display(k) || OPTIONS.iter().any(|o| o.section != GAME && o.key == k))
+        || any("graphics", &old_graphics)
+        || any("display", &old_display)
         || item(doc, "graphics", "upscaler").and_then(scalar).is_some_and(|v| v.replace('_', "-").eq_ignore_ascii_case("dlss-rr"))
         // [graphics] keys in [raw_block] and the other way round
-        || raw.is_some_and(|t| t.iter().any(|(k, _)| OPTIONS.iter().any(|o| o.section != RAW && o.key == k)))
-        || doc.get("graphics").and_then(Item::as_table_like).is_some_and(|t| t.iter().any(|(k, _)| raw_key(k)))
+        || any(RAW, &|k| MOVED_BLOCK.contains(&k))
+        || any("graphics", &|k| OPTIONS.iter().any(|o| o.section == RAW && o.key == k))
 }
 
 /// The file's text without its byte order mark, and parsed. Err: a text for the user.
@@ -337,53 +541,102 @@ fn fixed(doc: &DocumentMut, env: &'static str) -> Option<&'static str> {
     env.split(' ').find(|e| !e.is_empty() && list.iter().any(|(k, _)| k.eq_ignore_ascii_case(e)))
 }
 
-fn info(doc: &DocumentMut, o: &Opt) -> OptionInfo {
+fn info(doc: &DocumentMut, o: &Opt, screens: usize) -> OptionInfo {
     // a value larp-more-better does not take counts as a missing one, there too
     let value = item(doc, o.section, o.key).and_then(scalar).and_then(|v| o.accepted(spelled(o.key, &v)));
-    let mut choices = match o.kind {
-        Kind::Float(list) | Kind::Choice(list) => list.to_vec(),
-        Kind::Bool => vec!["off", "on"],
-        Kind::Int(..) => Vec::new(),
+    let value = value.unwrap_or_else(|| o.default.to_string());
+    let mut choices: Vec<String> = match o.kind {
+        Kind::Float(list) | Kind::Choice(list) | Kind::IntChoice(list) => list.iter().map(|c| c.to_string()).collect(),
+        Kind::Bool => vec!["off".into(), "on".into()],
+        Kind::Monitor => std::iter::once("primary".into()).chain((2..=screens).map(|n| n.to_string())).collect(),
+        Kind::Int(..) | Kind::IntText(..) | Kind::Fine(..) => Vec::new(),
     };
-    if o.default == DEFAULT && !choices.is_empty() && !choices.contains(&DEFAULT) {
-        choices.insert(0, DEFAULT);
+    if o.default == DEFAULT && !choices.is_empty() && !choices.iter().any(|c| c == DEFAULT) {
+        choices.insert(0, DEFAULT.into());
     }
-    let (min, max) = if let Kind::Int(min, max) = o.kind { (min, max) } else { (0, 0) };
+    // a screen that is not connected now
+    if matches!(o.kind, Kind::Monitor) && !choices.contains(&value) {
+        choices.push(value.clone());
+    }
+    let (min, max, step) = match o.kind {
+        Kind::Int(min, max) | Kind::IntText(min, max) => (min as f64, max as f64, 1.0),
+        Kind::Fine(min, max, step, decimals) => {
+            let unit = 10f64.powi(decimals as i32);
+            (min as f64 / unit, max as f64 / unit, step as f64 / unit)
+        }
+        _ => (0.0, 0.0, 0.0),
+    };
     OptionInfo {
         id: o.id(),
         group: o.group,
         text: o.text,
         kind: match o.kind {
             Kind::Bool if o.default != DEFAULT => "bool",
-            Kind::Int(..) => "int",
+            Kind::Int(..) | Kind::IntText(..) => "int",
+            Kind::Fine(..) => "number",
             _ => "choice",
         },
         choices,
         min,
         max,
+        step,
         default: o.default,
-        value: value.unwrap_or_else(|| o.default.to_string()),
+        value,
         fixed: fixed(doc, o.env),
     }
 }
+
+/// How many screens to offer where only larp-more-better itself can tell them.
+const SCREENS: usize = 4;
 
 /// The options with their values in `dir`. Only reads.
 pub fn load(lang: &str, dir: &Path) -> Loaded {
     let file = dir.join(FILE).display().to_string();
     match read(lang, dir) {
-        Ok((_, doc)) => Loaded { file, options: OPTIONS.iter().map(|o| info(&doc, o)).collect(), error: None },
-        Err(e) => Loaded { file, options: Vec::new(), error: Some(e) },
+        Ok((_, doc)) => {
+            let screens = screen::numbered();
+            let count = if screens.is_empty() { SCREENS } else { screens.len() };
+            let options = OPTIONS.iter().map(|o| info(&doc, o, count)).collect();
+            Loaded { file, options, presets: crate::lmb_presets::all(), screens, error: None }
+        }
+        Err(e) => Loaded { file, options: Vec::new(), presets: Vec::new(), screens: Vec::new(), error: Some(e) },
     }
 }
 
+/// Every option's id and default, for the presets.
+pub fn defaults() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
+    OPTIONS.iter().map(|o| (o.section, o.key, o.default))
+}
+
+/// `[display] hdr` of the install in `dir`, for its start under Proton.
+#[cfg_attr(windows, allow(dead_code))]
+pub fn hdr_on(dir: &Path) -> bool {
+    let doc = fs::read_to_string(dir.join(FILE)).ok().and_then(|t| t.trim_start_matches('\u{feff}').parse::<DocumentMut>().ok());
+    doc.is_some_and(|d| OPTIONS.iter().any(|o| o.section == "display" && o.key == "hdr" && info(&d, o, 0).value == "on"))
+}
+
+/// The table of `name` for a write, made where it is missing. Err: something else has its name.
+fn section_mut<'a>(doc: &'a mut DocumentMut, name: &str) -> Result<&'a mut dyn TableLike, ()> {
+    let mut parts = name.split('.').peekable();
+    let mut table: &mut dyn TableLike = doc.as_table_mut();
+    while let Some(part) = parts.next() {
+        let mut new = Table::new();
+        // no header of its own for one that only holds the next
+        new.set_implicit(parts.peek().is_some());
+        table = table.entry(part).or_insert(Item::Table(new)).as_table_like_mut().ok_or(())?;
+    }
+    Ok(table)
+}
+
 fn set(doc: &mut DocumentMut, o: &Opt, value: Option<Value>) -> Result<(), ()> {
+    if value.is_none() && section(doc, o.section).is_none() {
+        return Ok(());
+    }
+    let table = section_mut(doc, o.section)?;
     let Some(mut value) = value else {
-        if let Some(t) = doc.get_mut(o.section).and_then(Item::as_table_like_mut) {
-            t.remove(o.key);
-        }
+        table.remove(o.key);
         return Ok(());
     };
-    let table = doc.entry(o.section).or_insert(Item::Table(Table::new())).as_table_like_mut().ok_or(())?;
     match table.get_mut(o.key) {
         Some(Item::Value(old)) => {
             // the comment behind it stays
@@ -405,7 +658,7 @@ fn changed(lang: &str, text: &str, mut doc: DocumentMut, changes: &[Change]) -> 
         let invalid = || trf(lang, "err.lmb_setting", &[("key", &c.id), ("v", &c.value)]);
         let o = OPTIONS.iter().find(|o| o.id() == c.id).ok_or_else(invalid)?;
         let value = o.accepted(&c.value).ok_or_else(invalid)?;
-        if info(&doc, o).value == value {
+        if info(&doc, o, 0).value == value {
             continue;
         }
         set(&mut doc, o, o.toml(&value)).map_err(|()| invalid())?;

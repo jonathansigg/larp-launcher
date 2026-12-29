@@ -50,7 +50,10 @@
     updating: false,
     // ?engine=lmb: larp-more-better is the selected engine; ?lmb=none: it is not installed
     engine: q.get("engine") === "lmb" ? "lmb" : "larp",
-    lmbOptions: window.__SHOTS_FIXTURES.lmbOptions.map((o) => ({ ...o, fixed: o.id === "graphics.latency_mode" ? "LARP_REFLEX" : null })),
+    lmb: {
+      ...window.__SHOTS_FIXTURES.lmb,
+      options: window.__SHOTS_FIXTURES.lmb.options.map((o) => ({ ...o, fixed: o.id === "graphics.latency_mode" ? "LARP_REFLEX" : null })),
+    },
     running: ["prepare", "stuck"].includes(q.get("scene")),
     // ?scene=stuck: larp ended, but Windows does not get rid of its process
     stuck: q.get("scene") === "stuck",
@@ -779,11 +782,16 @@
     lmb_open_folder: () => null,
     lmb_load_settings: () => ({
       file: q.get("os") === "linux" ? "/home/player/Games/larp-more-better/lmb.toml" : "D:\\Games\\larp-more-better\\lmb.toml",
-      options: q.get("lset") === "old" ? [] : S.lmbOptions,
+      options: q.get("lset") === "old" ? [] : S.lmb.options,
+      presets: q.get("lset") === "old" ? [] : S.lmb.presets,
+      screens: q.get("os") === "linux" ? [] : [
+        { id: "a", name: "Example 27", x: 0, y: 0, width: 2560, height: 1440, primary: true, hdr_on: false },
+        { id: "b", name: "Example TV", x: 2560, y: 0, width: 3840, height: 2160, primary: false, hdr_on: true },
+      ],
       error: q.get("lset") === "old" ? "The settings of larp-more-better (lmb.toml) cannot be changed here yet – open its own window once so it creates or updates them, then close it again" : null,
     }),
     lmb_save_settings: ({ changes }) => {
-      for (const c of changes) S.lmbOptions.find((o) => o.id === c.id).value = c.value;
+      for (const c of changes) S.lmb.options.find((o) => o.id === c.id).value = c.value;
       return null;
     },
     list_runtimes: () => ({

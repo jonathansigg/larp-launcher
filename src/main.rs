@@ -34,6 +34,7 @@ mod linux;
 mod lmb;
 #[cfg(target_os = "linux")]
 mod lmb_linux;
+mod lmb_presets;
 mod lmb_settings;
 #[cfg(target_os = "linux")]
 mod lmb_tools;

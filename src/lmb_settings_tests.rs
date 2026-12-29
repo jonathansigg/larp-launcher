@@ -38,7 +38,7 @@ fn the_table_is_consistent() {
     assert_eq!(ids.len(), all, "each option once");
     for o in OPTIONS {
         assert_eq!(o.accepted(o.default).as_deref(), Some(o.default), "{}", o.id());
-        if let Kind::Float(list) | Kind::Choice(list) = o.kind {
+        if let Kind::Float(list) | Kind::Choice(list) | Kind::IntChoice(list) = o.kind {
             for c in list {
                 assert_eq!(o.accepted(c).as_deref(), Some(*c), "{}", o.id());
             }
@@ -46,18 +46,155 @@ fn the_table_is_consistent() {
     }
 }
 
+/// The value after `name` in ui/lmb-texts.js.
+fn texts(name: &str) -> serde_json::Value {
+    let src = include_str!("../ui/lmb-texts.js");
+    let at = src.find(name).unwrap() + name.len();
+    serde_json::Deserializer::from_str(&src[at..]).into_iter().next().unwrap().unwrap()
+}
+
+const LANGS: [&str; 6] = ["de", "de-CH", "en", "es", "fr", "pt-BR"];
+
 #[test]
 fn every_option_has_a_label() {
     // the start options have the launcher's own texts, the others larp's (app.js larpText)
     let (own, larp) = (include_str!("../ui/i18n.js"), include_str!("../ui/larp-settings-i18n.js"));
     let extra = include_str!("../ui/setting-texts-extra.js");
     let names = larp.split_once("LARP_RENAMED_KEYS = {").unwrap().1.split_once("};").unwrap().0;
+    let lmb = texts("window.LMB_TEXT = ");
     for o in OPTIONS {
+        if let Some(t) = lmb.get(o.text) {
+            for lang in LANGS {
+                for part in 0..2 {
+                    assert!(t[lang][part].as_str().is_some_and(|t| !t.trim().is_empty()), "{lang}: {}", o.text);
+                }
+            }
+            continue;
+        }
         let renamed = names.lines().find_map(|l| l.trim().strip_prefix(&format!("\"{}\": \"", o.text))?.split('"').next());
         let key = format!("\"{}\": {{", renamed.unwrap_or(o.text));
         let found = own.contains(&format!("\"opt.{}\":", o.text)) || larp.contains(&key) || extra.contains(&key);
         assert!(found, "{}", o.text);
     }
+    for key in lmb.as_object().unwrap().keys() {
+        assert!(OPTIONS.iter().any(|o| o.text == key), "{key} is no option's text");
+    }
+    for (word, t) in texts("window.LMB_WORD = ").as_object().unwrap() {
+        assert!(t.is_string() || LANGS.iter().all(|l| t[l].is_string()), "{word}");
+    }
+}
+
+/// tools/shots shows the page without the app; run with LARP_UPDATE_FIXTURES=1 after a change here.
+#[test]
+fn the_demo_page_has_the_options() {
+    let doc = DocumentMut::new();
+    let options: Vec<OptionInfo> = OPTIONS.iter().map(|o| info(&doc, o, 2)).collect();
+    let now = serde_json::json!({ "options": options, "presets": crate::lmb_presets::all() });
+    let now = serde_json::to_string(&now).unwrap().replace("{\"choices\"", "\n{\"choices\"").replace("{\"name\"", "\n{\"name\"") + "\n";
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/shots/lmb-settings.json");
+    if std::env::var_os("LARP_UPDATE_FIXTURES").is_some() {
+        fs::write(&path, &now).unwrap();
+    }
+    assert!(fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n") == now, "run this test with LARP_UPDATE_FIXTURES=1");
+}
+
+#[test]
+fn a_preset_has_only_values_the_options_take() {
+    for p in crate::lmb_presets::all() {
+        assert!(p.values.len() > 100, "{}", p.name);
+        for (id, value) in &p.values {
+            let o = OPTIONS.iter().find(|o| o.id() == *id).unwrap();
+            assert_eq!(o.accepted(value).as_ref(), Some(value), "{}: {id}", p.name);
+        }
+    }
+    let value = |name: &str, id: &str| {
+        let all = crate::lmb_presets::all();
+        let p = all.iter().find(|p| p.name == name).unwrap();
+        p.values.iter().find(|(k, _)| k == id).map(|(_, v)| v.clone())
+    };
+    assert_eq!(value("High-End PC", "raw_block.bvh_quality").as_deref(), Some("ultra+"));
+    assert_eq!(value("High-End PC", "raw_block.vehicle_lod_bias").as_deref(), Some("default"));
+    assert_eq!(value("High-End PC", "graphics.soft_shadows").as_deref(), Some("ultra"));
+    assert_eq!(value("Low-Spec 8GB", "graphics.stream_budget").as_deref(), Some("3600"));
+    assert_eq!(value("Series S", "meta.console").as_deref(), Some("series-s"));
+    assert_eq!(value("PS5 Pro", "graphics.motion_blur"), None);
+}
+
+#[test]
+fn writes_each_kind_as_larp_more_better_does() {
+    let d = dir(
+        "kinds",
+        Some("[display]\nmonitor = \"9\"\n[graphics]\nupscaler = \"dlss\" # keep\n[graphics.game]\nexposure = \"+0.5\"\nmystery = \"x\"\n"),
+    );
+    assert_eq!(value(&d, "graphics.game.exposure"), "+0.5");
+    let all = load("en", &d);
+    assert_eq!(all.options.iter().find(|o| o.id == "display.monitor").unwrap().choices.last().unwrap(), "9", "not connected");
+    write(
+        "en",
+        &d,
+        &[
+            change("display.monitor", "2"),
+            change("graphics.game.exposure", "default"),
+            change("graphics.game.hdr_contrast", "1.1"),
+            change("graphics.game.hdr_black_floor", "0.05"),
+            change("graphics.game.hdr_white_clip", "203"),
+            change("graphics.vram_limit", "85"),
+            change("graphics.view_distance", "1.25"),
+            change("graphics.sm86_fg", "on"),
+            change("ui.panel_opacity", "25"),
+            change("ui.see", "40"),
+            change("controls.first_person_fov", "90"),
+            change("overrides.LARP_PIPELINE_WAIT_MS", "0"),
+            change("audio.legacy_audio_clamp", "on"),
+        ],
+    )
+    .unwrap();
+    let new: DocumentMut = text(&d).parse().unwrap();
+    let raw = |section: &str, key: &str| item(&new, section, key).map(|i| i.to_string().trim().to_string());
+    for (section, key, want) in [
+        ("display", "monitor", "\"2\""),
+        ("graphics.game", "hdr_contrast", "\"1.10\""),
+        ("graphics.game", "hdr_black_floor", "\"0.050\""),
+        ("graphics.game", "hdr_white_clip", "\"205\""),
+        ("graphics.game", "mystery", "\"x\""),
+        ("graphics", "upscaler", "\"dlss\" # keep"),
+        ("graphics", "vram_limit", "\"85\""),
+        ("graphics", "view_distance", "1.25"),
+        ("graphics", "sm86_fg", "\"on\""),
+        ("ui", "panel_opacity", "25"),
+        ("ui", "see", "\"40\""),
+        ("controls", "first_person_fov", "90"),
+        ("overrides", "LARP_PIPELINE_WAIT_MS", "\"0\""),
+        ("audio", "legacy_audio_clamp", "true"),
+    ] {
+        assert_eq!(raw(section, key).as_deref(), Some(want), "{section}.{key}\n{new}");
+    }
+    assert!(raw("graphics.game", "exposure").is_none());
+    // back to the game's own field of view, which is outside the range
+    write("en", &d, &[change("controls.first_person_fov", "0")]).unwrap();
+    assert_eq!(value(&d, "controls.first_person_fov"), "0");
+    for (id, v) in [
+        ("controls.first_person_fov", "59"),
+        ("display.monitor", "0"),
+        ("display.monitor", "monitor"),
+        ("graphics.game.hdr_contrast", "1.005"),
+        ("graphics.game.hdr_exposure", "0.04"),
+        ("graphics.game.hdr_contrast", "NaN"),
+        ("ui.panel_opacity", "30"),
+        ("overrides.LARP_PIPELINE_WAIT_MS", "100"),
+    ] {
+        assert!(write("en", &d, &[change(id, v)]).is_err(), "{id} = {v}");
+    }
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_missing_table_is_made_for_a_row_of_the_in_game_menu() {
+    let d = dir("nested", Some("[display]\nhdr = true\n"));
+    assert!(hdr_on(&d));
+    write("en", &d, &[change("graphics.game.language", "de")]).unwrap();
+    assert_eq!(text(&d), "[display]\nhdr = true\n\n[graphics.game]\nlanguage = \"de\"\n");
+    let _ = fs::remove_dir_all(&d);
 }
 
 #[test]
