@@ -72,6 +72,7 @@ function renderLmbBuild(blocked) {
   }
   setI18n($("lmb-mode-help"), s.mode === "branch" ? "src.mode_branch_help" : "src.mode_release_help");
   $("lmb-branch").classList.toggle("hidden", s.mode !== "branch");
+  $("lmb-release").classList.toggle("hidden", s.mode === "branch");
   if (s.mode !== "branch") return;
 
   const repo = $("lmb-repo");

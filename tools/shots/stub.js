@@ -58,7 +58,8 @@
   };
   const S = {
     updating: false,
-    // ?engine=lmb: larp-more-better is the selected engine; ?lmb=none: it is not installed
+    // ?engine=lmb: larp-more-better is the selected engine; ?lmb=none: it is not installed;
+    // ?lmb=kept: the user stays on an older version of it; ?lmb=newest: 0.9.1 is installed
     engine: q.get("engine") === "lmb" ? "lmb" : "larp",
     lmb: {
       ...window.__SHOTS_FIXTURES.lmb,
@@ -778,7 +779,14 @@
       const linux = q.get("os") === "linux";
       return {
         dir: S.lmbDir || (linux ? "/home/player/Games/larp-more-better" : "D:\\Games\\larp-more-better"),
-        installed: q.get("lmb") === "none" ? null : "0.9.0", latest: "0.9.1", update: q.get("lmb") !== "none", ready: q.get("lmb") !== "none", error: null,
+        installed: q.get("lmb") === "none" ? null : q.get("lmb") === "newest" ? "0.9.1" : "0.9.0", latest: "0.9.1", update: !["none", "kept", "newest"].includes(q.get("lmb")), ready: q.get("lmb") !== "none", error: null,
+        kept: q.get("lmb") === "kept",
+        releases: [
+          { version: "0.10.0-rc1", prerelease: true, published: "2026-12-28T10:00:00Z", size: 412_000_000, older: false },
+          { version: "0.9.1", prerelease: false, published: "2026-12-26T18:00:00Z", size: 405_000_000, older: false },
+          { version: "0.9.0", prerelease: false, published: "2026-12-26T09:00:00Z", size: 405_000_000, older: q.get("lmb") === "newest" },
+        ].filter((r) => S.lmbSource.show_test || !r.prerelease),
+        first: "0.9.0",
         linux: linux ? { game_dir: S.lmbGameDir, missing: S.lmbSetUp ? [] : ["umu-run"], set_up: S.lmbSetUp, build: q.get("lmbneeds") === "missing" ? LMB_NEEDS : { needs: LMB_NEEDS.needs.map((n) => ({ ...n, ok: true })), command: null } } : null,
         source: S.lmbSource,
         built: q.get("lmbmode") === "built" ? { repo: S.lmbSource.repo, branch: "main", commit: "0".repeat(40), short: "0000000" } : null,
@@ -802,7 +810,8 @@
     lmb_set_source: (patch) => {
       if (patch.repo === "") patch.repo = "https://github.com/larp-more-better/larp-more-better";
       if (patch.repo && !patch.repo.startsWith("https://")) throw "Not a repository address.";
-      Object.assign(S.lmbSource, patch);
+      const { showTest, ...rest } = patch;
+      Object.assign(S.lmbSource, rest, showTest === undefined ? {} : { show_test: showTest });
       return null;
     },
     start_lmb_build: () => null,

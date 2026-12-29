@@ -1058,8 +1058,16 @@ struct LmbInfo {
     /// The chosen folder, else the suggested one.
     dir: String,
     installed: Option<String>,
+    /// The newest release, of the pre-releases too if they are shown.
     latest: Option<String>,
+    /// `latest` is offered as an update (`lmb::update_offered`).
     update: bool,
+    /// The user chose the installed version although `latest` is newer.
+    kept: bool,
+    /// What can be installed, newest first.
+    releases: Vec<LmbRelease>,
+    /// The first version that can be, when there are older ones; those are not in `releases`.
+    first: Option<&'static str>,
     /// Their setup has run: PLAY starts the game.
     ready: bool,
     /// Why the release list could not be read.
@@ -1070,6 +1078,16 @@ struct LmbInfo {
     source: Source,
     /// What the installed version was built from; None: a release.
     built: Option<lmb_build::Built>,
+}
+
+#[derive(Serialize)]
+struct LmbRelease {
+    version: String,
+    prerelease: bool,
+    published: String,
+    size: u64,
+    /// Lower than the installed version: the UI asks first.
+    older: bool,
 }
 
 /// What larp-more-better needs on Linux besides its release (`src/lmb_linux.rs`).
@@ -1148,9 +1166,26 @@ fn checked_lmb_dir(lang: &str, st: &paths::LauncherState, dir: &str) -> Result<O
     Ok(Some(dir.to_string()))
 }
 
-fn lmb_latest(lang: &str, refresh: bool) -> Result<lmb::Latest, String> {
-    let json = releases::fetch_repo_releases(lang, lmb::OWNER, lmb::REPO, refresh)?;
-    lmb::latest(&json).ok_or_else(|| trf(lang, "err.releases_fetch", &[("e", "no release with a checksum")]))
+fn lmb_releases(lang: &str, refresh: bool) -> Result<lmb::Releases, String> {
+    let all = lmb::releases(&releases::fetch_repo_releases(lang, lmb::OWNER, lmb::REPO, refresh)?);
+    if all.list.is_empty() {
+        return Err(trf(lang, "err.releases_fetch", &[("e", "no release with a checksum")]));
+    }
+    Ok(all)
+}
+
+/// The release `version`, which the user picked, or else the newest one, of the pre-releases too
+/// if `test`.
+fn lmb_release(lang: &str, version: Option<&str>, test: bool) -> Result<lmb::Release, String> {
+    let all = lmb_releases(lang, false)?;
+    let found = match version {
+        Some(v) => all.get(v),
+        None => all.latest(test),
+    };
+    found.cloned().ok_or_else(|| match version {
+        Some(v) => trf(lang, "err.release_not_found", &[("tag", v)]),
+        None => trf(lang, "err.releases_fetch", &[("e", "no release with a checksum")]),
+    })
 }
 
 #[tauri::command]
@@ -1159,17 +1194,32 @@ async fn lmb_info(refresh: bool, local: Option<bool>) -> Result<LmbInfo, String>
         let st = paths::load_state();
         let dir = lmb_dir_of(&st);
         let installed = lmb::installed_version(&dir);
+        let source = lmb_source_of(&st);
         // `local`: only what is on this PC (the Start page's engine switch), no release list
-        let (latest, error) = match (!local.unwrap_or(false)).then(|| lmb_latest(st.lang(), refresh)) {
-            Some(Ok(l)) => (Some(l.version), None),
-            Some(Err(e)) => (None, Some(e)),
-            None => (None, None),
+        let (all, error) = match (!local.unwrap_or(false)).then(|| lmb_releases(st.lang(), refresh)) {
+            Some(Ok(all)) => (all, None),
+            Some(Err(e)) => (lmb::Releases::default(), Some(e)),
+            None => (lmb::Releases::default(), None),
         };
+        let latest = all.latest(source.show_test).map(|r| r.version.clone());
+        let is = |v: &str| installed.as_deref().is_some_and(|i| releases::same_tag(i, v));
+        let rows = all.list.iter().filter(|r| source.show_test || !r.prerelease || is(&r.version)).map(|r| LmbRelease {
+            older: installed.as_deref().is_some_and(|i| lmb::newer(i, &r.version)),
+            version: r.version.clone(),
+            prerelease: r.prerelease,
+            published: r.published.clone(),
+            size: r.asset.size,
+        });
+        let pair = latest.as_deref().zip(installed.as_deref());
+        let update = pair.is_some_and(|(l, i)| lmb::update_offered(l, i, source.release_tag.as_deref()));
         LmbInfo {
-            update: matches!((&latest, &installed), (Some(l), Some(i)) if lmb::newer(l, i)),
+            update,
+            kept: !update && pair.is_some_and(|(l, i)| lmb::newer(l, i)),
+            releases: rows.collect(),
+            first: all.older.then_some(lmb::FIRST),
             ready: installed.is_some() && lmb_ready(&dir),
             linux: lmb_linux_info(&st, &dir, installed.as_deref()),
-            source: lmb_source_of(&st),
+            source,
             built: installed.as_ref().and_then(|_| lmb_build::installed(&dir)),
             dir: dir.to_string_lossy().into_owned(),
             installed,
@@ -1180,9 +1230,10 @@ async fn lmb_info(refresh: bool, local: Option<bool>) -> Result<LmbInfo, String>
     .await
 }
 
-/// Installs or updates larp-more-better in `dir` as a job. Ok(false): a job already runs.
+/// Installs release `version` of larp-more-better in `dir` as a job, also over a newer one; None:
+/// the newest. Ok(false): a job already runs.
 #[tauri::command]
-async fn start_lmb_install(app: AppHandle, dir: String) -> Result<bool, String> {
+async fn start_lmb_install(app: AppHandle, dir: String, version: Option<String>) -> Result<bool, String> {
     let dir = PathBuf::from(dir.trim().trim_matches('"').trim());
     let (_, lang) = blocking(current).await?;
     let (d, l) = (dir.clone(), lang.clone());
@@ -1197,7 +1248,7 @@ async fn start_lmb_install(app: AppHandle, dir: String) -> Result<bool, String> 
         let taken = lmb_taken(&paths::load_state());
         lmb::check_target(&l, &d, &taken)?;
         lmb::check_idle(&l, &d)?;
-        let release = lmb_latest(&l, false)?;
+        let release = lmb_release(&l, version.as_deref(), lmb_source_of(&paths::load_state()).show_test)?;
         let guard = lock_target(&l, &d, guard)?;
         // again, now that no other window can start there
         lmb::check_target(&l, &d, &taken)?;
@@ -1213,16 +1264,40 @@ async fn start_lmb_install(app: AppHandle, dir: String) -> Result<bool, String> 
     Ok(true)
 }
 
-fn run_lmb_install(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Latest) -> Result<JobOk, String> {
+fn run_lmb_install(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Release) -> Result<JobOk, String> {
     let zip = lmb_download(app, lang, release)?;
+    let before = lmb::installed_version(dir);
     let (version, update) = lmb_put(app, lang, dir, &zip)?;
     let _ = std::fs::remove_file(&zip);
+    let mut warnings = Vec::new();
+    if before.is_some_and(|b| lmb::newer(&b, &version)) {
+        warnings.push(tr(lang, "msg.lmb_older").to_string());
+    }
+    if let Err(e) = lmb_keep_choice(lang, &version) {
+        warnings.push(e);
+    }
     let done = if update { "msg.lmb_updated" } else { "msg.install_done" };
-    Ok(JobOk { msg: trf(lang, done, &[("tag", &version)]), warnings: Vec::new(), commit_warning: None })
+    Ok(JobOk { msg: trf(lang, done, &[("tag", &version)]), warnings, commit_warning: None })
+}
+
+/// Remembers the just installed `version` as the user's choice if there was a newer one to take,
+/// so that no update is offered for it; the newest one is followed by its updates.
+fn lmb_keep_choice(lang: &str, version: &str) -> Result<(), String> {
+    let all = lmb_releases(lang, false).unwrap_or_default();
+    let _state = lock(&STATE_LOCK);
+    let mut st = paths::load_state();
+    let mut src = lmb_source_of(&st);
+    let chosen = all.latest(src.show_test).is_some_and(|l| lmb::newer(&l.version, version)).then(|| version.to_string());
+    if src.release_tag == chosen {
+        return Ok(());
+    }
+    src.release_tag = chosen;
+    st.lmb_source = Some(src);
+    save_state_locked(lang, &st)
 }
 
 /// The release's zip, checked against its sha256; one that is there already is taken.
-fn lmb_download(app: &AppHandle, lang: &str, release: &lmb::Latest) -> Result<PathBuf, String> {
+fn lmb_download(app: &AppHandle, lang: &str, release: &lmb::Release) -> Result<PathBuf, String> {
     let asset = &release.asset;
     if !safe_asset_name(&asset.name) {
         return Err(tr(lang, "err.zip_layout").into());
@@ -1283,14 +1358,21 @@ fn lmb_source_of(st: &paths::LauncherState) -> Source {
 
 /// Changes where larp-more-better comes from; a field left out stays (`lmb_build::change`).
 #[tauri::command]
-async fn lmb_set_source(mode: Option<source::Mode>, repo: Option<String>, branch: Option<String>) -> Result<(), String> {
+async fn lmb_set_source(
+    mode: Option<source::Mode>,
+    repo: Option<String>,
+    branch: Option<String>,
+    show_test: Option<bool>,
+) -> Result<(), String> {
     blocking(move || {
         let _state = lock(&STATE_LOCK);
         let mut st = paths::load_state();
         let lang = st.lang().to_string();
         engine_or_err(&st, &larp_dir(&st), LMB)?;
         need_no_job(&lang)?;
-        st.lmb_source = Some(lmb_build::change(&lang, lmb_source_of(&st), mode, repo.as_deref(), branch.as_deref())?);
+        let mut src = lmb_build::change(&lang, lmb_source_of(&st), mode, repo.as_deref(), branch.as_deref())?;
+        src.show_test = show_test.unwrap_or(src.show_test);
+        st.lmb_source = Some(src);
         save_state_locked(&lang, &st)
     })
     .await?
@@ -1320,7 +1402,7 @@ async fn start_lmb_build(app: AppHandle, dir: String) -> Result<bool, String> {
         let refusal = lmb_cross::refusal(&l);
         #[cfg(not(target_os = "linux"))]
         let refusal = prereq_refusal(&l, current_prereqs());
-        let release = first_branch_ready(&l, refusal, &UiGit(&l), &src, || lmb_latest(&l, false))?;
+        let release = first_branch_ready(&l, refusal, &UiGit(&l), &src, || lmb_release(&l, None, false))?;
         let guard = lock_target(&l, &d, guard)?;
         // again, now that no other window can start there
         lmb::check_target(&l, &d, &taken)?;
@@ -1336,7 +1418,7 @@ async fn start_lmb_build(app: AppHandle, dir: String) -> Result<bool, String> {
     Ok(true)
 }
 
-fn run_lmb_build(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Latest, src: &Source) -> Result<JobOk, String> {
+fn run_lmb_build(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Release, src: &Source) -> Result<JobOk, String> {
     let line = |l: &str| emit_line(app, l);
     let git = UiGit(lang);
     // before the long build, and kept for the next one

@@ -439,7 +439,7 @@
           <button id="lmb-pick" class="link" type="button" data-i18n="dir.pick"></button>
         </div>
         <div id="lmb-error" class="error hidden"></div>
-        <!-- release or a branch built here (lmbbuild.js); hidden where it cannot be built -->
+        <!-- a release (lmb.js) or a branch built here (lmbbuild.js) -->
         <div id="lmb-source" class="src-pane hidden">
           <div class="src-block">
             <div id="lmb-mode" class="segmented" role="radiogroup" data-i18n-aria-label="src.mode">
@@ -447,6 +447,19 @@
               <button type="button" role="radio" data-mode="branch" data-i18n="src.mode_branch"></button>
             </div>
             <div id="lmb-mode-help" class="detail"></div>
+          </div>
+          <div id="lmb-release" class="src-pane hidden">
+            <div class="src-inline src-filters">
+              <label class="check">
+                <input id="lmb-show-test" type="checkbox">
+                <span class="box" aria-hidden="true"></span>
+                <span data-i18n="src.show_test"></span>
+              </label>
+            </div>
+            <div id="lmb-rel-status" class="src-status hidden" aria-live="polite"></div>
+            <div id="lmb-rel-list" class="src-list" role="radiogroup" data-i18n-aria-label="src.releases"></div>
+            <div id="lmb-kept" class="muted small hidden"></div>
+            <div id="lmb-first" class="muted small hidden"></div>
           </div>
           <div id="lmb-branch" class="src-pane hidden">
             <div class="src-block">

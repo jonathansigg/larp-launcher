@@ -330,6 +330,14 @@ static TEXTS: &[Row] = &[
         "Pronto – o larp-more-better {tag} está instalado. Se o jogo não iniciar, abra uma vez “Preparação e ajustes”",
         "Fertig – larp-more-better {tag} isch installiert. Startet s Spiil nöd, mach eimal «Iirichtig und Iistellige» uf",
     ]),
+    ("msg.lmb_older", [
+        "Das ist eine ältere Version als vorher. Liest sie deine Spielstände oder Einstellungen nicht, stelle auf der Seite „Sicherung“ die Sicherung von vorhin wieder her",
+        "This is an older version than before. If it cannot read your saves or settings, restore the backup made just now on the Backup page",
+        "Esta versión es anterior a la que había. Si no lee tus partidas o ajustes, restaura en la página «Copia de seguridad» la copia que se acaba de hacer",
+        "Cette version est plus ancienne que la précédente. Si elle ne lit pas vos sauvegardes ou vos réglages, restaurez la copie qui vient d’être faite sur la page « Sauvegarde »",
+        "Esta versão é mais antiga que a anterior. Se ela não ler seus saves ou configurações, restaure na página “Backup” o backup feito agora",
+        "Das isch en älteri Version als vorhär. Liist si dini Spielständ oder Iistellige nöd, stell uf de Siite «Sicherig» d Sicherig vo vorher wider her",
+    ]),
     ("err.lmb_build_again", [
         "Die Einrichtungsprogramme zu diesem selbst gebauten larp-more-better fehlen. Baue den Branch noch einmal oder installiere das Release",
         "The setup tools of this larp-more-better built on this PC are missing. Build the branch again or install the release",
