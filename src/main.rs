@@ -20,6 +20,7 @@ mod diag;
 mod durable;
 mod firststart;
 mod gamedir;
+mod gamekeys;
 mod gamepads;
 mod gdrive;
 mod hardware;
@@ -52,6 +53,7 @@ mod modgit;
 mod modhost;
 mod mods;
 mod nvheap;
+mod oldoptions;
 mod options;
 mod pagefile;
 mod paths;
@@ -76,9 +78,10 @@ mod uninstall;
 mod update;
 mod vise_scripts;
 
+use gamekeys::Change;
 use i18n::{tr, trf};
 use serde::Serialize;
-use settings::{AllSettings, Change};
+use settings::AllSettings;
 use source::{Git, Source, SystemGit, UiGit};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -3423,7 +3426,7 @@ struct Screens {
 async fn screens() -> Result<Screens, String> {
     blocking(|| {
         let (dir, _) = current();
-        let (now, all) = (launch::current_resolution(&dir), settings::installed_sizes(&dir));
+        let (now, all) = (launch::current_resolution(&dir), gamekeys::installed_sizes(&dir));
         let view = |s: screen::Screen| ScreenView {
             sizes: screen::sizes_for(&s, &all),
             auto: screen::resolution_for(&s, None, &now, &all).unwrap_or_else(|| now.clone()),
@@ -4021,7 +4024,7 @@ fn migrate_larp(dir: &std::path::Path) {
     if !paths::is_larp_dir(dir) || procs::larp_running_strict() || !stores::larp_has_run(dir) {
         return;
     }
-    let result = stores::migrate_options(dir);
+    let result = oldoptions::migrate_options(dir);
     *MIGRATION_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = result.as_ref().err().cloned();
     match result {
         Ok(Some(keys)) => {
@@ -4035,7 +4038,7 @@ fn migrate_larp(dir: &std::path::Path) {
         Ok(None) => {}
         Err(e) => eprintln!("options.ini migration: {e}"),
     }
-    if let Err(e) = stores::copy_stock_frame_rate(dir) {
+    if let Err(e) = oldoptions::copy_stock_frame_rate(dir) {
         eprintln!("frame_rate copy: {e}");
     }
 }
@@ -4148,7 +4151,7 @@ async fn open_rebar_link() -> Result<(), String> {
 /// The adapted recommendations of `dir` that still hold (stale ones are removed and saved),
 /// the settings reference they are checked against and the PC state now; None outside a larp
 /// folder.
-fn adapted_layer(lang: &str, dir: &Path) -> Option<(adapted::AdaptedMap, Vec<aifix::SettingRef>, adapted::Basis)> {
+fn adapted_layer(lang: &str, dir: &Path) -> Option<(adapted::AdaptedMap, Vec<gamekeys::SettingRef>, adapted::Basis)> {
     let (full, hw) = aifix::schema(lang, dir)?;
     let refs = aifix::refs(&full, &hw, &Default::default());
     let map = adapted::current(dir, &refs);
@@ -5718,7 +5721,7 @@ fn main() {
             aiagents::ai_run,
             aifix::ai_instructions,
             aifix::ai_user_instructions_set,
-            aifix::ai_parse_answer,
+            aiagents::ai_parse_answer,
             aifix::adapted_reset,
             aiagents::ai_cancel,
             aiagents::ai_open_docs,

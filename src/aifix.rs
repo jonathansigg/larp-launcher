@@ -14,6 +14,7 @@
 //! only the ones the user ticks in its dialog, through `save_settings`.
 
 use crate::adapted::{self, Adapted, AdaptedMap};
+use crate::gamekeys::{adaptable_key, check_value, Proposed, SettingRef};
 use crate::i18n::{tr, trf};
 use crate::ini::Setting;
 use crate::recommend::Rec;
@@ -42,16 +43,6 @@ pub fn instruction_file(agent: &str) -> Option<&'static str> {
     }
 }
 
-/// Parts of a key's name that mark a path, a file, a link or a secret: never changed by an AI
-/// nor adapted from logs.
-const LOCKED_PARTS: &[&str] = &["path", "dir", "folder", "url", "file", "exe", "dll", "token", "password", "secret", "repo"];
-
-/// Whether `key` may be proposed by an AI or adapted from logs (the schema decides the rest).
-pub fn adaptable_key(key: &str) -> bool {
-    let k = key.to_ascii_lowercase();
-    !k.is_empty() && !LOCKED_PARTS.iter().any(|p| k.contains(p))
-}
-
 /// English labels of the start options (settings.ini keys have their own titles).
 fn start_label(key: &str) -> &str {
     match key {
@@ -68,25 +59,6 @@ fn start_label(key: &str) -> &str {
         "intro" => "Intro videos",
         other => other,
     }
-}
-
-/// One setting of the reference.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct SettingRef {
-    pub store: Store,
-    pub section: String,
-    pub key: String,
-    /// The settings page's field id (`app.js` startId / gameId).
-    pub id: String,
-    pub label: String,
-    pub choices: Vec<String>,
-    pub range: Option<(f64, f64)>,
-    pub value: String,
-    /// Listed values or a range, a key that may be changed, not waiting for larp's first start.
-    pub changeable: bool,
-    /// The hardware recommendation (`recommend`).
-    pub hardware: Option<String>,
-    pub adapted: Option<Adapted>,
 }
 
 fn store_name(s: Store) -> String {
@@ -133,46 +105,6 @@ pub fn refs(all: &AllSettings, hw: &[Rec], adapted: &AdaptedMap) -> Vec<SettingR
         push(Store::Settings, s, label);
     }
     out
-}
-
-/// The setting `key` (of `store`/`section` when given) and `value` as it is written (a listed
-/// value in the schema's spelling, else a whole number in range). Err: why not, in `lang`.
-pub fn check_value<'a>(
-    lang: &str,
-    refs: &'a [SettingRef],
-    store: Option<Store>,
-    section: Option<&str>,
-    key: &str,
-    value: &str,
-) -> Result<(&'a SettingRef, String), String> {
-    let r = refs
-        .iter()
-        .rev()
-        .find(|r| r.key == key && store.is_none_or(|s| s == r.store) && section.is_none_or(|s| s.is_empty() || s == r.section))
-        .ok_or_else(|| tr(lang, "aifix.drop_unknown").to_string())?;
-    if !r.changeable {
-        return Err(tr(lang, "aifix.drop_locked").to_string());
-    }
-    let v = value.trim();
-    if let Some(c) = r.choices.iter().find(|c| c.eq_ignore_ascii_case(v)) {
-        return Ok((r, c.clone()));
-    }
-    match r.store {
-        Store::Settings => {
-            let s = Setting {
-                section: r.section.clone(),
-                key: r.key.clone(),
-                value: r.value.clone(),
-                title: String::new(),
-                help: String::new(),
-                choices: r.choices.clone(),
-                range: r.range,
-            };
-            crate::settings::validate_game_value(lang, &s, v)?;
-        }
-        _ => crate::stores::validate_start(lang, &r.key, v)?,
-    }
-    Ok((r, v.to_string()))
 }
 
 // ---------------------------------------------------------------- the instructions
@@ -343,19 +275,6 @@ pub fn parse_block(block: &str) -> Result<(Vec<RawChange>, usize), String> {
     Ok((out, bad))
 }
 
-/// A change that passed the checks.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Proposed {
-    pub store: Store,
-    pub section: String,
-    pub key: String,
-    pub id: String,
-    pub label: String,
-    pub value: String,
-    pub current: String,
-    pub why: String,
-}
-
 /// A change that was dropped, and why (in the UI language).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Dropped {
@@ -488,24 +407,6 @@ pub async fn ai_user_instructions_set(text: String) -> Result<String, String> {
         Ok(st.ai_agents.user_instructions)
     })
     .await?
-}
-
-/// An answer's text split into what is shown and the checked changes. The valid changes become
-/// adapted recommendations (source `ai`) now that the user sees them; nothing is applied.
-#[tauri::command]
-pub async fn ai_parse_answer(text: String, agent: Option<String>) -> Result<ParsedAnswer, String> {
-    crate::blocking(move || {
-        let (dir, lang) = crate::current();
-        let refs = current_refs(&lang, &dir);
-        let p = parse_answer(&lang, &refs, &text);
-        if !p.changes.is_empty() {
-            let name = agent.as_deref().and_then(crate::aiagents::agent).map_or("AI", |a| a.name);
-            let new = adapted::from_ai(&p.changes, name, &adapted::today(), &adapted::basis_now(&dir));
-            adapted::update(&dir, |m| adapted::upsert(m, new));
-        }
-        p
-    })
-    .await
 }
 
 /// "Zurücksetzen": the adapted recommendation of `key` removed (None: all of them); how many.

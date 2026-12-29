@@ -49,7 +49,7 @@ pub struct Evidence {
     pub text: String,
 }
 
-/// A settings value a suggestion writes (the shape of `settings::Change`).
+/// A settings value a suggestion writes (the shape of `gamekeys::Change`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SetValue {
     pub store: Store,

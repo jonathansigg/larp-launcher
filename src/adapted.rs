@@ -7,11 +7,11 @@
 //!
 //! An entry is dropped again when the GPU driver or the larp build it was learned on changes,
 //! when its value is no longer allowed by the settings schema, when the key may not be adapted
-//! (`aifix::adaptable_key`), when a newer finding or AI answer sets the key to another value
+//! (`gamekeys::adaptable_key`), when a newer finding or AI answer sets the key to another value
 //! (the newer one replaces it), or on "Zurücksetzen". A session without a finding for the key
 //! keeps it.
 
-use crate::aifix::{self, SettingRef};
+use crate::gamekeys::SettingRef;
 use crate::perf::{Analysis, Severity};
 pub use crate::records::{Adapted, AdaptedMap, AdaptedSource as Source, Basis};
 use std::path::Path;
@@ -61,7 +61,7 @@ pub fn from_analysis(a: &Analysis, date: &str, basis: &Basis) -> Vec<(String, Ad
             continue;
         }
         for s in f.suggestions.iter().filter_map(|s| s.set.as_ref()) {
-            if !aifix::adaptable_key(&s.key) || out.iter().any(|(k, _)| *k == s.key) {
+            if !crate::gamekeys::adaptable_key(&s.key) || out.iter().any(|(k, _)| *k == s.key) {
                 continue;
             }
             out.push((
@@ -83,11 +83,11 @@ pub fn from_analysis(a: &Analysis, date: &str, basis: &Basis) -> Vec<(String, Ad
     out
 }
 
-/// The adapted recommendations of validated AI changes (`aifix::Proposed`).
-pub fn from_ai(changes: &[aifix::Proposed], agent: &str, date: &str, basis: &Basis) -> Vec<(String, Adapted)> {
+/// The adapted recommendations of validated AI changes (`gamekeys::Proposed`).
+pub fn from_ai(changes: &[crate::gamekeys::Proposed], agent: &str, date: &str, basis: &Basis) -> Vec<(String, Adapted)> {
     changes
         .iter()
-        .filter(|c| aifix::adaptable_key(&c.key))
+        .filter(|c| crate::gamekeys::adaptable_key(&c.key))
         .map(|c| {
             (
                 c.key.clone(),
@@ -126,7 +126,7 @@ pub fn prune(map: &mut AdaptedMap, refs: &[SettingRef], now: &Basis) -> Vec<Stri
     let mut gone = Vec::new();
     map.retain(|k, a| {
         let ok = a.basis.matches(now)
-            && aifix::check_value("en", refs, Some(a.store), Some(&a.section), k, &a.value).is_ok_and(|(_, v)| v == a.value);
+            && crate::gamekeys::check_value("en", refs, Some(a.store), Some(&a.section), k, &a.value).is_ok_and(|(_, v)| v == a.value);
         if !ok {
             gone.push(k.clone());
         }

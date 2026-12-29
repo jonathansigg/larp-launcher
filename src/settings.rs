@@ -2,21 +2,12 @@
 //! then a line-preserving write of only the files that change.
 
 use crate::firststart::{self, Outcome};
+use crate::gamekeys::{apply_sizes, installed_sizes, parse_game, validate_game_value, Change};
 use crate::i18n::trf;
 use crate::ini::{self, Setting};
 use crate::stores::{self, file_err, read_or_empty, StartSetting, Store};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::path::Path;
-
-/// One edited value: `section` is used by the Settings store only (the others have none).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Change {
-    pub store: Store,
-    #[serde(default)]
-    pub section: String,
-    pub key: String,
-    pub value: String,
-}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AllSettings {
@@ -33,7 +24,7 @@ pub struct AllSettings {
     pub first_start_only: Vec<String>,
     /// Keys the options.ini migration moved since the launcher started (for a note in the UI).
     pub migrated: Vec<String>,
-    /// Why the last options.ini migration failed (English, from `stores::migrate_options`);
+    /// Why the last options.ini migration failed (English, from `oldoptions::migrate_options`);
     /// None after a run that did not fail. It is retried at every load and start.
     pub migration_error: Option<String>,
     /// The title's own values of its settings (key → larp's value word) from larp's last run
@@ -41,151 +32,6 @@ pub struct AllSettings {
     pub title_values: std::collections::BTreeMap<String, String>,
     /// The output sizes the installed larp takes (`installed_sizes`).
     pub sizes: Vec<String>,
-}
-
-fn no_newline(lang: &str, key: &str, value: &str) -> Result<(), String> {
-    if value.contains(['\r', '\n']) {
-        Err(trf(lang, "err.value_newline", &[("key", key)]))
-    } else {
-        Ok(())
-    }
-}
-
-/// Ok if `value` is allowed for `s`: one of its choices, a whole number inside its range
-/// (larp's own lists for ranged keys are integers only), or any non-empty single-line text
-/// for a key without listed values. Messages are in `lang`.
-pub fn validate_game_value(lang: &str, s: &Setting, value: &str) -> Result<(), String> {
-    no_newline(lang, &s.key, value)?;
-    if value.trim().is_empty() {
-        return Err(trf(lang, "err.value_empty", &[("key", &s.key)]));
-    }
-    if s.choices.iter().any(|c| c == value) {
-        return Ok(());
-    }
-    if let Some((min, max)) = s.range {
-        // as larp's choices are written: "0", or an optional minus and no leading zero
-        let digits = value.strip_prefix('-').unwrap_or(value);
-        let integer = value == "0" || (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) && !digits.starts_with('0'));
-        return match value.parse::<i64>() {
-            Ok(n) if integer && n as f64 >= min && n as f64 <= max => Ok(()),
-            _ => Err(trf(
-                lang,
-                "err.invalid_int_range",
-                &[
-                    ("key", &s.key),
-                    ("value", value),
-                    ("words", &s.choices.iter().map(|c| format!("{c}, ")).collect::<String>()),
-                    ("min", &min.to_string()),
-                    ("max", &max.to_string()),
-                ],
-            )),
-        };
-    }
-    if s.choices.is_empty() {
-        return Ok(());
-    }
-    Err(trf(lang, "err.invalid_allowed", &[("key", &s.key), ("value", value), ("allowed", &s.choices.join(", "))]))
-}
-
-/// The output sizes every larp with the `resolution` setting takes (v1.2.3).
-pub const BASE_SIZES: [&str; 8] = ["default", "5120x1440", "3440x1440", "3840x2160", "2560x1440", "1920x1080", "1664x936", "1280x720"];
-
-fn base_sizes() -> Vec<String> {
-    BASE_SIZES.iter().map(|v| v.to_string()).collect()
-}
-
-/// The output sizes the larp of `install` takes: `BASE_SIZES`, and every newer one of
-/// `recommend::RESOLUTIONS` whose word is in its bin\larp.exe (the choices of larp's setting
-/// are text in the program). settings.ini's `Values:` do not say this: larp writes them when it
-/// creates the file and never again. The program also tells for a build from source, and after
-/// an update or a downgrade, where a version number is missing or has to be kept in a table.
-/// `BASE_SIZES` alone when there is no exe to read.
-pub fn installed_sizes(install: &Path) -> Vec<String> {
-    type Seen = (std::path::PathBuf, u64, Option<std::time::SystemTime>, Vec<String>);
-    // one entry: the exe is some tens of MB, and the settings load often
-    static CACHE: std::sync::Mutex<Option<Seen>> = std::sync::Mutex::new(None);
-    let exe = install.join("bin").join("larp.exe");
-    let Ok(meta) = std::fs::metadata(&exe) else { return base_sizes() };
-    let (len, time) = (meta.len(), meta.modified().ok());
-    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((_, _, _, sizes)) = cache.as_ref().filter(|c| c.0 == exe && c.1 == len && c.2 == time) {
-        return sizes.clone();
-    }
-    let Ok(program) = std::fs::read(&exe) else { return base_sizes() };
-    let newer: Vec<String> =
-        crate::recommend::RESOLUTIONS.iter().map(|(w, h)| format!("{w}x{h}")).filter(|s| !BASE_SIZES.contains(&s.as_str())).collect();
-    let mut found = vec![false; newer.len()];
-    // every size has one `x`: compare around those only
-    let around: Vec<usize> = newer.iter().map(|s| s.find('x').unwrap_or(0)).collect();
-    for (i, _) in program.iter().enumerate().filter(|(_, b)| **b == b'x') {
-        for (n, word) in newer.iter().enumerate() {
-            found[n] |= i.checked_sub(around[n]).is_some_and(|a| program[a..].starts_with(word.as_bytes()));
-        }
-    }
-    let mut sizes = base_sizes();
-    sizes.extend(newer.into_iter().zip(found).filter_map(|(s, f)| f.then_some(s)));
-    *cache = Some((exe, len, time, sizes.clone()));
-    sizes
-}
-
-/// Makes the choices of [picture] `resolution` the sizes the installed larp takes (`sizes`,
-/// `installed_sizes`), in the file's order, the missing ones after. The file's own value stays a
-/// choice, so it shows and is kept.
-pub fn apply_sizes(game: &mut [Setting], sizes: &[String]) {
-    for s in game.iter_mut().filter(|s| s.section == "picture" && s.key == "resolution") {
-        let mut choices: Vec<String> = s.choices.iter().filter(|c| sizes.contains(c)).cloned().collect();
-        for size in sizes {
-            if !choices.contains(size) {
-                choices.push(size.clone());
-            }
-        }
-        if !s.value.trim().is_empty() && !choices.contains(&s.value) {
-            choices.push(s.value.clone());
-        }
-        s.choices = choices;
-    }
-}
-
-/// Every output size larp main lists for `resolution` (the v1 options.ini rule in
-/// `options.rs`): `default`, the native sizes of `recommend::RESOLUTIONS`, then 1664x936 and
-/// 1280x720.
-#[cfg(test)]
-pub fn resolution_choices() -> Vec<String> {
-    let sizes = crate::recommend::RESOLUTIONS.iter().map(|(w, h)| format!("{w}x{h}"));
-    ["default".to_string()].into_iter().chain(sizes).chain(["1664x936".to_string(), "1280x720".to_string()]).collect()
-}
-
-/// Fills in the values of keys larp knows that an older settings.ini, or a line the launcher
-/// appended, lists without a `Values:` line, which would else be free text that larp ignores
-/// when mistyped: [picture] `resolution` (v1.2.3 has it under "Untested", with larp's sizes),
-/// and the keys `recommend::APPENDABLE` may add (hud_placement as the options.ini migration
-/// appends it, keep_graphics_pipelines). A `resolution` gets `BASE_SIZES` here; the loads and
-/// saves put the installed larp's sizes there (`apply_sizes`). The file's own value stays one of the choices even
-/// when it is not in the list, so it shows and is kept.
-fn add_known_choices(game: &mut [Setting]) {
-    for s in game.iter_mut() {
-        if !s.choices.is_empty() || s.range.is_some() {
-            continue;
-        }
-        let known = if s.section == "picture" && s.key == "resolution" {
-            Some(base_sizes())
-        } else {
-            crate::recommend::known_values(&s.section, &s.key).map(|v| v.iter().map(|c| c.to_string()).collect())
-        };
-        if let Some(choices) = known {
-            s.choices = choices;
-            if !s.value.trim().is_empty() && !s.choices.contains(&s.value) {
-                s.choices.push(s.value.clone());
-            }
-        }
-    }
-}
-
-/// settings.ini's text parsed, with `add_known_choices`.
-pub fn parse_game(text: &str) -> Vec<Setting> {
-    let mut game = ini::parse(text);
-    add_known_choices(&mut game);
-    game
 }
 
 /// settings.ini's text without a UTF-8 byte order mark (as `stores::read_or_empty` reads the
@@ -207,7 +53,7 @@ fn to_tuples(changes: &[&Change]) -> Vec<(String, String, String)> {
 /// The new settings.ini text, or None when nothing changes. Only keys the file has are taken.
 #[cfg(test)]
 fn prepare_game(lang: &str, text: &str, changes: &[&Change]) -> Result<Option<String>, String> {
-    prepare_game_with(lang, text, changes, &[], &base_sizes())
+    prepare_game_with(lang, text, changes, &[], &crate::gamekeys::base_sizes())
 }
 
 /// The new settings.ini text, or None when nothing changes. Only keys the file has are taken,
@@ -402,6 +248,7 @@ pub fn repair_menu_flags(lang: &str, install: &Path) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gamekeys::{base_sizes, resolution_choices, BASE_SIZES};
     use std::fs;
     use std::path::PathBuf;
     use stores::store_path;

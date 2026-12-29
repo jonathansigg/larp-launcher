@@ -109,7 +109,7 @@ fn reference_from_the_real_default_file() {
         return;
     };
     let mut a = all();
-    a.game = crate::settings::parse_game(&std::fs::read_to_string(file).unwrap());
+    a.game = crate::gamekeys::parse_game(&std::fs::read_to_string(file).unwrap());
     let md = instructions_md("en", &refs(&a, &[], &AdaptedMap::new()), "");
     for g in &a.game {
         assert!(md.contains(&format!("- `{}` – ", g.key)), "{} missing", g.key);

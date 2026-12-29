@@ -15,6 +15,7 @@
 
 use crate::i18n::{tr, trf};
 pub use crate::records::AiSettings;
+use crate::{adapted, aifix};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -1046,6 +1047,24 @@ pub fn ai_cancel() {
     if let Some(c) = crate::lock(&RUNNING).as_ref() {
         c.store(true, Ordering::SeqCst);
     }
+}
+
+/// An answer's text split into what is shown and the checked changes. The valid changes become
+/// adapted recommendations (source `ai`) now that the user sees them; nothing is applied.
+#[tauri::command]
+pub async fn ai_parse_answer(text: String, agent: Option<String>) -> Result<aifix::ParsedAnswer, String> {
+    crate::blocking(move || {
+        let (dir, lang) = crate::current();
+        let refs = aifix::current_refs(&lang, &dir);
+        let p = aifix::parse_answer(&lang, &refs, &text);
+        if !p.changes.is_empty() {
+            let name = agent.as_deref().and_then(self::agent).map_or("AI", |a| a.name);
+            let new = adapted::from_ai(&p.changes, name, &adapted::today(), &adapted::basis_now(&dir));
+            adapted::update(&dir, |m| adapted::upsert(m, new));
+        }
+        p
+    })
+    .await
 }
 
 #[cfg(test)]
