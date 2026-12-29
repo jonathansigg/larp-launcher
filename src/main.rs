@@ -12,6 +12,8 @@ mod bundle;
 mod cachebackup;
 mod catalog;
 mod common;
+#[cfg(test)]
+mod compare;
 mod controls;
 mod crash;
 mod custom_mods;
@@ -73,6 +75,7 @@ mod settings;
 mod source;
 mod stores;
 mod stuck;
+mod table;
 mod titlevalues;
 mod uninstall;
 mod update;
@@ -87,7 +90,15 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
+
+/// What Tauri runs on: the real windows, in tests its stand-in without any. The tests call the
+/// commands the way the UI does (`compare`).
+#[cfg(not(test))]
+type Rt = tauri::Wry;
+#[cfg(test)]
+type Rt = tauri::test::MockRuntime;
+type AppHandle = tauri::AppHandle<Rt>;
 
 /// True while a job (an install or a build), a restore or a tidy runs in this process: one at
 /// a time. Across processes (two launcher windows) the larp folder's lock file (`joblock`)
@@ -5506,7 +5517,7 @@ fn fitted_window_size(work: (f64, f64)) -> (f64, f64) {
 
 /// Shrinks the window to the current monitor's work area when 1440x900 does not fit, and centres
 /// it (on that work area, so the taskbar does not cover it).
-fn fit_window(w: &tauri::WebviewWindow) {
+fn fit_window(w: &tauri::WebviewWindow<Rt>) {
     let Ok(Some(m)) = w.current_monitor() else { return };
     let scale = m.scale_factor();
     let area = m.work_area();
@@ -5534,7 +5545,7 @@ fn main() {
     std::thread::spawn(|| tidy(&current().0));
     // the .old of the launcher that just updated to this one
     std::thread::spawn(selfupdate::clean_up_old);
-    tauri::Builder::default()
+    tauri::Builder::<Rt>::new()
         // the Source card's build-folder picker
         .plugin(tauri_plugin_dialog::init())
         // the version in the title bar, so the user can tell which launcher is open
@@ -5546,187 +5557,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            get_state,
-            set_lang,
-            set_larp_dir,
-            suggest_target,
-            installs::list_installations,
-            installs::installation_size,
-            installs::rename_installation,
-            installs::set_default_installation,
-            installs::use_installation,
-            installs::suggest_installation,
-            installs::create_installation,
-            installs::remove_installation,
-            installs::open_installation_folder,
-            get_source,
-            set_source,
-            list_releases,
-            list_branches,
-            parse_repo,
-            open_branch_page,
-            open_build_folder,
-            start_install,
-            start_build,
-            cancel_job,
-            restore_previous,
-            discard_previous,
-            open_install_folder,
-            lmb_info,
-            lmb_set_dir,
-            start_lmb_install,
-            lmb_set_source,
-            start_lmb_build,
-            #[cfg(target_os = "linux")]
-            lmb_set_game_dir,
-            #[cfg(target_os = "linux")]
-            start_lmb_setup,
-            lmb_open,
-            lmb_backup,
-            lmb_open_folder,
-            lmb_load_settings,
-            lmb_pages::lmb_load_controls,
-            lmb_pages::lmb_save_controls,
-            lmb_pages::lmb_mods,
-            lmb_pages::lmb_mod_install,
-            lmb_pages::lmb_mod_set,
-            lmb_pages::lmb_mod_remove,
-            lmb_pages::lmb_backups,
-            lmb_pages::lmb_restore,
-            lmb_pages::lmb_export,
-            lmb_pages::lmb_import,
-            lmb_pages::lmb_drive_upload,
-            lmb_pages::lmb_drive_list,
-            lmb_pages::lmb_drive_get,
-            lmb_pages::lmb_drive_delete,
-            lmb_save_settings,
-            set_engine,
-            open_prereq_link,
-            install_prereq_with_winget,
-            check_source_updates,
-            list_mods,
-            mod_releases,
-            start_mod_install,
-            start_mod_delete,
-            get_load_order,
-            move_load_order,
-            get_vise_load_order,
-            move_vise_load_order,
-            open_mod_link,
-            check_launcher_update,
-            install_launcher_update,
-            open_launcher_release,
-            open_support_link,
-            list_mods_extra,
-            custom_mod_lookup,
-            mod_catalog,
-            open_catalog_link,
-            start_custom_mod_install,
-            start_custom_mod_delete,
-            open_custom_mod_link,
-            check_mod_updates,
-            vise_release,
-            start_vise_install,
-            start_vise_delete,
-            set_vise_enabled,
-            set_vise_script_enabled,
-            set_custom_plugin_enabled,
-            open_vise_link,
-            play,
-            prepare_start,
-            prepare_status,
-            prepare_cancel,
-            load_settings,
-            save_settings,
-            hardware_info,
-            rebar_check,
-            list_runtimes,
-            start_runtime_install,
-            start_runtime_delete,
-            open_runtime_link,
-            open_rebar_link,
-            package_check,
-            game_check,
-            detect_game_dirs,
-            set_game_dir,
-            preview_recommendations,
-            recommended_values,
-            apply_recommendations,
-            load_controls,
-            save_controls,
-            gamepads::list_gamepads,
-            crash_report,
-            open_chat,
-            ai_help_prompt,
-            debug_state,
-            set_debug_mode,
-            debug_report,
-            debug_bundle,
-            diag_default_path,
-            diag_export,
-            presentmon_state,
-            screens,
-            screen_set,
-            presentmon_enable,
-            presentmon_disable,
-            issue_draft,
-            open_issue,
-            uninstall_inventory,
-            uninstall_size,
-            start_uninstall,
-            open_saves_folder,
-            backup_info,
-            backup_export,
-            backup_preview,
-            backup_import,
-            open_backup_folder,
-            set_auto_backup,
-            gdrive_info,
-            gdrive_sign_in,
-            gdrive_cancel_sign_in,
-            gdrive_sign_out,
-            gdrive_set_auto,
-            gdrive_backup_now,
-            gdrive_list,
-            gdrive_download,
-            gdrive_delete,
-            gdrive_set_keep,
-            cache_info,
-            cache_sizes,
-            cache_backup_start,
-            cache_preview,
-            cache_restore_start,
-            cache_cancel,
-            cache_copy_check,
-            cache_drive_gate,
-            gdrive_set_cache_limit,
-            gdrive_cache_list,
-            gdrive_cache_download,
-            gdrive_cache_delete,
-            logs::logs_list,
-            logs::logs_read,
-            logs::logs_mask,
-            logs::logs_save,
-            logs::logs_open_folder,
-            logs::logs_follow,
-            logs::logs_unfollow,
-            logs::perf_analyze,
-            pagefile::pagefile_check,
-            pagefile::pagefile_apply,
-            pagefile::pagefile_restart,
-            aiagents::ai_agents_list,
-            aiagents::ai_agents_set,
-            aiagents::ai_perf_prompt,
-            aiagents::ai_run,
-            aifix::ai_instructions,
-            aifix::ai_user_instructions_set,
-            aiagents::ai_parse_answer,
-            aifix::adapted_reset,
-            aiagents::ai_cancel,
-            aiagents::ai_open_docs,
-            quit_launcher
-        ])
+        .invoke_handler(table::handle)
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| panic!("{}: {e}", tr(&lang(), "err.app_start")));
 }

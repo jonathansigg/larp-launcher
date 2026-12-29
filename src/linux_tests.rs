@@ -61,7 +61,7 @@ fn facts_are_parsed() {
       {"enabled":true,"connected":true,"priority":2,"currentModeId":"1","modes":[{"id":"1","refreshRate":60,"size":{"width":1920,"height":1080}}]},
       {"enabled":true,"connected":true,"priority":1,"hdr":true,"currentModeId":"7","modes":[{"id":"6","refreshRate":60,"size":{"width":1,"height":1}},{"id":"7","refreshRate":143.97,"size":{"width":3440,"height":1440}}]}]}"#;
     assert_eq!(parse_kscreen(k), Some(crate::hardware::Monitor { width: 3440, height: 1440, refresh_hz: 144, hdr_on: true }));
-    let [y, mo, d, ..] = local_time();
+    let [y, mo, d, ..] = crate::common::local_time();
     assert!(y >= 2026 && (1..=12).contains(&mo) && (1..=31).contains(&d));
     assert!(free_bytes(Path::new("/")).is_some_and(|b| b > 0));
     assert_eq!(free_bytes(Path::new("/does/not/exist")), None);

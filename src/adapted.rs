@@ -45,7 +45,7 @@ pub fn date_of(secs: u64) -> String {
 }
 
 pub fn today() -> String {
-    date_of(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0))
+    date_of(crate::common::unix_now())
 }
 
 /// The adapted recommendations a play.log analysis gives: the "Anwenden" values of its warning

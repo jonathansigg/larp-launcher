@@ -101,7 +101,37 @@ pub fn strip_ansi(s: &str) -> String {
     out
 }
 
-/// Seconds since 1970 (0 if the clock is before it).
+/// Seconds since 1970 (0 if the clock is before it). Every module takes the time from here, so that
+/// the comparison tool (`compare`) can stop the clock.
 pub fn unix_now() -> u64 {
+    #[cfg(test)]
+    if let Some(t) = crate::compare::stopped_clock() {
+        return t;
+    }
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// Local time as (year, month, day, hour, minute, second).
+pub fn local_time() -> [u16; 6] {
+    #[cfg(windows)]
+    {
+        #[cfg(test)]
+        if crate::compare::stopped_clock().is_some() {
+            return crate::compare::CLOCK_LOCAL;
+        }
+        // SAFETY: plain call without arguments.
+        let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+        [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond]
+    }
+    #[cfg(not(windows))]
+    {
+        let t = unix_now() as libc::time_t;
+        // SAFETY: `tm` is plain data that localtime_r fills; both pointers outlive the call.
+        let tm = unsafe {
+            let mut tm: libc::tm = std::mem::zeroed();
+            libc::localtime_r(&t, &mut tm);
+            tm
+        };
+        [tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec].map(|v| v as u16)
+    }
 }

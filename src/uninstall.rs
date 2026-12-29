@@ -154,6 +154,12 @@ fn known_folder(which: Folder) -> Option<PathBuf> {
 
 #[cfg(windows)]
 fn known_folder_id(id: &windows::core::GUID) -> Option<PathBuf> {
+    // Windows does not take these from the environment: a run of the comparison tool must not get the
+    // real ones
+    #[cfg(test)]
+    if crate::compare::stopped_clock().is_some() {
+        return None;
+    }
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::UI::Shell::{SHGetKnownFolderPath, KF_FLAG_DEFAULT};
     // SAFETY: `id` is a valid GUID; the returned string is freed with CoTaskMemFree once copied.

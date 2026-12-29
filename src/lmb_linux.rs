@@ -410,7 +410,7 @@ fn free_name(path: &Path) -> PathBuf {
 
 /// The time for names of backups, such as `20250131-120000`.
 fn stamp() -> String {
-    let [y, mo, d, h, mi, s] = crate::linux::local_time();
+    let [y, mo, d, h, mi, s] = crate::common::local_time();
     format!("{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}")
 }
 
