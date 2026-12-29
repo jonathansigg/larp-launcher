@@ -12,6 +12,8 @@ a Windows program, built on Linux, under Wine 9.0.
 | Window (`pkg/ui`) | works, in Xvfb with software Vulkan | not built, see below |
 | Build for Windows on Linux | works for programs without `pkg/ui` | |
 
+The first check on real Windows, with today's launcher under a Blood `main`, is in [gate1](gate1/README.md).
+
 ## Build
 
 Needs `blood` 0.0.26 on `PATH` and:
@@ -63,7 +65,7 @@ libcurl must be 7.85 or newer (`CURLOPT_PROTOCOLS_STR`); with an older one, such
 22.04, the program stops with an error. When the server closes the connection too early, libcurl
 reports it, but WinHTTP under Wine does not: there only the SHA-256 catches the short file.
 
-`tls-test.sh` starts local servers with good and bad certificates:
+`tls-test.sh` starts local servers with good and bad certificates and fails if one is not treated as below:
 
     unshare -m env TRUST=1 ./tls-test.sh out/fetch
     unshare -m env TRUST=1 ./tls-test.sh out/fetch.exe wine
