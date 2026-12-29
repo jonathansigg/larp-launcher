@@ -17,7 +17,7 @@ pub const OWNER: &str = "larp-more-better";
 pub const REPO: &str = "larp-more-better";
 /// Their launcher: the setup, the settings and `--play`.
 pub const EXE: &str = "larp-launcher.exe";
-const MANIFEST: &str = "release-manifest.json";
+pub const MANIFEST: &str = "release-manifest.json";
 const FORMAT: &str = "moonshot-v1";
 pub(crate) const BACKUPS: &str = "launcher-backups";
 /// The folder in a backup for a data folder outside of the install.
