@@ -5,7 +5,10 @@ use crate::hardware::{Hardware, Monitor, Vendor};
 use crate::stores::Store;
 
 fn dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("larp-launcher-shareset-{name}-{}", std::process::id()));
+    // several tests run at once and use the same names
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let d = std::env::temp_dir().join(format!("larp-launcher-shareset-{name}-{}-{n}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(&d).unwrap();
     #[cfg(target_os = "linux")]
