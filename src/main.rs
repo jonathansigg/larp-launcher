@@ -37,6 +37,7 @@ mod lmb;
 mod lmb_backup;
 mod lmb_build;
 mod lmb_controls;
+mod lmb_dir;
 #[cfg(target_os = "linux")]
 mod lmb_linux;
 mod lmb_mods;
@@ -60,6 +61,7 @@ mod presentmon;
 mod procs;
 mod rebar;
 mod recommend;
+mod records;
 mod releases;
 mod repo;
 mod runtimes;
@@ -1144,7 +1146,7 @@ fn checked_lmb_dir(lang: &str, st: &paths::LauncherState, dir: &str) -> Result<O
 }
 
 fn lmb_latest(lang: &str, refresh: bool) -> Result<lmb::Latest, String> {
-    let json = releases::fetch_repo_releases(lang, lmb::OWNER, lmb::REPO, refresh)?;
+    let json = releases::fetch_repo_releases(lang, lmb_dir::OWNER, lmb_dir::REPO, refresh)?;
     lmb::latest(&json).ok_or_else(|| trf(lang, "err.releases_fetch", &[("e", "no release with a checksum")]))
 }
 
@@ -1248,7 +1250,7 @@ fn lmb_put(app: &AppHandle, lang: &str, dir: &Path, zip: &Path) -> Result<(Strin
     }
     lmb::check_idle(lang, dir)?;
     // nothing of theirs is in a new folder yet that could take the locks
-    let names: &[&str] = if lmb::is_lmb_dir(dir) { &[lmb::START_LOCK, lmb::SETUP_LOCK] } else { &[] };
+    let names: &[&str] = if lmb_dir::is_lmb_dir(dir) { &[lmb::START_LOCK, lmb::SETUP_LOCK] } else { &[] };
     let _theirs = lmb::lock(lang, dir, names)?;
     if let Some(to) = lmb::backup(lang, dir, common::unix_now())? {
         emit_line(app, &trf(lang, "msg.lmb_backup", &[("p", &to.display().to_string())]));
@@ -1449,11 +1451,11 @@ async fn lmb_open(play: bool) -> Result<(), String> {
             // not while a restore or a mod change of ours is at work: on Windows their launcher waits
             // for this lock, but in Wine it does not see ours
             let _theirs = lmb::lock(&lang, &dir, &[lmb::START_LOCK])?;
-            lmb_tools::start(&lang, &dir, play)
+            lmb_tools::start(&lang, &dir, play, &lmb_settings::hdr_on)
         }
         #[cfg(not(target_os = "linux"))]
         {
-            let mut cmd = std::process::Command::new(dir.join(lmb::EXE));
+            let mut cmd = std::process::Command::new(dir.join(lmb_dir::EXE));
             cmd.current_dir(&dir);
             if play {
                 cmd.arg("--play");
@@ -6339,7 +6341,7 @@ mod tests {
         assert_eq!(selected_engine(&st, &larp), LARP);
         std::fs::create_dir_all(&two).unwrap();
         std::fs::write(two.join("release-manifest.json"), r#"{"package_format":"moonshot-v1","version":"0.9.1"}"#).unwrap();
-        std::fs::write(two.join(lmb::EXE), "").unwrap();
+        std::fs::write(two.join(lmb_dir::EXE), "").unwrap();
         assert_eq!(selected_engine(&st, &larp), LMB, "the only one installed");
         make_larp(&larp);
         assert_eq!(selected_engine(&st, &larp), LARP);

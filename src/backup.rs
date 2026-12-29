@@ -29,6 +29,7 @@
 use crate::common::{is_link, safe_rel};
 use crate::i18n::{tr, trf};
 use crate::paths::LauncherState;
+pub use crate::records::{AutoBackup, LastBackup, Parts};
 use crate::source::Source;
 use crate::stores::FOLDER_MARKERS;
 use serde::{Deserialize, Serialize};
@@ -76,14 +77,6 @@ pub(crate) mod hooks {
 }
 
 // ---------------------------------------------------------------- types
-
-/// Which parts a backup holds, or an export or import takes.
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[serde(default)]
-pub struct Parts {
-    pub settings: bool,
-    pub saves: bool,
-}
 
 impl Parts {
     pub fn any(self) -> bool {
@@ -974,34 +967,6 @@ pub fn import_with(
 }
 
 // ---------------------------------------------------------------- automatic backup
-
-/// The automatic backup's settings, in launcher.json.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-#[serde(default)]
-pub struct AutoBackup {
-    pub enabled: bool,
-    /// The folder the backups go to (e.g. inside OneDrive); None until chosen.
-    pub dir: Option<String>,
-    pub parts: Parts,
-}
-
-impl Default for AutoBackup {
-    fn default() -> Self {
-        AutoBackup { enabled: false, dir: None, parts: Parts { settings: true, saves: true } }
-    }
-}
-
-/// The newest backup the launcher made that worked (a zip export, the automatic folder backup or
-/// one into Google Drive), in launcher.json: the Start page's backup status and the Backup
-/// page's menu dot read it. Pre-import backups do not count.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
-#[serde(default)]
-pub struct LastBackup {
-    /// Unix seconds.
-    pub at: u64,
-    /// "file", "folder" or "drive" (`LastBackup::KINDS`).
-    pub kind: String,
-}
 
 impl LastBackup {
     pub const KINDS: [&'static str; 3] = ["file", "folder", "drive"];

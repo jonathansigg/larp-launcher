@@ -623,15 +623,15 @@ pub fn load(lang: &str, dir: &Path) -> Loaded {
             let screens = screen::numbered();
             let count = if screens.is_empty() { SCREENS } else { screens.len() };
             let options = OPTIONS.iter().map(|o| info(&doc, o, count)).collect();
-            Loaded { file, options, presets: crate::lmb_presets::all(), screens, error: None }
+            Loaded { file, options, presets: crate::lmb_presets::all(&defaults()), screens, error: None }
         }
         Err(e) => Loaded { file, options: Vec::new(), presets: Vec::new(), screens: Vec::new(), error: Some(e) },
     }
 }
 
 /// Every option's id and default, for the presets.
-pub fn defaults() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
-    OPTIONS.iter().map(|o| (o.section, o.key, o.default))
+pub fn defaults() -> Vec<crate::lmb_presets::Default> {
+    OPTIONS.iter().map(|o| (o.section, o.key, o.default)).collect()
 }
 
 /// `[display] hdr` of the install in `dir`, for its start under Proton.

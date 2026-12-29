@@ -14,6 +14,7 @@
 
 use crate::hardware::Vendor;
 use crate::i18n::trf;
+pub use crate::records::{ModFile, ModRecord};
 use crate::releases::{sha256_of_digest, Asset};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -324,22 +325,6 @@ pub fn dll_from_zip(lang: &str, zip_path: &Path, dll: &str) -> Result<Vec<u8>, S
 }
 
 // ---------------------------------------------------------------- state on disk
-
-/// One file the launcher wrote into a mod's folder (`ModEntry::dir`).
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-pub struct ModFile {
-    /// The file name in the mod's folder (no folder).
-    pub name: String,
-    /// Lowercase hex.
-    pub sha256: String,
-}
-
-/// What the launcher installed of one mod into one larp folder (launcher.json).
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-pub struct ModRecord {
-    pub tag: String,
-    pub files: Vec<ModFile>,
-}
 
 /// A mod's state in a larp folder.
 #[derive(Serialize, Debug, Clone, PartialEq, Eq, Default)]

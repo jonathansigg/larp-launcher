@@ -24,6 +24,7 @@
 
 use crate::i18n::{tr, trf};
 use crate::mods::{free_backup, parse_sums, sha256_file, sha256_hex, write_err};
+pub use crate::records::{BundleFile, BundleRecord};
 use crate::releases::Asset;
 pub use crate::vise_scripts::{BIN, SCRIPTS_OFF};
 use serde::{Deserialize, Serialize};
@@ -251,33 +252,6 @@ pub fn prepare(lang: &str, zip_path: &Path, asset_name: &str, outer_sums: &str) 
 }
 
 // ---------------------------------------------------------------- records
-
-/// One file the launcher wrote under `bin\`.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-pub struct BundleFile {
-    /// Relative to `bin\`, with `/`.
-    pub path: String,
-    /// Lowercase hex.
-    pub sha256: String,
-}
-
-/// What the launcher installed of a bundle into one larp folder (launcher.json `bundles`).
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-pub struct BundleRecord {
-    pub tag: String,
-    pub files: Vec<BundleFile>,
-    /// The bundle's `preserved_user_files` (relative to `bin\`).
-    #[serde(default)]
-    pub preserved: Vec<String>,
-    /// A foreign `xinput1_4.dll` was moved to `xinput1_4.dll.pre-vise.bak` (launcher 0.3.0: `.vise-bak`); removal puts it back.
-    #[serde(default)]
-    pub proxy_backup: bool,
-    /// The demo trainer was looked at once (`trainer_off_once`): never switched off again. Set
-    /// by every install of this launcher (a fresh one puts the trainer off itself); missing in
-    /// records of launcher 0.3.2 and older.
-    #[serde(default)]
-    pub trainer_checked: bool,
-}
 
 /// The VISE record of `install`.
 pub fn record_of(st: &crate::paths::LauncherState, install: &Path) -> Option<BundleRecord> {

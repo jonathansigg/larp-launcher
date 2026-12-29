@@ -11,51 +11,13 @@
 
 use crate::i18n::{tr, trf};
 use crate::paths::LauncherState;
+pub use crate::records::Installation;
 use crate::source::{install_key, Mode, Source};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 /// Longest name, in characters.
 pub const NAME_MAX: usize = 40;
-
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
-#[serde(default)]
-pub struct Installation {
-    /// Stable id (`inst-<n>`), never reused within one list.
-    pub id: String,
-    pub name: String,
-    /// The larp folder.
-    pub dir: String,
-    /// Local time it was added, `YYYY-MM-DD HH:MM`.
-    pub created: String,
-    /// Local time larp was last started from it (or it was switched to).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_used: Option<String>,
-    /// The larp folder whose settings and saves this one takes over once its first install has
-    /// finished (`copy_data`); cleared then.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub copy_from: Option<String>,
-    /// The larp folder whose shader and pipeline cache this one takes over once its first
-    /// install has finished (`cachebackup::copy_cache`, if the larp versions share the cache);
-    /// cleared then.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cache_from: Option<String>,
-}
-
-/// The list entries that parse; a broken entry costs only itself.
-pub fn lenient_list<'de, D>(d: D) -> Result<Vec<Installation>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    use serde::Deserialize as _;
-    let raw = serde_json::Value::deserialize(d)?;
-    let serde_json::Value::Array(items) = raw else { return Ok(Vec::new()) };
-    Ok(items
-        .into_iter()
-        .filter_map(|v| serde_json::from_value::<Installation>(v).ok())
-        .filter(|i| !i.id.is_empty() && !i.dir.trim().is_empty())
-        .collect())
-}
 
 /// The larp folder in use: the current installation's (`larp_dir`), else `default` (the
 /// launcher's default folder). `LARP_LAUNCHER_DIR` is checked before this, by the caller.

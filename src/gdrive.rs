@@ -25,6 +25,7 @@
 //! Everything that talks HTTP goes through `Http`, so the tests run without a network.
 
 use crate::i18n::{tr, trf};
+pub use crate::records::{DriveState, DEFAULT_CACHE_LIMIT_MB, DEFAULT_KEEP};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -83,40 +84,8 @@ pub fn client() -> Option<Client> {
     client_from(option_env!("LARP_GOOGLE_CLIENT_ID"), option_env!("LARP_GOOGLE_CLIENT_SECRET"))
 }
 
-/// What launcher.json keeps of the Drive backup (never a token).
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-#[serde(default)]
-pub struct DriveState {
-    /// The connected account, for display.
-    pub email: Option<String>,
-    /// Our backup folder in that Drive.
-    pub folder_id: Option<String>,
-    /// Back up to Drive after every run too.
-    pub auto: bool,
-    /// The parts that backup takes (the card's ticks).
-    pub parts: crate::backup::Parts,
-    /// How many backups without a label stay in Drive ("Behalten"); 0: all.
-    pub keep: u32,
-    /// The largest cache backup offered for Drive, in MiB (`cache_limit_or_default`).
-    pub cache_limit_mb: u64,
-}
-
-impl Default for DriveState {
-    fn default() -> Self {
-        DriveState {
-            email: None,
-            folder_id: None,
-            auto: false,
-            parts: crate::backup::Parts { settings: true, saves: true },
-            keep: DEFAULT_KEEP,
-            cache_limit_mb: DEFAULT_CACHE_LIMIT_MB,
-        }
-    }
-}
-
 /// "Behalten": the choices (0 is "alle") and the default.
 pub const KEEP_CHOICES: [u32; 5] = [5, 10, 20, 50, 0];
-pub const DEFAULT_KEEP: u32 = 10;
 
 /// `keep` when it is one of the choices, else the default.
 pub fn keep_or_default(keep: u32) -> u32 {
@@ -1303,7 +1272,6 @@ pub fn delete_lmb(lang: &str, http: &dyn Http, token: &str, folder: &str, id: &s
 
 /// The cache backup's largest size offered for Drive, in MiB: the choices and the default.
 pub const CACHE_LIMIT_CHOICES_MB: [u64; 5] = [1024, 2048, 5120, 10240, 20480];
-pub const DEFAULT_CACHE_LIMIT_MB: u64 = 2048;
 /// The PUT chunk of a cache upload: 32 MiB (Drive wants multiples of 256 KiB).
 pub const CACHE_CHUNK: u64 = 32 * 1024 * 1024;
 /// The `kind` app property of a cache backup (`cachebackup`).

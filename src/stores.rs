@@ -25,30 +25,10 @@
 use crate::i18n::{self, trf};
 use crate::ini::{self, Setting};
 use crate::options;
-use serde::{Deserialize, Serialize};
+pub use crate::records::Store;
+use serde::Serialize;
 use std::io;
 use std::path::{Path, PathBuf};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Store {
-    Settings,
-    Menu,
-    Controls,
-    Launcher,
-}
-
-impl Store {
-    /// The file's name, for messages.
-    pub fn file_name(self) -> &'static str {
-        match self {
-            Store::Settings => "settings.ini",
-            Store::Menu => "menu_style.ini",
-            Store::Controls => "controls.ini",
-            Store::Launcher => "launcher-options.ini",
-        }
-    }
-}
 
 /// The title's data folder inside the larp folder.
 fn title_dir(install: &Path) -> PathBuf {

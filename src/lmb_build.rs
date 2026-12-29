@@ -11,7 +11,7 @@
 
 use crate::build::BuildPlan;
 use crate::i18n::{tr, trf};
-use crate::lmb::MANIFEST;
+use crate::lmb_dir::MANIFEST;
 use crate::mods::{sha256_file, write_err};
 use crate::procs::{run_streamed, RunEnd};
 use crate::source::{Git, LocalBuild, Mode, Source};
@@ -61,7 +61,7 @@ const PARTS: [Part; 6] = [
     Part { dir: "tools/larp-convert", args: &[], flags: STATIC, file: "larp-convert.exe", to: "tools/larp-convert.exe" },
     Part { dir: "tools/scarlett-gut", args: &[], flags: STATIC, file: "scarlett-gut.exe", to: "tools/scarlett-gut.exe" },
     Part { dir: "tools/larp-baker", args: &[], flags: STATIC, file: "larp-baker.exe", to: "tools/larp-baker.exe" },
-    Part { dir: "launcher", args: &["-p", "larp-launcher"], flags: STATIC, file: crate::lmb::EXE, to: crate::lmb::EXE },
+    Part { dir: "launcher", args: &["-p", "larp-launcher"], flags: STATIC, file: crate::lmb_dir::EXE, to: crate::lmb_dir::EXE },
 ];
 
 impl Part {

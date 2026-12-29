@@ -20,9 +20,10 @@
 
 use crate::i18n::{tr, trf};
 use crate::mods::{self, is_plain_file, parse_sums, plain_name, sha256_file, sha256_hex, write_err, ModFile, MODS_DIR};
+pub use crate::records::{CustomMod, ModKind};
 use crate::releases::{same_tag, Asset};
 use crate::repo::Forge;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
@@ -46,41 +47,6 @@ const DISABLED_DIR: &str = ".disabled";
 
 /// The plugins of VISE's bundle: never written by an own plugin, also with VISE installed by hand.
 const VISE_BUNDLED: [&str; 5] = ["hello.asi", "vise-luau.asi", "vise-menu.asi", "vise-mnk.asi", "vise-vfs.asi"];
-
-/// Where an own mod's files go.
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum ModKind {
-    /// Files in `<larp>\mods\`: `.dll`/`.asi` and, from a zip's `mods/` folder, its data (names
-    /// relative to it, with `/`). Entries without a kind are this one.
-    #[default]
-    Mods,
-    /// A VISE plugin: the content of the zip's `plugins/` folder in `<larp>\bin\plugins\` (names
-    /// relative to it, with `/`). VISE loads it, so "Ohne Mods starten" does not reach it.
-    VisePlugin,
-}
-
-/// An own mod in one larp folder (launcher.json `custom_mods`).
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-pub struct CustomMod {
-    /// The project as `modhost` writes it: `owner/repo` on github.com, else with its host in
-    /// front, `gitlab.com/group/project`; spelled as in the user's address.
-    pub repo: String,
-    /// The chosen asset's name with each version number as `*` (`asset_pattern`): the update
-    /// check takes the asset of a newer release that fits it.
-    pub asset: String,
-    /// The installed release; None while nothing is installed (after Delete).
-    #[serde(default)]
-    pub tag: Option<String>,
-    /// The files written into `mods\` (or `bin\plugins\`, see `kind`).
-    #[serde(default)]
-    pub files: Vec<ModFile>,
-    #[serde(default)]
-    pub kind: ModKind,
-    /// What the project's site runs (`modhost::detect`); None for GitHub.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub forge: Option<Forge>,
-}
 
 impl CustomMod {
     pub fn id(&self) -> String {

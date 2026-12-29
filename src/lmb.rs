@@ -5,26 +5,18 @@
 //! Windows; what Linux needs besides is in `lmb_linux` and `lmb_tools`.
 
 use crate::i18n::{tr, trf};
+use crate::lmb_dir::{is_lmb_dir, manifest_of, parse_manifest, EXE, MANIFEST, PLAN, PREVIOUS};
 use crate::mods::write_err;
 use crate::releases::Asset;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-pub const OWNER: &str = "larp-more-better";
-pub const REPO: &str = "larp-more-better";
-/// Their launcher: the setup, the settings and `--play`.
-pub const EXE: &str = "larp-launcher.exe";
-pub const MANIFEST: &str = "release-manifest.json";
-const FORMAT: &str = "moonshot-v1";
 pub(crate) const BACKUPS: &str = "launcher-backups";
 /// The folder in a backup for a data folder outside of the install.
 pub(crate) const MOVED_DATA: &str = "LARP_DATA_DIR";
-/// What an install replaces, until all of it is in place; `PLAN` in it says how to undo it.
-const PREVIOUS: &str = ".launcher-update-previous";
-const PLAN: &str = "plan.json";
 /// The folder in `PREVIOUS` with the replaced files.
 const KEPT: &str = "files";
 /// Held by their launcher while it starts the game, changes saves or updates itself.
@@ -69,28 +61,6 @@ const USERS_START: [&str; 5] = [".", "cache-", "lmb.toml", "larp-manifest.", "na
 /// The user's own additions in `bin`, by the beginning of the second part.
 const USERS_BIN: [&str; 11] =
     ["dlssnr", "mfg", "sm86", "xinput1_4.dll", "vise", "vicehook.dll", "plugins", "scripts", "mods", "dxgi.dll", "d3d12.dll"];
-
-#[derive(Deserialize)]
-struct Manifest {
-    package_format: String,
-    version: String,
-    #[serde(default)]
-    files: BTreeMap<String, serde::de::IgnoredAny>,
-}
-
-fn parse_manifest(text: &str) -> Option<Manifest> {
-    serde_json::from_str::<Manifest>(text).ok().filter(|m| m.package_format == FORMAT)
-}
-
-fn manifest_of(dir: &Path) -> Option<Manifest> {
-    parse_manifest(&fs::read_to_string(dir.join(MANIFEST)).ok()?)
-}
-
-/// Whether `dir` is larp-more-better's folder, also with files missing or an install of ours
-/// that did not finish. Such a folder is never a larp folder (`paths`).
-pub fn is_lmb_dir(dir: &Path) -> bool {
-    manifest_of(dir).is_some() || dir.join(PREVIOUS).join(PLAN).is_file()
-}
 
 /// The version installed in `dir`; None when larp-more-better is not there, or only a part of it.
 pub fn installed_version(dir: &Path) -> Option<String> {

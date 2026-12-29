@@ -13,28 +13,8 @@
 
 use crate::aifix::{self, SettingRef};
 use crate::perf::{Analysis, Severity};
-use crate::stores::Store;
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+pub use crate::records::{Adapted, AdaptedMap, AdaptedSource as Source, Basis};
 use std::path::Path;
-
-/// Where an adapted recommendation comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Source {
-    Log,
-    Ai,
-}
-
-/// What an adapted recommendation was learned on; a change of either drops it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Basis {
-    /// The main GPU's driver version ("32.0.15.6614 (NVIDIA 566.14)"); empty when unknown.
-    pub driver: String,
-    /// The larp build (`source::build_label`); empty when unknown.
-    pub larp: String,
-}
 
 impl Basis {
     /// Still the same PC state: each part equal, or unknown on either side.
@@ -43,32 +23,6 @@ impl Basis {
         same(&self.driver, &now.driver) && same(&self.larp, &now.larp)
     }
 }
-
-/// One adapted recommendation (the map's key is the setting's key).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Adapted {
-    pub store: Store,
-    #[serde(default)]
-    pub section: String,
-    pub value: String,
-    pub source: Source,
-    /// The AI assistant's name (source `ai`).
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub agent: String,
-    /// The perf finding's id (source `log`; the UI shows its title).
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub finding: String,
-    /// Why, in the user's words of the time (the AI's `why`); empty for log findings.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub reason: String,
-    /// The day it was learned, "YYYY-MM-DD".
-    pub date: String,
-    #[serde(default)]
-    pub basis: Basis,
-}
-
-/// key → adapted recommendation, of one installation.
-pub type AdaptedMap = BTreeMap<String, Adapted>;
 
 /// Report windows (~5 s each) a session needs before its findings count as solid (~1 min).
 pub const MIN_WINDOWS: usize = 12;

@@ -14,7 +14,8 @@
 //! answer, `info` for the CLI's own notes) and ends with `ai-done` (`{ run, ok, msg }`).
 
 use crate::i18n::{tr, trf};
-use serde::{Deserialize, Serialize};
+pub use crate::records::AiSettings;
+use serde::Serialize;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -161,21 +162,6 @@ pub const PROMPT_MAX_CHARS: usize = 14_000;
 
 // ---------------------------------------------------------------- settings (launcher.json)
 
-/// launcher.json `ai_agents`: which assistants the user switched on and the default one.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct AiSettings {
-    /// Ids of `AGENTS` switched on ("verwenden").
-    pub enabled: Vec<String>,
-    /// The id used by default; one of `enabled`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub default: Option<String>,
-    /// The user's own instructions (Markdown), appended to every run's instructions
-    /// (`aifix::instructions_md`, capped at `aifix::USER_MAX_CHARS`).
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub user_instructions: String,
-}
-
 impl AiSettings {
     /// Known ids only, each once, in `AGENTS` order; the default one of them (else the first).
     pub fn normalized(mut self) -> Self {
@@ -184,10 +170,6 @@ impl AiSettings {
             self.default = self.enabled.first().cloned();
         }
         self
-    }
-
-    pub fn is_default(&self) -> bool {
-        *self == AiSettings::default()
     }
 }
 

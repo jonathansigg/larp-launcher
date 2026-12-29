@@ -1,7 +1,5 @@
-use crate::bundle::BundleRecord;
-use crate::custom_mods::CustomMod;
 use crate::i18n;
-use crate::mods::ModRecord;
+use crate::records::{self, BundleRecord, CustomMod, ModRecord, OrderEntry};
 use crate::source::Source;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -33,7 +31,7 @@ pub fn larp_dir_override() -> Option<PathBuf> {
 
 /// A larp folder has `bin\larp.exe`, and is not larp-more-better's, which may have one too.
 pub fn is_larp_dir(p: &Path) -> bool {
-    p.join("bin").join("larp.exe").is_file() && !crate::lmb::is_lmb_dir(p)
+    p.join("bin").join("larp.exe").is_file() && !crate::lmb_dir::is_lmb_dir(p)
 }
 
 /// A larp folder that lost `bin\larp.exe` (a virus scanner's quarantine, say): a real folder
@@ -46,7 +44,7 @@ pub fn is_damaged_larp_dir(p: &Path) -> bool {
     let bin = p.join("bin");
     real && !is_larp_dir(p)
         && bin.is_dir()
-        && !crate::lmb::is_lmb_dir(p)
+        && !crate::lmb_dir::is_lmb_dir(p)
         && (["shader-replace", "dlss", "fsr", "previous"].iter().any(|d| bin.join(d).is_dir()) || p.join("BUILD.txt").is_file())
 }
 
@@ -189,7 +187,7 @@ fn check_target_with(lang: &str, dir: &Path, system: &[PathBuf]) -> Result<Targe
         return Ok(Target::Damaged);
     }
     let err = |key: &str| Err(i18n::trf(lang, key, &[("p", &dir.display().to_string())]));
-    if dir.ancestors().any(crate::lmb::is_lmb_dir) {
+    if dir.ancestors().any(crate::lmb_dir::is_lmb_dir) {
         return err("err.larp_lmb_dir");
     }
     check_place(lang, dir, system)?;
@@ -314,37 +312,37 @@ pub struct LauncherState {
     /// The mod load order the user chose per larp folder (`source::install_key`), see
     /// `loadorder`. Missing: larp's own order by file name, nothing renamed.
     #[serde(default, deserialize_with = "lenient_per_dir", skip_serializing_if = "BTreeMap::is_empty")]
-    pub load_order: BTreeMap<String, Vec<crate::loadorder::OrderEntry>>,
+    pub load_order: BTreeMap<String, Vec<OrderEntry>>,
     /// The VISE plugin load order the user chose per larp folder (`source::install_key`), see
     /// `loadorder::Folder::VisePlugins`. Missing: VISE's own order by file name.
     #[serde(default, deserialize_with = "lenient_per_dir", skip_serializing_if = "BTreeMap::is_empty")]
-    pub vise_load_order: BTreeMap<String, Vec<crate::loadorder::OrderEntry>>,
+    pub vise_load_order: BTreeMap<String, Vec<OrderEntry>>,
     /// The automatic backup after every run (`backup`, System page); a broken entry is the
     /// default (off).
     #[serde(default, deserialize_with = "lenient_value", skip_serializing_if = "is_default_auto")]
-    pub auto_backup: crate::backup::AutoBackup,
+    pub auto_backup: records::AutoBackup,
     /// The Google Drive backup (`gdrive`): the connected account's email, our folder's id and
     /// the "after every run" choice; never a token (that is in the Credential Manager).
     #[serde(default, deserialize_with = "lenient_value", skip_serializing_if = "is_default_drive")]
-    pub google_drive: crate::gdrive::DriveState,
+    pub google_drive: records::DriveState,
     /// The newest backup that worked (`backup::LastBackup`); None before the first one.
     #[serde(default, deserialize_with = "lenient_value", skip_serializing_if = "Option::is_none")]
-    pub last_backup: Option<crate::backup::LastBackup>,
+    pub last_backup: Option<records::LastBackup>,
     /// The larp installations side by side (`installs`); `larp_dir` is the current one's
     /// folder. Empty in a launcher.json from before: `installs::ensure` fills it.
-    #[serde(default, deserialize_with = "crate::installs::lenient_list", skip_serializing_if = "Vec::is_empty")]
-    pub installations: Vec<crate::installs::Installation>,
+    #[serde(default, deserialize_with = "records::lenient_list", skip_serializing_if = "Vec::is_empty")]
+    pub installations: Vec<records::Installation>,
     /// The id of the default installation (★), preselected on the Start page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_install: Option<String>,
     /// The local AI assistants switched on and the default one (`aiagents`, System page); a
     /// broken entry is the default (none).
-    #[serde(default, deserialize_with = "lenient_value", skip_serializing_if = "crate::aiagents::AiSettings::is_default")]
-    pub ai_agents: crate::aiagents::AiSettings,
+    #[serde(default, deserialize_with = "lenient_value", skip_serializing_if = "records::AiSettings::is_default")]
+    pub ai_agents: records::AiSettings,
     /// The adapted recommendations per larp folder (`source::install_key`), see `adapted`:
     /// key → value learned from play.log or an AI answer.
     #[serde(default, deserialize_with = "lenient_per_dir", skip_serializing_if = "BTreeMap::is_empty")]
-    pub adapted_recs: BTreeMap<String, crate::adapted::AdaptedMap>,
+    pub adapted_recs: BTreeMap<String, records::AdaptedMap>,
     /// "Record frame times with PresentMon" (Start page): PLAY starts PresentMon elevated
     /// beside larp (`presentmon`). Off by default.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -354,12 +352,12 @@ pub struct LauncherState {
     pub screen: Option<crate::screen::Choice>,
 }
 
-fn is_default_drive(d: &crate::gdrive::DriveState) -> bool {
-    *d == crate::gdrive::DriveState::default()
+fn is_default_drive(d: &records::DriveState) -> bool {
+    *d == records::DriveState::default()
 }
 
-fn is_default_auto(a: &crate::backup::AutoBackup) -> bool {
-    *a == crate::backup::AutoBackup::default()
+fn is_default_auto(a: &records::AutoBackup) -> bool {
+    *a == records::AutoBackup::default()
 }
 
 /// The value when it parses, else its default: a broken entry costs only itself.
@@ -386,12 +384,12 @@ impl Default for LauncherState {
             title_values: BTreeMap::new(),
             load_order: BTreeMap::new(),
             vise_load_order: BTreeMap::new(),
-            auto_backup: crate::backup::AutoBackup::default(),
-            google_drive: crate::gdrive::DriveState::default(),
+            auto_backup: records::AutoBackup::default(),
+            google_drive: records::DriveState::default(),
             last_backup: None,
             installations: Vec::new(),
             default_install: None,
-            ai_agents: crate::aiagents::AiSettings::default(),
+            ai_agents: records::AiSettings::default(),
             lmb_dir: None,
             lmb_game_dir: None,
             lmb_source: None,
@@ -687,13 +685,13 @@ mod tests {
         let st = LauncherState { lang: Some("de".into()), ..Default::default() };
         assert!(!serde_json::to_string(&st).unwrap().contains("auto_backup"));
         let mut on = st.clone();
-        on.auto_backup = crate::backup::AutoBackup { enabled: true, dir: Some(r"D:\OneDrive\larp".into()), ..Default::default() };
+        on.auto_backup = records::AutoBackup { enabled: true, dir: Some(r"D:\OneDrive\larp".into()), ..Default::default() };
         let back = LauncherState::parse(&serde_json::to_string(&on).unwrap());
         assert_eq!(back.auto_backup, on.auto_backup);
         assert!(back.auto_backup.parts.settings && back.auto_backup.parts.saves, "both by default");
         let broken = LauncherState::parse(r#"{"lang":"fr","auto_backup":{"enabled":"yes"}}"#);
         assert_eq!(broken.lang.as_deref(), Some("fr"));
-        assert_eq!(broken.auto_backup, crate::backup::AutoBackup::default());
+        assert_eq!(broken.auto_backup, records::AutoBackup::default());
     }
 
     #[test]

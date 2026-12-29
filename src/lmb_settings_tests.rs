@@ -89,7 +89,7 @@ fn every_option_has_a_label() {
 fn the_demo_page_has_the_options() {
     let doc = DocumentMut::new();
     let options: Vec<OptionInfo> = OPTIONS.iter().map(|o| info(&doc, o, 2)).collect();
-    let now = serde_json::json!({ "options": options, "presets": crate::lmb_presets::all() });
+    let now = serde_json::json!({ "options": options, "presets": crate::lmb_presets::all(&defaults()) });
     let now = serde_json::to_string(&now).unwrap().replace("{\"choices\"", "\n{\"choices\"").replace("{\"name\"", "\n{\"name\"") + "\n";
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/shots/lmb-settings.json");
     if std::env::var_os("LARP_UPDATE_FIXTURES").is_some() {
@@ -100,7 +100,7 @@ fn the_demo_page_has_the_options() {
 
 #[test]
 fn a_preset_has_only_values_the_options_take() {
-    for p in crate::lmb_presets::all() {
+    for p in crate::lmb_presets::all(&defaults()) {
         assert!(p.values.len() > 100, "{}", p.name);
         for (id, value) in &p.values {
             let o = OPTIONS.iter().find(|o| o.id() == *id).unwrap();
@@ -108,7 +108,7 @@ fn a_preset_has_only_values_the_options_take() {
         }
     }
     let value = |name: &str, id: &str| {
-        let all = crate::lmb_presets::all();
+        let all = crate::lmb_presets::all(&defaults());
         let p = all.iter().find(|p| p.name == name).unwrap();
         p.values.iter().find(|(k, _)| k == id).map(|(_, v)| v.clone())
     };

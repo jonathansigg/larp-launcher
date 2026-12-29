@@ -304,7 +304,7 @@ fn lands_in(lang: &str, path: &Path) -> Result<PathBuf, String> {
 pub fn check(lang: &str, lmb: &Path, game: &Path) -> Result<Plan, String> {
     let root = fs::canonicalize(lmb).map_err(|e| read_err(lang, lmb, &e))?;
     let shown = root.display().to_string();
-    let needed = RELEASE_TOOLS.iter().map(|n| format!("tools/{n}")).chain([crate::lmb::EXE.to_string()]);
+    let needed = RELEASE_TOOLS.iter().map(|n| format!("tools/{n}")).chain([crate::lmb_dir::EXE.to_string()]);
     let missing: Vec<String> = needed.filter(|n| !root.join(n).is_file()).collect();
     if !missing.is_empty() {
         return Err(trf(lang, "err.lmb_incomplete", &[("files", &missing.join(", "))]));

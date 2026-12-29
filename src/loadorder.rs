@@ -23,7 +23,8 @@ use crate::custom_mods::{self, ModKind};
 use crate::i18n::trf;
 use crate::mods::{self, plain_name, sha256_file, ModFile, MODS_DIR};
 use crate::paths::LauncherState;
-use serde::{Deserialize, Serialize};
+pub use crate::records::OrderEntry;
+use serde::Serialize;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -128,14 +129,6 @@ pub const MAX_SLOTS: usize = 99;
 
 /// The suffix of a file set aside during a rename.
 const TMP_SUFFIX: &str = ".order-tmp";
-
-/// One place in the stored order: the mod (`owner`: `mod:<id>` or `custom:<repo>`) and the file
-/// name without the order prefix (`base`).
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-pub struct OrderEntry {
-    pub owner: String,
-    pub base: String,
-}
 
 // ---------------------------------------------------------------- names
 
