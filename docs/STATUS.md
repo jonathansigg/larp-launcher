@@ -23,6 +23,8 @@ First:
 
 Recent work:
 
+- **PR #28 (2026-12-29), waits for the maintainer's ok:** larp's Proton and crash display for larp-more-better, branch build on Linux, shared saves, settings takeover, recommended settings. Reviewed; none of it tried on a real PC or with real saves.
+
 - **Stuck larp on Windows** (2026-12-28): recognised and reported, see item 4 below. PR #24 merged with the maintainer's ok.
 - **Claude instructions** from jonathansigg/ai-tools installed in `.claude/` and updated (2026-12-28); the root `CLAUDE.md` is unchanged. `.claude/instructions.json` sets `autoMerge` to false: task pull requests wait for the maintainer's ok.
 
