@@ -46,6 +46,16 @@
 
   /* ---------- state the flows change ---------- */
 
+  const LMB_NEEDS = {
+    needs: [
+      { name: "git", ok: true },
+      { name: "Rust (rustup)", ok: true },
+      { name: "C compiler (cc)", ok: true },
+      { name: "clang", ok: false },
+      { name: "mingw-w64", ok: false },
+    ],
+    command: "sudo pacman -S --needed clang mingw-w64-gcc",
+  };
   const S = {
     updating: false,
     // ?engine=lmb: larp-more-better is the selected engine; ?lmb=none: it is not installed
@@ -70,7 +80,7 @@
     ],
     // ?os=linux: larp-more-better's Linux state; ?scene=lmb-setup is the one before its setup
     lmbGameDir: "/home/player/Games/TheGame",
-    // ?lmbmode=branch: a branch of it is built here (Windows)
+    // ?lmbmode=branch: a branch of it is built here; on Linux ?lmbneeds=missing: not everything for it is there
     lmbSource: { repo: "https://github.com/larp-more-better/larp-more-better", mode: q.get("lmbmode") === "branch" ? "branch" : "release", branch: "main" },
     lmbSetUp: q.get("scene") !== "lmb-setup",
     // ?scene=branch: the current installation builds main + extensions (the Source shot)
@@ -769,8 +779,8 @@
       return {
         dir: S.lmbDir || (linux ? "/home/player/Games/larp-more-better" : "D:\\Games\\larp-more-better"),
         installed: q.get("lmb") === "none" ? null : "0.9.0", latest: "0.9.1", update: q.get("lmb") !== "none", ready: q.get("lmb") !== "none", error: null,
-        linux: linux ? { game_dir: S.lmbGameDir, missing: S.lmbSetUp ? [] : ["umu-run"], set_up: S.lmbSetUp } : null,
-        source: linux ? null : S.lmbSource,
+        linux: linux ? { game_dir: S.lmbGameDir, missing: S.lmbSetUp ? [] : ["umu-run"], set_up: S.lmbSetUp, build: q.get("lmbneeds") === "missing" ? LMB_NEEDS : { needs: LMB_NEEDS.needs.map((n) => ({ ...n, ok: true })), command: null } } : null,
+        source: S.lmbSource,
         built: q.get("lmbmode") === "built" ? { repo: S.lmbSource.repo, branch: "main", commit: "0".repeat(40), short: "0000000" } : null,
       };
     },

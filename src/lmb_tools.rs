@@ -31,7 +31,7 @@ pub fn folder() -> Option<PathBuf> {
 
 /// Where programs are looked for: `PATH`, then the places a launcher started from the desktop may
 /// not have in it (rustup's, pipx's and a local install's).
-fn program_dirs() -> Vec<PathBuf> {
+pub(crate) fn program_dirs() -> Vec<PathBuf> {
     let var = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty());
     let mut dirs: Vec<PathBuf> = var("PATH").iter().flat_map(std::env::split_paths).collect();
     dirs.extend(var("CARGO_HOME").map(|h| PathBuf::from(h).join("bin")));
@@ -40,7 +40,7 @@ fn program_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-fn is_program(p: &Path) -> bool {
+pub(crate) fn is_program(p: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
@@ -91,14 +91,38 @@ fn tools_in(run: &Run, git: &dyn Git, base: &Path, repo: &str, version: &str, di
     if TOOLS.iter().all(|t| is_program(&dest.join(t))) {
         return Ok(dest);
     }
+    if crate::lmb_build::is_build(version) {
+        // made with it (`tools_of_build`), and there is no tag to make them from
+        return Err(tr(lang, "err.lmb_build_again").into());
+    }
     let missing = missing_in(dirs, &TO_BUILD);
     if !missing.is_empty() {
         return Err(trf(lang, "err.lmb_missing", &[("names", &missing.join(", "))]));
     }
     run.say("msg.lmb_tools", &[("tag", version)]);
-    fs::create_dir_all(&all).map_err(|e| write_err(lang, &all, &e))?;
+    fs::create_dir_all(base).map_err(|e| write_err(lang, base, &e))?;
     let src = source(run, git, base, repo, version, &tag)?;
 
+    let dest = build_tools(run, &src, &all, version, dirs)?;
+    // several GB that nothing needs any more, also of a version whose build was given up
+    let sources = fs::read_dir(base).into_iter().flatten().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("src-"));
+    for e in sources {
+        let _ = fs::remove_dir_all(e.path());
+    }
+    Ok(dest)
+}
+
+/// Builds the tools of `version`, a branch built here, from its source `clone`: `tools` finds them.
+pub fn tools_of_build(run: &Run, clone: &Path, version: &str) -> Result<(), String> {
+    let all = folder().ok_or_else(|| tr(run.lang, "err.state_path").to_string())?.join("tools");
+    build_tools(run, clone, &all, version, &program_dirs()).map(drop)
+}
+
+/// Builds the tools from the source `src` into `<all>/<version>`, which it gives, in place of those
+/// of any other version.
+fn build_tools(run: &Run, src: &Path, all: &Path, version: &str, dirs: &[PathBuf]) -> Result<PathBuf, String> {
+    let lang = run.lang;
+    let dest = all.join(version);
     let cargo = find(dirs, "cargo").unwrap_or_else(|| "cargo".into());
     // rustup's cargo and the build scripts find their programs where we did
     let path = std::env::join_paths(dirs.iter().filter(|d| !d.as_os_str().is_empty())).unwrap_or_default();
@@ -110,7 +134,7 @@ fn tools_in(run: &Run, git: &dyn Git, base: &Path, repo: &str, version: &str, di
         let mut cmd = Command::new(&cargo);
         cmd.args(["build", "--release", "--locked", "--manifest-path"]).arg(src.join("tools").join(tool).join("Cargo.toml"));
         // inside the clone, so that its rust-toolchain.toml applies
-        cmd.arg("--target-dir").arg(&target).current_dir(&src).env("PATH", &path);
+        cmd.arg("--target-dir").arg(&target).current_dir(src).env("PATH", &path);
         run_streamed(cmd, &|l| (run.on_line)(&crate::procs::raw_line(l)), run.cancel).map_err(|end| match end {
             RunEnd::Spawn(e) => trf(lang, "err.cargo_start", &[("e", &e)]),
             RunEnd::Code(c) => trf(lang, "err.cargo_failed", &[("code", &c.map_or("?".to_string(), |c| c.to_string()))]),
@@ -124,13 +148,7 @@ fn tools_in(run: &Run, git: &dyn Git, base: &Path, repo: &str, version: &str, di
     }
     remove_dir(lang, &dest)?;
     fs::rename(&partial, &dest).map_err(|e| write_err(lang, &dest, &e))?;
-    // several GB that nothing needs any more, also of a version whose build was given up, and the
-    // tools of other versions
-    let sources = fs::read_dir(base).into_iter().flatten().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("src-"));
-    for e in sources {
-        let _ = fs::remove_dir_all(e.path());
-    }
-    for e in fs::read_dir(&all).into_iter().flatten().flatten().filter(|e| e.path() != dest) {
+    for e in fs::read_dir(all).into_iter().flatten().flatten().filter(|e| e.path() != dest) {
         let _ = fs::remove_dir_all(e.path());
     }
     Ok(dest)

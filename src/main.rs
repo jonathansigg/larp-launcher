@@ -36,6 +36,8 @@ mod lmb_backup;
 mod lmb_build;
 mod lmb_controls;
 #[cfg(target_os = "linux")]
+mod lmb_cross;
+#[cfg(target_os = "linux")]
 mod lmb_linux;
 mod lmb_mods;
 mod lmb_pages;
@@ -1061,8 +1063,8 @@ struct LmbInfo {
     error: Option<String>,
     /// None on Windows, where their own setup does this.
     linux: Option<LmbLinux>,
-    /// Release or a branch built here (`src/lmb_build.rs`); None where it cannot be built.
-    source: Option<Source>,
+    /// Release or a branch built here (`src/lmb_build.rs`).
+    source: Source,
     /// What the installed version was built from; None: a release.
     built: Option<lmb_build::Built>,
 }
@@ -1075,6 +1077,9 @@ struct LmbLinux {
     game_dir: String,
     /// The programs that setting up and playing need and this PC does not have.
     missing: Vec<String>,
+    /// What building a branch needs (`src/lmb_cross.rs`).
+    #[cfg(target_os = "linux")]
+    build: lmb_cross::Prereqs,
     /// Our setup is complete, for the installed release and this game folder.
     set_up: bool,
 }
@@ -1083,7 +1088,7 @@ struct LmbLinux {
 fn lmb_linux_info(st: &paths::LauncherState, dir: &Path, installed: Option<&str>) -> Option<LmbLinux> {
     let game_dir = lmb_game_dir_of(st);
     let set_up = installed.is_some_and(|v| lmb_linux::set_up(dir, v, Path::new(&game_dir)));
-    Some(LmbLinux { game_dir, missing: lmb_tools::missing(), set_up })
+    Some(LmbLinux { game_dir, missing: lmb_tools::missing(), build: lmb_cross::prereqs(), set_up })
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -1161,7 +1166,7 @@ async fn lmb_info(refresh: bool, local: Option<bool>) -> Result<LmbInfo, String>
             update: matches!((&latest, &installed), (Some(l), Some(i)) if lmb::newer(l, i)),
             ready: installed.is_some() && lmb_ready(&dir),
             linux: lmb_linux_info(&st, &dir, installed.as_deref()),
-            source: lmb_build::supported().then(|| lmb_source_of(&st)),
+            source: lmb_source_of(&st),
             built: installed.as_ref().and_then(|_| lmb_build::installed(&dir)),
             dir: dir.to_string_lossy().into_owned(),
             installed,
@@ -1280,9 +1285,6 @@ async fn lmb_set_source(mode: Option<source::Mode>, repo: Option<String>, branch
 async fn start_lmb_build(app: AppHandle, dir: String) -> Result<bool, String> {
     let dir = PathBuf::from(dir.trim().trim_matches('"').trim());
     let (_, lang) = blocking(current).await?;
-    if !lmb_build::supported() {
-        return Err(tr(&lang, "err.lmb_build_windows").to_string());
-    }
     let (d, l) = (dir.clone(), lang.clone());
     let Some(guard) = blocking(move || take_slot(&l, &d)).await?? else { return Ok(false) };
     CANCEL.store(false, Ordering::SeqCst);
@@ -1297,7 +1299,11 @@ async fn start_lmb_build(app: AppHandle, dir: String) -> Result<bool, String> {
         lmb::check_target(&l, &d, &taken)?;
         lmb::check_idle(&l, &d)?;
         // nothing is downloaded or created before the build could run
-        let release = first_branch_ready(&l, current_prereqs(), &UiGit(&l), &src, || lmb_latest(&l, false))?;
+        #[cfg(target_os = "linux")]
+        let refusal = lmb_cross::refusal(&l);
+        #[cfg(not(target_os = "linux"))]
+        let refusal = prereq_refusal(&l, current_prereqs());
+        let release = first_branch_ready(&l, refusal, &UiGit(&l), &src, || lmb_latest(&l, false))?;
         let guard = lock_target(&l, &d, guard)?;
         // again, now that no other window can start there
         lmb::check_target(&l, &d, &taken)?;
@@ -1325,6 +1331,14 @@ fn run_lmb_build(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Latest,
         warnings.push(tr(lang, "msg.lmb_build_hal").to_string());
     }
     lmb_build::compile(lang, &plan.dir, &line, &CANCEL)?;
+    #[cfg(target_os = "linux")]
+    {
+        // the setup runs on Linux itself, with this branch's own tools
+        let version = lmb_build::version(&release.version, &local.short);
+        let run = lmb_linux::Run { lang, cancel: &CANCEL, on_line: &line, cancellable: &|_| {}, proc: Path::new("/proc") };
+        run.say("msg.lmb_tools", &[("tag", &version)]);
+        lmb_tools::tools_of_build(&run, &plan.dir, &version)?;
+    }
     line(tr(lang, "msg.lmb_build_package"));
     let zip = lmb_build::package(lang, &base, &plan.dir, &local)?;
     if CANCEL.load(Ordering::SeqCst) {
@@ -1333,7 +1347,8 @@ fn run_lmb_build(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Latest,
     let put = lmb_put(app, lang, dir, &zip);
     let _ = std::fs::remove_file(&zip);
     let (version, _) = put?;
-    Ok(JobOk { msg: trf(lang, "msg.lmb_built", &[("tag", &version), ("branch", &src.branch)]), warnings, commit_warning: None })
+    let done = if cfg!(target_os = "linux") { "msg.lmb_built_linux" } else { "msg.lmb_built" };
+    Ok(JobOk { msg: trf(lang, done, &[("tag", &version), ("branch", &src.branch)]), warnings, commit_warning: None })
 }
 
 /// Whether the game can be started: a setup of ours that stopped halfway must run again first.
@@ -1561,16 +1576,16 @@ fn build_precheck_dir(lang: &str, dir: &Path, first: bool) -> Result<bool, Strin
 }
 
 /// What a first install with Branch checks before anything is downloaded or created: the build
-/// prerequisites `p`, then that the branch exists in the repo. Only then `base` (resolving the
+/// prerequisites (`refusal`: why it cannot run), then that the branch exists in the repo. Only then `base` (resolving the
 /// base release, which leads to its download) runs.
 fn first_branch_ready<T>(
     lang: &str,
-    p: build::Prereqs,
+    refusal: Option<String>,
     git: &dyn Git,
     src: &Source,
     base: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
-    if let Some(e) = prereq_refusal(lang, p) {
+    if let Some(e) = refusal {
         return Err(e);
     }
     if build::remote_tip(lang, git, &src.repo, &src.branch)?.is_none() {
@@ -1703,7 +1718,7 @@ async fn start_build(app: AppHandle, first: Option<bool>) -> Result<bool, String
         let src = source_of(&l, &d).0;
         if fresh {
             // nothing is downloaded or created before the build could run
-            let base = first_branch_ready(&l, current_prereqs(), &UiGit(&l), &src, || base_release(&l, &d))?;
+            let base = first_branch_ready(&l, prereq_refusal(&l, current_prereqs()), &UiGit(&l), &src, || base_release(&l, &d))?;
             return Ok((src, Some(base)));
         }
         match prereq_refusal(&l, current_prereqs()) {
@@ -5918,7 +5933,6 @@ mod tests {
         let root = tmp("first-ready");
         let dir = root.join("Larp");
         let src = Source { mode: source::Mode::Branch, branch: "fix".into(), ..Source::default_for(hardware::Vendor::Nvidia) };
-        let all = build::Prereqs::all();
         let tip = format!("{}\trefs/heads/fix\n", "a".repeat(40));
         let heads: &'static str = Box::leak(tip.into_boxed_str());
         let git = |heads: &'static str, fail: bool| FakeRemote { heads, fail, calls: Default::default() };
@@ -5934,18 +5948,18 @@ mod tests {
             (build::Prereqs { msvc: false, ..build::Prereqs::all() }, "err.msvc_missing"),
         ] {
             let g = git(heads, false);
-            assert_eq!(first_branch_ready("de", p, &g, &src, base), Err(tr("de", key).to_string()));
+            assert_eq!(first_branch_ready("de", prereq_refusal("de", p), &g, &src, base), Err(tr("de", key).to_string()));
             assert!(g.calls.borrow().is_empty());
         }
         // the branch is gone, or the remote cannot be asked
         let g = git("", false);
-        assert_eq!(first_branch_ready("en", all.clone(), &g, &src, base), Err(trf("en", "err.branch_missing", &[("branch", "fix")])));
-        assert!(first_branch_ready("en", all.clone(), &git(heads, true), &src, base).is_err());
+        assert_eq!(first_branch_ready("en", None, &g, &src, base), Err(trf("en", "err.branch_missing", &[("branch", "fix")])));
+        assert!(first_branch_ready("en", None, &git(heads, true), &src, base).is_err());
         assert_eq!(downloads.get(), 0, "nothing was downloaded");
         assert!(!dir.exists(), "no folder was created");
         // everything there: the base release is resolved (and then downloaded)
         let g = git(heads, false);
-        assert_eq!(first_branch_ready("en", all.clone(), &g, &src, base), Ok("v1.2.4"));
+        assert_eq!(first_branch_ready("en", None, &g, &src, base), Ok("v1.2.4"));
         assert_eq!(downloads.get(), 1);
         assert!(g.calls.borrow()[0].starts_with("ls-remote --heads"), "{:?}", g.calls.borrow());
         let _ = std::fs::remove_dir_all(&root);

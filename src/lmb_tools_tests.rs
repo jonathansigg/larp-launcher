@@ -115,6 +115,24 @@ fn a_wrong_source_is_not_built() {
     let _ = fs::remove_dir_all(&t);
 }
 
+#[test]
+fn a_branch_built_here_brings_its_own_tools() {
+    let t = tmp("branch");
+    for name in ["git", "cc", "cargo"] {
+        put_program(&t.join("bin").join(name), FAKE_CARGO);
+    }
+    let version = crate::lmb_build::version("0.9.1", "abc1234");
+    // no release has that tag
+    assert_eq!(build(&FakeGit::new(COMMIT), &t, &version, false), Err(tr("en", "err.lmb_build_again").to_string()));
+    let (cancel, clone, all) = (AtomicBool::new(false), t.join("clone"), t.join("lmb/tools"));
+    fs::create_dir_all(&clone).unwrap();
+    let run = Run { lang: "en", cancel: &cancel, on_line: &|_| {}, cancellable: &|_| {}, proc: Path::new("/proc") };
+    let made = build_tools(&run, &clone, &all, &version, &[t.join("bin"), "/usr/bin".into(), "/bin".into()]).unwrap();
+    assert_eq!(build(&FakeGit::new(COMMIT), &t, &version, false), Ok(made));
+    assert!(clone.is_dir(), "the clone stays for the next build");
+    let _ = fs::remove_dir_all(&t);
+}
+
 /// Downloads and builds the real tools (some minutes): `cargo test -- --ignored live_tools`.
 #[test]
 #[ignore]

@@ -14,7 +14,7 @@ What is not obvious from the code. Each source file starts with a comment that d
 | larp-more-better, the second engine (on Linux also its setup and Proton start), and the choice of the engine | `lmb`, `lmb_linux`, `lmb_tools`, its commands, `selected_engine` and `set_engine` in `main.rs` | `lmb.js`: card `#lmb` and the tiles on the Engine page (its id is still `source`), the switch beside PLAY; `body.engine-lmb` in `style.css` hides what is larp's |
 | larp-more-better's settings and presets | `lmb_settings`, `lmb_presets` | `lmbsettings.js`, `lmb-texts.js`, `#lset` on the Settings page |
 | Mods, Controls and Backup of larp-more-better | `lmb_mods`, `lmb_controls`, `lmb_backup`; commands in `lmb_pages`; its Drive files in `gdrive` (`*_lmb`) | `lmbpages.js`: cards `#lmods`, `#lbackup`, `#ldrive`; `controls.js` edits the mapping of either engine (`ctl.source`) |
-| Building larp-more-better from a branch (Windows) | `lmb_build` (clone through `build`, install through `lmb::install_zip`), `lmb_set_source` and `start_lmb_build` in `main.rs` | `lmbbuild.js`, inside card `#lmb` |
+| Building larp-more-better from a branch | `lmb_build`, on Linux with the toolchain of `lmb_cross` and `src/lmb_cross/` (clone through `build`, install through `lmb::install_zip`), `lmb_set_source` and `start_lmb_build` in `main.rs` | `lmbbuild.js`, inside card `#lmb` |
 | Start the game, prepare shaders | `launch`, `prepare`, `procs` (find and stop larp), `stuck` (a larp Windows cannot remove), `gamedir`, `gamepads` | `app.js`, `prepare.js`, `gamepads.js` |
 | Screen the game opens on (Windows) | `screen` | `screen.js`, `rendersize.js` |
 | Settings | `settings`, `stores`, `ini`, `options`, `firststart`, `titlevalues` | `app.js`, `titlevalue.js`, `larp-settings-i18n.js` (generated), `setting-texts-extra.js` |
@@ -104,7 +104,15 @@ node --check ui/<changed file>.js
   - `tools/larp_runtime_znver5.dll` is left out, or upstream's setup would replace the built runtime with the release's on Zen 5.
   - Upstream refuses to start after the runtime changed until its setup has run once.
   - Its shaders are compiled with the `dxc` of the newest Windows SDK. The shader model 6.10 variants need dxc 1.10 or newer (environment variable `DXC_6_10`); without it upstream's build leaves them out with a warning.
-  - It needs Windows. Tried on Linux with mingw: `D3D12MemAlloc.cpp` needs D3D12 flags that mingw's headers lack, and `larp-weather/src/guard.c` uses MSVC's `__try`. Upstream names cargo-xwin (Microsoft's SDK on Linux); that was not tried, as its downloads were blocked there.
+  - **On Linux** it is a cross build (`lmb_cross`) for `x86_64-pc-windows-gnu`, not upstream's `-msvc`. The clone is not patched; `src/lmb_cross/cc.sh` stands in for the compiler and linker:
+    - clang and not mingw's gcc: `larp-weather/src/guard.c` uses `__try`, and gcc does not align the stack for the AVX2 code of the runtime.
+    - `d3d12-extra.h` adds the three heap flags that mingw-w64 11 lacks. Its headers already pass structs that D3D12 methods return as Windows does (compared in the machine code).
+    - `seh.h` turns on the crash guard in `seh_guard.c`, which upstream has for Microsoft's compiler only.
+    - The linker is the `ld.lld` that comes with Rust: GNU ld does not know the `/ALTERNATENAME` and `/INCLUDE` directives in upstream's code and in mimalloc.
+    - Different from a release: Opus is decoded in Rust (upstream's fallback without clang-cl), `d3d12.dll`, `winmm.dll` and `xinput1_4.dll` are loaded with the runtime and not on first use, large pages are not switched on for mimalloc, the window's program has no icon or manifest. With mingw-w64 11 the texture heaps are zeroed when made.
+    - The setup on Linux needs the converter, `scarlett-gut` and the baker as Linux programs; the build makes them from the same branch (`lmb_tools::tools_of_build`).
+    - Check a real build with `LMB_SOURCE=<clone with submodule> cargo test -- --ignored build_for_real` (about 12 minutes on 4 cores).
+    - Not chosen: `cargo-xwin` with upstream's `-msvc` target. It downloads Microsoft's CRT and Windows SDK, whose licence the user has to accept, and that server is blocked where this was made, so it was not tried.
 - **larp-more-better's setup can move the install.** That is why the folder field stays editable after the install (`lmb_set_dir`); `ui/lmb.js` keeps a refused path in the field and holds back the buttons, which would act on the stored folder.
 - **A PR's page can lag** a few seconds behind a push; check with `git ls-remote` before pushing again.
 - **Backslashes in inline Python** (bash heredocs) go wrong easily; use an editor tool for texts with Windows paths.

@@ -330,13 +330,13 @@ static TEXTS: &[Row] = &[
         "Pronto – o larp-more-better {tag} está instalado. Se o jogo não iniciar, abra uma vez “Preparação e ajustes”",
         "Fertig – larp-more-better {tag} isch installiert. Startet s Spiil nöd, mach eimal «Iirichtig und Iistellige» uf",
     ]),
-    ("err.lmb_build_windows", [
-        "larp-more-better lässt sich nur unter Windows aus dem Quelltext bauen: Es braucht den C++-Compiler und das Windows SDK von Microsoft",
-        "larp-more-better can only be built from source on Windows: it needs Microsoft’s C++ compiler and Windows SDK",
-        "larp-more-better solo se puede compilar desde el código fuente en Windows: necesita el compilador de C++ y el Windows SDK de Microsoft",
-        "larp-more-better ne peut être compilé depuis les sources que sous Windows : il faut le compilateur C++ et le Windows SDK de Microsoft",
-        "O larp-more-better só pode ser compilado a partir do código-fonte no Windows: precisa do compilador C++ e do Windows SDK da Microsoft",
-        "larp-more-better cha mer nur under Windows us em Quelltext baue: Es bruucht de C++-Compiler und s Windows SDK vo Microsoft",
+    ("err.lmb_build_again", [
+        "Die Einrichtungsprogramme zu diesem selbst gebauten larp-more-better fehlen. Baue den Branch noch einmal oder installiere das Release",
+        "The setup tools of this larp-more-better built on this PC are missing. Build the branch again or install the release",
+        "Faltan las herramientas de preparación de este larp-more-better compilado en este PC. Compila la rama otra vez o instala la versión publicada",
+        "Les outils de préparation de ce larp-more-better compilé sur ce PC manquent. Compilez de nouveau la branche ou installez la version publiée",
+        "Faltam as ferramentas de preparação deste larp-more-better compilado neste PC. Compile a branch de novo ou instale a versão publicada",
+        "D Iirichtigsprogramm zu dem sälber baute larp-more-better fähled. Bau de Branch nomal oder inschtallier s Release",
     ]),
     ("msg.lmb_build_part", [
         "Baue {name} ({n}) …",
@@ -369,6 +369,14 @@ static TEXTS: &[Row] = &[
         "Terminé – larp-more-better {tag} de {branch} est installé. Ouvrez maintenant « Préparation et réglages » et lancez la préparation une fois ; le jeu ne démarre avec qu’après cela",
         "Pronto – o larp-more-better {tag} de {branch} está instalado. Agora abra “Preparação e ajustes” e execute a preparação uma vez; só então o jogo inicia com ele",
         "Fertig – larp-more-better {tag} us {branch} isch inschtalliert. Mach jetzt «Iirichtig und Iistellige» uf und la d Iirichtig eimal laufe, erscht dänn startet s Spiel demit",
+    ]),
+    ("msg.lmb_built_linux", [
+        "Fertig – larp-more-better {tag} aus {branch} ist installiert. Klicke jetzt auf „Einrichten“, erst dann startet das Spiel damit. Ob ein unter Linux gebautes larp-more-better richtig läuft, ist noch nicht erprobt",
+        "Done – larp-more-better {tag} from {branch} is installed. Now click “Set up”; the game starts with it only after that. Whether a larp-more-better built on Linux runs properly has not been tried yet",
+        "Listo – larp-more-better {tag} de {branch} está instalado. Pulsa ahora «Preparar»; solo entonces el juego arranca con él. Aún no se ha probado si un larp-more-better compilado en Linux funciona bien",
+        "Terminé – larp-more-better {tag} de {branch} est installé. Cliquez maintenant sur « Préparer » ; le jeu ne démarre avec qu’après cela. Personne n’a encore vérifié si un larp-more-better compilé sous Linux fonctionne bien",
+        "Pronto – o larp-more-better {tag} de {branch} está instalado. Agora clique em “Preparar”; só então o jogo inicia com ele. Ainda não foi testado se um larp-more-better compilado no Linux funciona bem",
+        "Fertig – larp-more-better {tag} us {branch} isch inschtalliert. Klick jetzt uf «Iirichte», erscht dänn startet s Spiel demit. Öb es under Linux bauts larp-more-better richtig lauft, isch nonig usprobiert",
     ]),
     ("err.lmb_data_dir", [
         "Der Datenordner von larp-more-better (LARP_DATA_DIR in lmb.toml) ist nicht erreichbar, die Spielstände darin können nicht gesichert werden. Schließe das Laufwerk an, lege den Ordner an oder ändere die Einstellung: {p}",
