@@ -31,7 +31,7 @@ pub struct HelpInputs {
     /// The action's job log (any length; the newest `LOG_LINES` are used).
     pub log: Vec<String>,
     pub launcher_version: String,
-    /// The Build pill's text (`procs::build_label`).
+    /// The Build pill's text (`source::build_label`).
     pub build: String,
     pub larp_dir: String,
     pub windows: String,

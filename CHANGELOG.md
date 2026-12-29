@@ -4,6 +4,7 @@
 
 - For developers: a spike and a migration plan for a rewrite in Blood (`docs/blood-migration.md`). The app itself is unchanged.
 - For developers: the backend texts moved from `src/i18n.rs` to the data file `src/texts.json`. No text changed.
+- For developers: the modules in `src/` no longer depend on each other in one big circle (map in `docs/development.md`). The app itself is unchanged.
 
 ## 0.7.0
 

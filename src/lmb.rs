@@ -5,26 +5,18 @@
 //! Windows; what Linux needs besides is in `lmb_linux` and `lmb_tools`.
 
 use crate::i18n::{tr, trf};
+use crate::lmb_dir::{is_lmb_dir, manifest_of, parse_manifest, EXE, MANIFEST, PLAN, PREVIOUS};
 use crate::mods::write_err;
 use crate::releases::Asset;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-pub const OWNER: &str = "larp-more-better";
-pub const REPO: &str = "larp-more-better";
-/// Their launcher: the setup, the settings and `--play`.
-pub const EXE: &str = "larp-launcher.exe";
-pub const MANIFEST: &str = "release-manifest.json";
-const FORMAT: &str = "moonshot-v1";
 pub(crate) const BACKUPS: &str = "launcher-backups";
 /// The folder in a backup for a data folder outside of the install.
 pub(crate) const MOVED_DATA: &str = "LARP_DATA_DIR";
-/// What an install replaces, until all of it is in place; `PLAN` in it says how to undo it.
-const PREVIOUS: &str = ".launcher-update-previous";
-const PLAN: &str = "plan.json";
 /// The folder in `PREVIOUS` with the replaced files.
 const KEPT: &str = "files";
 /// Held by their launcher while it starts the game, changes saves or updates itself.
@@ -69,28 +61,6 @@ const USERS_START: [&str; 5] = [".", "cache-", "lmb.toml", "larp-manifest.", "na
 /// The user's own additions in `bin`, by the beginning of the second part.
 const USERS_BIN: [&str; 11] =
     ["dlssnr", "mfg", "sm86", "xinput1_4.dll", "vise", "vicehook.dll", "plugins", "scripts", "mods", "dxgi.dll", "d3d12.dll"];
-
-#[derive(Deserialize)]
-struct Manifest {
-    package_format: String,
-    version: String,
-    #[serde(default)]
-    files: BTreeMap<String, serde::de::IgnoredAny>,
-}
-
-fn parse_manifest(text: &str) -> Option<Manifest> {
-    serde_json::from_str::<Manifest>(text).ok().filter(|m| m.package_format == FORMAT)
-}
-
-fn manifest_of(dir: &Path) -> Option<Manifest> {
-    parse_manifest(&fs::read_to_string(dir.join(MANIFEST)).ok()?)
-}
-
-/// Whether `dir` is larp-more-better's folder, also with files missing or an install of ours
-/// that did not finish. Such a folder is never a larp folder (`paths`).
-pub fn is_lmb_dir(dir: &Path) -> bool {
-    manifest_of(dir).is_some() || dir.join(PREVIOUS).join(PLAN).is_file()
-}
 
 /// The version installed in `dir`; None when larp-more-better is not there, or only a part of it.
 pub fn installed_version(dir: &Path) -> Option<String> {
@@ -214,10 +184,57 @@ pub fn check_target(lang: &str, dir: &Path, taken: &[PathBuf]) -> Result<(), Str
     }
 }
 
+/// Whether a program from the folder `dir` runs, whatever its name; true when Windows does not
+/// say which programs run.
+#[cfg(windows)]
+fn running_in(dir: &Path) -> bool {
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::ProcessStatus::EnumProcesses;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    let mut pids = vec![0u32; 1024];
+    let count = loop {
+        let size = (pids.len() * 4) as u32;
+        let mut used = 0;
+        // SAFETY: `size` is the buffer's size in bytes
+        if unsafe { EnumProcesses(pids.as_mut_ptr(), size, &mut used) }.is_err() {
+            return true;
+        }
+        if used < size {
+            break used as usize / 4;
+        }
+        pids.resize(pids.len() * 2, 0);
+    };
+    let image = |pid: u32| -> Option<String> {
+        let mut buf = vec![0u16; 32 * 1024];
+        let mut len = buf.len() as u32;
+        // SAFETY: the handle is closed right after, `len` is the buffer's length
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let r = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len);
+            let _ = CloseHandle(process);
+            r.ok()?;
+        }
+        Some(String::from_utf16_lossy(&buf[..len as usize]))
+    };
+    let key = |p: &Path| crate::source::install_key(p);
+    let dir = key(dir);
+    pids[..count].iter().filter_map(|p| image(*p)).any(|p| Path::new(&key(Path::new(&p))).starts_with(&dir))
+}
+
+/// Whether larp-more-better works in the folder `dir`: a program from it, the game or a setup tool
+/// runs, or Proton is about to start one.
+#[cfg(target_os = "linux")]
+fn running_in(dir: &Path) -> bool {
+    crate::lmb_tools::started() || crate::lmb_linux::running_in(Path::new("/proc"), dir)
+}
+
 /// Err while larp-more-better must not be changed: one of its programs runs (its window, the
 /// setup's tools, the game) or an update of its own waits for its end.
 pub fn check_idle(lang: &str, dir: &Path) -> Result<(), String> {
-    if crate::procs::running_in(dir) {
+    if running_in(dir) {
         return Err(tr(lang, "err.lmb_busy").into());
     }
     if dir.join(THEIR_UPDATE).exists() {
@@ -301,7 +318,7 @@ fn remove_empty(dir: &Path) -> io::Result<()> {
 
 /// Whether a link at or above `target` would let a write leave `dir`.
 pub(crate) fn linked(dir: &Path, target: &Path) -> bool {
-    target.ancestors().take_while(|a| *a != dir).any(crate::install::is_link)
+    target.ancestors().take_while(|a| *a != dir).any(crate::common::is_link)
 }
 
 /// Undoes an install that did not finish. What cannot go back stays in `PREVIOUS`, with the
@@ -320,7 +337,7 @@ fn restore(lang: &str, dir: &Path, earlier: bool) -> Result<(), String> {
     if earlier && settled(dir, &plan) {
         return finish();
     }
-    let safe = |rel: &&String| crate::install::safe_rel(rel) && !linked(dir, &dir.join(rel));
+    let safe = |rel: &&String| crate::common::safe_rel(rel) && !linked(dir, &dir.join(rel));
     let remove = |rel: &str| {
         let target = dir.join(rel);
         // a folder: the file that takes its place was not written yet
@@ -364,7 +381,7 @@ pub fn install_zip(lang: &str, dir: &Path, zip: &Path) -> Result<String, String>
     let invalid = |e: &dyn std::fmt::Display| trf(lang, "err.zip_invalid", &[("e", &e.to_string())]);
     let file = fs::File::open(zip).map_err(|e| invalid(&e))?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| invalid(&e))?;
-    let files = crate::install::checked_files(lang, &mut archive)?;
+    let files = crate::common::checked_files(lang, &mut archive)?;
     // at the top, or in the one folder the release has
     let root = files
         .iter()
@@ -401,7 +418,7 @@ pub fn install_zip(lang: &str, dir: &Path, zip: &Path) -> Result<String, String>
     let retired: Vec<String> = installed
         .iter()
         .flat_map(|m| m.files.keys())
-        .filter(|rel| crate::install::safe_rel(rel) && !is_users(rel) && *rel != MANIFEST && !names.contains(&rel.to_lowercase()))
+        .filter(|rel| crate::common::safe_rel(rel) && !is_users(rel) && *rel != MANIFEST && !names.contains(&rel.to_lowercase()))
         .filter(|rel| dir.join(rel).is_file() && !linked(dir, &dir.join(rel)))
         .cloned()
         .collect();
@@ -477,7 +494,7 @@ pub fn install_zip(lang: &str, dir: &Path, zip: &Path) -> Result<String, String>
 }
 
 pub(crate) fn copy_tree(from: &Path, to: &Path, copied: &mut usize) -> io::Result<()> {
-    if crate::install::is_link(from) {
+    if crate::common::is_link(from) {
         return Ok(());
     }
     if from.is_dir() {

@@ -443,3 +443,12 @@ fn the_newest_stable_zip_with_a_checksum_is_offered() {
     let json = format!("[{},{}]", release("v0.9.1-hotfix", false, ok), release("v0.9.1", false, ok));
     assert_eq!(latest(&json).unwrap().version, "0.9.1-hotfix");
 }
+
+#[cfg(windows)]
+#[test]
+fn a_running_program_is_found_by_its_folder() {
+    let exe = std::env::current_exe().unwrap();
+    assert!(running_in(exe.parent().unwrap()));
+    let d = tmp("running-in");
+    assert!(!running_in(&d));
+}

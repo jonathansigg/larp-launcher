@@ -287,13 +287,13 @@ fn refuses_a_folder_with_the_game_and_protected_folders() {
     fs::remove_file(env.larp_dir.join("game-dir.txt")).unwrap();
     // the game's exe somewhere deep inside: the deep check refuses it, nothing is deleted
     let deep = env.larp_dir.join("mods").join("odd").join("x");
-    put(&deep.join(crate::launch::GAME_EXE), b"game");
+    put(&deep.join(crate::paths::GAME_EXE), b"game");
     let size = size_of("de", &env, &shown(&env.larp_dir)).unwrap();
     assert_eq!(size.refused, msg("err.uninst_game", &deep));
     let (r, _) = uninstall(&env, &[shown(&env.larp_dir)], false);
     let out = r.unwrap();
     assert_eq!(out.failures.len(), 1);
-    assert!(out.removed.is_empty() && deep.join(crate::launch::GAME_EXE).is_file() && env.larp_dir.join("options.ini").is_file());
+    assert!(out.removed.is_empty() && deep.join(crate::paths::GAME_EXE).is_file() && env.larp_dir.join("options.ini").is_file());
     // a folder that is no larp folder is listed, refused
     let other = local(&env).join("Mine");
     put(&other.join("letter.txt"), b"mine");

@@ -4,11 +4,12 @@
 //!
 //! All of it is kept in `folder()`: `tools/<version>`, `pfx` (the Wine prefix) and `start.log`.
 
-use crate::build::{branch_ok, run_streamed, RunEnd};
+use crate::build::branch_ok;
 use crate::i18n::{tr, trf};
-use crate::lmb::EXE;
+use crate::lmb_dir::EXE;
 use crate::lmb_linux::Run;
 use crate::mods::write_err;
+use crate::procs::{run_streamed, RunEnd};
 use crate::source::Git;
 use std::ffi::OsString;
 use std::fs;
@@ -75,7 +76,7 @@ fn remove_dir(lang: &str, dir: &Path) -> Result<(), String> {
 /// The folder with the tools of release `version`, built when it is not there yet.
 pub fn tools(run: &Run, git: &dyn Git, version: &str) -> Result<PathBuf, String> {
     let base = folder().ok_or_else(|| tr(run.lang, "err.state_path").to_string())?;
-    let repo = format!("https://github.com/{}/{}", crate::lmb::OWNER, crate::lmb::REPO);
+    let repo = format!("https://github.com/{}/{}", crate::lmb_dir::OWNER, crate::lmb_dir::REPO);
     tools_in(run, git, &base, &repo, version, &program_dirs())
 }
 
@@ -218,8 +219,8 @@ fn wants_zen5(dir: &Path, cpuinfo: &str) -> bool {
 }
 
 /// Starts larp-more-better in `dir` under Proton: the game (`play`), else its window. It goes on
-/// when the launcher is closed.
-pub fn start(lang: &str, dir: &Path, play: bool) -> Result<(), String> {
+/// when the launcher is closed. `hdr_on`: whether its settings in a folder have HDR on.
+pub fn start(lang: &str, dir: &Path, play: bool, hdr_on: &dyn Fn(&Path) -> bool) -> Result<(), String> {
     let umu = find(&program_dirs(), UMU).ok_or_else(|| trf(lang, "err.lmb_missing", &[("names", UMU)]))?;
     let base = folder().ok_or_else(|| tr(lang, "err.state_path").to_string())?;
     let prefix = prefix().ok_or_else(|| tr(lang, "err.state_path").to_string())?;
@@ -227,8 +228,9 @@ pub fn start(lang: &str, dir: &Path, play: bool) -> Result<(), String> {
     if STARTED.swap(true, Ordering::SeqCst) {
         return Err(tr(lang, "err.lmb_busy").into());
     }
-    let r =
-        start_with(lang, command(&umu, dir, &prefix, play, wants_zen5(dir, &cpuinfo)), &base, || STARTED.store(false, Ordering::SeqCst));
+    let r = start_with(lang, command(&umu, dir, &prefix, play, wants_zen5(dir, &cpuinfo), hdr_on), &base, || {
+        STARTED.store(false, Ordering::SeqCst)
+    });
     if r.is_err() {
         STARTED.store(false, Ordering::SeqCst);
     }
@@ -249,7 +251,7 @@ fn shared_read_only(dir: &Path, prefix: &Path, own: Option<OsString>) -> Option<
     Some(all)
 }
 
-fn command(umu: &Path, dir: &Path, prefix: &Path, play: bool, zen5: bool) -> Command {
+fn command(umu: &Path, dir: &Path, prefix: &Path, play: bool, zen5: bool, hdr_on: &dyn Fn(&Path) -> bool) -> Command {
     let mut cmd = Command::new(umu);
     for (name, _) in std::env::vars_os() {
         // ours, and larp's with Linux paths
@@ -267,7 +269,7 @@ fn command(umu: &Path, dir: &Path, prefix: &Path, play: bool, zen5: bool) -> Com
     // what their Steam shortcut for Proton sets (`steam_shortcut.rs`); HDR has no other way to the
     // screen, as with larp (`launch.rs`).
     cmd.env("WINEPREFIX", prefix).current_dir(dir);
-    if play && crate::lmb_settings::hdr_on(dir) && crate::linux::wayland_for_hdr() {
+    if play && hdr_on(dir) && crate::linux::wayland_for_hdr() {
         cmd.env(crate::linux::PROTON_WAYLAND, "1");
     } else {
         cmd.env("WAYLAND_DISPLAY", "");

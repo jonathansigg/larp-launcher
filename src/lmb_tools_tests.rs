@@ -122,7 +122,7 @@ fn live_tools_of_the_first_supported_release() {
     let t = tmp("live");
     let cancel = AtomicBool::new(false);
     let run = Run { lang: "en", cancel: &cancel, on_line: &|l| println!("{l}"), cancellable: &|_| {}, proc: Path::new("/proc") };
-    let repo = format!("https://github.com/{}/{}", crate::lmb::OWNER, crate::lmb::REPO);
+    let repo = format!("https://github.com/{}/{}", crate::lmb_dir::OWNER, crate::lmb_dir::REPO);
     let dest = tools_in(&run, &crate::source::SystemGit, &t, &repo, "0.9.1", &program_dirs()).unwrap();
     for tool in TOOLS {
         assert!(Command::new(dest.join(tool)).arg("--help").output().unwrap().status.success(), "{tool}");
@@ -151,7 +151,7 @@ fn proton_starts_the_right_program() {
     fs::create_dir(&dir).unwrap();
     let start = |play, zen5| {
         let (tx, rx) = std::sync::mpsc::channel();
-        let r = start_with("en", command(&umu, &dir, &t.join("pfx"), play, zen5), &t, move || {
+        let r = start_with("en", command(&umu, &dir, &t.join("pfx"), play, zen5, &crate::lmb_settings::hdr_on), &t, move || {
             let _ = tx.send(());
         });
         assert!(rx.recv().is_ok(), "it says that it ended");

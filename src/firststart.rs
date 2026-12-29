@@ -8,9 +8,9 @@
 //! told from larp's own file: it is shown over the key table, and a reset to `default` removes
 //! the key again (the file itself when nothing is left).
 
+use crate::gamekeys::Change;
 use crate::i18n::trf;
 use crate::ini::{self, Setting};
-use crate::settings::{self, Change};
 
 /// larp v1.2.3's settings.ini as it writes it when there is none (also the parser's fixture).
 const DEFAULT_TEXT: &str = include_str!("../tests/fixtures/settings-v1.2.3-default.ini");
@@ -21,7 +21,7 @@ const FIRST_START_ONLY: &[(&str, &str)] = &[("layer", "pipeline_cache_dir")];
 
 /// larp's settings.ini keys with their default values, sections and value lists.
 pub fn known_game() -> Vec<Setting> {
-    settings::parse_game(DEFAULT_TEXT)
+    crate::gamekeys::parse_game(DEFAULT_TEXT)
 }
 
 /// Whether `s` is editable only once larp has written settings.ini: the listed keys, and any
@@ -74,16 +74,16 @@ pub enum Outcome {
 
 #[cfg(test)]
 fn prepare(lang: &str, text: &str, exists: bool, ran: bool, changes: &[&Change]) -> Result<Outcome, String> {
-    prepare_sized(lang, text, exists, ran, changes, &settings::BASE_SIZES.map(String::from))
+    prepare_sized(lang, text, exists, ran, changes, &crate::gamekeys::BASE_SIZES.map(String::from))
 }
 
 /// The settings.ini text after `changes` (`exists`: the file is there, holding the minimal
 /// `text`; `ran`: larp has run, so a key that needed the first start is free text now). Every
 /// change must be a key of the table (not a first-start-only one unless `ran`) with a valid value; `default` removes the key (larp reads a missing key as default).
-/// `sizes`: the output sizes of the installed larp (`settings::installed_sizes`).
+/// `sizes`: the output sizes of the installed larp (`gamekeys::installed_sizes`).
 pub fn prepare_sized(lang: &str, text: &str, exists: bool, ran: bool, changes: &[&Change], sizes: &[String]) -> Result<Outcome, String> {
     let mut table = known_game();
-    settings::apply_sizes(&mut table, sizes);
+    crate::gamekeys::apply_sizes(&mut table, sizes);
     for c in changes {
         let s = table
             .iter()
@@ -95,10 +95,10 @@ pub fn prepare_sized(lang: &str, text: &str, exists: bool, ran: bool, changes: &
             }
             // no closed list: any single-line text
             let free = Setting { choices: Vec::new(), range: None, ..s.clone() };
-            settings::validate_game_value(lang, &free, &c.value)?;
+            crate::gamekeys::validate_game_value(lang, &free, &c.value)?;
             continue;
         }
-        settings::validate_game_value(lang, s, &c.value)?;
+        crate::gamekeys::validate_game_value(lang, s, &c.value)?;
     }
     // (section, key, value), the last line of a key winning
     let mut entries: Vec<(String, String, String)> = Vec::new();
@@ -157,7 +157,7 @@ mod tests {
         assert_eq!(reflex.choices, ["default", "off", "on", "boost"]);
         let res = t.iter().find(|s| s.key == "resolution").unwrap();
         // larp's own order, the same sizes
-        let (mut own, mut ours) = (res.choices.clone(), settings::BASE_SIZES.map(String::from).to_vec());
+        let (mut own, mut ours) = (res.choices.clone(), crate::gamekeys::BASE_SIZES.map(String::from).to_vec());
         own.sort();
         ours.sort();
         assert_eq!(own, ours);

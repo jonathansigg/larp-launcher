@@ -7,13 +7,18 @@
 //! larp uses itself is flagged: F10 (larp's menu) and every key of the PC mapping
 //! (controls.ini). The switch moves the file between the two folders and never overwrites.
 
-use crate::bundle::{BIN, SCRIPTS_OFF};
 use crate::i18n::trf;
 use crate::mods::write_err;
 use serde::Serialize;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+
+/// The folder of the larp folder VISE goes into (next to larp.exe).
+pub const BIN: &str = "bin";
+
+/// The folder in `scripts\` VISE ignores: a script there is switched off.
+pub const SCRIPTS_OFF: &str = ".disabled";
 
 /// larp's own menu key.
 pub const LARP_MENU_KEY: &str = "F10";

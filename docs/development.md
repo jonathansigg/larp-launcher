@@ -8,16 +8,16 @@ What is not obvious from the code. Each source file starts with a comment that d
 
 | Topic | Backend (`src/`) | UI (`ui/`) |
 | --- | --- | --- |
-| Install, update, releases | `install`, `releases`, `update`, `source`, `joblock` | `source.js` |
+| Install, update, releases | `install`, `releases`, `update`, `source`, `joblock`, `repo` (a project on a Git site), `kept` (mod files an update leaves alone) | `source.js` |
 | Build larp from a branch | `build` | `source.js` |
 | Several installations | `installs` | `installs.js` |
-| larp-more-better, the second engine (on Linux also its setup and Proton start), and the choice of the engine | `lmb`, `lmb_linux`, `lmb_tools`, its commands, `selected_engine` and `set_engine` in `main.rs` | `lmb.js`: card `#lmb` and the tiles on the Engine page (its id is still `source`), the switch beside PLAY; `body.engine-lmb` in `style.css` hides what is larp's |
+| larp-more-better, the second engine (on Linux also its setup and Proton start), and the choice of the engine | `lmb`, `lmb_dir` (how its folder is recognised), `lmb_linux`, `lmb_tools`, its commands, `selected_engine` and `set_engine` in `main.rs` | `lmb.js`: card `#lmb` and the tiles on the Engine page (its id is still `source`), the switch beside PLAY; `body.engine-lmb` in `style.css` hides what is larp's |
 | larp-more-better's settings and presets | `lmb_settings`, `lmb_presets` | `lmbsettings.js`, `lmb-texts.js`, `#lset` on the Settings page |
 | Mods, Controls and Backup of larp-more-better | `lmb_mods`, `lmb_controls`, `lmb_backup`; commands in `lmb_pages`; its Drive files in `gdrive` (`*_lmb`) | `lmbpages.js`: cards `#lmods`, `#lbackup`, `#ldrive`; `controls.js` edits the mapping of either engine (`ctl.source`) |
 | Building larp-more-better from a branch (Windows) | `lmb_build` (clone through `build`, install through `lmb::install_zip`), `lmb_set_source` and `start_lmb_build` in `main.rs` | `lmbbuild.js`, inside card `#lmb` |
 | Start the game, prepare shaders | `launch`, `prepare`, `procs` (find and stop larp), `stuck` (a larp Windows cannot remove), `gamedir`, `gamepads` | `app.js`, `prepare.js`, `gamepads.js` |
 | Screen the game opens on (Windows) | `screen` | `screen.js`, `rendersize.js` |
-| Settings | `settings`, `stores`, `ini`, `options`, `firststart`, `titlevalues` | `app.js`, `titlevalue.js`, `larp-settings-i18n.js` (generated), `setting-texts-extra.js` |
+| Settings | `settings`, `stores`, `ini`, `options`, `firststart`, `titlevalues`, `gamekeys` (what a value may be), `oldoptions` (move of the old options.ini) | `app.js`, `titlevalue.js`, `larp-settings-i18n.js` (generated), `setting-texts-extra.js` |
 | Key mapping | `controls` | `controls.js` |
 | Recommendations | `recommend` (hardware), `adapted` (learned from logs, per installation) | `recommend.js` |
 | Mods, VISE, load order | `mods`, `custom_mods`, `modhost`, `modgit`, `catalog`, `bundle`, `vise_scripts`, `loadorder` | `mods.js`, `catalog.js`, `loadorder.js` |
@@ -27,7 +27,9 @@ What is not obvious from the code. Each source file starts with a comment that d
 | AI help | `aiagents`, `aifix`, `aihelp`, `ai/` | `aiagents.js`, `aifix.js`, `aihelp.js` |
 | PC checks, runtimes | `hardware`, `pagefile`, `rebar`, `runtimes` | `syscheck.js`, `pagefile.js`, `rebar.js`, `runtimes.js` |
 | Linux | `linux` (start through run.sh: `launch`) | `.windows-only` in `style.css` |
-| Launcher itself | `selfupdate`, `uninstall`, `i18n`, `durable`, `paths` | `selfupdate.js`, `uninstall.js`, `i18n.js`, `langpicker.js`, `flags.js`, `nav.js` (pages), `cselect.js` (dropdowns) |
+| Launcher itself | `selfupdate`, `uninstall`, `i18n`, `durable`, `paths`, `records` (what launcher.json holds of each feature), `common` (small helpers) | `selfupdate.js`, `uninstall.js`, `i18n.js`, `langpicker.js`, `flags.js`, `nav.js` (pages), `cselect.js` (dropdowns) |
+
+**Modules depend on each other in one direction**, so that they can be ported from the bottom up ([blood-migration.md](blood-migration.md)). The one circle left in the modules is `hardware`, `linux` and `gamepads`, which move as one piece. From the bottom: that piece, `common`, `repo`, `stuck` and `lmb_dir`; `procs`, `source`, `records` and `paths`; `stores`, `gamekeys`, `firststart` and `settings`; then the features. To keep it so, put what two modules share below both, and let a caller hand over what the lower one would have to ask for. `pagefile`, `adapted`, `aifix`, `aiagents`, `logs` and `installs` still call the shared state and helpers in `main.rs` (`STATE_LOCK`, `blocking`, `current`, `hardware_cached`).
 
 ## Where things are stored
 
@@ -130,7 +132,7 @@ node --check ui/<changed file>.js
 - The old specs in `docs/superpowers/` are no longer accurate in detail.
 
 - **`menu_style.ini` switches are `0` and `1`:** larp compares the exact word (its `settings/extra.rs`, `STARTS`) and takes any other, `on` too, as the default, without a message. `launcher-options.ini` is the launcher's own and does use `on`/`off`.
-- **Output sizes differ between larp versions** (3840x1200 from v1.3.1-rc.4, the 16:10 ones from v1.4.0). settings.ini's `Values:` are written when larp creates the file and never updated, so `settings::installed_sizes` looks for the newer sizes' words in `bin\larp.exe` (works for source builds too; no version table). `settings::apply_sizes` puts them into the resolution setting on every load and save. larp stretches a picture whose shape differs by under 1 % from the window's over the whole window (`planes.rs` `aspect_viewport`), so 3440x1440 fills 2560x1080 and 3840x1600. `hud_placement` acts only at larp's native ultrawide output sizes, not at `default` or 16:9.
+- **Output sizes differ between larp versions** (3840x1200 from v1.3.1-rc.4, the 16:10 ones from v1.4.0). settings.ini's `Values:` are written when larp creates the file and never updated, so `gamekeys::installed_sizes` looks for the newer sizes' words in `bin\larp.exe` (works for source builds too; no version table). `gamekeys::apply_sizes` puts them into the resolution setting on every load and save. larp stretches a picture whose shape differs by under 1 % from the window's over the whole window (`planes.rs` `aspect_viewport`), so 3440x1440 fills 2560x1080 and 3840x1600. `hud_placement` acts only at larp's native ultrawide output sizes, not at `default` or 16:9.
 
 ## Decisions and why
 

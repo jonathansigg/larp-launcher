@@ -184,10 +184,10 @@ pub(crate) fn split_https(url: &str) -> Result<(String, String), &'static str> {
 
 /// Checks a repo URL for `mode` and returns it normalized (host lowercased, no `.git`, no
 /// trailing `/`). Only `https://` is accepted; Release needs a project on a public site
-/// (`modhost::Repo::ok`; on GitHub exactly `<owner>/<repo>`).
+/// (`repo::Repo::ok`; on GitHub exactly `<owner>/<repo>`).
 pub fn validate_repo(lang: &str, url: &str, mode: Mode) -> Result<String, String> {
     let (host, path) = split_https(url).map_err(|k| tr(lang, k).to_string())?;
-    if mode == Mode::Release && !(crate::modhost::Repo { host: host.clone(), path: path.clone() }).ok() {
+    if mode == Mode::Release && !(crate::repo::Repo { host: host.clone(), path: path.clone() }).ok() {
         return Err(tr(lang, "err.repo_github").to_string());
     }
     Ok(format!("https://{host}/{path}"))
@@ -629,7 +629,7 @@ impl SystemGit {
     /// lines are kept for the error text (and are the Ok text).
     fn net(dir: &Path, args: &[&str], locale: &str, cancel: &AtomicBool) -> Result<String, String> {
         let lines = std::cell::RefCell::new(Vec::<String>::new());
-        let r = crate::build::run_streamed(git_command(dir, args, locale), &|l| lines.borrow_mut().push(l.to_string()), cancel);
+        let r = crate::procs::run_streamed(git_command(dir, args, locale), &|l| lines.borrow_mut().push(l.to_string()), cancel);
         let text = lines
             .into_inner()
             .join(
@@ -640,12 +640,12 @@ impl SystemGit {
             .to_string();
         match r {
             Ok(()) => Ok(text),
-            Err(crate::build::RunEnd::Cancelled) => Err(NET_CANCELLED.to_string()),
-            Err(crate::build::RunEnd::Spawn(e)) => Err(e),
-            Err(crate::build::RunEnd::Code(c)) if text.is_empty() => {
+            Err(crate::procs::RunEnd::Cancelled) => Err(NET_CANCELLED.to_string()),
+            Err(crate::procs::RunEnd::Spawn(e)) => Err(e),
+            Err(crate::procs::RunEnd::Code(c)) if text.is_empty() => {
                 Err(format!("git exited with {}", c.map_or("?".to_string(), |c| c.to_string())))
             }
-            Err(crate::build::RunEnd::Code(_)) => Err(text),
+            Err(crate::procs::RunEnd::Code(_)) => Err(text),
         }
     }
 
@@ -727,7 +727,7 @@ fn remote_to_https(lang: &str, url: &str) -> Option<String> {
 fn migrate_branch(lang: &str, install: &Path, git: &dyn Git) -> Option<Source> {
     let script = std::fs::read(install.join("bin").join("update-from-git.ps1")).ok()?;
     let script = String::from_utf8_lossy(&script);
-    let src = crate::paths::build_src(strip_bom(&script)).filter(|s| !s.trim().is_empty())?;
+    let src = build_src(strip_bom(&script)).filter(|s| !s.trim().is_empty())?;
     let dir = Path::new(&src);
     if !dir.is_dir() || !install.join("BUILD-LOCAL.txt").is_file() {
         return None;
@@ -765,12 +765,63 @@ pub fn tips_from_merge(git: &dyn Git, build_dir: &Path, short: &str) -> Option<(
     (!extras.is_empty()).then_some((base, extras))
 }
 
+/// First line of `<larp_dir>/BUILD-LOCAL.txt` after the "Gebaut aus git: " prefix, else "Release".
+pub fn current_build(larp_dir: &Path) -> String {
+    let Ok(bytes) = std::fs::read(larp_dir.join("BUILD-LOCAL.txt")) else {
+        return "Release".into();
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let first = text.trim_start_matches('\u{feff}').lines().next().unwrap_or("").trim();
+    let build = first.strip_prefix("Gebaut aus git: ").unwrap_or(first).trim();
+    if build.is_empty() {
+        "Release".into()
+    } else {
+        build.to_string()
+    }
+}
+
+/// The short text of the sidebar's build pill: `<short commit> · <branch>`, plus ` (+N ext)` when
+/// N extra branches are merged in. A build file in the old format (no Branch line) gives the
+/// short commit alone, anything unreadable `current_build`'s text. The pill's tooltip keeps the
+/// full `current_build` line.
+pub fn build_label(larp_dir: &Path) -> String {
+    let Ok(bytes) = std::fs::read(larp_dir.join("BUILD-LOCAL.txt")) else {
+        return current_build(larp_dir);
+    };
+    match parse_build_local(&String::from_utf8_lossy(&bytes)) {
+        Some(b) if !b.short.is_empty() => {
+            let mut out = b.short.clone();
+            if let Some(branch) = b.branch.as_deref().filter(|b| !b.is_empty()) {
+                out.push_str(" · ");
+                out.push_str(branch);
+            }
+            if !b.extras.is_empty() {
+                out.push_str(&format!(" (+{} ext)", b.extras.len()));
+            }
+            out
+        }
+        _ => current_build(larp_dir),
+    }
+}
+
+/// Reads the `$src = '...'` line of update-from-git.ps1.
+pub fn build_src(update_script: &str) -> Option<String> {
+    update_script.lines().find_map(|line| {
+        let rest = line.trim().strip_prefix("$src")?.trim_start();
+        let rest = rest.strip_prefix('=')?.trim_start();
+        let rest = rest.strip_prefix('\'')?;
+        let end = rest.find('\'')?;
+        Some(rest[..end].to_string())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::paths::{set_source, source_for, LauncherState};
     use std::cell::RefCell;
     use std::collections::HashMap;
+    use std::fs;
 
     const BUILD_TXT: &str = include_str!("../tests/fixtures/BUILD.txt");
     const BUILD_LOCAL_OLD: &str = include_str!("../tests/fixtures/BUILD-LOCAL-old.txt");
@@ -1318,5 +1369,68 @@ mod tests {
         assert_eq!(serde_json::to_string(&Line::Amd).unwrap(), "\"amd\"");
         let _ = std::fs::remove_dir_all(&a);
         let _ = std::fs::remove_dir_all(&b);
+    }
+
+    #[test]
+    fn build_src_reads_line() {
+        let script = "# comment\n$src = 'C:\\Users\\example\\source\\larp-daily'\n$x = 1\n";
+        assert_eq!(build_src(script).as_deref(), Some(r"C:\Users\example\source\larp-daily"));
+    }
+
+    #[test]
+    fn build_src_reads_crlf() {
+        let script = "$src = 'C:\\a b'\r\nfoo\r\n";
+        assert_eq!(build_src(script).as_deref(), Some(r"C:\a b"));
+    }
+
+    #[test]
+    fn build_src_none() {
+        assert_eq!(build_src("# $src mentioned in comment\n$x = 1\n"), None);
+        assert_eq!(build_src(""), None);
+    }
+
+    #[test]
+    fn current_build_reads_prefix_line() {
+        let d = temp("build-present");
+        fs::write(d.join("BUILD-LOCAL.txt"), "Gebaut aus git: abc1234 fix stuff\r\nAm: 2026-12-07 10:00\r\n").unwrap();
+        assert_eq!(current_build(&d), "abc1234 fix stuff");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn current_build_without_prefix_uses_first_line() {
+        let d = temp("build-noprefix");
+        fs::write(d.join("BUILD-LOCAL.txt"), "something else\nmore\n").unwrap();
+        assert_eq!(current_build(&d), "something else");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn build_label_is_short_commit_branch_and_extras() {
+        let d = temp("build-label");
+        let file = d.join("BUILD-LOCAL.txt");
+        let full = "\u{feff}Gebaut aus git: abc1234 Merge x\r\nCommit: abc1234def\r\nBranch: local/daily\r\nExtra: o/r fix/a 1111111\r\nExtra: o/r fix/b 2222222\r\nAm: 2026-12-09 10:00\r\n";
+        fs::write(&file, full).unwrap();
+        assert_eq!(build_label(&d), "abc1234 · local/daily (+2 ext)");
+        // the tooltip keeps the whole line
+        assert_eq!(current_build(&d), "abc1234 Merge x");
+        fs::write(&file, full.replace("Extra: o/r fix/a 1111111\r\nExtra: o/r fix/b 2222222\r\n", "")).unwrap();
+        assert_eq!(build_label(&d), "abc1234 · local/daily");
+        // the old script's file: no branch
+        fs::write(&file, "\u{feff}Gebaut aus git: 122f313 Merge branch 'x'\r\nAm: 2026-12-07 22:34\r\n").unwrap();
+        assert_eq!(build_label(&d), "122f313");
+        // not a build file of ours: the first line, as the tooltip has it
+        fs::write(&file, "something else\nmore\n").unwrap();
+        assert_eq!(build_label(&d), "something else");
+        fs::remove_file(&file).unwrap();
+        assert_eq!(build_label(&d), "Release");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn current_build_absent_is_release() {
+        let d = temp("build-absent");
+        assert_eq!(current_build(&d), "Release");
+        let _ = fs::remove_dir_all(&d);
     }
 }
