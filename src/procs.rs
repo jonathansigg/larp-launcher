@@ -97,6 +97,12 @@ pub fn running_text(lang: &str) -> &'static str {
 }
 
 fn check(on_error: bool) -> Presence {
+    // A run of the comparison tool has a made-up PC: the stand-ins for larp that other tests
+    // start meanwhile are not its larp.
+    #[cfg(test)]
+    if crate::compare::stopped_clock().is_some() {
+        return Presence::None;
+    }
     #[cfg(target_os = "linux")]
     let found = running_or_none(crate::linux::larp_running(&LARP_IMAGES).unwrap_or(on_error));
     #[cfg(not(target_os = "linux"))]
