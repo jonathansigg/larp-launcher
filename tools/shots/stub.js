@@ -59,6 +59,8 @@
     driveFiles: null,
     // ?os=linux: larp-more-better's Linux state; ?scene=lmb-setup is the one before its setup
     lmbGameDir: "/home/player/Games/TheGame",
+    // ?lmbmode=branch: a branch of it is built here (Windows)
+    lmbSource: { repo: "https://github.com/larp-more-better/larp-more-better", mode: q.get("lmbmode") === "branch" ? "branch" : "release", branch: "main" },
     lmbSetUp: q.get("scene") !== "lmb-setup",
     // ?scene=branch: the current installation builds main + extensions (the Source shot)
     branch: q.get("scene") === "branch",
@@ -757,6 +759,8 @@
         dir: S.lmbDir || (linux ? "/home/player/Games/larp-more-better" : "D:\\Games\\larp-more-better"),
         installed: q.get("lmb") === "none" ? null : "0.9.0", latest: "0.9.1", update: q.get("lmb") !== "none", ready: q.get("lmb") !== "none", error: null,
         linux: linux ? { game_dir: S.lmbGameDir, missing: S.lmbSetUp ? [] : ["umu-run"], set_up: S.lmbSetUp } : null,
+        source: linux ? null : S.lmbSource,
+        built: q.get("lmbmode") === "built" ? { repo: S.lmbSource.repo, branch: "main", commit: "0".repeat(40), short: "0000000" } : null,
       };
     },
     lmb_set_dir: ({ dir }) => {
@@ -774,6 +778,13 @@
       return true;
     },
     start_lmb_install: () => null,
+    lmb_set_source: (patch) => {
+      if (patch.repo === "") patch.repo = "https://github.com/larp-more-better/larp-more-better";
+      if (patch.repo && !patch.repo.startsWith("https://")) throw "Not a repository address.";
+      Object.assign(S.lmbSource, patch);
+      return null;
+    },
+    start_lmb_build: () => null,
     lmb_open: () => null,
     lmb_backup: () => null,
     lmb_open_folder: () => null,

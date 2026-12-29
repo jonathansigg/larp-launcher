@@ -32,6 +32,7 @@ mod launch;
 #[cfg(target_os = "linux")]
 mod linux;
 mod lmb;
+mod lmb_build;
 #[cfg(target_os = "linux")]
 mod lmb_linux;
 mod lmb_settings;
@@ -1055,6 +1056,10 @@ struct LmbInfo {
     error: Option<String>,
     /// None on Windows, where their own setup does this.
     linux: Option<LmbLinux>,
+    /// Release or a branch built here (`src/lmb_build.rs`); None where it cannot be built.
+    source: Option<Source>,
+    /// What the installed version was built from; None: a release.
+    built: Option<lmb_build::Built>,
 }
 
 /// What larp-more-better needs on Linux besides its release (`src/lmb_linux.rs`).
@@ -1151,6 +1156,8 @@ async fn lmb_info(refresh: bool, local: Option<bool>) -> Result<LmbInfo, String>
             update: matches!((&latest, &installed), (Some(l), Some(i)) if lmb::newer(l, i)),
             ready: installed.is_some() && lmb_ready(&dir),
             linux: lmb_linux_info(&st, &dir, installed.as_deref()),
+            source: lmb_build::supported().then(|| lmb_source_of(&st)),
+            built: installed.as_ref().and_then(|_| lmb_build::installed(&dir)),
             dir: dir.to_string_lossy().into_owned(),
             installed,
             latest,
@@ -1193,6 +1200,15 @@ async fn start_lmb_install(app: AppHandle, dir: String) -> Result<bool, String> 
 }
 
 fn run_lmb_install(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Latest) -> Result<JobOk, String> {
+    let zip = lmb_download(app, lang, release)?;
+    let (version, update) = lmb_put(app, lang, dir, &zip)?;
+    let _ = std::fs::remove_file(&zip);
+    let done = if update { "msg.lmb_updated" } else { "msg.install_done" };
+    Ok(JobOk { msg: trf(lang, done, &[("tag", &version)]), warnings: Vec::new(), commit_warning: None })
+}
+
+/// The release's zip, checked against its sha256; one that is there already is taken.
+fn lmb_download(app: &AppHandle, lang: &str, release: &lmb::Latest) -> Result<PathBuf, String> {
     let asset = &release.asset;
     if !safe_asset_name(&asset.name) {
         return Err(tr(lang, "err.zip_layout").into());
@@ -1211,6 +1227,12 @@ fn run_lmb_install(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Lates
     if CANCEL.load(Ordering::SeqCst) {
         return Err(tr(lang, "err.download_cancelled").into());
     }
+    Ok(zip)
+}
+
+/// Backs up the saves and settings and installs `zip`: the version, and whether larp-more-better
+/// was there before.
+fn lmb_put(app: &AppHandle, lang: &str, dir: &Path, zip: &Path) -> Result<(String, bool), String> {
     let _ = app.emit("job-cancellable", false);
     if procs::larp_running_strict() {
         return Err(procs::running_text(lang).into());
@@ -1224,10 +1246,86 @@ fn run_lmb_install(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Lates
     }
     // also when an update that did not finish is made up for
     let update = lmb::installed_version(dir).is_some() || lmb::ready(dir);
-    let version = lmb::install_zip(lang, dir, &zip)?;
+    Ok((lmb::install_zip(lang, dir, zip)?, update))
+}
+
+fn lmb_source_of(st: &paths::LauncherState) -> Source {
+    st.lmb_source.clone().unwrap_or_else(lmb_build::default_source)
+}
+
+/// Changes where larp-more-better comes from; a field left out stays (`lmb_build::change`).
+#[tauri::command]
+async fn lmb_set_source(mode: Option<source::Mode>, repo: Option<String>, branch: Option<String>) -> Result<(), String> {
+    blocking(move || {
+        let _state = lock(&STATE_LOCK);
+        let mut st = paths::load_state();
+        let lang = st.lang().to_string();
+        need_no_job(&lang)?;
+        st.lmb_source = Some(lmb_build::change(&lang, lmb_source_of(&st), mode, repo.as_deref(), branch.as_deref())?);
+        save_state_locked(&lang, &st)
+    })
+    .await?
+}
+
+/// Builds the chosen branch of larp-more-better and installs it in `dir` as a job, with the rest
+/// from the newest release. Ok(false): a job already runs.
+#[tauri::command]
+async fn start_lmb_build(app: AppHandle, dir: String) -> Result<bool, String> {
+    let dir = PathBuf::from(dir.trim().trim_matches('"').trim());
+    let (_, lang) = blocking(current).await?;
+    if !lmb_build::supported() {
+        return Err(tr(&lang, "err.lmb_build_windows").to_string());
+    }
+    let (d, l) = (dir.clone(), lang.clone());
+    let Some(guard) = blocking(move || take_slot(&l, &d)).await?? else { return Ok(false) };
+    CANCEL.store(false, Ordering::SeqCst);
+    let (d, l) = (dir.clone(), lang.clone());
+    let (release, src, guard) = blocking(move || {
+        if procs::larp_running_strict() {
+            return Err(procs::running_text(&l).to_string());
+        }
+        let src = lmb_source_of(&paths::load_state());
+        let taken = lmb_taken(&paths::load_state());
+        lmb::check_target(&l, &d, &taken)?;
+        lmb::check_idle(&l, &d)?;
+        // nothing is downloaded or created before the build could run
+        let release = first_branch_ready(&l, current_prereqs(), &UiGit(&l), &src, || lmb_latest(&l, false))?;
+        let guard = lock_target(&l, &d, guard)?;
+        // again, now that no other window can start there
+        lmb::check_target(&l, &d, &taken)?;
+        let _state = lock(&STATE_LOCK);
+        let mut st = paths::load_state();
+        st.lmb_dir = Some(d.to_string_lossy().into_owned());
+        save_state_locked(&l, &st)?;
+        Ok::<_, String>((release, src, guard))
+    })
+    .await??;
+    let _ = app.emit("job-cancellable", true);
+    spawn_job(app, guard, lang.clone(), dir.clone(), move |app| run_lmb_build(app, &lang, &dir, &release, &src));
+    Ok(true)
+}
+
+fn run_lmb_build(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Latest, src: &Source) -> Result<JobOk, String> {
+    let line = |l: &str| emit_line(app, l);
+    let git = UiGit(lang);
+    // before the long build, and kept for the next one
+    let base = lmb_download(app, lang, release)?;
+    let plan = build::plan(src);
+    let local = lmb_build::prepare(lang, &git, &plan, lmb_build::installed(dir).as_ref(), &line, &CANCEL)?;
+    let mut warnings = Vec::new();
+    if lmb_build::hal_changed(&git, &plan.dir, lmb_build::REPO, &format!("v{}", release.version), &CANCEL) == Some(true) {
+        warnings.push(tr(lang, "msg.lmb_build_hal").to_string());
+    }
+    lmb_build::compile(lang, &plan.dir, &line, &CANCEL)?;
+    line(tr(lang, "msg.lmb_build_package"));
+    let zip = lmb_build::package(lang, &base, &plan.dir, &local)?;
+    if CANCEL.load(Ordering::SeqCst) {
+        return Err(tr(lang, "err.build_cancelled").into());
+    }
+    let put = lmb_put(app, lang, dir, &zip);
     let _ = std::fs::remove_file(&zip);
-    let done = if update { "msg.lmb_updated" } else { "msg.install_done" };
-    Ok(JobOk { msg: trf(lang, done, &[("tag", &version)]), warnings: Vec::new(), commit_warning: None })
+    let (version, _) = put?;
+    Ok(JobOk { msg: trf(lang, "msg.lmb_built", &[("tag", &version), ("branch", &src.branch)]), warnings, commit_warning: None })
 }
 
 /// Whether the game can be started: a setup of ours that stopped halfway must run again first.
@@ -5439,6 +5537,8 @@ fn main() {
             lmb_info,
             lmb_set_dir,
             start_lmb_install,
+            lmb_set_source,
+            start_lmb_build,
             #[cfg(target_os = "linux")]
             lmb_set_game_dir,
             #[cfg(target_os = "linux")]

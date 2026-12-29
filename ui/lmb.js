@@ -73,16 +73,18 @@ function renderLmb() {
   if (document.activeElement !== dir && !LMB.dirError && !LMB.storing) dir.value = info.dir;
   dir.disabled = blocked;
   $("lmb-pick").disabled = blocked;
-  if (has) setI18n($("lmb-version"), "lmb.version", { tag: info.installed });
+  if (has && info.built) setI18n($("lmb-version"), "lmb.version_built", { tag: info.installed, branch: info.built.branch });
+  else if (has) setI18n($("lmb-version"), "lmb.version", { tag: info.installed });
   else setRaw($("lmb-version"), "");
   const error = LMB.dirError || info.error || "";
   setRaw($("lmb-error"), error);
   $("lmb-error").classList.toggle("hidden", !error);
   const install = $("lmb-install");
-  setI18n(install, !has ? "lmb.install" : info.update ? "lmb.update" : "lmb.current", { tag: info.latest });
+  // a build of the user's own can always go back to the release
+  setI18n(install, !has ? "lmb.install" : info.update ? "lmb.update" : info.built ? "lmb.back" : "lmb.current", { tag: info.latest });
   // installed, but the release list is unreadable: nothing is known to be up to date
-  install.classList.toggle("hidden", has && !info.latest);
-  install.disabled = blocked || !!LMB.dirError || (has ? !info.update : !info.latest);
+  install.classList.toggle("hidden", (has && !info.latest) || lmbBranchMode());
+  install.disabled = blocked || !!LMB.dirError || !info.latest || (has && !info.update && !info.built);
   const linux = info.linux;
   // Linux plays only after the setup step, and through umu-run
   const playable = !linux || (linux.set_up && !linux.missing.includes("umu-run"));
@@ -91,6 +93,7 @@ function renderLmb() {
   for (const id of ["lmb-play", "lmb-settings"]) $(id).disabled = blocked || LMB.opening;
   $("lmb-backup").disabled = blocked || LMB.backingUp;
   renderLmbLinux(linux, has, blocked);
+  renderLmbBuild(blocked); // lmbbuild.js
 }
 
 // The extra step of Linux: the game folder, the missing programs and "Set up".

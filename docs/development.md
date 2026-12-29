@@ -12,6 +12,7 @@ What is not obvious from the code. Each source file starts with a comment that d
 | Build larp from a branch | `build` | `source.js` |
 | Several installations | `installs` | `installs.js` |
 | larp-more-better, the second engine (on Linux also its setup and Proton start), and the choice of the engine | `lmb`, `lmb_linux`, `lmb_tools`, its commands, `selected_engine` and `set_engine` in `main.rs` | `lmb.js`: card `#lmb` and the tiles on the Engine page (its id is still `source`), the switch beside PLAY; `body.engine-lmb` in `style.css` hides what is larp's |
+| Building larp-more-better from a branch (Windows) | `lmb_build` (clone through `build`, install through `lmb::install_zip`), `lmb_set_source` and `start_lmb_build` in `main.rs` | `lmbbuild.js`, inside card `#lmb` |
 | Settings larp-more-better shares with larp | `lmb_settings` | `lmbsettings.js`, `#lset` on the Settings page |
 | Start the game, prepare shaders | `launch`, `prepare`, `procs` (find and stop larp), `stuck` (a larp Windows cannot remove), `gamedir`, `gamepads` | `app.js`, `prepare.js`, `gamepads.js` |
 | Screen the game opens on (Windows) | `screen` | `screen.js`, `rendersize.js` |
@@ -93,6 +94,13 @@ node --check ui/<changed file>.js
 - **larp-more-better's folder is partly the user's:** the launcher writes only what the release's `release-manifest.json` names, never saves, `lmb.toml` (but for the settings in `lmb_settings`, see below), packs, mods, caches or the converted `larp.exe`, even if the manifest names them (`USERS` in `src/lmb.rs`). Files a new version no longer ships are removed. It refuses while the game or lmb's own window or setup runs, and a folder that overlaps a larp installation.
 - **larp-more-better reads its settings from `lmb.toml`, not `settings.ini`.** Its launcher always passes that file; the ini files beside its saves are imported once and then ignored, so a change there does nothing. `lmb_settings` therefore edits `lmb.toml` (`toml_edit`, only the changed values), first copying it to `launcher-backups/lmb.toml/` (`first.toml` once, `previous.toml` each time). A missing, unreadable or old-layout file, or a waiting `settings-backup/pending.json`, is left to larp-more-better: the page asks to open its window once. The option table is that of v0.9.1; compare it with `launcher/crates/larp-settings-core/src/registry.rs` there when a new version changes settings.
 - **A command that writes larp's settings files needs `need_engine(LARP)`**, one for `lmb.toml` `need_engine(LMB)`: the files of the engine that is not selected are never changed. The options.ini migration waits as well.
+- **A larp-more-better branch is built into a copy of the newest release** (`lmb_build`), because its repository does not hold everything a release does:
+  - The vendors' DLLs and `larp_hal.dll` stay the release's. The full `larp_hal.dll` needs a plan made from the game's executable (upstream `tools/larp-hal/EXTRA_DETOURS.md`), so a branch that changes it is only warned about.
+  - The version is `<release>+git.<commit>`: it ranks above that release and below the next, so only a newer release is offered as an update.
+  - `tools/larp_runtime_znver5.dll` is left out, or upstream's setup would replace the built runtime with the release's on Zen 5.
+  - Upstream refuses to start after the runtime changed until its setup has run once.
+  - Its shaders are compiled with the `dxc` of the newest Windows SDK. The shader model 6.10 variants need dxc 1.10 or newer (environment variable `DXC_6_10`); without it upstream's build leaves them out with a warning.
+  - It needs Windows. Tried on Linux with mingw: `D3D12MemAlloc.cpp` needs D3D12 flags that mingw's headers lack, and `larp-weather/src/guard.c` uses MSVC's `__try`. Upstream names cargo-xwin (Microsoft's SDK on Linux); that was not tried, as its downloads were blocked there.
 - **larp-more-better's setup can move the install.** That is why the folder field stays editable after the install (`lmb_set_dir`); `ui/lmb.js` keeps a refused path in the field and holds back the buttons, which would act on the stored folder.
 - **A PR's page can lag** a few seconds behind a push; check with `git ls-remote` before pushing again.
 - **Backslashes in inline Python** (bash heredocs) go wrong easily; use an editor tool for texts with Windows paths.

@@ -440,6 +440,43 @@
           <button id="lmb-pick" class="link" type="button" data-i18n="dir.pick"></button>
         </div>
         <div id="lmb-error" class="error hidden"></div>
+        <!-- release or a branch built here (lmbbuild.js); hidden where it cannot be built -->
+        <div id="lmb-source" class="src-pane hidden">
+          <div class="src-block">
+            <div id="lmb-mode" class="segmented" role="radiogroup" data-i18n-aria-label="src.mode">
+              <button type="button" role="radio" data-mode="release" data-i18n="src.mode_release"></button>
+              <button type="button" role="radio" data-mode="branch" data-i18n="src.mode_branch"></button>
+            </div>
+            <div id="lmb-mode-help" class="detail"></div>
+          </div>
+          <div id="lmb-branch" class="src-pane hidden">
+            <div class="src-block">
+              <label for="lmb-repo" class="label" data-i18n="src.repo"></label>
+              <div class="src-inline">
+                <input id="lmb-repo" type="text" spellcheck="false" autocomplete="off" inputmode="url" aria-describedby="lmb-branch-status">
+                <button id="lmb-repo-reset" class="link hidden" type="button" data-i18n="src.repo_reset"></button>
+              </div>
+            </div>
+            <div class="src-block">
+              <label for="lmb-branch-sel" class="label" data-i18n="src.branch"></label>
+              <div class="src-inline src-branch-pick"><select id="lmb-branch-sel" data-cselect></select></div>
+              <div id="lmb-branch-row" class="src-inline small hidden">
+                <span id="lmb-branch-status" aria-live="polite"></span>
+                <button id="lmb-branch-retry" class="link hidden" type="button" data-i18n="src.retry"></button>
+              </div>
+            </div>
+            <div class="src-block">
+              <div class="src-inline">
+                <div id="lmb-prereq-label" class="label" data-i18n="src.prereqs"></div>
+                <span class="spacer"></span>
+                <button id="lmb-prereq-recheck" class="link" type="button" data-i18n="src.prereq_recheck"></button>
+              </div>
+              <ul id="lmb-prereqs" class="src-prereqs" aria-labelledby="lmb-prereq-label"></ul>
+            </div>
+            <p class="muted small" data-i18n="lmb.build_note"></p>
+            <div id="lmb-build-why" class="muted small"></div>
+          </div>
+        </div>
         <!-- Linux only (lmb.js shows it when lmb_info has `linux`) -->
         <div id="lmb-linux" class="hidden">
           <p class="hint" data-i18n="lmb.experimental"></p>
@@ -451,10 +488,12 @@
           <div id="lmb-game-error" class="error hidden"></div>
           <div id="lmb-missing" class="pf-warning hidden"></div>
           <p class="muted small" data-i18n="lmb.setup_note"></p>
+          <p class="muted small" data-i18n="lmb.build_linux"></p>
         </div>
         <div class="rt-actions">
           <button id="lmb-play" class="btn small-btn primary hidden" type="button" data-i18n="lmb.play"></button>
           <button id="lmb-install" class="btn small-btn hidden" type="button"></button>
+          <button id="lmb-build" class="btn small-btn hidden" type="button" aria-describedby="lmb-build-why" data-i18n="src.build"></button>
           <button id="lmb-setup" class="btn small-btn hidden" type="button" data-i18n="lmb.setup"></button>
           <button id="lmb-settings" class="btn small-btn hidden" type="button" data-i18n="lmb.settings"></button>
           <button id="lmb-backup" class="btn small-btn hidden" type="button" data-i18n="lmb.backup"></button>
@@ -1499,6 +1538,7 @@
   <script src="syscheck.js"></script>
   <script src="runtimes.js"></script>
   <script src="lmb.js"></script>
+  <script src="lmbbuild.js"></script>
   <script src="rebar.js"></script>
   <script src="pagefile.js"></script>
   <script src="controls.js"></script>
