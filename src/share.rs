@@ -686,9 +686,12 @@ fn recover(lang: &str, data: &Path, now: u64) -> Result<(), String> {
         Ok(())
     };
     undo().map_err(|e| stuck(e.to_string()))?;
-    if extra.exists() || files_of(lang, &new).is_ok_and(|t| t.files != plan.files) {
-        let _ = fs::remove_file(work.join(PLAN));
-        return fs::rename(&work, data.join(format!("launcher-share-kept-{now}"))).map_err(|e| stuck(e.to_string()));
+    if extra.exists() || !files_of(lang, &new).is_ok_and(|t| t.files == plan.files) {
+        let kept = data.join(format!("launcher-share-kept-{now}"));
+        fs::rename(&work, &kept).map_err(|e| stuck(e.to_string()))?;
+        // only now: without the plan the next try would take the folder for an unfinished copy
+        let _ = fs::remove_file(kept.join(PLAN));
+        return Ok(());
     }
     trash(data).map_err(|e| stuck(e.to_string()))
 }

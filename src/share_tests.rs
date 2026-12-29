@@ -295,6 +295,41 @@ fn saves_made_after_a_move_broke_off_are_kept() {
     }
 }
 
+/// Setting the found saves aside fails once: the next try must not take them for its own copy.
+#[test]
+fn saves_found_in_the_way_survive_a_failed_attempt_to_keep_them() {
+    for steps in [1, 2] {
+        let p = pc(&format!("keepfail{steps}"));
+        p.versioned(Larp, "slot", 2, "new");
+        p.versioned(Lmb, "slot", 1, "old");
+        let before = p.tree(Lmb);
+        stopped(&p, steps);
+        p.versioned(Lmb, "played", 1, "since");
+        put(&p.dirs.data(Lmb).join("launcher-share-kept-7/x"), b"taken");
+        assert!(recover_all("en", &p.dirs, 7).is_err());
+        recover_all("en", &p.dirs, 8).unwrap();
+        assert_eq!(p.tree(Lmb), before);
+        let kept = titles_below(&p.dirs.data(Lmb).join("launcher-share-kept-8"));
+        assert!(kept.iter().any(|f| f.contains("played~")), "{steps}: {kept:?}");
+    }
+}
+
+/// What cannot be compared with the plan is not known to be the launcher's copy.
+#[cfg(unix)]
+#[test]
+fn a_copy_that_cannot_be_read_again_is_kept() {
+    let p = pc("unreadable");
+    p.versioned(Larp, "slot", 2, "new");
+    p.versioned(Lmb, "slot", 1, "old");
+    let before = p.tree(Lmb);
+    stopped(&p, 2);
+    p.versioned(Lmb, "played", 1, "since");
+    std::os::unix::fs::symlink(&p.root, p.title(Lmb).join("saves/link")).unwrap();
+    recover_all("en", &p.dirs, 7).unwrap();
+    assert_eq!(p.tree(Lmb), before);
+    assert!(p.dirs.data(Lmb).join(format!("launcher-share-kept-7/new/{BOX}/played~{:016x}/v1/0", fnv("played"))).is_file());
+}
+
 fn titles_below(d: &Path) -> Vec<String> {
     let mut out = Vec::new();
     for e in fs::read_dir(d).unwrap().flatten() {
