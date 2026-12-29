@@ -98,7 +98,7 @@ jobs:
         timeout-minutes: 3
         shell: pwsh
         run: |
-          # its own folder: the launcher writes launcher.json next to the exe
+          # its own folder, away from the other programs of the build
           $dir = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'gate1-run')
           $env:LARP_LAUNCHER_DIR = (New-Item -ItemType Directory (Join-Path $dir 'larp')).FullName
           Copy-Item gate1-out/exe/larp-launcher-gate1.exe $dir

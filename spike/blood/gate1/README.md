@@ -22,9 +22,9 @@ builds, not releases. The launcher's own build does not use anything in this fol
 
 ## To try by hand (Windows PC, about 15 minutes)
 
-Put the programs into a new, empty folder: the launcher writes its `launcher.json` next to the exe,
-so your real one stays as it is. It works on the larp folder you choose, exactly like the normal
-launcher, so make a backup first or choose a copy. Windows may warn about an unknown publisher.
+These builds use the same state file as your installed launcher, `%APPDATA%\larp-launcher\launcher.json`, and change it:
+copy it somewhere first and put it back afterwards. Put the programs into a new, empty folder. They work on the larp folder
+chosen there, exactly like the normal launcher, so make a backup of it first or choose a copy. Windows may warn about an unknown publisher.
 
 `larp-launcher-gate1.exe`:
 
