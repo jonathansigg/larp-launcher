@@ -122,6 +122,8 @@ pub fn rust_target() -> [Command; 2] {
 pub fn linker(dir: &Path) -> Option<PathBuf> {
     let mut cmd = Command::new("rustc");
     with_path(&mut cmd);
+    // as for the build itself (`lmb_build::command`)
+    cmd.env_remove("RUSTUP_TOOLCHAIN");
     let out = cmd.args(["--print", "sysroot"]).current_dir(dir).output().ok()?;
     let libs = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()).join("lib/rustlib");
     fs::read_dir(libs).ok()?.flatten().map(|e| e.path().join("bin/gcc-ld/ld.lld")).find(|p| is_program(p))
