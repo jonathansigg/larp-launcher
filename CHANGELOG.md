@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- CI: the Linux checks can run on the project's own runners.
+
 ## 0.8.0
 
 **Highlight:** larp and [larp-more-better](https://github.com/larp-more-better/larp-more-better) share saves and settings, and on Linux larp-more-better can be built from a branch.

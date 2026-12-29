@@ -12,7 +12,8 @@ permissions:
 jobs:
   conventional:
     name: PR title · Conventional Commits
-    runs-on: ubuntu-latest
+    # self-hosted when the repo variable LINUX_RUNNER is "true", never for forks (see ci.yml)
+    runs-on: ${{ (vars.LINUX_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "Linux"]') || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - name: Check the title

@@ -23,6 +23,7 @@ First:
 
 Recent work:
 
+- **CI on own Linux runners (2026-12-29):** pull request #30, all checks green on those runners (about 18 minutes with a cold cache, 4 of them apt; a runner profile with the packages of `tools/ci/system-libs.sh` would skip that). The maintainer set up the runner manager and the variable `LINUX_RUNNER`. Waits for the maintainer's ok to merge.
 - **PR #28 merged (2026-12-29):** choice of the Proton and of the release, crash display for larp-more-better, branch build on Linux, shared saves, settings takeover, recommended settings.
 
 - **Stuck larp on Windows** (2026-12-28): recognised and reported, see item 4 below. PR #24 merged with the maintainer's ok.
