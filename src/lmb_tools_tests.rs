@@ -208,7 +208,7 @@ fn proton_sees_the_game_folder_on_any_drive() {
 }
 
 #[test]
-fn the_game_gets_larps_proton() {
+fn the_game_gets_the_chosen_proton() {
     let of = |proton: Option<&str>| {
         let cmd = command(Path::new("umu-run"), Path::new("/lmb"), Path::new("/pfx"), proton.map(OsStr::new), true, false);
         let v = cmd.get_envs().find(|(k, _)| *k == "PROTONPATH").and_then(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()));
@@ -216,6 +216,9 @@ fn the_game_gets_larps_proton() {
     };
     assert_eq!(of(Some("/s/GE-Proton11-19")).as_deref(), Some("/s/GE-Proton11-19"));
     assert_eq!(of(None), None, "umu's own");
+    let hint = Some(tr("en", "err.lmb_proton"));
+    assert!(with_hint("crash".into(), hint).contains("GE-Proton11-19") && with_hint("crash".into(), hint).ends_with("\ncrash"));
+    assert_eq!(with_hint("crash".into(), None), "crash");
 }
 
 #[test]

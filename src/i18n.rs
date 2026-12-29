@@ -410,6 +410,14 @@ static TEXTS: &[Row] = &[
         "O larp-more-better terminou com um erro depois de {s} segundos (código: {code}).\nLog do início: {log}\nLogs do jogo: {logs}",
         "larp-more-better isch nach {s} Sekunde mit emene Fähler beändet worde (Code: {code}).\nProtokoll vom Start: {log}\nProtokoll vom Spiel: {logs}",
     ]),
+    ("err.lmb_proton", [
+        "larp-more-better braucht GE-Proton11-19 oder neuer, gestartet wurde es mit einem anderen Proton. Installiere GE-Proton (zum Beispiel mit ProtonUp-Qt) und starte noch einmal.",
+        "larp-more-better needs GE-Proton11-19 or newer, but it was started with another Proton. Install GE-Proton (for example with ProtonUp-Qt) and start again.",
+        "larp-more-better necesita GE-Proton11-19 o posterior, pero se inició con otro Proton. Instala GE-Proton (por ejemplo con ProtonUp-Qt) y vuelve a iniciar.",
+        "larp-more-better a besoin de GE-Proton11-19 ou plus récent, mais il a été lancé avec un autre Proton. Installez GE-Proton (par exemple avec ProtonUp-Qt) et relancez.",
+        "O larp-more-better precisa do GE-Proton11-19 ou mais novo, mas foi iniciado com outro Proton. Instale o GE-Proton (por exemplo com o ProtonUp-Qt) e inicie de novo.",
+        "larp-more-better bruucht GE-Proton11-19 oder nöier, gstartet worde isch s mit emene andere Proton. Inschtallier GE-Proton (zum Biischpil mit ProtonUp-Qt) und start nomal.",
+    ]),
     ("msg.lmb_backup", [
         "Spielstände gesichert: {p}",
         "Saves backed up: {p}",

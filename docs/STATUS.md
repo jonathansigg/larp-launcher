@@ -17,13 +17,13 @@ First:
   - Windows: the update from 0.6.3 through the launcher, and the stuck-larp steps (item 4 below).
 - **Ask the maintainer:** was *Publish branding* clicked at Google (deadline 2026-12-22 has passed)? Has PortWatch decided on the listing? Which issue comes next?
 
-- **larp-more-better crashes about 5 s after PLAY on a real Linux PC with NVIDIA (seen 2026-12-29, cause open):** SIGABRT, process `title-main`, thread `larp-pipelines`, under umu's own UMU-Proton 11.0-2e; larp works there with GE-Proton from `linux.env`. In the code since then, **not tried on that PC**: the start takes larp's Proton (`linux::proton_path`), a crash within three minutes shows on the Start page (`lmb-failed`), and the logs of the last ten starts stay in `old-logs`.
-  - Next: PLAY with the new build. If it still crashes, look at `old-logs` and `logs/play.log.err`, then try the points in development.md, *Pitfalls* (native `d3dcompiler_47.dll`, descriptor heap) one at a time.
+- **larp-more-better crashed seconds after PLAY on a real Linux PC with NVIDIA: it needs GE-Proton11-19 or newer (2026-12-29).** SIGABRT, process `title-main`, thread `larp-pipelines`, under umu's own UMU-Proton 11.0-2e; also about 9 s after the start with GE-Proton11-17 from larp's `linux.env`. With GE-Proton11-19 it ran on the same PC, for over a minute in each of two starts; why is not known. The launcher now chooses such a GE-Proton by itself for larp-more-better (`linux::lmb_proton`); **that choice was only unit-tested**.
+  - Next: PLAY there without setting `PROTONPATH`, look in `start.log` for GE-Proton11-19, and play for longer. Proton Experimental, which is taken on NVIDIA when `linux.env` names no Proton, is untried. If it still crashes, look at `old-logs` and `logs/play.log.err`, then try the points in development.md, *Pitfalls* (native `d3dcompiler_47.dll`, descriptor heap) one at a time.
   - That install has no `sl.interposer.dll`, so XeSS is used instead of DLSS. Upstream's documents say the release brings it: check whether `bin/streamline` is in the v0.9.1 zip and its manifest (not possible from the cloud session).
 
 Recent work:
 
-- **PR #28 (2026-12-29), waits for the maintainer's ok:** larp's Proton and crash display for larp-more-better, branch build on Linux, shared saves, settings takeover, recommended settings. Reviewed; none of it tried on a real PC or with real saves.
+- **PR #28 (2026-12-29), waits for the maintainer's ok:** choice of the Proton (GE-Proton11-19 or newer) and of the release, crash display for larp-more-better, branch build on Linux, shared saves, settings takeover, recommended settings. Reviewed; none of it tried on a real PC or with real saves.
 
 - **Stuck larp on Windows** (2026-12-28): recognised and reported, see item 4 below. PR #24 merged with the maintainer's ok.
 - **Claude instructions** from jonathansigg/ai-tools installed in `.claude/` and updated (2026-12-28); the root `CLAUDE.md` is unchanged. `.claude/instructions.json` sets `autoMerge` to false: task pull requests wait for the maintainer's ok.

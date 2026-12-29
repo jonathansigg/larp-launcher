@@ -83,16 +83,39 @@ fn config_value(name: &str) -> Option<String> {
 
 // ---------------------------------------------------------------- larp's Proton
 
-/// The PROTONPATH that gives a program started with umu-run the Proton larp runs with: the one in
-/// the launcher's environment, else in larp's `linux.env`, else what run.sh takes by itself. None:
-/// nothing found, umu then downloads its own.
-pub fn proton_path() -> Option<OsString> {
+/// The Proton larp-more-better starts with.
+#[derive(Debug, PartialEq)]
+pub struct LmbProton {
+    /// Its PROTONPATH; None: umu-launcher's own.
+    pub path: Option<OsString>,
+    /// Known not to do: older than `LMB_GE_MINIMUM`, or umu-launcher's own.
+    pub unfit: bool,
+}
+
+/// The one in the launcher's environment, else the one larp runs with (`linux.env`, else what
+/// run.sh takes by itself), and instead of an unfit one the newest installed GE-Proton that does.
+pub fn lmb_proton() -> LmbProton {
     let own = std::env::var_os("PROTONPATH").filter(|v| !v.is_empty());
-    // umu also takes a name such as `GE-Proton`, so this need not be a folder
-    own.or_else(|| config_value("PROTONPATH").map(Into::into)).or_else(|| {
-        let nvidia = Path::new("/proc/driver/nvidia/version").exists();
-        default_proton(&steam_roots(&home()?), nvidia).map(Into::into)
-    })
+    let nvidia = Path::new("/proc/driver/nvidia/version").exists();
+    let roots = home().map(|h| steam_roots(&h)).unwrap_or_default();
+    choose_lmb_proton(own, config_value("PROTONPATH").map(Into::into), &roots, nvidia)
+}
+
+fn choose_lmb_proton(own: Option<OsString>, larps: Option<OsString>, roots: &[PathBuf], nvidia: bool) -> LmbProton {
+    let is_unfit = |p: &Option<OsString>| p.as_ref().is_none_or(|p| unfit_for_lmb(Path::new(p)));
+    let set = own.is_some();
+    let mut path = own.or(larps).or_else(|| default_proton(roots, nvidia).map(Into::into));
+    if !set && is_unfit(&path) {
+        path = newest_ge(roots, LMB_GE_MINIMUM).map(Into::into).or(path);
+    }
+    LmbProton { unfit: is_unfit(&path), path }
+}
+
+/// umu also takes a name such as `GE-Proton11-19`, so `proton` need not be a folder. Of others
+/// (Valve's, `GE-Proton` for the newest) nothing is known against them.
+fn unfit_for_lmb(proton: &Path) -> bool {
+    let name = proton.file_name().unwrap_or_default().to_string_lossy();
+    name.starts_with("UMU-") || ge_version(&name).is_some_and(|v| v < LMB_GE_MINIMUM)
 }
 
 fn steam_roots(home: &Path) -> Vec<PathBuf> {
@@ -102,18 +125,24 @@ fn steam_roots(home: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+fn usable_proton(p: &Path) -> bool {
+    p.join("proton").is_file()
+}
+
+/// The newest installed GE-Proton from `minimum` on.
+fn newest_ge(roots: &[PathBuf], minimum: (u32, u32)) -> Option<PathBuf> {
+    let tools = roots.iter().filter_map(|r| std::fs::read_dir(r.join("compatibilitytools.d")).ok()).flatten().flatten();
+    let versions = tools.filter_map(|e| Some((ge_version(&e.file_name().to_string_lossy())?, e.path())));
+    versions.filter(|(v, p)| *v >= minimum && *v != GE_WITHDRAWN && usable_proton(p)).max().map(|(_, p)| p)
+}
+
 /// run.sh's choice without a PROTONPATH, as larp's release notes describe it (v1.2.3-linux.1):
 /// Proton Experimental on NVIDIA; elsewhere the newest GE-Proton that brings FSR 4, if there is
 /// one. The other of the two when the first is not installed.
 fn default_proton(roots: &[PathBuf], nvidia: bool) -> Option<PathBuf> {
-    let usable = |p: &PathBuf| p.join("proton").is_file();
-    let experimental =
-        || crate::gamedir::steam_libraries(roots).iter().map(|l| l.join("steamapps/common/Proton - Experimental")).find(usable);
-    let ge = || {
-        let tools = roots.iter().filter_map(|r| std::fs::read_dir(r.join("compatibilitytools.d")).ok()).flatten().flatten();
-        let versions = tools.filter_map(|e| Some((ge_version(&e.file_name().to_string_lossy())?, e.path())));
-        versions.filter(|(v, p)| *v >= GE_MINIMUM && *v != GE_WITHDRAWN && usable(p)).max().map(|(_, p)| p)
-    };
+    let libraries = || crate::gamedir::steam_libraries(roots);
+    let experimental = || libraries().iter().map(|l| l.join("steamapps/common/Proton - Experimental")).find(|p| usable_proton(p));
+    let ge = || newest_ge(roots, GE_MINIMUM);
     if nvidia {
         experimental().or_else(ge)
     } else {
@@ -123,6 +152,9 @@ fn default_proton(roots: &[PathBuf], nvidia: bool) -> Option<PathBuf> {
 
 /// The oldest GE-Proton our installation guide names for larp.
 const GE_MINIMUM: (u32, u32) = (11, 16);
+/// The oldest one larp-more-better is known to run with: on an NVIDIA PC it crashed after some
+/// seconds with 11-17 and with umu-launcher's own 11.0-2e, and ran with 11-19.
+const LMB_GE_MINIMUM: (u32, u32) = (11, 19);
 /// Withdrawn by its author.
 const GE_WITHDRAWN: (u32, u32) = (11, 18);
 

@@ -271,6 +271,13 @@ fn failed_text(lang: &str, base: &Path, dir: &Path, secs: u64, code: &str) -> St
     trf(lang, "err.lmb_ended", &[("s", &secs.to_string()), ("code", code), ("log", &start_log), ("logs", &logs)])
 }
 
+fn with_hint(text: String, hint: Option<&str>) -> String {
+    match hint {
+        Some(h) => format!("{h}\n{text}"),
+        None => text,
+    }
+}
+
 /// Whether this is a Zen 5 processor and `dir` has their runtime for it. Their launcher then
 /// expects its own setup to have installed that and would ask for it again.
 fn wants_zen5(dir: &Path, cpuinfo: &str) -> bool {
@@ -288,12 +295,13 @@ pub fn start(lang: &str, dir: &Path, play: bool, failed: impl FnOnce(String) + S
     if STARTED.swap(true, Ordering::SeqCst) {
         return Err(tr(lang, "err.lmb_busy").into());
     }
-    let proton = crate::linux::proton_path();
-    let cmd = command(&umu, dir, &prefix, proton.as_deref(), play, wants_zen5(dir, &cpuinfo));
-    let r = start_with(lang, cmd, &base, dir, |text| {
+    let proton = crate::linux::lmb_proton();
+    let cmd = command(&umu, dir, &prefix, proton.path.as_deref(), play, wants_zen5(dir, &cpuinfo));
+    let hint = proton.unfit.then(|| tr(lang, "err.lmb_proton"));
+    let r = start_with(lang, cmd, &base, dir, move |text| {
         STARTED.store(false, Ordering::SeqCst);
         if let Some(text) = text {
-            failed(text);
+            failed(with_hint(text, hint));
         }
     });
     if r.is_err() {
@@ -330,7 +338,7 @@ fn command(umu: &Path, dir: &Path, prefix: &Path, proton: Option<&OsStr>, play: 
     } else {
         cmd.arg(dir.join(EXE)).args(play.then_some("--play"));
     }
-    // the Proton larp runs with: umu's own default crashed the game where larp's worked
+    // `linux::lmb_proton`: umu's own default crashed the game
     cmd.envs(proton.map(|p| ("PROTONPATH", p)));
     // GAMEID stays the user's; without it umu takes its own default. No Wayland is
     // what their Steam shortcut for Proton sets (`steam_shortcut.rs`); HDR has no other way to the
