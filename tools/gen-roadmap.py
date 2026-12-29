@@ -13,7 +13,9 @@ T = {
         "title": "Roadmap",
         "sub": "What's done, what's being worked on, and what comes later",
         "cols": [
-            ("done", "Done", "0.7.0", [
+            ("done", "Done", "0.8.0", [
+                "Shared saves and settings for both engines",
+                "Choose the release of larp-more-better",
                 "larp-more-better as a second engine (experimental)",
                 "larp-more-better on Linux (experimental)",
                 "All ultrawide sizes, radar at the screen edges",
@@ -23,7 +25,7 @@ T = {
                 "Crash help that names the cause and the fix",
                 "Choose the screen the game opens on (Windows)",
             ]),
-            ("now", "Now", "0.7.x", [
+            ("now", "Now", "0.8.x", [
                 "Try larp-more-better support on real setups",
                 "Settings profiles (“Performance” / “Quality”)",
                 "Copy the shader cache into an existing installation",
@@ -46,7 +48,9 @@ T = {
         "title": "Roadmap",
         "sub": "Was fertig ist, woran gearbeitet wird und was später kommt",
         "cols": [
-            ("done", "Fertig", "0.7.0", [
+            ("done", "Fertig", "0.8.0", [
+                "Gemeinsame Spielstände und Einstellungen",
+                "Release von larp-more-better wählen",
                 "larp-more-better als zweite Engine (experimentell)",
                 "larp-more-better unter Linux (experimentell)",
                 "Alle Ultrawide-Größen, Radar am Bildschirmrand",
@@ -56,7 +60,7 @@ T = {
                 "Absturzhilfe, die Ursache und Lösung nennt",
                 "Bildschirm für das Spiel wählen (Windows)",
             ]),
-            ("now", "Jetzt", "0.7.x", [
+            ("now", "Jetzt", "0.8.x", [
                 "larp-more-better auf echten Systemen erproben",
                 "Einstellungsprofile („Leistung“ / „Qualität“)",
                 "Shader-Cache in bestehende Installation kopieren",

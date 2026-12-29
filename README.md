@@ -79,7 +79,7 @@ Requirements: Windows 10 or 11 (x64) with the WebView2 runtime (already on curre
 
 ## Roadmap
 
-![Roadmap: Done up to 0.7.0, Now, Next and Later](docs/images/roadmap.svg)
+![Roadmap: Done up to 0.8.0, Now, Next and Later](docs/images/roadmap.svg)
 
 The full list is in [ROADMAP.md](ROADMAP.md).
 
@@ -127,7 +127,7 @@ larp runs through Proton, started by its own `linux/run.sh`.
 
 **HDR** works on KDE Plasma with Wayland: switch it on for your main screen in the system settings and in the launcher (*Graphics & display*); the launcher then starts the game through Wayland.
 
-Not there yet on Linux: building a branch, the uninstaller, frame-time recording, the page file and Resizable BAR checks.
+Not there yet on Linux: building a larp branch (larp-more-better's can be built), the uninstaller, frame-time recording, the page file and Resizable BAR checks.
 
 ## Building from source
 
