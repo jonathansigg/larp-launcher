@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.8.1
+
+Nothing changes in the app compared with 0.8.0. Only how the project is checked before a release changed.
 
 - CI: the Linux checks can run on the project's own runners.
 
