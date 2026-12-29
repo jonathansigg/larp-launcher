@@ -358,6 +358,19 @@ fn their_locks_and_their_pending_update_are_respected() {
     assert_eq!(check_idle("en", &t).err(), Some(tr("en", "err.lmb_pending").to_string()));
 }
 
+/// As when another thread starts a program at that moment (Linux).
+#[test]
+fn a_lock_held_for_a_moment_only_is_waited_for() {
+    let t = tmp("moment");
+    let held = lock("en", &t, &[START_LOCK]).unwrap();
+    let other = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        drop(held);
+    });
+    assert!(lock("en", &t, &[START_LOCK]).is_ok());
+    other.join().unwrap();
+}
+
 #[test]
 fn backup_copies_saves_and_settings_only() {
     let t = tmp("backup");

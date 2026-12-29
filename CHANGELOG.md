@@ -9,6 +9,7 @@
 - **Take over settings between larp and larp-more-better** (Graphics & display): shows what would change, you tick what you want, and the settings from before are kept.
 - **Recommended settings for larp-more-better:** a button on its settings page, and set by themselves on a first install without settings. On Linux frame generation is left out.
 - Fixed: backups of larp left out most saves in the newer save format, and importing them was refused, because their folder names look like short Windows file names. **Make a new backup after this update.**
+- **Linux:** fixed: saving settings or controls of larp-more-better now and then said that it is still open, although it was not.
 
 ## 0.7.0
 

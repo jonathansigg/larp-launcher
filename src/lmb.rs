@@ -227,16 +227,25 @@ pub fn check_idle(lang: &str, dir: &Path) -> Result<(), String> {
 }
 
 /// Takes their lock files `names` in `dir` as their launcher does, so that it waits for us; Err
-/// while it holds one. Dropping the files lets go.
+/// while it holds one for longer than a moment. Dropping the files lets go.
 pub fn lock(lang: &str, dir: &Path, names: &[&str]) -> Result<Vec<fs::File>, String> {
     let take = |name: &&str| {
         let path = dir.join(name);
         let fail = |e: io::Error| write_err(lang, &path, &e);
         let file = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path).map_err(fail)?;
-        match file.try_lock() {
-            Ok(()) => {}
-            Err(fs::TryLockError::WouldBlock) => return Err(tr(lang, "err.lmb_busy").into()),
-            Err(fs::TryLockError::Error(e)) => return Err(fail(e)),
+        // on Linux a program started by another thread holds a copy of every open file until it
+        // runs, so a lock just let go of can seem held for a moment
+        let mut tries = 0;
+        loop {
+            match file.try_lock() {
+                Ok(()) => break,
+                Err(fs::TryLockError::WouldBlock) if tries < 10 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(fs::TryLockError::WouldBlock) => return Err(tr(lang, "err.lmb_busy").into()),
+                Err(fs::TryLockError::Error(e)) => return Err(fail(e)),
+            }
         }
         if *name == SETUP_LOCK && file.metadata().map_err(fail)?.len() > 0 {
             return Err(tr(lang, "err.lmb_busy").into());
