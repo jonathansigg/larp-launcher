@@ -10,7 +10,7 @@ larp Launcher is a free, open-source launcher for Windows and Linux that install
 
 The app follows your system's language: German, Swiss German (Zurich dialect), English, Spanish, French or Brazilian Portuguese (English otherwise); you can change it at any time. Button names below are quoted as they appear in English.
 
-![A short tour: Start page, Google Drive backup, Source, graphics settings, Logs with the AI analysis, System](docs/images/demo.gif)
+![A short tour: Start page, Google Drive backup, Engine, graphics settings, Logs with the AI analysis, System](docs/images/demo.gif)
 
 ### Video tour
 
@@ -30,7 +30,7 @@ Your saves and settings, safe in your own Google Drive – free, with no server 
 
 ![Start page: console, input mode, Play and the last backup](docs/images/start.png)
 
-![Source page: the official repository, Release or Branch, extensions grouped by repository and prerequisites](docs/images/source.png)
+![Engine page: the official repository, Release or Branch, extensions grouped by repository and prerequisites](docs/images/source.png)
 
 ![Controls page: key mapping for mouse and keyboard](docs/images/controls.png)
 
@@ -50,24 +50,24 @@ In short, on Windows (Linux: [below](#linux)):
 
 1. Download [`larp-launcher.exe`](https://github.com/jonathansigg/larp-launcher/releases/latest/download/larp-launcher.exe) (always the newest version; also on the [Releases page](https://github.com/jonathansigg/larp-launcher/releases), with a `.sha256` file next to it). The launcher updates itself afterwards.
 2. Run it. There is no installer; the exe is a single portable file.
-3. On first start, open **Source**, pick a version and click "Install larp". Then pick your game folder (the launcher looks for `game_scarlett_master.exe` in the usual places) and click "PLAY".
+3. On first start, open **Engine**, pick a version and click "Install larp". Then pick your game folder (the launcher looks for `game_scarlett_master.exe` in the usual places) and click "PLAY".
 
 The first game start compiles shaders and can take 10-60 minutes. That is normal.
 
 Windows SmartScreen may warn about an unknown publisher because the exe is not code-signed. Click "More info", then "Run anyway" if you trust the download. You can compare the file with the `.sha256` file first (`Get-FileHash .\larp-launcher.exe -Algorithm SHA256`). Both come from the same GitHub release, so a match shows the download is complete and unaltered, not who published it; the self-update uses the same check. A code signature would confirm the publisher; see the [code signing policy](#code-signing-policy).
 
-Requirements: Windows 10 or 11 (x64) with the WebView2 runtime (already on current Windows 11 and most updated Windows 10), and the game installed on this PC. Building a branch from source additionally needs git, Rust (cargo) and the MSVC Build Tools; the Source page links to each.
+Requirements: Windows 10 or 11 (x64) with the WebView2 runtime (already on current Windows 11 and most updated Windows 10), and the game installed on this PC. Building a branch from source additionally needs git, Rust (cargo) and the MSVC Build Tools; the Engine page links to each.
 
 ## Features
 
 - **Start:** play, choose input mode, skip the intro, start once without mods ("Start without mods"). The game folder and crash help are here. The arrow beside PLAY prepares the shaders first, with percent, time left and a stop button, and can start the game afterwards (on Linux with KDE Plasma without a visible window). A row of dots shows what is ready: game folder, runtimes, shaders, recommended settings.
-- **Source:** choose where larp comes from, for each larp folder.
+- **Engine:** choose where larp comes from, for each larp folder.
   - **Release:** a finished version from larp's releases (by default from GTA HUB's mirror), with size, release notes and a shader-cache note. Downloads are checked against size and checksum.
   - **Branch:** build a branch on your PC with git and Rust, optionally with extra branches merged in (for example fork branches). A branch that does not merge cleanly is left out with a note. You can pick Branch from the very first install; the launcher fetches the base files from the newest release and builds on top. Branch mode builds and runs the code of the repositories you choose, so only pick ones you trust.
   - Every install or build backs up what it replaces; "Restore previous version" puts it back. Your settings and the `data`, `cache`, `mods`, `mfg` and `logs` folders are never overwritten. Long jobs show a log and can be cancelled.
   - If a virus scanner removed `bin\larp.exe`, the launcher offers a repair that keeps your settings, mods and game folder.
 - **Graphics & display** and **Controls:** the game's settings, in your language, split into graphics/display and controls (key mapping, mouse sensitivity, profiles). Each field shows its default and can be reset. You can edit settings before the first game start; only options that cannot be known before a first run (for example the pipeline-cache folder) stay locked until then. All output sizes your larp has are offered, ultrawide and 16:10 ones included, with a note when the picture will not fill your screen. A recommended-settings dialog suggests values for your GPU and monitor; you tick what you want and nothing is applied until you confirm. The launcher uses the same files as larp's in-game F10 menu and never writes them while the game runs.
-- **larp-more-better** (Windows; experimental on Linux): a second engine beside larp; the Engine page has the choice between the two. The launcher installs and updates its [release](https://github.com/larp-more-better/larp-more-better/releases) in a folder of its own (checksum verified), starts it and backs up its saves and settings, also before every update. Its settings, mods, keys and backups are on the launcher's pages while it is the selected engine; setup is done in its own window, on Linux by the launcher. On Windows it can also be built from a branch (experimental).
+- **larp-more-better** (new and experimental): a second engine beside larp; the Engine page has the choice between the two. The launcher installs and updates its [release](https://github.com/larp-more-better/larp-more-better/releases) in a folder of its own (checksum verified), starts it and backs up its saves and settings, also before every update. Its settings, mods, keys and backups are on the launcher's pages while it is the selected engine; setup is done in its own window, on Linux by the launcher. On Windows it can also be built from a branch. None of this has been tried much on real setups; the [changelog](CHANGELOG.md) says what is untested.
 - **Mods:** see below.
 - **Backup:** saves and settings as a zip, into a folder after every session, or into your own Google Drive (see below). A backup always holds `data\<title>\saves` **and** `data\<title>\storage` together, because larp needs both.
 - **System:** a check of Windows, GPU, VRAM, monitor and whether the larp package is complete. **Runtimes** compares the graphics files beside larp (Direct3D 12, AMD FidelityFX, NVIDIA DLSS) with their makers' official ones and fetches missing ones from there; SDL3 (more controllers) and NVIDIA Streamline can be added. The uninstaller lives here too.
@@ -79,7 +79,7 @@ Requirements: Windows 10 or 11 (x64) with the WebView2 runtime (already on curre
 
 ## Roadmap
 
-![Roadmap: Done up to 0.6.3, Now, Next and Later](docs/images/roadmap.svg)
+![Roadmap: Done up to 0.7.0, Now, Next and Later](docs/images/roadmap.svg)
 
 The full list is in [ROADMAP.md](ROADMAP.md).
 
@@ -144,10 +144,10 @@ To build and install in one step, run `./install.sh` on Linux (into `~/.local`, 
 
 ## Troubleshooting
 
-- **Play is greyed out:** larp is not installed or the game folder is not set. Use **Source**, then pick the game folder on **Start**.
-- **larp.exe is missing:** a virus scanner probably quarantined it. Use **Repair larp** on **Source** (the banner's "Go to source" leads there), and add the larp folder to your scanner's exclusions.
+- **Play is greyed out:** larp is not installed or the game folder is not set. Use **Engine**, then pick the game folder on **Start**.
+- **larp.exe is missing:** a virus scanner probably quarantined it. Use **Repair larp** on **Engine** (the banner's "Go to Engine" leads there), and add the larp folder to your scanner's exclusions.
 - **Install or build refused:** close larp, and make sure only one launcher window uses that larp folder.
-- **Branch build fails:** check the prerequisites listed on **Source**: git, Rust, MSVC Build Tools.
+- **Branch build fails:** check the prerequisites listed on **Engine**: git, Rust, MSVC Build Tools.
 - **Game crashes:** open the crash help on **Start** for the exit code and known fixes.
 - **Window stays blank:** install the [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 

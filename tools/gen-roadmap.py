@@ -13,24 +13,23 @@ T = {
         "title": "Roadmap",
         "sub": "What's done, what's being worked on, and what comes later",
         "cols": [
-            ("done", "Done", "0.6.3", [
+            ("done", "Done", "0.7.0", [
+                "larp-more-better as a second engine (experimental)",
+                "larp-more-better on Linux (experimental)",
                 "All ultrawide sizes, radar at the screen edges",
                 "Linux: the launcher updates itself",
                 "larp from GTA HUB's mirror by default",
                 "Swiss German (Züritüütsch) as a sixth language",
                 "Crash help that names the cause and the fix",
                 "Choose the screen the game opens on (Windows)",
-                "HDR on Linux (KDE Plasma with Wayland)",
-                "Prepare the shaders before you play",
             ]),
-            ("now", "Now", "0.6.x", [
+            ("now", "Now", "0.7.x", [
+                "Try larp-more-better support on real setups",
                 "Settings profiles (“Performance” / “Quality”)",
                 "Copy the shader cache into an existing installation",
             ]),
             ("next", "Next", "planned", [
                 "Steam Deck: adapt the Linux version",
-                "larp-more-better as a second engine (exploring)",
-                "Linux setup for larp-more-better (exploring)",
             ]),
             ("later", "Later", "ideas", [
                 "Signed exe, no SmartScreen warning",
@@ -47,24 +46,23 @@ T = {
         "title": "Roadmap",
         "sub": "Was fertig ist, woran gearbeitet wird und was später kommt",
         "cols": [
-            ("done", "Fertig", "0.6.3", [
+            ("done", "Fertig", "0.7.0", [
+                "larp-more-better als zweite Engine (experimentell)",
+                "larp-more-better unter Linux (experimentell)",
                 "Alle Ultrawide-Größen, Radar am Bildschirmrand",
                 "Linux: der Launcher aktualisiert sich selbst",
                 "larp standardmäßig vom Spiegel bei GTA HUB",
                 "Schweizerdeutsch (Züritüütsch) als sechste Sprache",
                 "Absturzhilfe, die Ursache und Lösung nennt",
                 "Bildschirm für das Spiel wählen (Windows)",
-                "HDR unter Linux (KDE Plasma mit Wayland)",
-                "Shader vor dem Spielen vorbereiten",
             ]),
-            ("now", "Jetzt", "0.6.x", [
+            ("now", "Jetzt", "0.7.x", [
+                "larp-more-better auf echten Systemen erproben",
                 "Einstellungsprofile („Leistung“ / „Qualität“)",
                 "Shader-Cache in bestehende Installation kopieren",
             ]),
             ("next", "Als Nächstes", "geplant", [
                 "Steam Deck: die Linux-Version anpassen",
-                "larp-more-better als zweite Engine (wird geprüft)",
-                "Linux-Einrichtung für larp-more-better (wird geprüft)",
             ]),
             ("later", "Später", "Ideen", [
                 "Signierte exe, keine SmartScreen-Warnung",

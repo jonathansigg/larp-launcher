@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="986" viewBox="0 0 1600 986" role="img" aria-labelledby="rm-title rm-desc">
 <title id="rm-title">larp Launcher Roadmap</title>
-<desc id="rm-desc">Done (0.6.3): All ultrawide sizes, radar at the screen edges, Linux: the launcher updates itself, larp from GTA HUB's mirror by default, Swiss German (Züritüütsch) as a sixth language, Crash help that names the cause and the fix, Choose the screen the game opens on (Windows), HDR on Linux (KDE Plasma with Wayland), Prepare the shaders before you play; Now (0.6.x): Settings profiles (“Performance” / “Quality”), Copy the shader cache into an existing installation; Next (planned): Steam Deck: adapt the Linux version, larp-more-better as a second engine (exploring), Linux setup for larp-more-better (exploring); Later (ideas): Signed exe, no SmartScreen warning, Changelog page on the website, Optional direct OneDrive sign-in (free, no own server), Rewrite in Blood (exploring)</desc>
+<desc id="rm-desc">Done (0.7.0): larp-more-better as a second engine (experimental), larp-more-better on Linux (experimental), All ultrawide sizes, radar at the screen edges, Linux: the launcher updates itself, larp from GTA HUB's mirror by default, Swiss German (Züritüütsch) as a sixth language, Crash help that names the cause and the fix, Choose the screen the game opens on (Windows); Now (0.7.x): Try larp-more-better support on real setups, Settings profiles (“Performance” / “Quality”), Copy the shader cache into an existing installation; Next (planned): Steam Deck: adapt the Linux version; Later (ideas): Signed exe, no SmartScreen warning, Changelog page on the website, Optional direct OneDrive sign-in (free, no own server), Rewrite in Blood (exploring)</desc>
 <defs>
 <linearGradient id="g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff2d95"/><stop offset="1" stop-color="#ff8a3d"/></linearGradient>
 <linearGradient id="gd" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff2d95"/><stop offset="1" stop-color="#ff8a3d"/></linearGradient>
@@ -28,46 +28,46 @@
 <rect x="82.0" y="258" width="36" height="4" rx="2" fill="#3ddc97"/>
 <text x="82.0" y="300" font-family="'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="27" font-weight="800" letter-spacing="-0.5" fill="#e8e9ee">Done</text>
 <rect x="326.8" y="279" width="57.2" height="28" rx="14" fill="#3ddc97" fill-opacity="0.12" stroke="#3ddc97" stroke-opacity="0.45"/>
-<text x="355.4" y="298" text-anchor="middle" font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="14" font-weight="700" fill="#3ddc97">0.6.3</text>
+<text x="355.4" y="298" text-anchor="middle" font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="14" font-weight="700" fill="#3ddc97">0.7.0</text>
 <path d="M86.0 340 l3.5 3.8 l6.5 -7.2" fill="none" stroke="#3ddc97" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="112.0" y="346">All ultrawide sizes, radar at the</tspan>
-<tspan x="112.0" y="371">screen edges</tspan>
+<tspan x="112.0" y="346">larp-more-better as a second</tspan>
+<tspan x="112.0" y="371">engine (experimental)</tspan>
 </text>
 <path d="M86.0 404 l3.5 3.8 l6.5 -7.2" fill="none" stroke="#3ddc97" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="112.0" y="410">Linux: the launcher updates</tspan>
-<tspan x="112.0" y="435">itself</tspan>
+<tspan x="112.0" y="410">larp-more-better on Linux</tspan>
+<tspan x="112.0" y="435">(experimental)</tspan>
 </text>
 <path d="M86.0 468 l3.5 3.8 l6.5 -7.2" fill="none" stroke="#3ddc97" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="112.0" y="474">larp from GTA HUB's mirror by</tspan>
-<tspan x="112.0" y="499">default</tspan>
+<tspan x="112.0" y="474">All ultrawide sizes, radar at the</tspan>
+<tspan x="112.0" y="499">screen edges</tspan>
 </text>
 <path d="M86.0 532 l3.5 3.8 l6.5 -7.2" fill="none" stroke="#3ddc97" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="112.0" y="538">Swiss German (Züritüütsch) as a</tspan>
-<tspan x="112.0" y="563">sixth language</tspan>
+<tspan x="112.0" y="538">Linux: the launcher updates</tspan>
+<tspan x="112.0" y="563">itself</tspan>
 </text>
 <path d="M86.0 596 l3.5 3.8 l6.5 -7.2" fill="none" stroke="#3ddc97" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="112.0" y="602">Crash help that names the cause</tspan>
-<tspan x="112.0" y="627">and the fix</tspan>
+<tspan x="112.0" y="602">larp from GTA HUB's mirror by</tspan>
+<tspan x="112.0" y="627">default</tspan>
 </text>
 <path d="M86.0 660 l3.5 3.8 l6.5 -7.2" fill="none" stroke="#3ddc97" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="112.0" y="666">Choose the screen the game</tspan>
-<tspan x="112.0" y="691">opens on (Windows)</tspan>
+<tspan x="112.0" y="666">Swiss German (Züritüütsch) as a</tspan>
+<tspan x="112.0" y="691">sixth language</tspan>
 </text>
 <path d="M86.0 724 l3.5 3.8 l6.5 -7.2" fill="none" stroke="#3ddc97" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="112.0" y="730">HDR on Linux (KDE Plasma with</tspan>
-<tspan x="112.0" y="755">Wayland)</tspan>
+<tspan x="112.0" y="730">Crash help that names the cause</tspan>
+<tspan x="112.0" y="755">and the fix</tspan>
 </text>
 <path d="M86.0 788 l3.5 3.8 l6.5 -7.2" fill="none" stroke="#3ddc97" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="112.0" y="794">Prepare the shaders before you</tspan>
-<tspan x="112.0" y="819">play</tspan>
+<tspan x="112.0" y="794">Choose the screen the game</tspan>
+<tspan x="112.0" y="819">opens on (Windows)</tspan>
 </text>
 <circle cx="474.0" cy="196" r="18" fill="#ff2d95" opacity="0.55" filter="url(#soft)"/>
 <circle cx="474.0" cy="196" r="15" fill="#0f1115" stroke="url(#gd)" stroke-width="3"/>
@@ -78,16 +78,21 @@
 <rect x="460.0" y="258" width="36" height="4" rx="2" fill="url(#g)"/>
 <text x="460.0" y="300" font-family="'Segoe UI Variable Display', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="27" font-weight="800" letter-spacing="-0.5" fill="#e8e9ee">Now</text>
 <rect x="704.8" y="279" width="57.2" height="28" rx="14" fill="#ff2d95" fill-opacity="0.12" stroke="#ff2d95" stroke-opacity="0.45"/>
-<text x="733.4" y="298" text-anchor="middle" font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="14" font-weight="700" fill="#ff7ab8">0.6.x</text>
+<text x="733.4" y="298" text-anchor="middle" font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="14" font-weight="700" fill="#ff7ab8">0.7.x</text>
 <circle cx="469.0" cy="340" r="5" fill="url(#gd)"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="490.0" y="346">Settings profiles (“Performance” /</tspan>
-<tspan x="490.0" y="371">“Quality”)</tspan>
+<tspan x="490.0" y="346">Try larp-more-better support on</tspan>
+<tspan x="490.0" y="371">real setups</tspan>
 </text>
 <circle cx="469.0" cy="404" r="5" fill="url(#gd)"/>
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="490.0" y="410">Copy the shader cache into an</tspan>
-<tspan x="490.0" y="435">existing installation</tspan>
+<tspan x="490.0" y="410">Settings profiles (“Performance” /</tspan>
+<tspan x="490.0" y="435">“Quality”)</tspan>
+</text>
+<circle cx="469.0" cy="468" r="5" fill="url(#gd)"/>
+<text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
+<tspan x="490.0" y="474">Copy the shader cache into an</tspan>
+<tspan x="490.0" y="499">existing installation</tspan>
 </text>
 <circle cx="852.0" cy="196" r="15" fill="#0f1115" stroke="#ff8a3d" stroke-width="3"/>
 <rect x="851.0" y="213" width="2" height="23" fill="#323949"/>
@@ -100,16 +105,6 @@
 <text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
 <tspan x="868.0" y="346">Steam Deck: adapt the Linux</tspan>
 <tspan x="868.0" y="371">version</tspan>
-</text>
-<circle cx="847.0" cy="404" r="4.5" fill="none" stroke="#ff8a3d" stroke-width="2"/>
-<text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="868.0" y="410">larp-more-better as a second</tspan>
-<tspan x="868.0" y="435">engine (exploring)</tspan>
-</text>
-<circle cx="847.0" cy="468" r="4.5" fill="none" stroke="#ff8a3d" stroke-width="2"/>
-<text font-family="'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Roboto, Arial, sans-serif" font-size="18" fill="#c4c8d2">
-<tspan x="868.0" y="474">Linux setup for larp-more-better</tspan>
-<tspan x="868.0" y="499">(exploring)</tspan>
 </text>
 <circle cx="1230.0" cy="196" r="15" fill="#0f1115" stroke="#5a6273" stroke-width="3" stroke-dasharray="5 4"/>
 <rect x="1229.0" y="213" width="2" height="23" fill="#323949"/>

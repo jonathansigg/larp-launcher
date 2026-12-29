@@ -1,19 +1,21 @@
 # Status
 
-Last updated: 2026-12-28. Update this file at the end of every piece of work (see [CLAUDE.md](../CLAUDE.md)).
+Last updated: 2026-12-29. Update this file at the end of every piece of work (see [CLAUDE.md](../CLAUDE.md)).
 
-## Next session (written 2026-12-28 on Linux)
+## Next session (written 2026-12-29)
+
+**0.7.0 is being released** (larp-more-better as a second, experimental engine). Version, changelog, roadmap, README, website wording and screenshots are done on `claude/project-thread-9jwoat` (PR #25); then: merge once the checks pass (the Windows job too), tag `v0.7.0`, check the release (step 6 in development.md).
 
 First:
 
 - Check `git status`, then `git pull --ff-only` (the Windows clone needs it too).
-- **Ask the maintainer:** was *Publish branding* clicked at Google? The deadline (2026-12-22) has passed and the state is to be checked; if it expired, the brand verification has to be done again. Has PortWatch decided on the listing (see *Waiting on others*)?
-- **Review the pull request for #15**, then ask which issue comes next (#17 is not started; #16 is done, see *Now*):
-  - [#15](https://github.com/jonathansigg/larp-launcher/issues/15) larp-more-better as a second engine (Windows only): **implemented in a pull request** (card on the Installations page: install, update, start, back up; setup and settings stay in its own window). **Not yet tried on Windows or in the app.** The maintainer approves the [design note](superpowers/specs/2026-12-28-larp-more-better-design.md) at review. To check on Windows: install into a new folder, run its setup, Play, update, back up, and choose the folder again after its setup moved it.
-  - [#16](https://github.com/jonathansigg/larp-launcher/issues/16) Linux setup for it, written in Blood.
-  - [#17](https://github.com/jonathansigg/larp-launcher/issues/17) rewrite the launcher in Blood (a spike first).
-
-- **On Windows:** try the stuck-larp change, the four steps in item 4 below. It is not released yet.
+- Check whether v0.7.0 is published; if not, finish the steps above.
+- **What the maintainer should try** (the release notes call all of it untested):
+  - Windows, with a real larp-more-better: install, run its setup, PLAY, update, back up and restore; change a setting and a key and look at them in its own window; add, switch off and remove a mod; the Google Drive part with a real account.
+  - Windows: build larp-more-better from a branch (never run with Microsoft's compiler), run the setup once, PLAY, go back to the release.
+  - Linux, on a real PC: setup and PLAY from the launcher, a second screen, HDR, switching the engine back.
+  - Windows: the update from 0.6.3 through the launcher, and the stuck-larp steps (item 4 below).
+- **Ask the maintainer:** was *Publish branding* clicked at Google (deadline 2026-12-22 has passed)? Has PortWatch decided on the listing? Which issue comes next?
 
 Recent work:
 
@@ -53,11 +55,11 @@ Still open from earlier:
 
 ## Now
 
-- **Engine page and settings per engine (2026-12-29, in PR #25):** the Source page is now Engine (larp or larp-more-better, the same choice as beside PLAY, `engine` in launcher.json); Graphics & display shows larp-more-better's settings, all but its controller options (Controls page), the mods switch (Mods page) and its own state, while it is selected (`src/lmb_settings.rs`, `src/lmb_presets.rs`, `ui/lmbsettings.js`, `ui/lmb-texts.js`); System and Logs have a note. Tested with temp folders and headless on the stub only; **to try** on Windows and Linux with a real larp-more-better: switch, change a setting, look at it in its own window, fill in a preset, pick a second screen, on Linux HDR, PLAY, switch back. Website and README pictures still say Source: change them with the release that has this.
+- **Engine page and settings per engine (2026-12-29, in PR #25):** the Source page is now Engine (larp or larp-more-better, the same choice as beside PLAY, `engine` in launcher.json); Graphics & display shows larp-more-better's settings, all but its controller options (Controls page), the mods switch (Mods page) and its own state, while it is selected (`src/lmb_settings.rs`, `src/lmb_presets.rs`, `ui/lmbsettings.js`, `ui/lmb-texts.js`); System and Logs have a note. Tested with temp folders and headless on the stub only; **to try** on Windows and Linux with a real larp-more-better: switch, change a setting, look at it in its own window, fill in a preset, pick a second screen, on Linux HDR, PLAY, switch back. Website, README, guides and pictures say Engine since 0.7.0.
 - **Mods, Controls and Backup for larp-more-better (2026-12-29):** `src/lmb_mods.rs`, `lmb_controls.rs`, `lmb_backup.rs`, `lmb_pages.rs`, `ui/lmbpages.js`. Tested with temp folders and headless on the stub only. **To try** on Windows and Linux with a real larp-more-better: add, switch off and remove a mod; change a key and look at it in its own window; back up, restore, export, import; the Google Drive part with a real account. Not there: catalog, VISE, load order, a backup after each game.
 - **Build larp-more-better from a branch (2026-12-29, Windows only):** `src/lmb_build.rs`, `ui/lmbbuild.js`, choice on its card. Checked on Linux: unit tests; cloning, packaging and installing with the real repository and the real v0.9.1 zip but stand-in programs; the card headless. **The real build with Microsoft's compiler has never been run:** try it on Windows (build, run the setup in its window once, PLAY, back to the release). Not there yet: merging extra branches, a chosen build folder, a notice of new commits. Why not on Linux: development.md, *Pitfalls*.
 - **All of the above reviewed together (2026-12-29):** the build, install and setup commands of larp-more-better and larp's own PLAY now ask for the selected engine too; on Linux larp-more-better does not start while a restore or a mod change is at work. Tests and clippy pass on Linux, clippy also for `x86_64-pc-windows-gnu`; **the tests have not run on Windows yet**, so wait for the Windows job of the pull request before a release.
-- **larp-more-better inside the launcher on Linux (2026-12-28):** `src/lmb_linux.rs` (setup, a Rust port of the Blood tool in `tools/lmb-linux/`), `src/lmb_tools.rs` (builds the tools with cargo, starts with umu-run), the card shows on Linux. In a pull request, not merged or released. **Waiting on the maintainer:** setup and PLAY on a real Linux PC.
+- **larp-more-better inside the launcher on Linux (2026-12-28, part of 0.7.0):** `src/lmb_linux.rs` (setup, a Rust port of the Blood tool in `tools/lmb-linux/`), `src/lmb_tools.rs` (builds the tools with cargo, starts with umu-run), the card shows on Linux. **Waiting on the maintainer:** setup and PLAY on a real Linux PC.
 
 - **larp-more-better on Linux ([#16](https://github.com/jonathansigg/larp-launcher/issues/16), 2026-12-28):** `tools/lmb-linux/` has the build script and the Blood setup tool (Blood 0.0.26). The tools build on Linux and accept the v0.9.1 release files; the full setup was only tested with stand-in tools and made-up game files. The maintainer reported their test as passed (2026-12-28) and #23 was merged. Independent of PR #22.
 - **Latest version:** v0.6.3, published 2026-12-28 with all six files, the Windows hashes checked (better ultrawide support, PR #14). Not tried on Windows; screenshots were not redone.
