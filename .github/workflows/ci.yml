@@ -67,7 +67,14 @@ jobs:
       - name: System libraries
         run: bash tools/ci/system-libs.sh
       - uses: dtolnay/rust-toolchain@stable
+      # self-hosted runners keep /cache between jobs: rust-cache's clean-up there deleted files under a
+      # job running beside it, and jobs sharing one target folder get in each other's way
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
+      - name: Own target folder per job
+        if: runner.environment == 'self-hosted'
+        run: |
+          if [ -n "${CARGO_TARGET_DIR:-}" ]; then echo "CARGO_TARGET_DIR=$CARGO_TARGET_DIR/larp-launcher-$GITHUB_JOB" >> "$GITHUB_ENV"; fi
       - name: Test
         run: cargo test
       # self-hosted runners use the system's Python (setup-python only has builds for Ubuntu)
@@ -93,7 +100,7 @@ jobs:
         if: github.event_name == 'push'
         with:
           name: larp-launcher-linux
-          path: target/release/larp-launcher
+          path: ${{ env.CARGO_TARGET_DIR || 'target' }}/release/larp-launcher
           retention-days: 14
 
   lint:
@@ -107,7 +114,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      # self-hosted runners keep /cache between jobs: rust-cache's clean-up there deleted files under a
+      # job running beside it, and jobs sharing one target folder get in each other's way
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
+      - name: Own target folder per job
+        if: runner.environment == 'self-hosted'
+        run: |
+          if [ -n "${CARGO_TARGET_DIR:-}" ]; then echo "CARGO_TARGET_DIR=$CARGO_TARGET_DIR/larp-launcher-$GITHUB_JOB" >> "$GITHUB_ENV"; fi
       - name: Format (cargo fmt)
         run: cargo fmt --check
       - name: Clippy (Linux code)
