@@ -7,8 +7,9 @@ use super::*;
 /// `lmb_writable` with none of larp-more-better's own programs running, and their start lock.
 fn alone() -> Result<(PathBuf, String, Vec<std::fs::File>), String> {
     let (dir, lang) = lmb_writable()?;
-    lmb::check_idle(&lang, &dir)?;
     let theirs = lmb::lock(&lang, &dir, &[lmb::START_LOCK])?;
+    // with the lock, so that a start just before is seen
+    lmb::check_idle(&lang, &dir)?;
     Ok((dir, lang, theirs))
 }
 

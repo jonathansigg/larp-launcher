@@ -1443,6 +1443,9 @@ async fn lmb_open(play: bool) -> Result<(), String> {
         let play = play && lmb_ready(&dir);
         #[cfg(target_os = "linux")]
         {
+            // not while a restore or a mod change of ours is at work: on Windows their launcher waits
+            // for this lock, but in Wine it does not see ours
+            let _theirs = lmb::lock(&lang, &dir, &[lmb::START_LOCK])?;
             lmb_tools::start(&lang, &dir, play)
         }
         #[cfg(not(target_os = "linux"))]
@@ -3114,6 +3117,8 @@ fn start_larp(app: AppHandle, no_mods: bool, no_safe: bool, prepare: bool) -> Re
         return Err(tr(&lang, "err.updating").into());
     }
     need_larp(&lang, &dir)?;
+    // the start writes larp's settings
+    engine_or_err(&st, &dir, LARP)?;
     if joblock::held_elsewhere(&dir) {
         return Err(tr(&lang, "err.other_launcher").into());
     }
