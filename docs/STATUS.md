@@ -4,12 +4,12 @@ Last updated: 2026-12-29. Update this file at the end of every piece of work (se
 
 ## Next session (written 2026-12-29)
 
-**0.7.0 is being released** (larp-more-better as a second, experimental engine). Version, changelog, roadmap, README, website wording and screenshots are done on `claude/project-thread-9jwoat` (PR #25); then: merge once the checks pass (the Windows job too), tag `v0.7.0`, check the release (step 6 in development.md).
+**0.7.0 is published** (2026-12-29; larp-more-better as a second, experimental engine). All three downloads match their `.sha256` files.
 
 First:
 
 - Check `git status`, then `git pull --ff-only` (the Windows clone needs it too).
-- Check whether v0.7.0 is published; if not, finish the steps above.
+- Ask how 0.7.0 went with a real larp-more-better (settings, mods, controls, restore; Linux setup and PLAY; a branch build on Windows). Pushing tags is refused from cloud sessions: the maintainer pushes them.
 - **What the maintainer should try** (the release notes call all of it untested):
   - Windows, with a real larp-more-better: install, run its setup, PLAY, update, back up and restore; change a setting and a key and look at them in its own window; add, switch off and remove a mod; the Google Drive part with a real account.
   - Windows: build larp-more-better from a branch (never run with Microsoft's compiler), run the setup once, PLAY, go back to the release.
@@ -62,7 +62,7 @@ Still open from earlier:
 - **larp-more-better inside the launcher on Linux (2026-12-28, part of 0.7.0):** `src/lmb_linux.rs` (setup, a Rust port of the Blood tool in `tools/lmb-linux/`), `src/lmb_tools.rs` (builds the tools with cargo, starts with umu-run), the card shows on Linux. **Waiting on the maintainer:** setup and PLAY on a real Linux PC.
 
 - **larp-more-better on Linux ([#16](https://github.com/jonathansigg/larp-launcher/issues/16), 2026-12-28):** `tools/lmb-linux/` has the build script and the Blood setup tool (Blood 0.0.26). The tools build on Linux and accept the v0.9.1 release files; the full setup was only tested with stand-in tools and made-up game files. The maintainer reported their test as passed (2026-12-28) and #23 was merged. Independent of PR #22.
-- **Latest version:** v0.6.3, published 2026-12-28 with all six files, the Windows hashes checked (better ultrawide support, PR #14). Not tried on Windows; screenshots were not redone.
+- **Latest version:** v0.7.0, published 2026-12-29. Before it v0.6.3, published 2026-12-28 with all six files, the Windows hashes checked (better ultrawide support, PR #14). Not tried on Windows; screenshots were not redone.
 - **Video tour (2026-12-18):** 7 YouTube videos (en, de, Swiss German, es, fr, it, pt-BR), linked in the README and on the website (`VIDEO_URLS` in `site/script.js`, en/de). Made from the web demo frames (tools/shots scenes) with the maintainer's own voice recordings and music; the build scripts are not in the repo. The README picture is `docs/images/video-tour.jpg`.
 
 - Before it v0.6.2 (2026-12-22): the crash help names the real cause of exit 78 (a D3D12 device failure under Wine vs. a GPU without ray tracing).
