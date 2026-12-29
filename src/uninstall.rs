@@ -240,7 +240,7 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
 }
 
 /// `inner` lies inside `outer` or is it.
-fn within(inner: &Path, outer: &Path) -> bool {
+pub(crate) fn within(inner: &Path, outer: &Path) -> bool {
     key(inner).starts_with(key(outer))
 }
 

@@ -76,11 +76,27 @@ pub fn ready(dir: &Path) -> bool {
     dir.join("larp.exe").is_file()
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct Latest {
+/// A release that `install_zip` can take, with its zip.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Release {
     pub version: String,
-    #[serde(skip)]
+    pub prerelease: bool,
+    /// When it was published, as GitHub gives it (ISO 8601).
+    pub published: String,
     pub asset: Asset,
+}
+
+/// The first version whose zip has the manifest `install_zip` needs; upstream's source also has
+/// the setup tools that Linux needs (`lmb_tools`) only since then.
+pub const FIRST: &str = "0.9.0";
+
+/// What the release list has for us.
+#[derive(Debug, Default, PartialEq)]
+pub struct Releases {
+    /// The highest version first, pre-releases among them.
+    pub list: Vec<Release>,
+    /// There are versions before `FIRST` as well, which are left out.
+    pub older: bool,
 }
 
 #[derive(Deserialize)]
@@ -90,6 +106,8 @@ struct RawRelease {
     draft: bool,
     #[serde(default)]
     prerelease: bool,
+    #[serde(default)]
+    published_at: Option<String>,
     #[serde(default)]
     assets: Vec<RawAsset>,
 }
@@ -119,21 +137,43 @@ pub fn newer(latest: &str, installed: &str) -> bool {
     rank(latest) > rank(installed)
 }
 
-/// The highest stable release with its zip and a sha256, from GitHub's release list.
-pub fn latest(json: &str) -> Option<Latest> {
-    let list: Vec<RawRelease> = serde_json::from_str(json).ok()?;
-    // from the oldest, so that of equal versions (a hotfix) the newer release counts
-    list.into_iter()
-        .rev()
-        .filter(|r| !r.draft && !r.prerelease)
-        .filter_map(|r| {
-            let version = r.tag_name.trim_start_matches('v').to_string();
-            let name = format!("LarpMoreBetter-{version}.zip");
-            let a = r.assets.into_iter().find(|a| a.name == name)?;
-            let sha256 = a.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")).map(str::to_ascii_lowercase)?;
-            Some(Latest { version, asset: Asset { name, url: a.browser_download_url, size: a.size, sha256: Some(sha256) } })
-        })
-        .max_by_key(|l| rank(&l.version))
+/// The releases from `FIRST` on that have their zip and a sha256, from GitHub's release list. Of
+/// equal versions (a hotfix) the newer release comes first, as GitHub lists them.
+pub fn releases(json: &str) -> Releases {
+    let raw: Vec<RawRelease> = serde_json::from_str(json).unwrap_or_default();
+    let (new, old): (Vec<_>, Vec<_>) = raw.into_iter().filter(|r| !r.draft).partition(|r| rank(&r.tag_name).0 >= rank(FIRST).0);
+    let zip = |r: RawRelease| {
+        let version = r.tag_name.trim_start_matches('v').to_string();
+        let names = [format!("LarpMoreBetter-{version}.zip"), format!("LarpMoreBetter-v{version}.zip")];
+        let a = r.assets.into_iter().find(|a| names.contains(&a.name))?;
+        let sha256 = a.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")).map(str::to_ascii_lowercase)?;
+        let asset = Asset { name: a.name, url: a.browser_download_url, size: a.size, sha256: Some(sha256) };
+        // a suffix such as `-rc1` counts too, if the mark was forgotten
+        let prerelease = r.prerelease || !rank(&version).1;
+        Some(Release { version, prerelease, published: r.published_at.unwrap_or_default(), asset })
+    };
+    let mut list: Vec<Release> = new.into_iter().filter_map(zip).collect();
+    list.sort_by_key(|r| std::cmp::Reverse(rank(&r.version)));
+    Releases { list, older: !old.is_empty() }
+}
+
+impl Releases {
+    /// The newest one, of the pre-releases too if `test`.
+    pub fn latest(&self, test: bool) -> Option<&Release> {
+        self.list.iter().find(|r| test || !r.prerelease)
+    }
+
+    /// The one of this version.
+    pub fn get(&self, version: &str) -> Option<&Release> {
+        self.list.iter().find(|r| crate::releases::same_tag(&r.version, version))
+    }
+}
+
+/// Whether `latest` is offered as an update of `installed`: it is newer, and the user did not
+/// choose the installed version over a newer one themself (`chosen`). A choice of another version
+/// is over: larp-more-better was updated since.
+pub fn update_offered(latest: &str, installed: &str, chosen: Option<&str>) -> bool {
+    newer(latest, installed) && chosen != Some(installed)
 }
 
 /// The one of the `taken` folders that `dir` is, lies in or contains.
@@ -244,16 +284,25 @@ pub fn check_idle(lang: &str, dir: &Path) -> Result<(), String> {
 }
 
 /// Takes their lock files `names` in `dir` as their launcher does, so that it waits for us; Err
-/// while it holds one. Dropping the files lets go.
+/// while it holds one for longer than a moment. Dropping the files lets go.
 pub fn lock(lang: &str, dir: &Path, names: &[&str]) -> Result<Vec<fs::File>, String> {
     let take = |name: &&str| {
         let path = dir.join(name);
         let fail = |e: io::Error| write_err(lang, &path, &e);
         let file = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path).map_err(fail)?;
-        match file.try_lock() {
-            Ok(()) => {}
-            Err(fs::TryLockError::WouldBlock) => return Err(tr(lang, "err.lmb_busy").into()),
-            Err(fs::TryLockError::Error(e)) => return Err(fail(e)),
+        // on Linux a program started by another thread holds a copy of every open file until it
+        // runs, so a lock just let go of can seem held for a moment
+        let mut tries = 0;
+        loop {
+            match file.try_lock() {
+                Ok(()) => break,
+                Err(fs::TryLockError::WouldBlock) if tries < 10 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(fs::TryLockError::WouldBlock) => return Err(tr(lang, "err.lmb_busy").into()),
+                Err(fs::TryLockError::Error(e)) => return Err(fail(e)),
+            }
         }
         if *name == SETUP_LOCK && file.metadata().map_err(fail)?.len() > 0 {
             return Err(tr(lang, "err.lmb_busy").into());

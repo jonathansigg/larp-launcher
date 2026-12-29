@@ -21,7 +21,8 @@ fn make_folder(d: &Path) {
     // its settings, saves, logs and caches
     put("Larp/data/7952987A/settings.ini", include_bytes!("../tests/fixtures/settings-v1.2.3.ini"));
     put("Larp/data/7952987A/menu_style.ini", b"console = series-s\r\nmfg_unlocker = on\r\n; mine\r\n");
-    put("Larp/data/7952987A/saves/slot1.sav", b"save one");
+    put("Larp/data/7952987A/saves/0009000000000001/cfg/slot1/data", b"save one");
+    put("Larp/data/7952987A/storage/s/index", b"storage");
     put("Larp/data/7952987A/crashes.log", b"unix time 1767319500, process 8\nlarp: unhandled exception 0x80000003 at larp.dll+0x3e42541\n");
     put("Larp/options.ini", b"resolution = 5120x1440\r\nframe_rate = 40\r\n");
     put("Larp/controls.ini", b"; mine\r\njump = SPACE\r\nsprint = LSHIFT, X\r\nsensitivity = 1.5\r\n");
@@ -58,7 +59,8 @@ fn make_folder(d: &Path) {
     put("larp-more-better/larp-launcher.exe", b"their launcher");
     let toml = "# mine\n[display]\nhdr = false # no HDR screen\nframe_rate = 60\nmystery = [1, 2]\n\n[graphics]\nupscaler = \"dlss\"\n\n[controls]\npreset = \"custom\"\n\n[controls.bindings]\njump = \"E\"\n";
     put("larp-more-better/lmb.toml", toml.as_bytes());
-    put("larp-more-better/data/7952987A/saves/slot1.sav", b"their save");
+    // started once, not saved yet: it takes larp's save
+    put("larp-more-better/data/7952987A/storage/s/index", b"their storage");
     put("larp-more-better/mods/a.dll", b"a mod");
     put("larp-more-better/launcher-backups/1767000000/lmb.toml", b"[display]\nhdr = true\n");
     put("picked/new.asi", b"MZ no library");
@@ -145,6 +147,7 @@ fn cases() -> Vec<Case> {
         "lmb_backups",
         "restore_previous",
         "discard_previous",
+        "share_state",
     ] {
         add(true, None, &[(name, none())]);
     }
@@ -186,6 +189,9 @@ fn cases() -> Vec<Case> {
         ("lmb_info", json!({ "refresh": false, "local": true })),
         ("lmb_set_dir", json!({ "dir": "" })),
         ("lmb_export", json!({ "path": "$ROOT/lmb.zip" })),
+        ("share_set", json!({ "on": true })),
+        ("share_sync", json!({ "start": true, "choice": null })),
+        ("share_settings_offer", json!({ "recommended": false })),
     ] {
         let lmb = name == "lmb_export";
         let engine = ("set_engine", json!({ "engine": "lmb" }));
@@ -222,6 +228,12 @@ fn cases() -> Vec<Case> {
     let change = settings(set("settings", "picture", "resolution", "1280x720"));
     add(true, None, &[export.clone(), change, ("backup_import", zip(json!({ "source": true })))]);
     add(false, None, &[export, ("cache_preview", json!({ "path": "$ROOT/b.zip" }))]);
+    // shared: larp's save goes over to a larp-more-better that has none, then nothing is left to do
+    let sync = ("share_sync", json!({ "start": false, "choice": null }));
+    add(true, None, std::slice::from_ref(&sync));
+    add(true, None, &[sync.clone(), sync, ("share_state", none())]);
+    let changes = json!([{ "store": "settings", "section": "picture", "key": "resolution", "value": "3440x1440" }]);
+    add(true, None, &[("share_settings_larp", json!({ "changes": changes }))]);
     // larp-more-better, once chosen
     let mods = json!({ "paths": ["$ROOT/picked/new.asi"] });
     let export = ("lmb_export", json!({ "path": "$ROOT/l.zip" }));
@@ -232,8 +244,9 @@ fn cases() -> Vec<Case> {
         (true, vec![("lmb_mod_set", json!({ "id": "mods/a.dll", "on": false }))]),
         (true, vec![("lmb_mod_remove", json!({ "id": "mods/a.dll" }))]),
         (true, vec![("lmb_restore", json!({ "id": "1767000000" }))]),
+        (true, vec![("share_settings_offer", json!({ "recommended": true }))]),
+        (true, vec![("share_settings_offer", json!({ "recommended": false }))]),
         (true, vec![export, ("lmb_import", json!({ "path": "$ROOT/l.zip" }))]),
-        // building from a branch is for Windows, choosing it is not
         (true, vec![("lmb_set_source", json!({ "mode": "branch", "branch": "dev" }))]),
     ] {
         let mut all = vec![("set_engine", json!({ "engine": "lmb" }))];

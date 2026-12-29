@@ -358,6 +358,19 @@ fn their_locks_and_their_pending_update_are_respected() {
     assert_eq!(check_idle("en", &t).err(), Some(tr("en", "err.lmb_pending").to_string()));
 }
 
+/// As when another thread starts a program at that moment (Linux).
+#[test]
+fn a_lock_held_for_a_moment_only_is_waited_for() {
+    let t = tmp("moment");
+    let held = lock("en", &t, &[START_LOCK]).unwrap();
+    let other = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        drop(held);
+    });
+    assert!(lock("en", &t, &[START_LOCK]).is_ok());
+    other.join().unwrap();
+}
+
 #[test]
 fn backup_copies_saves_and_settings_only() {
     let t = tmp("backup");
@@ -432,7 +445,8 @@ fn the_newest_stable_zip_with_a_checksum_is_offered() {
         release("v0.11.0", true, ok),
         release("v0.12.0", false, "")
     );
-    let l = latest(&json).unwrap();
+    let all = releases(&json);
+    let l = all.latest(false).unwrap();
     assert_eq!((l.version.as_str(), l.asset.sha256.as_deref()), ("0.10.0", Some("ab")));
     assert!(newer("0.10.0", "0.9.1") && !newer("0.9.1", "0.9.1"));
     // a hotfix is no lower version; of equal ones the newer release, listed first, counts
@@ -441,7 +455,88 @@ fn the_newest_stable_zip_with_a_checksum_is_offered() {
     // lmb's own name for a pre-release
     assert!(newer("0.10.0", "0.10.0-experimental.2"));
     let json = format!("[{},{}]", release("v0.9.1-hotfix", false, ok), release("v0.9.1", false, ok));
-    assert_eq!(latest(&json).unwrap().version, "0.9.1-hotfix");
+    assert_eq!(releases(&json).latest(false).unwrap().version, "0.9.1-hotfix");
+}
+
+/// GitHub's release list: tag, pre-release, the zip's name and whether it has a checksum.
+fn list_of(rows: &[(&str, bool, &str, bool)]) -> Releases {
+    let rows: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|(tag, pre, name, sum)| {
+            let digest = sum.then_some("sha256:AB");
+            let asset = serde_json::json!({ "name": name, "size": 7, "browser_download_url": "u", "digest": digest });
+            serde_json::json!({ "tag_name": tag, "prerelease": pre, "published_at": "2026-12-26T10:00:00Z", "assets": [asset] })
+        })
+        .collect();
+    releases(&serde_json::to_string(&rows).unwrap())
+}
+
+#[test]
+fn every_release_that_can_be_installed_is_listed() {
+    let all = list_of(&[
+        ("v0.9.0", false, "LarpMoreBetter-0.9.0.zip", true),
+        ("v0.10.0-rc1", false, "LarpMoreBetter-0.10.0-rc1.zip", true),
+        ("v0.9.2", false, "LarpMoreBetter-0.9.2.zip", false),
+        ("v0.9.3", false, "source.zip", true),
+        ("v0.9.1", false, "LarpMoreBetter-v0.9.1.zip", true),
+        ("v0.8.1", false, "LarpMoreBetter-0.8.1.zip", true),
+    ]);
+    let versions: Vec<_> = all.list.iter().map(|r| (r.version.as_str(), r.prerelease)).collect();
+    assert_eq!(versions, [("0.10.0-rc1", true), ("0.9.1", false), ("0.9.0", false)]);
+    assert!(all.older, "0.8.1 is there, but its zip has another layout");
+    assert_eq!(all.latest(false).unwrap().version, "0.9.1");
+    assert_eq!(all.latest(true).unwrap().version, "0.10.0-rc1");
+    assert_eq!(all.get("v0.9.0").unwrap().published, "2026-12-26T10:00:00Z");
+    assert!(all.get("0.8.1").is_none() && all.get("0.9.2").is_none());
+    assert_eq!(releases("no list"), Releases::default());
+    assert!(!list_of(&[("v0.9.0", false, "LarpMoreBetter-0.9.0.zip", true)]).older);
+}
+
+#[test]
+fn a_version_chosen_by_the_user_is_not_nagged_about() {
+    assert!(update_offered("0.9.1", "0.9.0", None));
+    assert!(!update_offered("0.9.1", "0.9.0", Some("0.9.0")));
+    assert!(update_offered("0.9.2", "0.9.1", Some("0.9.0")), "its own updater went on from there");
+    assert!(!update_offered("0.9.0", "0.9.1", None));
+}
+
+#[test]
+fn going_back_and_forth_keeps_what_is_the_users() {
+    let t = tmp("downgrade");
+    let dir = t.join("lmb");
+    let old = zip_of(&t, "0.9.0", &[(EXE, "old"), ("bin/a.dll", "a1"), ("bin/gone.dll", "g")], &[]);
+    let new = zip_of(&t, "0.9.1", &[(EXE, "new"), ("bin/a.dll", "a2"), ("bin/more/b.dll", "b"), ("lmb.toml", "theirs")], &[]);
+    install_zip("en", &dir, &new).unwrap();
+    let mine = ["lmb.toml", "data/ABC/saves/C~0123456789abcdef/v2/slot", "mods/my.dll", "bin/dlssnr/user.bin", "larp.exe", "own.txt"];
+    for rel in mine {
+        put(&dir.join(rel), rel);
+    }
+    let kept = || mine.iter().all(|rel| fs::read_to_string(dir.join(rel)).unwrap() == *rel);
+    let read = |rel: &str| fs::read_to_string(dir.join(rel)).unwrap();
+
+    let copy = backup("en", &dir, 1).unwrap().unwrap();
+    assert_eq!(install_zip("en", &dir, &old).unwrap(), "0.9.0");
+    assert_eq!((installed_version(&dir).as_deref(), read(EXE), read("bin/a.dll")), (Some("0.9.0"), "old".into(), "a1".into()));
+    assert!(dir.join("bin/gone.dll").is_file() && !dir.join("bin/more").exists(), "only the old version's files");
+    assert!(kept());
+    assert_eq!(fs::read_to_string(copy.join(mine[1])).unwrap(), mine[1]);
+    assert!(copy.join("lmb.toml").is_file());
+
+    assert_eq!(install_zip("en", &dir, &new).unwrap(), "0.9.1");
+    assert_eq!((read(EXE), read("bin/more/b.dll")), ("new".into(), "b".into()));
+    assert!(!dir.join("bin/gone.dll").exists() && kept());
+}
+
+#[test]
+fn a_failed_downgrade_leaves_the_newer_version() {
+    let t = tmp("downgrade-fails");
+    let dir = t.join("lmb");
+    install_zip("en", &dir, &zip_of(&t, "0.9.1", &[(EXE, "new"), ("bin/b.dll", "b")], &[])).unwrap();
+    put(&dir.join("data/ABC/saves/slot"), "save");
+    let before = tree(&dir);
+    assert!(install_zip("en", &dir, &broken_zip(&t, "0.9.0", &[(EXE, "old")])).is_err());
+    assert_eq!((tree(&dir), installed_version(&dir).as_deref()), (before, Some("0.9.1")));
+    assert_eq!(fs::read_to_string(dir.join(EXE)).unwrap(), "new");
 }
 
 #[cfg(windows)]

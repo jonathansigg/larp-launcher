@@ -139,6 +139,12 @@ pub const COMMANDS: &[&str] = &[
     "lmb_restore",
     "lmb_export",
     "lmb_import",
+    // what larp and larp-more-better share
+    "share_state",
+    "share_set",
+    "share_sync",
+    "share_settings_offer",
+    "share_settings_larp",
 ];
 
 /// Commands that are refused while LARP_LAUNCHER_DIR is set: with one of them the larp folder is

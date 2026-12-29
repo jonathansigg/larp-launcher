@@ -70,9 +70,14 @@ fn larp_setting(name: &str) -> Option<PathBuf> {
     if let Some(v) = env_path(name) {
         return Some(v);
     }
+    config_value(name).map(PathBuf::from).filter(|p| p.is_absolute())
+}
+
+/// The value of `name` in larp's `linux.env` on this PC.
+pub(crate) fn config_value(name: &str) -> Option<String> {
     let file = env_path("LARP_LINUX_CONFIG").or_else(|| Some(config_home()?.join("larp").join("linux.env")))?;
     let text = std::fs::read_to_string(file).ok()?;
-    env_file_value(&text, name, &home()?.to_string_lossy()).map(PathBuf::from).filter(|p| p.is_absolute())
+    env_file_value(&text, name, &home()?.to_string_lossy())
 }
 
 /// run.sh's LARP_LINUX_DATA: the Proton prefix, the DLSS links and `data/` with the saves.

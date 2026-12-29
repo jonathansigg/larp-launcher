@@ -439,7 +439,7 @@
           <button id="lmb-pick" class="link" type="button" data-i18n="dir.pick"></button>
         </div>
         <div id="lmb-error" class="error hidden"></div>
-        <!-- release or a branch built here (lmbbuild.js); hidden where it cannot be built -->
+        <!-- a release (lmb.js) or a branch built here (lmbbuild.js) -->
         <div id="lmb-source" class="src-pane hidden">
           <div class="src-block">
             <div id="lmb-mode" class="segmented" role="radiogroup" data-i18n-aria-label="src.mode">
@@ -447,6 +447,19 @@
               <button type="button" role="radio" data-mode="branch" data-i18n="src.mode_branch"></button>
             </div>
             <div id="lmb-mode-help" class="detail"></div>
+          </div>
+          <div id="lmb-release" class="src-pane hidden">
+            <div class="src-inline src-filters">
+              <label class="check">
+                <input id="lmb-show-test" type="checkbox">
+                <span class="box" aria-hidden="true"></span>
+                <span data-i18n="src.show_test"></span>
+              </label>
+            </div>
+            <div id="lmb-rel-status" class="src-status hidden" aria-live="polite"></div>
+            <div id="lmb-rel-list" class="src-list" role="radiogroup" data-i18n-aria-label="src.releases"></div>
+            <div id="lmb-kept" class="muted small hidden"></div>
+            <div id="lmb-first" class="muted small hidden"></div>
           </div>
           <div id="lmb-branch" class="src-pane hidden">
             <div class="src-block">
@@ -472,7 +485,7 @@
               </div>
               <ul id="lmb-prereqs" class="src-prereqs" aria-labelledby="lmb-prereq-label"></ul>
             </div>
-            <p class="muted small" data-i18n="lmb.build_note"></p>
+            <p id="lmb-build-note" class="muted small"></p>
             <div id="lmb-build-why" class="muted small"></div>
           </div>
         </div>
@@ -487,7 +500,6 @@
           <div id="lmb-game-error" class="error hidden"></div>
           <div id="lmb-missing" class="pf-warning hidden"></div>
           <p class="muted small" data-i18n="lmb.setup_note"></p>
-          <p class="muted small" data-i18n="lmb.build_linux"></p>
         </div>
         <div class="rt-actions">
           <button id="lmb-play" class="btn small-btn primary hidden" type="button" data-i18n="lmb.play"></button>
@@ -785,6 +797,7 @@
           <h1 id="page-settings-title" tabindex="-1" data-i18n="page.settings.title"></h1>
           <p class="page-sub" data-i18n="page.settings.sub"></p>
         </div>
+        <button id="share-take" class="btn ghost hidden" type="button" data-i18n="share.take_lmb"></button>
         <button id="rec-btn" class="btn ghost rec-btn installed-only" type="button" data-i18n-aria-label="rec.button">
           <svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1.5l1.9 4.6 4.6 1.9-4.6 1.9L10 14.5l-1.9-4.6L3.5 8l4.6-1.9zM16 13l.9 2.1L19 16l-2.1.9L16 19l-.9-2.1L13 16l2.1-.9z" fill="currentColor"/></svg>
           <span data-i18n="rec.button"></span>
@@ -798,7 +811,7 @@
           <div id="lset-file" class="muted small lset-file"></div>
           <div id="lset-error" class="error hidden"></div>
           <input id="lset-search" class="search hidden" type="search" data-i18n-placeholder="settings.search" />
-          <div class="rt-actions"><button id="lset-open" class="btn small-btn" type="button" data-i18n="lset.open"></button></div>
+          <div class="rt-actions"><button id="lset-rec" class="btn small-btn" type="button" data-i18n="rec.button"></button><button id="lset-take" class="btn small-btn hidden" type="button" data-i18n="share.take_larp"></button><button id="lset-open" class="btn small-btn" type="button" data-i18n="lset.open"></button></div>
         </section>
         <section id="lset-display-card" class="card hidden">
           <div class="card-head"><h2 data-i18n="display.heading"></h2></div>
@@ -900,6 +913,18 @@
           <p class="page-sub" data-i18n="page.backup.sub"></p>
         </div>
       </header>
+
+      <!-- one set of saves for larp and larp-more-better; there once both are installed (share.js) -->
+      <section id="share-card" class="card hidden" aria-labelledby="share-heading">
+        <div class="card-head"><h2 id="share-heading" data-i18n="share.heading"></h2></div>
+        <p data-i18n="share.text"></p>
+        <label class="check"><input id="share-on" type="checkbox" aria-describedby="share-note"><span class="box" aria-hidden="true"></span><span data-i18n="share.on"></span></label>
+        <div class="backup-go">
+          <button id="share-now" class="btn" type="button" data-i18n="share.now"></button>
+          <span id="share-at" class="muted small"></span>
+        </div>
+        <p id="share-note" class="muted small" data-i18n="share.note"></p>
+      </section>
 
       <!-- larp-more-better's backups instead of larp's cards while it is selected (lmbpages.js) -->
       <section id="lbackup" class="card" aria-labelledby="lbackup-heading">
@@ -1281,6 +1306,21 @@
     </div>
   </div>
 
+  <!-- which saves to keep, and the settings to take over (share.js) -->
+  <div id="share-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="share-title" aria-describedby="share-text">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="share-title"></h2>
+        <span class="spacer"></span>
+        <button id="share-x" class="icon-btn" type="button" data-i18n-title="rec.cancel" data-i18n-aria-label="rec.cancel">✕</button>
+      </div>
+      <div id="share-text" class="muted small"></div>
+      <ul id="share-list" class="rec-list"></ul>
+      <div id="share-notes" class="rec-notes"></div>
+      <div id="share-actions" class="modal-actions"></div>
+    </div>
+  </div>
+
   <!-- "Mit KI beheben": the changes of an AI answer to apply (aifix.js) -->
   <div id="afx-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="afx-title" aria-describedby="afx-intro">
     <div class="modal-card afx-modal-card">
@@ -1645,6 +1685,7 @@
   <script src="lmb-texts.js"></script>
   <script src="lmbsettings.js"></script>
   <script src="lmbpages.js"></script>
+  <script src="share.js"></script>
   <script src="larp-settings-i18n.js"></script>
   <script src="setting-texts-extra.js"></script>
   <script src="rendersize.js"></script>

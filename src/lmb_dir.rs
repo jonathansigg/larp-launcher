@@ -37,3 +37,16 @@ pub(crate) fn manifest_of(dir: &Path) -> Option<Manifest> {
 pub fn is_lmb_dir(dir: &Path) -> bool {
     manifest_of(dir).is_some() || dir.join(PREVIOUS).join(PLAN).is_file()
 }
+
+/// The version of a build on top of release `base`. Upstream's launcher and `lmb::newer` offer
+/// the next release over it, but not `base` itself: a suffix after `+` ranks above none there.
+pub fn version(base: &str, short: &str) -> String {
+    format!("{base}{MARK}{short}")
+}
+const MARK: &str = "+git.";
+
+/// Whether `version` is one of ours.
+#[cfg(target_os = "linux")]
+pub fn is_build(version: &str) -> bool {
+    version.contains(MARK)
+}

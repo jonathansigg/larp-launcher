@@ -32,7 +32,9 @@ pub(crate) fn safe_rel(rel: &str) -> bool {
         let device = matches!(stem, "con" | "prn" | "aux" | "nul" | "conin$" | "conout$")
             || ((stem.starts_with("com") || stem.starts_with("lpt"))
                 && matches!(&stem[3..], "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"));
-        let short_alias = part.as_bytes().windows(2).any(|w| w[0] == b'~' && w[1].is_ascii_digit());
+        // 8 characters at most before the dot: a save's folder is `<name>~<16 hex digits>`
+        let short_alias = part.split('.').next().unwrap_or("").chars().count() <= 8
+            && part.as_bytes().windows(2).any(|w| w[0] == b'~' && w[1].is_ascii_digit());
         !part.is_empty() && part != "." && part != ".." && !part.ends_with('.') && !part.ends_with(' ') && !device && !short_alias
     })
 }

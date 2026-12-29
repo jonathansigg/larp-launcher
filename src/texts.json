@@ -319,13 +319,21 @@
     "pt-BR": "Pronto – o larp-more-better {tag} está instalado. Se o jogo não iniciar, abra uma vez “Preparação e ajustes”",
     "de-CH": "Fertig – larp-more-better {tag} isch installiert. Startet s Spiil nöd, mach eimal «Iirichtig und Iistellige» uf"
   },
-  "err.lmb_build_windows": {
-    "de": "larp-more-better lässt sich nur unter Windows aus dem Quelltext bauen: Es braucht den C++-Compiler und das Windows SDK von Microsoft",
-    "en": "larp-more-better can only be built from source on Windows: it needs Microsoft’s C++ compiler and Windows SDK",
-    "es": "larp-more-better solo se puede compilar desde el código fuente en Windows: necesita el compilador de C++ y el Windows SDK de Microsoft",
-    "fr": "larp-more-better ne peut être compilé depuis les sources que sous Windows : il faut le compilateur C++ et le Windows SDK de Microsoft",
-    "pt-BR": "O larp-more-better só pode ser compilado a partir do código-fonte no Windows: precisa do compilador C++ e do Windows SDK da Microsoft",
-    "de-CH": "larp-more-better cha mer nur under Windows us em Quelltext baue: Es bruucht de C++-Compiler und s Windows SDK vo Microsoft"
+  "msg.lmb_older": {
+    "de": "Das ist eine ältere Version als vorher. Liest sie deine Spielstände oder Einstellungen nicht, stelle auf der Seite „Sicherung“ die Sicherung von vorhin wieder her",
+    "en": "This is an older version than before. If it cannot read your saves or settings, restore the backup made just now on the Backup page",
+    "es": "Esta versión es anterior a la que había. Si no lee tus partidas o ajustes, restaura en la página «Copia de seguridad» la copia que se acaba de hacer",
+    "fr": "Cette version est plus ancienne que la précédente. Si elle ne lit pas vos sauvegardes ou vos réglages, restaurez la copie qui vient d’être faite sur la page « Sauvegarde »",
+    "pt-BR": "Esta versão é mais antiga que a anterior. Se ela não ler seus saves ou configurações, restaure na página “Backup” o backup feito agora",
+    "de-CH": "Das isch en älteri Version als vorhär. Liist si dini Spielständ oder Iistellige nöd, stell uf de Siite «Sicherig» d Sicherig vo vorher wider her"
+  },
+  "err.lmb_build_again": {
+    "de": "Die Einrichtungsprogramme zu diesem selbst gebauten larp-more-better fehlen. Baue den Branch noch einmal oder installiere das Release",
+    "en": "The setup tools of this larp-more-better built on this PC are missing. Build the branch again or install the release",
+    "es": "Faltan las herramientas de preparación de este larp-more-better compilado en este PC. Compila la rama otra vez o instala la versión publicada",
+    "fr": "Les outils de préparation de ce larp-more-better compilé sur ce PC manquent. Compilez de nouveau la branche ou installez la version publiée",
+    "pt-BR": "Faltam as ferramentas de preparação deste larp-more-better compilado neste PC. Compile a branch de novo ou instale a versão publicada",
+    "de-CH": "D Iirichtigsprogramm zu dem sälber baute larp-more-better fähled. Bau de Branch nomal oder inschtallier s Release"
   },
   "msg.lmb_build_part": {
     "de": "Baue {name} ({n}) …",
@@ -359,6 +367,14 @@
     "pt-BR": "Pronto – o larp-more-better {tag} de {branch} está instalado. Agora abra “Preparação e ajustes” e execute a preparação uma vez; só então o jogo inicia com ele",
     "de-CH": "Fertig – larp-more-better {tag} us {branch} isch inschtalliert. Mach jetzt «Iirichtig und Iistellige» uf und la d Iirichtig eimal laufe, erscht dänn startet s Spiel demit"
   },
+  "msg.lmb_built_linux": {
+    "de": "Fertig – larp-more-better {tag} aus {branch} ist installiert. Klicke jetzt auf „Einrichten“, erst dann startet das Spiel damit. Ob ein unter Linux gebautes larp-more-better richtig läuft, ist noch nicht erprobt",
+    "en": "Done – larp-more-better {tag} from {branch} is installed. Now click “Set up”; the game starts with it only after that. Whether a larp-more-better built on Linux runs properly has not been tried yet",
+    "es": "Listo – larp-more-better {tag} de {branch} está instalado. Pulsa ahora «Preparar»; solo entonces el juego arranca con él. Aún no se ha probado si un larp-more-better compilado en Linux funciona bien",
+    "fr": "Terminé – larp-more-better {tag} de {branch} est installé. Cliquez maintenant sur « Préparer » ; le jeu ne démarre avec qu’après cela. Personne n’a encore vérifié si un larp-more-better compilé sous Linux fonctionne bien",
+    "pt-BR": "Pronto – o larp-more-better {tag} de {branch} está instalado. Agora clique em “Preparar”; só então o jogo inicia com ele. Ainda não foi testado se um larp-more-better compilado no Linux funciona bem",
+    "de-CH": "Fertig – larp-more-better {tag} us {branch} isch inschtalliert. Klick jetzt uf «Iirichte», erscht dänn startet s Spiel demit. Öb es under Linux bauts larp-more-better richtig lauft, isch nonig usprobiert"
+  },
   "err.lmb_data_dir": {
     "de": "Der Datenordner von larp-more-better (LARP_DATA_DIR in lmb.toml) ist nicht erreichbar, die Spielstände darin können nicht gesichert werden. Schließe das Laufwerk an, lege den Ordner an oder ändere die Einstellung: {p}",
     "en": "larp-more-better’s data folder (LARP_DATA_DIR in lmb.toml) cannot be reached, so the saves in it cannot be backed up. Connect the drive, create the folder or change the setting: {p}",
@@ -374,6 +390,22 @@
     "fr": "Impossible de démarrer larp-more-better : {e}",
     "pt-BR": "Não foi possível iniciar o larp-more-better: {e}",
     "de-CH": "larp-more-better hät nöd chöne gstartet werde: {e}"
+  },
+  "err.lmb_ended": {
+    "de": "larp-more-better ist nach {s} Sekunden mit einem Fehler beendet worden (Code: {code}).\nProtokoll des Starts: {log}\nProtokolle des Spiels: {logs}",
+    "en": "larp-more-better ended with an error after {s} seconds (code: {code}).\nLog of the start: {log}\nThe game’s logs: {logs}",
+    "es": "larp-more-better terminó con un error después de {s} segundos (código: {code}).\nRegistro del inicio: {log}\nRegistros del juego: {logs}",
+    "fr": "larp-more-better s’est arrêté avec une erreur après {s} secondes (code : {code}).\nJournal du démarrage : {log}\nJournaux du jeu : {logs}",
+    "pt-BR": "O larp-more-better terminou com um erro depois de {s} segundos (código: {code}).\nLog do início: {log}\nLogs do jogo: {logs}",
+    "de-CH": "larp-more-better isch nach {s} Sekunde mit emene Fähler beändet worde (Code: {code}).\nProtokoll vom Start: {log}\nProtokoll vom Spiel: {logs}"
+  },
+  "err.lmb_proton": {
+    "de": "larp-more-better braucht GE-Proton11-19 oder neuer, gestartet wurde es mit einem anderen Proton. Installiere GE-Proton (zum Beispiel mit ProtonUp-Qt) und starte noch einmal.",
+    "en": "larp-more-better needs GE-Proton11-19 or newer, but it was started with another Proton. Install GE-Proton (for example with ProtonUp-Qt) and start again.",
+    "es": "larp-more-better necesita GE-Proton11-19 o posterior, pero se inició con otro Proton. Instala GE-Proton (por ejemplo con ProtonUp-Qt) y vuelve a iniciar.",
+    "fr": "larp-more-better a besoin de GE-Proton11-19 ou plus récent, mais il a été lancé avec un autre Proton. Installez GE-Proton (par exemple avec ProtonUp-Qt) et relancez.",
+    "pt-BR": "O larp-more-better precisa do GE-Proton11-19 ou mais novo, mas foi iniciado com outro Proton. Instale o GE-Proton (por exemplo com o ProtonUp-Qt) e inicie de novo.",
+    "de-CH": "larp-more-better bruucht GE-Proton11-19 oder nöier, gstartet worde isch s mit emene andere Proton. Inschtallier GE-Proton (zum Biischpil mit ProtonUp-Qt) und start nomal."
   },
   "msg.lmb_backup": {
     "de": "Spielstände gesichert: {p}",
@@ -574,6 +606,86 @@
     "fr": "Impossible d’enregistrer le dossier : {e}",
     "pt-BR": "Não foi possível salvar a pasta: {e}",
     "de-CH": "De Ordner hät nöd chöne gspeicheret werde: {e}"
+  },
+  "err.share_missing": {
+    "de": "Dafür müssen larp und larp-more-better installiert sein",
+    "en": "larp and larp-more-better must both be installed for this",
+    "es": "Para esto deben estar instalados larp y larp-more-better",
+    "fr": "larp et larp-more-better doivent tous deux être installés pour cela",
+    "pt-BR": "Para isso, o larp e o larp-more-better precisam estar instalados",
+    "de-CH": "Dafür müend larp und larp-more-better installiert si"
+  },
+  "err.share_same": {
+    "de": "larp und larp-more-better benutzen schon denselben Datenordner – es gibt nichts abzugleichen",
+    "en": "larp and larp-more-better already use the same data folder – there is nothing to sync",
+    "es": "larp y larp-more-better ya usan la misma carpeta de datos: no hay nada que sincronizar",
+    "fr": "larp et larp-more-better utilisent déjà le même dossier de données – il n’y a rien à synchroniser",
+    "pt-BR": "O larp e o larp-more-better já usam a mesma pasta de dados – não há nada para sincronizar",
+    "de-CH": "larp und larp-more-better bruuched scho de gliich Dateordner – es git nüt abzgliiche"
+  },
+  "err.share_link": {
+    "de": "{p} ist eine Verknüpfung (Link) – der Launcher gleicht die Spielstände dann nicht ab, um nichts an einem anderen Ort zu ändern",
+    "en": "{p} is a link – the launcher does not sync the saves then, so that nothing is changed somewhere else",
+    "es": "{p} es un enlace: en ese caso el launcher no sincroniza las partidas, para no cambiar nada en otro lugar",
+    "fr": "{p} est un lien – dans ce cas, le launcher ne synchronise pas les sauvegardes, pour ne rien modifier ailleurs",
+    "pt-BR": "{p} é um link – nesse caso o launcher não sincroniza os saves, para não alterar nada em outro lugar",
+    "de-CH": "{p} isch e Verchnüpfig (Link) – de Launcher gliicht d Spielständ dänn nöd ab, zum nüt amene andere Ort z ändere"
+  },
+  "err.share_layout": {
+    "de": "Der Launcher kennt den Aufbau dieses Spielstands nicht und gleicht ihn deshalb nicht ab: {p}",
+    "en": "The launcher does not know the layout of this save and therefore does not sync it: {p}",
+    "es": "El launcher no conoce la estructura de esta partida y por eso no la sincroniza: {p}",
+    "fr": "Le launcher ne connaît pas la structure de cette sauvegarde et ne la synchronise donc pas : {p}",
+    "pt-BR": "O launcher não conhece a estrutura deste save e por isso não o sincroniza: {p}",
+    "de-CH": "De Launcher kännt de Ufbau vo dem Spielstand nöd und gliicht en drum nöd ab: {p}"
+  },
+  "err.share_half": {
+    "de": "Die Spielstände von {name} sind nicht vollständig: Es braucht die Ordner saves und storage. Starte {name} einmal, speichere und versuche es dann noch einmal",
+    "en": "The saves of {name} are not complete: the folders saves and storage are both needed. Start {name} once, save, then try again",
+    "es": "Las partidas de {name} no están completas: hacen falta las carpetas saves y storage. Inicia {name} una vez, guarda e inténtalo de nuevo",
+    "fr": "Les sauvegardes de {name} ne sont pas complètes : les dossiers saves et storage sont tous deux nécessaires. Lancez {name} une fois, sauvegardez, puis réessayez",
+    "pt-BR": "Os saves do {name} não estão completos: as pastas saves e storage são necessárias. Inicie o {name} uma vez, salve e tente de novo",
+    "de-CH": "D Spielständ vo {name} sind nöd vollständig: Es bruucht d Ordner saves und storage. Start {name} eimal, spicher und probier s dänn nomal"
+  },
+  "err.share_old_larp": {
+    "de": "larp-more-better speichert in einem neueren Format, und dein larp hat noch keinen Spielstand in diesem Format geschrieben. Ob es ihn lesen kann, ist nicht sicher, deshalb wurde nichts kopiert. Aktualisiere larp, starte es einmal und speichere, dann gleiche noch einmal ab",
+    "en": "larp-more-better saves in a newer format, and your larp has not written a save in it yet. Whether it can read one is not certain, so nothing was copied. Update larp, start it once and save, then sync again",
+    "es": "larp-more-better guarda en un formato más nuevo y tu larp aún no ha escrito ninguna partida en él. No es seguro que pueda leerla, por eso no se ha copiado nada. Actualiza larp, inícialo una vez y guarda; luego sincroniza de nuevo",
+    "fr": "larp-more-better sauvegarde dans un format plus récent, et votre larp n’a encore écrit aucune sauvegarde dans ce format. Il n’est pas certain qu’il puisse la lire, rien n’a donc été copié. Mettez larp à jour, lancez-le une fois et sauvegardez, puis synchronisez à nouveau",
+    "pt-BR": "O larp-more-better salva em um formato mais novo, e o seu larp ainda não gravou nenhum save nele. Não é certo que consiga ler, por isso nada foi copiado. Atualize o larp, inicie-o uma vez e salve; depois sincronize de novo",
+    "de-CH": "larp-more-better spicheret imene neuere Format, und dis larp hät no kei Spielstand i dem Format gschribe. Öb s en cha läse, isch nöd sicher, drum isch nüt kopiert worde. Aktualisier larp, start s eimal und spicher, dänn gliich nomal ab"
+  },
+  "err.share_pending": {
+    "de": "larp-more-better hat einen eigenen Tausch von Spielständen noch nicht abgeschlossen – öffne es einmal, damit es ihn beendet, und schließe es wieder",
+    "en": "larp-more-better has not finished an exchange of saves of its own – open it once so it can finish, then close it again",
+    "es": "larp-more-better no ha terminado un cambio de partidas propio: ábrelo una vez para que lo termine y ciérralo de nuevo",
+    "fr": "larp-more-better n’a pas terminé son propre échange de sauvegardes – ouvrez-le une fois pour qu’il le termine, puis refermez-le",
+    "pt-BR": "O larp-more-better ainda não terminou uma troca de saves própria – abra-o uma vez para ele terminar e feche de novo",
+    "de-CH": "larp-more-better hät en eigete Tuusch vo Spielständ no nöd abgschlosse – mach s eimal uf, dass es fertig wird, und mach s wieder zue"
+  },
+  "err.share_backup": {
+    "de": "Die Sicherung der Spielstände ist nicht vollständig, deshalb wurde nichts ersetzt",
+    "en": "The backup of the saves is not complete, so nothing was replaced",
+    "es": "La copia de las partidas no está completa, por eso no se ha reemplazado nada",
+    "fr": "La copie de sécurité des sauvegardes n’est pas complète, rien n’a donc été remplacé",
+    "pt-BR": "O backup dos saves não está completo, por isso nada foi substituído",
+    "de-CH": "D Sicherig vo de Spielständ isch nöd vollständig, drum isch nüt ersetzt worde"
+  },
+  "err.share_interrupted": {
+    "de": "Ein abgebrochener Abgleich der Spielstände lässt sich nicht rückgängig machen ({e}). Starte das Spiel noch nicht: Die Spielstände liegen in {p}",
+    "en": "A sync of the saves that broke off cannot be undone ({e}). Do not start the game yet: the saves are in {p}",
+    "es": "No se puede deshacer una sincronización de partidas interrumpida ({e}). No inicies el juego todavía: las partidas están en {p}",
+    "fr": "Une synchronisation interrompue des sauvegardes ne peut pas être annulée ({e}). Ne lancez pas encore le jeu : les sauvegardes sont dans {p}",
+    "pt-BR": "Uma sincronização de saves interrompida não pode ser desfeita ({e}). Não inicie o jogo ainda: os saves estão em {p}",
+    "de-CH": "En abbrochene Abgliich vo de Spielständ laat sich nöd rückgängig mache ({e}). Start s Spiel no nöd: D Spielständ liged i {p}"
+  },
+  "msg.lmb_recommended": {
+    "de": "Empfohlene Einstellungen für diesen PC gesetzt",
+    "en": "Recommended settings for this PC applied",
+    "es": "Ajustes recomendados para este PC aplicados",
+    "fr": "Réglages recommandés pour ce PC appliqués",
+    "pt-BR": "Configurações recomendadas para este PC aplicadas",
+    "de-CH": "Empfohleni Iistellige für de PC gsetzt"
   },
   "err.updating": {
     "de": "Update läuft – bitte warten",

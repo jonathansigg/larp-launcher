@@ -1,4 +1,4 @@
-//! larp-more-better built from a git branch on this PC (Windows): `build` gets the branch, cargo
+//! larp-more-better built from a git branch on this PC: `build` gets the branch, cargo
 //! builds the programs upstream's release holds, and they go into a copy of the newest release's
 //! zip, which `lmb::install_zip` then installs like any release.
 //!
@@ -7,11 +7,11 @@
 //! `tools/*.json` that belong to it: its full build needs a plan made from the game's executable
 //! (upstream's `tools/larp-hal/EXTRA_DETOURS.md`).
 //!
-//! Windows only: the runtime needs Microsoft's compiler (docs/development.md, *Pitfalls*).
+//! On Windows with Microsoft's compiler as upstream does it, on Linux with `lmb_cross`.
 
 use crate::build::BuildPlan;
 use crate::i18n::{tr, trf};
-use crate::lmb_dir::MANIFEST;
+use crate::lmb_dir::{version, MANIFEST};
 use crate::mods::{sha256_file, write_err};
 use crate::procs::{run_streamed, RunEnd};
 use crate::source::{Git, LocalBuild, Mode, Source};
@@ -20,10 +20,14 @@ use serde_json::{json, Value};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const REPO: &str = "https://github.com/larp-more-better/larp-more-better";
+#[cfg(not(target_os = "linux"))]
 const TARGET: &str = "x86_64-pc-windows-msvc";
+#[cfg(target_os = "linux")]
+use crate::lmb_cross::TARGET;
 /// The submodule the texture baker is built with.
 pub const LIBDEFLATE: &str = "tools/larp-baker/vendor/libdeflate";
 /// What must match the release's `larp_hal.dll`.
@@ -75,11 +79,6 @@ impl Part {
     }
 }
 
-/// Whether this PC can build it at all.
-pub const fn supported() -> bool {
-    cfg!(windows)
-}
-
 /// The source before anything was chosen.
 pub fn default_source() -> Source {
     Source { repo: REPO.into(), mode: Mode::Release, branch: "main".into(), ..Source::default() }
@@ -118,12 +117,6 @@ pub struct Built {
 pub fn installed(dir: &Path) -> Option<Built> {
     let manifest: Value = serde_json::from_slice(&fs::read(dir.join(MANIFEST)).ok()?).ok()?;
     serde_json::from_value(manifest.get(KEY)?.clone()).ok()
-}
-
-/// The version of a build on top of release `base`. Upstream's launcher and `lmb::newer` offer
-/// the next release over it, but not `base` itself: a suffix after `+` ranks above none there.
-fn version(base: &str, short: &str) -> String {
-    format!("{base}+git.{short}")
 }
 
 // ---------------------------------------------------------------- the source
@@ -171,28 +164,48 @@ pub fn hal_changed(git: &dyn Git, clone: &Path, repo: &str, tag: &str, cancel: &
 
 // ---------------------------------------------------------------- cargo
 
-fn command(part: &Part, clone: &Path) -> std::process::Command {
+fn command(part: &Part, clone: &Path, more: impl FnOnce(&mut Command) -> Vec<String>) -> Command {
     let mut cmd = crate::procs::command("cargo");
     cmd.args(["build", "--release", "--locked", "--target", TARGET]).args(part.args);
     cmd.arg("--target-dir").arg(part.target(clone)).current_dir(clone.join(part.dir));
-    // these would win over the flags or move the output
-    for name in ["CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_RUSTFLAGS", "CARGO_BUILD_TARGET", "RUSTUP_TOOLCHAIN"] {
+    // these would move the output or take another Rust
+    for name in ["CARGO_BUILD_TARGET", "RUSTUP_TOOLCHAIN"] {
         cmd.env_remove(name);
     }
-    cmd.env("RUSTFLAGS", part.flags);
+    let mut flags: Vec<String> = part.flags.split(' ').map(String::from).collect();
+    flags.extend(more(&mut cmd));
+    // wins over the user's own flags; a flag may hold a path with a space
+    cmd.env("CARGO_ENCODED_RUSTFLAGS", flags.join("\x1f"));
     cmd
 }
 
 /// Builds all parts, one after the other.
 pub fn compile(lang: &str, clone: &Path, on_line: &dyn Fn(&str), cancel: &AtomicBool) -> Result<(), String> {
-    for (i, part) in PARTS.iter().enumerate() {
-        let n = format!("{}/{}", i + 1, PARTS.len());
-        on_line(&trf(lang, "msg.lmb_build_part", &[("n", &n), ("name", part.file)]));
-        run_streamed(command(part, clone), &|l| on_line(&crate::procs::raw_line(l)), cancel).map_err(|end| match end {
+    let run = |cmd: Command| {
+        run_streamed(cmd, &|l| on_line(&crate::procs::raw_line(l)), cancel).map_err(|end| match end {
             RunEnd::Spawn(e) => trf(lang, "err.cargo_start", &[("e", &e)]),
             RunEnd::Code(c) => trf(lang, "err.cargo_failed", &[("code", &c.map_or("?".to_string(), |c| c.to_string()))]),
             RunEnd::Cancelled => tr(lang, "err.build_cancelled").to_string(),
-        })?;
+        })
+    };
+    #[cfg(target_os = "linux")]
+    let cross = crate::lmb_cross::write(lang, clone)?;
+    for (i, part) in PARTS.iter().enumerate() {
+        let n = format!("{}/{}", i + 1, PARTS.len());
+        on_line(&trf(lang, "msg.lmb_build_part", &[("n", &n), ("name", part.file)]));
+        #[cfg(target_os = "linux")]
+        let cmd = {
+            let dir = clone.join(part.dir);
+            for mut cmd in crate::lmb_cross::rust_target() {
+                cmd.env_remove("RUSTUP_TOOLCHAIN").current_dir(&dir);
+                run(cmd)?;
+            }
+            let linker = crate::lmb_cross::linker(&dir);
+            command(part, clone, |cmd| crate::lmb_cross::set_up(cmd, &cross, clone, linker.as_deref()))
+        };
+        #[cfg(not(target_os = "linux"))]
+        let cmd = command(part, clone, |_| Vec::new());
+        run(cmd)?;
     }
     Ok(())
 }

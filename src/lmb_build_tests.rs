@@ -113,12 +113,11 @@ fn the_submodule_follows_the_branch_also_after_a_stopped_run() {
 #[test]
 fn cargo_gets_the_releases_flags_and_none_of_the_users() {
     let clone = Path::new("clone");
-    let cmd = command(&PARTS[0], clone);
+    let cmd = command(&PARTS[0], clone, |_| vec!["-C".into(), "link-arg=a b".into()]);
     let args: Vec<_> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
     assert_eq!(args[..8].join(" "), format!("build --release --locked --target {TARGET} -p larp --lib"));
     let env = |name: &str| cmd.get_envs().find(|(k, _)| *k == name).map(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()));
-    assert_eq!(env("RUSTFLAGS"), Some(Some("-C target-cpu=x86-64-v3".into())));
-    assert_eq!(env("CARGO_ENCODED_RUSTFLAGS"), Some(None));
+    assert_eq!(env("CARGO_ENCODED_RUSTFLAGS"), Some(Some("-C\x1ftarget-cpu=x86-64-v3\x1f-C\x1flink-arg=a b".into())));
     // no two parts share a target folder
     let targets: std::collections::BTreeSet<_> = PARTS.iter().map(|p| p.target(clone)).collect();
     assert_eq!(targets.len(), PARTS.len());
@@ -201,4 +200,22 @@ fn a_release_laid_out_in_another_way_is_refused() {
     z.finish().unwrap();
     assert_eq!(package("en", &base, &clone, &LocalBuild::default()).unwrap_err(), tr("en", "err.zip_layout"));
     let _ = fs::remove_dir_all(&t);
+}
+
+/// The real build, long and with network: `LMB_SOURCE` is a clone of larp-more-better with its
+/// submodule, in which `target` is made. What is built is only looked at, never started.
+#[test]
+#[ignore]
+fn build_for_real() {
+    let clone = PathBuf::from(std::env::var("LMB_SOURCE").expect("LMB_SOURCE"));
+    compile("en", &clone, &|l| println!("{l}"), &AtomicBool::new(false)).unwrap();
+    for p in &PARTS {
+        let exe = fs::read(p.output(&clone)).unwrap();
+        assert!(exe.starts_with(b"MZ"), "{}", p.file);
+        // no DLL that is not on every PC
+        for dll in [&b"libstdc++"[..], b"libgcc_s", b"libwinpthread"] {
+            let named = exe.windows(dll.len() + 6).any(|w| w.starts_with(dll) && w[dll.len()..].starts_with(b"-") && w.ends_with(b".dll"));
+            assert!(!named, "{} needs {}", p.file, String::from_utf8_lossy(dll));
+        }
+    }
 }

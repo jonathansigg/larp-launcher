@@ -405,7 +405,7 @@ function renderReleases() {
   const list = $("src-rel-list");
   const had = list.contains(document.activeElement) ? document.activeElement.dataset.tag : null;
   list.replaceChildren();
-  for (const r of rows) list.append(releaseButton(r));
+  for (const r of rows) list.append(releaseButton(r, SRC.selected, pickRelease));
   if (had) {
     const again = [...list.children].find((b) => b.dataset.tag === had);
     if (again) again.focus();
@@ -413,7 +413,15 @@ function renderReleases() {
   renderReleaseDetail();
 }
 
-function releaseButton(r) {
+function pickRelease(tag) {
+  SRC.selected = tag;
+  for (const x of $("src-rel-list").children) setRadio(x, x.dataset.tag === tag);
+  renderReleaseDetail();
+  sourceRunState();
+}
+
+// A row of a release list, also of larp-more-better's (lmb.js). `pick` gets the tag on a click.
+function releaseButton(r, selected, pick) {
   const b = document.createElement("button");
   b.type = "button";
   b.className = "src-rel";
@@ -445,13 +453,8 @@ function releaseButton(r) {
   const useUpdate = r.package === "update" && r.size_update != null;
   setI18n(size, useUpdate ? "src.pkg_update" : "src.pkg_full", { size: megabytes(useUpdate ? r.size_update : r.size_full) });
   b.append(tag, badges, date, size);
-  setRadio(b, r.tag === SRC.selected);
-  b.addEventListener("click", () => {
-    SRC.selected = r.tag;
-    for (const x of $("src-rel-list").children) setRadio(x, x.dataset.tag === r.tag);
-    renderReleaseDetail();
-    sourceRunState();
-  });
+  setRadio(b, r.tag === selected);
+  b.addEventListener("click", () => pick(r.tag));
   return b;
 }
 
