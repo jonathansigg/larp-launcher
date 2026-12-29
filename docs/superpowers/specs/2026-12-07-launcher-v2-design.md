@@ -149,7 +149,7 @@ When larp exits with a code other than 0, the existing failure toast becomes a c
 - **"Mit KI beheben" button:**
   - Builds one ready-to-paste prompt and copies it to the clipboard. Nothing is sent anywhere automatically.
   - The prompt contains:
-    - a short instruction: "I play GTA VI through the larp compatibility layer on PC, it crashed, help me find the cause and a fix step by step"
+    - a short instruction: "I play the game through the larp compatibility layer on PC, it crashed, help me find the cause and a fix step by step"
     - larp build and version, Series X/S, input mode
     - GPU, driver, VRAM, RAM and Windows version
     - the non-default launcher options and `settings.ini` values

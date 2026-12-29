@@ -887,11 +887,11 @@ static TEXTS: &[Row] = &[
     ]),
     // ---- crash help (crash.rs, known_crashes.json) ----
     ("msg.crash_prompt_intro", [
-        "Ich spiele GTA VI über die Kompatibilitätsschicht larp am PC, es ist abgestürzt – hilf mir Schritt für Schritt, die Ursache und eine Lösung zu finden.",
-        "I play GTA VI through the larp compatibility layer on PC, it crashed, help me find the cause and a fix step by step.",
-        "Juego a GTA VI en PC con la capa de compatibilidad larp y se ha cerrado por un fallo; ayúdame paso a paso a encontrar la causa y una solución.",
-        "Je joue à GTA VI sur PC via la couche de compatibilité larp, le jeu a planté : aide-moi pas à pas à trouver la cause et une solution.",
-        "Eu jogo GTA VI no PC pela camada de compatibilidade larp, o jogo travou e fechou; me ajude passo a passo a encontrar a causa e uma solução.",
+        "Ich spiele den Titel über die Kompatibilitätsschicht larp am PC, es ist abgestürzt – hilf mir Schritt für Schritt, die Ursache und eine Lösung zu finden.",
+        "I play the game through the larp compatibility layer on PC, it crashed, help me find the cause and a fix step by step.",
+        "Juego al título en PC con la capa de compatibilidad larp y se ha cerrado por un fallo; ayúdame paso a paso a encontrar la causa y una solución.",
+        "Je joue au titre sur PC via la couche de compatibilité larp, le jeu a planté : aide-moi pas à pas à trouver la cause et une solution.",
+        "Eu jogo o título no PC pela camada de compatibilidade larp, o jogo travou e fechou; me ajude passo a passo a encontrar a causa e uma solução.",
         "Ich spiele s Spiil über d Kompatibilitätsschicht larp am PC, es isch abgstürzt – hilf mir Schritt für Schritt, d Ursach und e Lösig z finde.",
     ]),
     ("err.unknown_chat_site", [
