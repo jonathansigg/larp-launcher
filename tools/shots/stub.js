@@ -48,12 +48,31 @@
 
   const S = {
     updating: false,
+    // ?engine=lmb: larp-more-better is the selected engine; ?lmb=none: it is not installed
+    engine: q.get("engine") === "lmb" ? "lmb" : "larp",
+    lmb: {
+      ...window.__SHOTS_FIXTURES.lmb,
+      options: window.__SHOTS_FIXTURES.lmb.options.map((o) => ({ ...o, fixed: o.id === "graphics.latency_mode" ? "LARP_REFLEX" : null })),
+    },
     running: ["prepare", "stuck"].includes(q.get("scene")),
     // ?scene=stuck: larp ended, but Windows does not get rid of its process
     stuck: q.get("scene") === "stuck",
     // ?scene=prepare: the shaders are being prepared
     preparing: q.get("scene") === "prepare",
     driveFiles: null,
+    lmbMods: [
+      { id: "mods/better-map.asi", name: "better-map.asi", folder: "mods", on: true, size: 184320 },
+      { id: "mods/photo-tools.dll.disabled", name: "photo-tools.dll", folder: "mods", on: false, size: 612352 },
+    ],
+    lmbBackups: [
+      { id: "1790000000", created: NOW - 7200, files: 9, size: 1863680 },
+      { id: "1789000000", created: NOW - 260000, files: 7, size: 1310720 },
+    ],
+    // ?os=linux: larp-more-better's Linux state; ?scene=lmb-setup is the one before its setup
+    lmbGameDir: "/home/player/Games/TheGame",
+    // ?lmbmode=branch: a branch of it is built here (Windows)
+    lmbSource: { repo: "https://github.com/larp-more-better/larp-more-better", mode: q.get("lmbmode") === "branch" ? "branch" : "release", branch: "main" },
+    lmbSetUp: q.get("scene") !== "lmb-setup",
     // ?scene=branch: the current installation builds main + extensions (the Source shot)
     branch: q.get("scene") === "branch",
   };
@@ -524,6 +543,7 @@
 
   const H = {
     get_state: () => ({
+      engine: S.engine,
       larp_dir: S.branch ? LARP2 : LARP,
       lang: LANG,
       build: S.branch ? "larp main a9d03b7 (own build, 2026-12-08, + 2 extensions)" : "larp v1.3.0 (8c41f0e, 2026-11-30, release)",
@@ -536,10 +556,14 @@
       dir_exists: true,
       damaged: false,
       launcher: "larp Launcher " + (window.__SHOTS_VERSION || "0.0.0"),
-      os: "windows",
+      os: q.get("os") === "linux" ? "linux" : "windows",
       safe_next: new URLSearchParams(location.search).get("scene") === "safe",
     }),
     set_lang: () => null,
+    set_engine: ({ engine }) => {
+      S.engine = engine;
+      return null;
+    },
     load_settings: () => ({
       start: START,
       game,
@@ -740,15 +764,85 @@
     }),
     prepare_cancel: () => true,
     prepare_start: () => null,
-    lmb_info: () => ({ dir: S.lmbDir || "D:\\Games\\larp-more-better", installed: "0.9.0", latest: "0.9.1", update: true, ready: true, error: null }),
+    lmb_info: () => {
+      const linux = q.get("os") === "linux";
+      return {
+        dir: S.lmbDir || (linux ? "/home/player/Games/larp-more-better" : "D:\\Games\\larp-more-better"),
+        installed: q.get("lmb") === "none" ? null : "0.9.0", latest: "0.9.1", update: q.get("lmb") !== "none", ready: q.get("lmb") !== "none", error: null,
+        linux: linux ? { game_dir: S.lmbGameDir, missing: S.lmbSetUp ? [] : ["umu-run"], set_up: S.lmbSetUp } : null,
+        source: linux ? null : S.lmbSource,
+        built: q.get("lmbmode") === "built" ? { repo: S.lmbSource.repo, branch: "main", commit: "0".repeat(40), short: "0000000" } : null,
+      };
+    },
     lmb_set_dir: ({ dir }) => {
       S.lmbDir = dir;
       return null;
     },
+    lmb_set_game_dir: ({ dir }) => {
+      if (!dir) throw "This folder does not hold the game.";
+      S.lmbGameDir = dir;
+      return null;
+    },
+    start_lmb_setup: () => {
+      S.lmbSetUp = true;
+      setTimeout(() => emit("job-done", { ok: true, msg: "", warnings: [] }), 50);
+      return true;
+    },
     start_lmb_install: () => null,
+    lmb_set_source: (patch) => {
+      if (patch.repo === "") patch.repo = "https://github.com/larp-more-better/larp-more-better";
+      if (patch.repo && !patch.repo.startsWith("https://")) throw "Not a repository address.";
+      Object.assign(S.lmbSource, patch);
+      return null;
+    },
+    start_lmb_build: () => null,
     lmb_open: () => null,
     lmb_backup: () => null,
     lmb_open_folder: () => null,
+    lmb_load_settings: () => ({
+      file: q.get("os") === "linux" ? "/home/player/Games/larp-more-better/lmb.toml" : "D:\\Games\\larp-more-better\\lmb.toml",
+      options: q.get("lset") === "old" ? [] : S.lmb.options,
+      presets: q.get("lset") === "old" ? [] : S.lmb.presets,
+      screens: q.get("os") === "linux" ? [] : [
+        { id: "a", name: "Example 27", x: 0, y: 0, width: 2560, height: 1440, primary: true, hdr_on: false },
+        { id: "b", name: "Example TV", x: 2560, y: 0, width: 3840, height: 2160, primary: false, hdr_on: true },
+      ],
+      error: q.get("lset") === "old" ? "The settings of larp-more-better (lmb.toml) cannot be changed here yet – open its own window once so it creates or updates them, then close it again" : null,
+    }),
+    // the Mods, Controls and Backup pages with larp-more-better selected
+    lmb_load_controls: () => {
+      const more = [
+        { key: "partial_trigger", group: "triggers", default: "N" },
+        { key: "vehicle_throttle", group: "extras", default: "W" },
+        { key: "vehicle_brake", group: "extras", default: "S" },
+      ];
+      const c = H.load_controls();
+      c.view.bindings.push(...more.map((a) => ({ action: a.key, keys: [a.default] })));
+      return { ...c, actions: [...CT.actions, ...more], presets: [["modern", []], ["classic", CT.classic], ["vodka", CT.classic]] };
+    },
+    lmb_save_controls: () => H.lmb_load_controls().view,
+    lmb_mods: () => ({ files: S.lmbMods, vise: false, shared: ["shared-overlay.dll"] }),
+    lmb_mod_install: () => [],
+    lmb_mod_set: ({ id, on }) => {
+      S.lmbMods.find((m) => m.id === id).on = on;
+      return null;
+    },
+    lmb_mod_remove: ({ id }) => {
+      S.lmbMods = S.lmbMods.filter((m) => m.id !== id);
+      return "D:\\Games\\larp-more-better\\launcher-backups\\mods\\1";
+    },
+    lmb_backups: () => ({ list: S.lmbBackups, export_default: "larp-more-better-backup.zip" }),
+    lmb_restore: () => "D:\\Games\\larp-more-better\\launcher-backups\\1",
+    lmb_export: () => 7,
+    lmb_import: () => S.lmbBackups[0].id,
+    lmb_drive_upload: () => "larp-more-better-backup.zip",
+    lmb_drive_list: () => [{ id: "l1", name: "larp-more-better-backup.zip", size: 1810432, createdTime: iso(93600) }],
+    lmb_drive_get: () => S.lmbBackups[0].id,
+    lmb_drive_delete: () => null,
+    lmb_save_settings: ({ changes }) => {
+      for (const c of changes) S.lmb.options.find((o) => o.id === c.id).value = c.value;
+      return null;
+    },
     list_runtimes: () => ({
       mfg_unlocker: false,
       runtimes: [

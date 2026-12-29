@@ -654,6 +654,49 @@ button:disabled { cursor: not-allowed; }
 .play:active:not(:disabled) { transform: translateY(1px); }
 .play:disabled { filter: grayscale(0.7) brightness(0.7); box-shadow: none; letter-spacing: 1px; font-size: 20px; }
 .play.busy:disabled { filter: saturate(0.6) brightness(0.8); }
+/* the engine switch above PLAY (lmb.js) */
+.engine-seg { width: 100%; }
+.engine-seg button { flex: auto; justify-content: center; padding: 6px 8px; font-size: 12.5px; white-space: nowrap; }
+.engine-panel { display: flex; flex-direction: column; gap: 10px; }
+.engine-panel p { margin: 0; line-height: 1.45; }
+.engine-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
+/* larp-more-better is selected: what is larp's (its cards, state, update banner and build) is not
+   shown; a running job's log stays */
+body.lmb-start #page-start > :not(.page-head):not(.hero),
+body.lmb-start #page-start .hero-main > :not(#engine-panel),
+body.lmb-start :is(#play-more, .start-opts, .play-sub, #first-start),
+body.engine-lmb :is(#crash-link, #rebuild-note, .side-build, #inst-card, #source-card, #rec-btn),
+body.engine-lmb :is(#mods-check-all, #mods-card, #catalog, #backup, #page-mods .page-sub, #page-backup .page-sub, #controls-none),
+body.engine-lmb #page-settings > :not(.page-head):not(#lset),
+body.engine-lmb #banner > :not(#log-wrap),
+body.engine-lmb #banner:has(> #log-wrap.hidden),
+body:not(.engine-lmb) :is(#lmb, #lset, #lset-controller-card, #lmods, #lbackup, #ldrive, .engine-note) { display: none !important; }
+body.lmb-start .play-row .play.play { border-radius: 16px; }
+/* the choice on the Engine page */
+.engine-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.engine-tile { display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 14px 16px; text-align: left; font: inherit; font-size: 13px;
+  color: var(--text-2); background: var(--card-2); border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
+.engine-tile:hover:not(:disabled) { border-color: var(--line-2); }
+.engine-tile.active { border-color: var(--accent-a); box-shadow: inset 0 0 0 1px var(--accent-a); }
+.engine-tile:focus-visible { outline: 2px solid var(--accent-b); outline-offset: 2px; }
+.engine-tile:disabled:not(.active) { opacity: 0.55; }
+.engine-name { font-size: 15px; font-weight: 700; color: var(--text); }
+.engine-fact { overflow-wrap: anywhere; }
+.engine-hint { margin: 12px 0 0; }
+.lset-intro { margin: 0 0 6px; line-height: 1.5; }
+.lset-file { overflow-wrap: anywhere; margin-bottom: 10px; }
+#lset { display: flex; flex-direction: column; gap: 14px; }
+#lset .card { margin: 0; }
+#lset .lset-toggle { margin-top: 0; }
+#lset :is(#lset-hdr, #lset-experimental, #lset-untested) { margin-top: 12px; }
+#lset .lset-preset { margin-bottom: 14px; }
+#lset .field label { white-space: normal; overflow: visible; }
+/* its Mods and Backup pages (lmbpages.js) */
+:is(#lmods, #lbackup, #ldrive) p { margin: 0 0 12px; max-width: 75ch; line-height: 1.5; }
+:is(#lmods, #lbackup, #ldrive) .rec-list { margin: 12px 0; max-height: none; }
+#lmods .check { min-width: 58px; }
+#lmods-clean-row, #lmods-shared:not(:empty) { margin: 12px 0; }
+#lset-controller .field > label { white-space: normal; }
 .run-status { font-size: 13px; color: var(--muted); min-height: 18px; text-align: center; }
 .run-status.running { color: var(--ok); }
 .run-status.running::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 7px; vertical-align: 1px; box-shadow: 0 0 8px rgba(61, 220, 151, 0.8); }
@@ -899,7 +942,7 @@ input.bad { border-color: var(--err); }
 .dir-label { color: var(--muted); font-size: 11.5px; letter-spacing: 0.12em; text-transform: uppercase; font-weight: 600; }
 .dir { font-family: var(--mono); color: #b5bac6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 .dir-input { flex: 1; min-width: 200px; }
-#lmb-error { margin-bottom: 12px; }
+#lmb-error, #lmb-game-error, #lmb-missing { margin: 0 0 12px; }
 
 /* ---------- installations (installs.js) ---------- */
 .inst-card { margin-bottom: 14px; }
@@ -1272,7 +1315,8 @@ input.bad { border-color: var(--err); }
 
 /* ---------- first install (no larp yet) ---------- */
 /* while the larp folder has no bin\larp.exe: only the banner, the start card and the Source card */
-body.fresh .installed-only { display: none !important; }
+body.fresh .installed-only:not(#controls-card),
+body.fresh:not(.engine-lmb) #controls-card { display: none !important; }
 .dir-error { margin: -6px 0 14px; }
 .dir-note { margin: -6px 0 14px; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 .game-card { border-color: rgba(255, 138, 61, 0.45); }
@@ -1503,7 +1547,7 @@ body.fresh .installed-only { display: none !important; }
 }
 /* the content width at which the cards used to fold (a 760 / 560 px window minus padding) */
 @container (max-width: 720px) {
-  .grid { grid-template-columns: 1fr; }
+  .grid, .engine-tiles { grid-template-columns: 1fr; }
   .ctl-groups { grid-template-columns: 1fr; }
   .hero { flex-direction: column; }
   .hero-play { width: auto; }

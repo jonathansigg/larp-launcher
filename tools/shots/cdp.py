@@ -78,13 +78,20 @@ def controls_tables():
     return {"actions": actions, "groups": groups, "key_names": keys, "classic": classic}
 
 
+def lmb_settings():
+    """What lmb_load_settings returns for a file at its defaults: options and presets. A Rust test
+    (lmb_settings_tests.rs the_demo_page_has_the_options) keeps the file current."""
+    return json.loads(_read("tools", "shots", "lmb-settings.json"))
+
+
 def fixtures_js():
-    """The demo files the stub reads (play.log and settings.ini samples, the controls tables),
-    as a JS global."""
+    """The demo files the stub reads (play.log and settings.ini samples, the controls tables,
+    larp-more-better's options), as a JS global."""
     data = {
         "playLog": _read("tests", "fixtures", "play-perf-sample.log"),
         "settingsIni": _read("tests", "fixtures", "settings-v1.2.3.ini"),
         "controls": controls_tables(),
+        "lmb": lmb_settings(),
     }
     # the launcher's version from Cargo.toml, so the shots show the version being released
     with open(os.path.join(os.path.dirname(UI), "Cargo.toml"), encoding="utf-8") as f:

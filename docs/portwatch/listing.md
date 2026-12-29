@@ -25,6 +25,7 @@ You need your own legal copy of the game. The launcher never ships or downloads 
 
 ## What it does
 
+- **larp-more-better** as a second engine (new, experimental).
 - **Install and update larp** with one click: pick a release, read its notes and see whether the shader cache stays. Anything it replaces is backed up first, and *Restore previous version* puts it back.
 - **Prepare the shaders** before you play, with percent, time left and a stop button.
 - **Graphics & display:** larp's settings with plain explanations, ultrawide output sizes, and *Recommended settings* for your PC (GPU, VRAM, monitor, HDR).

@@ -1728,7 +1728,7 @@ dependencies = [
 
 [[package]]
 name = "larp-launcher"
-version = "0.6.3"
+version = "0.7.0"
 dependencies = [
  "crc32fast",
  "flate2",
@@ -1740,6 +1740,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "toml_edit",
  "ureq",
  "windows",
  "zip",
@@ -3592,6 +3593,7 @@ dependencies = [
  "indexmap 2.14.2",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

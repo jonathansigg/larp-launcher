@@ -76,7 +76,7 @@ La troisième ligne doit indiquer `OK` (ou `Réussi`). Continuez ensuite avec [C
 
 ## Configurer larp
 
-1. Ouvrez **Source**, laissez **Version publiée** sélectionné et cliquez sur **Installer**. Le launcher choisit la version adaptée à votre système et à votre carte graphique et vérifie le téléchargement.
+1. Ouvrez **Moteur**, laissez **Version publiée** sélectionné et cliquez sur **Installer**. Le launcher choisit la version adaptée à votre système et à votre carte graphique et vérifie le téléchargement.
 2. Dans **Accueil**, choisissez le **Dossier du jeu** si le launcher ne l’a pas trouvé tout seul.
 3. Facultatif : **Réglages recommandés** propose des valeurs adaptées à votre PC. Dans **Système**, la carte **Runtimes** indique si tous les fichiers graphiques sont là.
 4. Cliquez sur la flèche à côté de **JOUER** et choisissez **Préparer et jouer**. larp crée les shaders, ce qui peut prendre de 10 à 60 minutes la première fois, puis le jeu se lance tout seul. **JOUER** seul fonctionne aussi.
@@ -85,7 +85,7 @@ Sous Linux, le premier lancement configure aussi Proton. Cela prend quelques min
 
 ## Mettre à jour
 
-- **larp et les mods :** **Rechercher des mises à jour**, en bas à gauche. Vos sauvegardes, réglages et mods sont conservés, et **Restaurer la version précédente** dans **Source** permet de revenir en arrière.
+- **larp et les mods :** **Rechercher des mises à jour**, en bas à gauche. Vos sauvegardes, réglages et mods sont conservés, et **Restaurer la version précédente** dans **Moteur** permet de revenir en arrière.
 - **Le launcher lui-même** se met à jour quand vous acceptez, sous Windows et Linux. Sous Linux, remplacez une fois à la main un launcher jusqu’à la 0.6.0 : fermez-le, téléchargez la nouvelle archive et remplacez le fichier `larp-launcher`.
 
 ## Désinstaller
@@ -96,7 +96,7 @@ Sous Linux, le premier lancement configure aussi Proton. Cela prend quelques min
 ## En cas de problème
 
 - **JOUER est grisé :** larp n’est pas encore installé ou le dossier du jeu manque ; la ligne sous le bouton le précise.
-- **`larp.exe` manque :** un antivirus l’a probablement supprimé. Cliquez sur **Réparer larp** dans **Source** et ajoutez le dossier de larp aux exceptions de l’antivirus.
+- **`larp.exe` manque :** un antivirus l’a probablement supprimé. Cliquez sur **Réparer larp** dans **Moteur** et ajoutez le dossier de larp aux exceptions de l’antivirus.
 - **Linux, « umu-run is required » ou « no Steam Proton installation found » :** l’étape 1 ou 2 ci-dessus n’est pas terminée.
 - **Linux, pas de HDR :** il faut KDE Plasma avec Wayland. Activez le HDR de votre écran principal dans la configuration du système, ainsi que dans *Graphismes et affichage* du launcher. Le journal affiche alors `swap chain: HDR10`.
 - **Linux, la fenêtre ne s’ouvre pas :** lancez `./larp-launcher` dans un terminal ; il indique la bibliothèque manquante.

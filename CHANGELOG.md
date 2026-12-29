@@ -1,13 +1,25 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
-- **A larp that Windows cannot remove is recognised (Windows).** After a crash while ending, larp's process can stay behind: no window, a lot of memory, and nothing ends it. The launcher used to say "Game is running" forever. It now says that Windows must be restarted once the process has been in that state for a minute, also after its own restart. Nothing is written to larp's files until then, as before.
-- **Stopping the shader preparation reports a failure** instead of ignoring it, and a preparation whose larp is stuck ends in the launcher too.
-- **A finished shader preparation no longer counts as failed on Windows** when larp hung while closing and the launcher ended it. *Play afterwards* follows, and the next start is not in Safe Mode because of it.
-- **larp-more-better on Linux** (spike, not part of the app): `tools/lmb-linux/` builds its converter and texture baker on Linux and has a setup tool written in Blood that prepares it from your own game files.
-- **Documentation brought up to date**, and the built-in AI assistant now knows the Backup and Controls pages and that the launcher also runs on Linux.
-- **larp-more-better** (Windows): install, update and start the second engine in a folder of its own, from a new card on the Installations page, and back up its saves and settings, also before every update. If its setup moved the folder, choose the new one on the card. Setup and settings stay in its own window; if the game does not start after an update, open them once. larp installations are not touched.
+**Highlight:** [larp-more-better](https://github.com/larp-more-better/larp-more-better) as a second engine beside larp.
+
+**Support for larp-more-better is new and experimental.** It is tested with stand-ins and made-up files, not on real setups:
+
+- Settings, mods, controls and restoring a backup have never been tried with a real larp-more-better.
+- Building it from a branch works on Windows only and has never been run with Microsoft's compiler.
+- Setup and start from the launcher on Linux have not been tried on a real PC.
+
+What is new:
+
+- **Choose the engine.** The *Source* page is now called **Engine** and starts with the choice between larp and larp-more-better, each with its repository, version and folder. The switch above PLAY is the same choice and is remembered. A fork of larp still goes in as the repository's address.
+- **Install, update and start larp-more-better** from its card, in a folder of its own (Windows and Linux). Its saves and settings are backed up before every update, and your larp installations are not touched.
+- **The pages follow the engine.** With larp-more-better selected, *Graphics & display* shows its own settings with a search field and five graphics presets, *Controls* its keys and controller options, *Mods* your own `.dll`, `.asi` and `.zip` mods, and *Backup* its saves and settings, also to Google Drive. Changed settings files and everything a restore replaces are backed up first. Discover mods, VISE and the load order are for larp only.
+- **Build it from a branch** (Windows) of its repository or a fork; the release can be installed again at any time.
+- **Linux:** the launcher sets larp-more-better up from your own game files and starts it with Proton. This needs umu-run, cargo and git.
+- **A larp that Windows cannot remove is recognised** (Windows). If larp's process stays behind after a crash, the launcher now says that Windows must be restarted instead of showing "Game is running" forever.
+- **Shader preparation (Windows):** a finished one no longer counts as failed when larp hung while closing, and a failure to stop it is now shown.
+- The built-in AI assistant knows the *Backup* and *Controls* pages and that the launcher also runs on Linux.
 
 ## 0.6.3
 

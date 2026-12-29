@@ -9,13 +9,19 @@ const PAGES = ["start", "source", "mods", "settings", "controls", "backup", "sys
 // Pages that need an installed larp. The first install itself lives on Source (source.js), so
 // Source is never one of them.
 const NEEDS_INSTALL = new Set(["mods", "settings", "controls", "backup"]);
+// With larp-more-better as the engine (lmb.js) the same pages need that one, and show its files.
+// System and Logs stay open with a note (.engine-note).
 
 const nav = {
   page: "start",
 };
 
 const navButtons = () => [...$("side-nav").querySelectorAll(".nav-item")];
-const pageBlocked = (id) => !app.installed && NEEDS_INSTALL.has(id);
+// Why a page is blocked: a text key (also the id of its hidden text in index.html) or "".
+function pageBlocked(id) {
+  if (engine() === "lmb") return NEEDS_INSTALL.has(id) && LMB.info && !LMB.info.installed ? "nav.needs_lmb" : "";
+  return !app.installed && NEEDS_INSTALL.has(id) ? "nav.needs_install" : "";
+}
 // the narrow sidebar shows icons only (style.css, the same width)
 const narrowMenu = window.matchMedia("(max-width: 759px)");
 
@@ -33,7 +39,7 @@ function showPage(id, opts = {}) {
     if (b.dataset.page === id) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   }
-  // the banner's "Zur Quelle" depends on the page; it re-renders the menu too (renderNav)
+  // the banner's "Go to Engine" depends on the page; it re-renders the menu too (renderNav)
   renderBannerAction();
   renderLmb(); // lmb.js loads its card when its page is first shown
   let f = opts.focus || (lost ? true : null);
@@ -55,19 +61,21 @@ function focusPage() {
 // Blocked items, tooltips and dots; a blocked page that is shown goes back to Start. Runs on
 // every state poll (renderRunState), so it only writes what changed.
 function renderNav() {
+  const lmb = engine() === "lmb";
   for (const b of navButtons()) {
     const id = b.dataset.page;
     const blocked = pageBlocked(id);
-    if (isBlocked(b) !== blocked) setBlocked(b, null, blocked ? ["nav.needs_install"] : null);
+    if (isBlocked(b) !== !!blocked) setBlocked(b, null, blocked ? [blocked] : null);
     // a tooltip only says what is not on screen: the reason of a blocked item, or the label of
     // an icon-only item (else it would repeat the item's name to screen readers)
     const label = b.querySelector(".nav-label").textContent;
-    const title = blocked ? t("nav.needs_install") : narrowMenu.matches ? label : "";
+    const title = blocked ? t(blocked) : narrowMenu.matches ? label : "";
     if (b.title !== title) b.title = title;
-    if (blocked) b.setAttribute("aria-describedby", "nav-needs-install");
+    if (blocked) b.setAttribute("aria-describedby", blocked.replace(/[._]/g, "-"));
     else b.removeAttribute("aria-describedby");
     let dot = "";
-    if (id === "source") dot = !app.installed ? (app.damaged ? "damaged.current" : "fresh.current") : updateAvailable() ? "nav.badge_update" : "";
+    if (lmb) dot = id === "source" && LMB.info && LMB.info.update ? "nav.badge_update" : ""; // the others are larp's
+    else if (id === "source") dot = !app.installed ? (app.damaged ? "damaged.current" : "fresh.current") : updateAvailable() ? "nav.badge_update" : "";
     else if (id === "mods") dot = modsUpdateAvailable() ? "nav.badge_update" : "";
     else if (id === "logs") dot = perfTipsPending() ? "logs.badge_tips" : "";
     else if (id === "backup") dot = backupDue() ? "backup.badge_due" : "";

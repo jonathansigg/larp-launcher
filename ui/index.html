@@ -65,6 +65,7 @@
       </button>
     </nav>
     <span id="nav-needs-install" class="sr-only" data-i18n="nav.needs_install"></span>
+    <span id="nav-needs-lmb" class="sr-only" data-i18n="nav.needs_lmb"></span>
     <div class="side-foot">
       <div class="side-build installed-only" data-i18n-title="build.title">
         <span class="muted" data-i18n="build.label"></span>
@@ -212,6 +213,20 @@
 
       <section class="card hero">
         <div class="hero-main">
+          <!-- instead of larp's options while larp-more-better is selected (lmb.js) -->
+          <div id="engine-panel" class="engine-panel hidden" aria-labelledby="engine-heading">
+            <div class="card-head">
+              <h2 id="engine-heading">larp-more-better</h2>
+              <span id="engine-version" class="muted small"></span>
+            </div>
+            <p class="muted" data-i18n="engine.note"></p>
+            <p id="engine-linux" class="hint hidden" data-i18n="lmb.experimental"></p>
+            <div class="engine-actions">
+              <button id="engine-settings" class="btn small-btn" type="button" data-i18n="lmb.settings"></button>
+              <button id="engine-manage" class="link" type="button" data-i18n="inst.manage"></button>
+            </div>
+          </div>
+
           <div id="inst-pick-block" class="block inst-pick hidden">
             <div class="label-row">
               <label id="inst-pick-label" class="label" for="inst-select" data-i18n="inst.pick_label"></label>
@@ -272,6 +287,12 @@
         </div>
 
         <div class="hero-play">
+          <!-- which engine PLAY starts (lmb.js), as on the Engine page; only once larp-more-better is
+               installed or selected -->
+          <div id="engine-seg" class="segmented engine-seg hidden" role="radiogroup" data-i18n-aria-label="engine.label">
+            <button type="button" role="radio" data-engine="larp">larp</button>
+            <button type="button" role="radio" data-engine="lmb">larp-more-better</button>
+          </div>
           <div class="play-row">
             <button id="play" class="play" type="button">
               <span id="play-label" data-i18n="play.button"></span>
@@ -371,6 +392,26 @@
         </div>
       </header>
 
+      <!-- the engine, the same choice as beside PLAY (lmb.js); below, the cards of the selected one -->
+      <section id="engine-card" class="card" aria-labelledby="engine-card-heading">
+        <h2 id="engine-card-heading" class="sr-only" data-i18n="engine.heading"></h2>
+        <div id="engine-tiles" class="engine-tiles" role="radiogroup" data-i18n-aria-label="engine.label">
+          <button type="button" class="engine-tile" role="radio" data-engine="larp">
+            <span id="engine-larp-name" class="engine-name">larp</span>
+            <span class="engine-fact"><span class="muted" data-i18n="engine.repo"></span> <span id="engine-larp-repo"></span></span>
+            <span class="engine-fact"><span class="muted" data-i18n="engine.version"></span> <span id="engine-larp-version"></span></span>
+            <span class="engine-fact"><span class="muted" data-i18n="lmb.dir"></span> <span id="engine-larp-dir"></span></span>
+          </button>
+          <button type="button" class="engine-tile" role="radio" data-engine="lmb">
+            <span class="engine-name">larp-more-better</span>
+            <span class="engine-fact"><span class="muted" data-i18n="engine.repo"></span> <span>github.com/larp-more-better/larp-more-better</span></span>
+            <span class="engine-fact"><span class="muted" data-i18n="engine.version"></span> <span id="engine-lmb-version"></span></span>
+            <span class="engine-fact"><span class="muted" data-i18n="lmb.dir"></span> <span id="engine-lmb-dir"></span></span>
+          </button>
+        </div>
+        <p class="muted small engine-hint" data-i18n="engine.hint"></p>
+      </section>
+
       <section id="inst-card" class="card inst-card" aria-labelledby="inst-heading">
         <div class="card-head">
           <h2 id="inst-heading" tabindex="-1" data-i18n="inst.heading"></h2>
@@ -385,7 +426,7 @@
         <ul id="inst-list" class="inst-list" data-i18n-aria-label="inst.heading"></ul>
       </section>
 
-      <section id="lmb" class="card windows-only" aria-labelledby="lmb-heading">
+      <section id="lmb" class="card" aria-labelledby="lmb-heading">
         <div class="card-head">
           <h2 id="lmb-heading" tabindex="-1">larp-more-better</h2>
           <span class="spacer"></span>
@@ -398,9 +439,61 @@
           <button id="lmb-pick" class="link" type="button" data-i18n="dir.pick"></button>
         </div>
         <div id="lmb-error" class="error hidden"></div>
+        <!-- release or a branch built here (lmbbuild.js); hidden where it cannot be built -->
+        <div id="lmb-source" class="src-pane hidden">
+          <div class="src-block">
+            <div id="lmb-mode" class="segmented" role="radiogroup" data-i18n-aria-label="src.mode">
+              <button type="button" role="radio" data-mode="release" data-i18n="src.mode_release"></button>
+              <button type="button" role="radio" data-mode="branch" data-i18n="src.mode_branch"></button>
+            </div>
+            <div id="lmb-mode-help" class="detail"></div>
+          </div>
+          <div id="lmb-branch" class="src-pane hidden">
+            <div class="src-block">
+              <label for="lmb-repo" class="label" data-i18n="src.repo"></label>
+              <div class="src-inline">
+                <input id="lmb-repo" type="text" spellcheck="false" autocomplete="off" inputmode="url" aria-describedby="lmb-branch-status">
+                <button id="lmb-repo-reset" class="link hidden" type="button" data-i18n="src.repo_reset"></button>
+              </div>
+            </div>
+            <div class="src-block">
+              <label for="lmb-branch-sel" class="label" data-i18n="src.branch"></label>
+              <div class="src-inline src-branch-pick"><select id="lmb-branch-sel" data-cselect></select></div>
+              <div id="lmb-branch-row" class="src-inline small hidden">
+                <span id="lmb-branch-status" aria-live="polite"></span>
+                <button id="lmb-branch-retry" class="link hidden" type="button" data-i18n="src.retry"></button>
+              </div>
+            </div>
+            <div class="src-block">
+              <div class="src-inline">
+                <div id="lmb-prereq-label" class="label" data-i18n="src.prereqs"></div>
+                <span class="spacer"></span>
+                <button id="lmb-prereq-recheck" class="link" type="button" data-i18n="src.prereq_recheck"></button>
+              </div>
+              <ul id="lmb-prereqs" class="src-prereqs" aria-labelledby="lmb-prereq-label"></ul>
+            </div>
+            <p class="muted small" data-i18n="lmb.build_note"></p>
+            <div id="lmb-build-why" class="muted small"></div>
+          </div>
+        </div>
+        <!-- Linux only (lmb.js shows it when lmb_info has `linux`) -->
+        <div id="lmb-linux" class="hidden">
+          <p class="hint" data-i18n="lmb.experimental"></p>
+          <div class="dir-row">
+            <span id="lmb-game-label" class="dir-label" data-i18n="lmb.game_dir"></span>
+            <input id="lmb-game-dir" class="dir-input" type="text" spellcheck="false" aria-labelledby="lmb-game-label">
+            <button id="lmb-game-pick" class="link" type="button" data-i18n="dir.pick"></button>
+          </div>
+          <div id="lmb-game-error" class="error hidden"></div>
+          <div id="lmb-missing" class="pf-warning hidden"></div>
+          <p class="muted small" data-i18n="lmb.setup_note"></p>
+          <p class="muted small" data-i18n="lmb.build_linux"></p>
+        </div>
         <div class="rt-actions">
           <button id="lmb-play" class="btn small-btn primary hidden" type="button" data-i18n="lmb.play"></button>
           <button id="lmb-install" class="btn small-btn hidden" type="button"></button>
+          <button id="lmb-build" class="btn small-btn hidden" type="button" aria-describedby="lmb-build-why" data-i18n="src.build"></button>
+          <button id="lmb-setup" class="btn small-btn hidden" type="button" data-i18n="lmb.setup"></button>
           <button id="lmb-settings" class="btn small-btn hidden" type="button" data-i18n="lmb.settings"></button>
           <button id="lmb-backup" class="btn small-btn hidden" type="button" data-i18n="lmb.backup"></button>
           <button id="lmb-folder" class="link hidden" type="button" data-i18n="src.open_folder"></button>
@@ -666,6 +759,24 @@
         <nav id="catalog-pages" class="catalog-pages hidden" data-i18n-aria-label="mods.catalog.pages"></nav>
         <div class="mods-warning" role="note" data-i18n="mods.warning"></div>
       </section>
+
+      <!-- larp-more-better's mods instead of larp's cards while it is selected (lmbpages.js) -->
+      <section id="lmods" class="card" aria-labelledby="lmods-heading">
+        <div class="card-head"><h2 id="lmods-heading" data-i18n="lmods.heading"></h2></div>
+        <p data-i18n="lmods.text"></p>
+        <div class="backup-go">
+          <button id="lmods-add" class="btn primary" type="button" data-i18n="lmods.add"></button>
+          <button id="lmods-folder" class="link" type="button" data-i18n="lmods.folder"></button>
+        </div>
+        <div id="lmods-clean-row"><label class="check"><input id="lmods-clean" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="opt.clean_launch"></span></label></div>
+        <div id="lmods-error" class="error hidden" role="alert"></div>
+        <ul id="lmods-list" class="rec-list gdrive-list hidden" aria-labelledby="lmods-heading"></ul>
+        <p id="lmods-empty" class="muted hidden" data-i18n="lmods.empty"></p>
+        <div id="lmods-shared" class="muted small"></div>
+        <p class="muted small" data-i18n="lmods.why"></p>
+        <button id="lmods-window" class="btn small-btn" type="button" data-i18n="lset.open"></button>
+        <div class="mods-warning" role="note" data-i18n="mods.warning"></div>
+      </section>
     </div>
 
     <div id="page-settings" class="page hidden" data-page="settings">
@@ -679,6 +790,57 @@
           <span data-i18n="rec.button"></span>
         </button>
       </header>
+
+      <!-- instead of larp's cards while larp-more-better is selected (lmbsettings.js) -->
+      <div id="lset">
+        <section class="card">
+          <p class="lset-intro"><span data-i18n="lset.intro"></span> <span data-i18n="lset.more"></span></p>
+          <div id="lset-file" class="muted small lset-file"></div>
+          <div id="lset-error" class="error hidden"></div>
+          <input id="lset-search" class="search hidden" type="search" data-i18n-placeholder="settings.search" />
+          <div class="rt-actions"><button id="lset-open" class="btn small-btn" type="button" data-i18n="lset.open"></button></div>
+        </section>
+        <section id="lset-display-card" class="card hidden">
+          <div class="card-head"><h2 data-i18n="display.heading"></h2></div>
+          <div id="lset-display" class="grid"></div>
+        </section>
+        <section id="lset-graphics-card" class="card hidden">
+          <div class="card-head"><h2 data-i18n="graphics.heading"></h2></div>
+          <div class="field lset-preset">
+            <label id="lset-preset-label" data-i18n="lset.preset"></label>
+            <div id="lset-preset" class="ctl"></div>
+            <div class="help" data-i18n="lset.preset_about"></div>
+          </div>
+          <div id="lset-graphics" class="grid"></div>
+        </section>
+        <section id="lset-start-card" class="card hidden">
+          <div class="card-head"><h2 data-i18n="lset.start"></h2></div>
+          <div id="lset-start" class="grid"></div>
+        </section>
+        <section id="lset-overlay-card" class="card hidden">
+          <div class="card-head"><h2 data-i18n="lset.overlay"></h2></div>
+          <div id="lset-overlay" class="grid"></div>
+        </section>
+        <section id="lset-hdr-card" class="card hidden">
+          <button class="drawer-toggle lset-toggle" type="button" aria-expanded="false" aria-controls="lset-hdr">
+            <span data-i18n="lset.hdr"></span><span class="arrow">▸</span>
+          </button>
+          <div id="lset-hdr" class="grid hidden"></div>
+        </section>
+        <section id="lset-experimental-card" class="card hidden">
+          <button class="drawer-toggle lset-toggle" type="button" aria-expanded="false" aria-controls="lset-experimental">
+            <span data-i18n="lset.experimental"></span><span class="arrow">▸</span>
+          </button>
+          <div id="lset-experimental" class="grid hidden"></div>
+        </section>
+        <section id="lset-untested-card" class="card hidden">
+          <button class="drawer-toggle lset-toggle" type="button" aria-expanded="false" aria-controls="lset-untested">
+            <span data-i18n="lset.untested"></span><span class="arrow">▸</span>
+          </button>
+          <div id="lset-untested" class="grid hidden"></div>
+        </section>
+        <p id="lset-none" class="muted hidden" data-i18n="lset.none"></p>
+      </div>
 
       <div id="settings-error" class="error installed-only hidden"></div>
 
@@ -721,6 +883,12 @@
       <section id="controls-card" class="card installed-only hidden"></section>
       <!-- In a controller mode there is no key mapping: says so instead of an empty page. -->
       <p id="controls-none" class="game-note installed-only hidden" data-i18n="controls.none"></p>
+      <!-- the controller options of larp-more-better, while it is selected (lmbsettings.js) -->
+      <section id="lset-controller-card" class="card hidden">
+        <div class="card-head"><h2 data-i18n="lset.controller"></h2></div>
+        <p class="muted small" data-i18n="lset.controller_note"></p>
+        <div id="lset-controller" class="grid"></div>
+      </section>
     </div>
 
     <!-- Backup: Google Drive, zip export and import, the automatic folder backup and the optional
@@ -732,6 +900,41 @@
           <p class="page-sub" data-i18n="page.backup.sub"></p>
         </div>
       </header>
+
+      <!-- larp-more-better's backups instead of larp's cards while it is selected (lmbpages.js) -->
+      <section id="lbackup" class="card" aria-labelledby="lbackup-heading">
+        <div class="card-head"><h2 id="lbackup-heading" data-i18n="lbackup.heading"></h2></div>
+        <p data-i18n="lbackup.text"></p>
+        <div class="backup-go">
+          <button id="lbackup-now" class="btn primary" type="button" data-i18n="lbackup.now"></button>
+          <button id="lbackup-export" class="btn" type="button" data-i18n="backup.export"></button>
+          <button id="lbackup-import" class="btn" type="button" data-i18n="backup.import"></button>
+          <button id="lbackup-folder" class="link" type="button" data-i18n="lmods.folder"></button>
+        </div>
+        <ul id="lbackup-list" class="rec-list gdrive-list hidden" aria-labelledby="lbackup-heading"></ul>
+        <p id="lbackup-empty" class="muted small hidden" data-i18n="lbackup.empty"></p>
+        <p class="muted small" data-i18n="lbackup.note"></p>
+      </section>
+      <section id="ldrive" class="card" aria-labelledby="ldrive-heading">
+        <div class="card-head"><h2 id="ldrive-heading" data-i18n="backup.gdrive_heading"></h2></div>
+        <p class="muted small" data-i18n="backup.gdrive_privacy"></p>
+        <div id="ldrive-none" class="hint hidden" data-i18n="backup.gdrive_unavailable"></div>
+        <div id="ldrive-out" class="backup-go hidden">
+          <button id="ldrive-sign-in" class="btn primary" type="button" data-i18n="backup.gdrive_sign_in"></button>
+          <span id="ldrive-wait" class="muted small hidden" role="status" data-i18n="backup.gdrive_waiting"></span>
+          <button id="ldrive-cancel" class="link hidden" type="button" data-i18n="backup.cancel"></button>
+        </div>
+        <div id="ldrive-in" class="hidden">
+          <div class="backup-go">
+            <button id="ldrive-upload" class="btn primary" type="button" data-i18n="backup.gdrive_upload"></button>
+            <button id="ldrive-refresh" class="link" type="button" data-i18n="backup.gdrive_refresh"></button>
+            <span id="ldrive-account" class="muted small"></span>
+          </div>
+          <ul id="ldrive-list" class="rec-list gdrive-list hidden" aria-labelledby="ldrive-heading"></ul>
+          <div id="ldrive-status" class="muted small" role="status"></div>
+          <p class="muted small" data-i18n="ldrive.note"></p>
+        </div>
+      </section>
 
       <div id="backup" class="backup-page installed-only">
         <!-- the backup into the user's own Google Drive, signed in with Google (backup.js, gdrive.rs) -->
@@ -914,6 +1117,7 @@
           <p class="page-sub" data-i18n="page.system.sub"></p>
         </div>
       </header>
+      <p class="game-note engine-note" data-i18n="engine.larp_page"></p>
 
       <section id="syscheck" class="card syscheck">
         <button id="sys-toggle" class="sys-head" type="button" aria-expanded="true" aria-controls="sys-body">
@@ -1041,6 +1245,7 @@
           <p class="page-sub" data-i18n="page.logs.sub"></p>
         </div>
       </header>
+      <p class="game-note engine-note" data-i18n="engine.larp_page"></p>
       <section id="logs-card" class="card logs-card" aria-labelledby="page-logs-title"></section>
     </div>
   </main>
@@ -1418,6 +1623,7 @@
   <script src="syscheck.js"></script>
   <script src="runtimes.js"></script>
   <script src="lmb.js"></script>
+  <script src="lmbbuild.js"></script>
   <script src="rebar.js"></script>
   <script src="pagefile.js"></script>
   <script src="controls.js"></script>
@@ -1436,6 +1642,9 @@
   <script src="prepare.js"></script>
   <script src="screen.js"></script>
   <script src="nav.js"></script>
+  <script src="lmb-texts.js"></script>
+  <script src="lmbsettings.js"></script>
+  <script src="lmbpages.js"></script>
   <script src="larp-settings-i18n.js"></script>
   <script src="setting-texts-extra.js"></script>
   <script src="rendersize.js"></script>

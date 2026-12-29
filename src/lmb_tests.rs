@@ -350,6 +350,9 @@ fn their_locks_and_their_pending_update_are_respected() {
     // an older setup marks its work with text in the file
     fs::write(t.join(SETUP_LOCK), "busy").unwrap();
     assert_eq!(lock("en", &t, &[SETUP_LOCK]).err(), busy);
+    // the fake tools of other tests count as setup tools at work
+    #[cfg(target_os = "linux")]
+    let _none = crate::lmb_linux::tests::TOOLS_AT_WORK.write().unwrap_or_else(|e| e.into_inner());
     assert!(check_idle("en", &t).is_ok());
     fs::create_dir(t.join(THEIR_UPDATE)).unwrap();
     assert_eq!(check_idle("en", &t).err(), Some(tr("en", "err.lmb_pending").to_string()));
@@ -401,6 +404,13 @@ fn backup_follows_a_moved_data_folder() {
     assert_eq!(of("[overrides]\r\n\"LARP_DATA_DIR\" = \"E:\\\\Saves\" # x\r\n").as_deref(), Some("E:\\Saves"));
     assert_eq!(of("[overrides]\nLARP_DATA_DIR = \"\"").as_deref(), Some(""));
     assert_eq!(of("[other]\nLARP_DATA_DIR = \"x\"\n[overrides]\n# LARP_DATA_DIR = \"y\"\n"), None);
+    #[cfg(target_os = "linux")]
+    {
+        // as their window writes it under Wine
+        let shown = moved.display().to_string().replace('/', "\\");
+        fs::write(dir.join("lmb.toml"), format!("[overrides]\nLARP_DATA_DIR = 'Z:{shown}'")).unwrap();
+        assert_eq!(moved_data(&dir), Some(moved));
+    }
     // named, but the usual one
     fs::write(dir.join("lmb.toml"), "[overrides]\nLARP_DATA_DIR = \"data\"").unwrap();
     assert_eq!(moved_data(&dir), None);

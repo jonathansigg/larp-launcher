@@ -199,6 +199,7 @@ const INPUT_MODES = {
 };
 
 const app = {
+  engine: "larp", // the chosen one, "larp" or "lmb" (get_state.engine); engine() in lmb.js
   running: false,
   stuck: false, // `running` is a larp that ended but does not go away (get_state.stuck)
   updating: false,
@@ -272,7 +273,10 @@ async function refreshState() {
   if (polling || unin.started) return;
   polling = true;
   try {
+    const picks = LMB.picks;
     const st = await invoke("get_state");
+    // not an answer from before the last choice (lmb.js pickEngine)
+    if (picks === LMB.picks && !LMB.picking) app.engine = st.engine;
     const ended = app.running && !st.running;
     app.running = st.running;
     app.stuck = !!st.stuck;
@@ -310,9 +314,11 @@ async function refreshState() {
     renderRunState();
     crashRunState(st.running, ended);
     // the one-time backup tip after a session while no backup exists (backup.js)
-    if (ended && !PREP.active) backupSessionEnded();
+    // the tip is about larp's saves
+    if (ended && !PREP.active && engine() !== "lmb") backupSessionEnded();
     if (ended) prepRefresh(); // prepare.js
     if (ended) lmbRefresh(); // lmb.js
+    if (ended) lsetSync(true); // lmbsettings.js
     // the F10 menu writes larp's files during a session: reload them unless edits are pending
     if (ended && changedIds().length === 0 && !app.saving) loadSettings();
     if (ended && !ctlDirty() && !app.saving) loadControls();
@@ -352,8 +358,10 @@ function renderRunState() {
   renderSafeStart();
   const starting = Date.now() < app.startingUntil;
   const play = $("play");
-  const blocked = playBlock();
-  play.disabled = app.running || app.updating || starting || !!blocked;
+  // lmb.js: the engine switch beside PLAY
+  const lmb = engine() === "lmb";
+  const blocked = lmb ? lmbPlayBlock() : playBlock();
+  play.disabled = app.running || app.updating || starting || !!blocked || (lmb && (LMB.opening || !!runBlock()));
   play.classList.toggle("busy", (app.running && !app.stuck) || starting);
   setI18n($("play-label"), app.running && !app.stuck ? "play.running" : starting ? "play.starting" : "play.button");
   const rs = $("run-status");
@@ -449,7 +457,7 @@ function renderHero() {
   renderPads();
   // the key mapping (controls.js) is for Automatisch, Maus & Tastatur and a custom mode, not
   // for the controller modes
-  $("controls-card").dataset.allowed = String(mode === "auto" || mode === "mnk" || mode === "custom");
+  $("controls-card").dataset.allowed = String(engine() === "lmb" || mode === "auto" || mode === "mnk" || mode === "custom");
   ctlRunState();
 
   const intro = $("intro");
@@ -1061,8 +1069,8 @@ function changedIds() {
 // The floating save bar: shown while edits are pending.
 // Pending edits of the settings cards and the controls card (controls.js) count alike.
 function updateSaveState() {
-  const changed = changedIds().length > 0 || ctlDirty();
-  const bad = app.bad.size > 0 || ctl.badSens;
+  const changed = changedIds().length > 0 || ctlDirty() || lsetDirty();
+  const bad = app.bad.size > 0 || ctl.badSens || lsetBad();
   const hint = $("save-hint");
   let key = "";
   if (app.running && changed) key = runningKey("settings.running");
@@ -1220,6 +1228,7 @@ async function save() {
       settingsSaved = true;
     }
     if (ctlDirty()) await saveControls();
+    await lsetSave(); // lmbsettings.js; larp's edits and these are never open together
     toast(t("settings.saved"));
   } catch (e) {
     toast(errText(e), true);
@@ -1283,6 +1292,7 @@ function reloadAll() {
   refreshSysCheck();
   loadMods();
   instLoad();
+  if (LMB.askedAt) loadLmb(false); // lmb.js: its suggested folder is beside larp's
 }
 
 async function saveDir() {
@@ -1383,6 +1393,7 @@ function setLang(code, store) {
   renderLangButton();
   for (const id of app.fields.keys()) labelField(id);
   applySearch();
+  lsetRender(true); // lmbsettings.js
   if (ctl.saved || ctl.error) ctlRender();
   renderRunState();
   renderSysCheck();
@@ -1494,13 +1505,14 @@ async function init() {
     }
   });
 
-  $("play").addEventListener("click", play);
+  $("play").addEventListener("click", playChosen); // lmb.js
   initPrepare(); // prepare.js
   initScreen(); // screen.js
   $("save").addEventListener("click", save);
   $("discard").addEventListener("click", () => {
     ctlDiscard();
     renderSettings();
+    lsetRender();
   });
   $("search").addEventListener("input", applySearch);
   for (const b of document.querySelectorAll(".reset-all")) {

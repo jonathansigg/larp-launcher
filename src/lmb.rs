@@ -1,8 +1,8 @@
 //! larp-more-better, a second engine beside larp (issue #15). It has its own launcher for setup and
 //! settings; this module only installs and updates its release zip in a folder of its own, starts
 //! it and copies its saves. It never writes anything that `release-manifest.json` does not name, and
-//! never replaces or removes what is the user's, even if the manifest names it. Windows only: the
-//! release is.
+//! never replaces or removes what is the user's, even if the manifest names it. The release is for
+//! Windows; what Linux needs besides is in `lmb_linux` and `lmb_tools`.
 
 use crate::i18n::{tr, trf};
 use crate::mods::write_err;
@@ -17,9 +17,11 @@ pub const OWNER: &str = "larp-more-better";
 pub const REPO: &str = "larp-more-better";
 /// Their launcher: the setup, the settings and `--play`.
 pub const EXE: &str = "larp-launcher.exe";
-const MANIFEST: &str = "release-manifest.json";
+pub const MANIFEST: &str = "release-manifest.json";
 const FORMAT: &str = "moonshot-v1";
-const BACKUPS: &str = "launcher-backups";
+pub(crate) const BACKUPS: &str = "launcher-backups";
+/// The folder in a backup for a data folder outside of the install.
+pub(crate) const MOVED_DATA: &str = "LARP_DATA_DIR";
 /// What an install replaces, until all of it is in place; `PLAN` in it says how to undo it.
 const PREVIOUS: &str = ".launcher-update-previous";
 const PLAN: &str = "plan.json";
@@ -298,7 +300,7 @@ fn remove_empty(dir: &Path) -> io::Result<()> {
 }
 
 /// Whether a link at or above `target` would let a write leave `dir`.
-fn linked(dir: &Path, target: &Path) -> bool {
+pub(crate) fn linked(dir: &Path, target: &Path) -> bool {
     target.ancestors().take_while(|a| *a != dir).any(crate::install::is_link)
 }
 
@@ -474,7 +476,7 @@ pub fn install_zip(lang: &str, dir: &Path, zip: &Path) -> Result<String, String>
     Ok(manifest.version)
 }
 
-fn copy_tree(from: &Path, to: &Path, copied: &mut usize) -> io::Result<()> {
+pub(crate) fn copy_tree(from: &Path, to: &Path, copied: &mut usize) -> io::Result<()> {
     if crate::install::is_link(from) {
         return Ok(());
     }
@@ -515,21 +517,38 @@ fn override_of(text: &str, key: &str) -> Option<String> {
 
 /// The data folder outside of `dir` that `LARP_DATA_DIR` in `lmb.toml` names; set but empty it is
 /// the engine's default, if that is there.
-fn moved_data(dir: &Path) -> Option<PathBuf> {
+pub(crate) fn moved_data(dir: &Path) -> Option<PathBuf> {
     let text = fs::read(dir.join("lmb.toml")).ok()?;
     let value = override_of(&String::from_utf8_lossy(&text), "LARP_DATA_DIR")?;
-    let moved = if value.is_empty() {
-        let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty())?);
-        Some(local.join("larp").join("data")).filter(|d| d.is_dir())?
-    } else {
-        dir.join(value)
-    };
+    let moved = if value.is_empty() { default_data()? } else { dir.join(named_path(&value)?) };
     (!crate::uninstall::same_path(&moved, &dir.join("data"))).then_some(moved)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn default_data() -> Option<PathBuf> {
+    let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty())?);
+    Some(local.join("larp").join("data")).filter(|d| d.is_dir())
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn default_data() -> Option<PathBuf> {
+    crate::lmb_tools::default_data(&crate::lmb_tools::prefix()?)
+}
+
+/// The path a setting in `lmb.toml` names; on Linux it is one inside Wine.
+#[cfg(not(target_os = "linux"))]
+fn named_path(value: &str) -> Option<PathBuf> {
+    Some(PathBuf::from(value))
+}
+
+#[cfg(target_os = "linux")]
+fn named_path(value: &str) -> Option<PathBuf> {
+    Some(crate::lmb_tools::unix_path(value, &crate::lmb_tools::prefix()?))
 }
 
 /// Whether a file or folder of this name is worth a backup: saves, achievements and settings,
 /// not the caches beside them.
-fn backed_up(name: &str) -> bool {
+pub(crate) fn backed_up(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     ["saves", "storage", "save-backups"].contains(&name.as_str())
         || ["settings.ini", "controls.ini", "bindings.ini", "options.ini", "env.ini", "lmb.toml"].iter().any(|s| name.starts_with(s))
@@ -559,30 +578,35 @@ fn copy_wanted(from: &Path, to: &Path, titles: bool, copied: &mut usize) -> io::
 /// folder outside of `dir` into `LARP_DATA_DIR` there. None: nothing to copy. Err also when that
 /// folder is not there (a drive that is not connected): a backup without the saves is none.
 pub fn backup(lang: &str, dir: &Path, stamp: u64) -> Result<Option<PathBuf>, String> {
-    let moved = moved_data(dir);
-    if let Some(m) = moved.as_ref().filter(|m| !m.is_dir()) {
-        return Err(trf(lang, "err.lmb_data_dir", &[("p", &m.display().to_string())]));
-    }
     let mut dest = dir.join(BACKUPS).join(stamp.to_string());
     let mut n = 1;
     while dest.exists() {
         n += 1;
         dest = dir.join(BACKUPS).join(format!("{stamp}-{n}"));
     }
+    Ok((backup_to(lang, dir, &dest)? > 0).then_some(dest))
+}
+
+/// `backup` into the new folder `dest`; returns how many files it has.
+pub(crate) fn backup_to(lang: &str, dir: &Path, dest: &Path) -> Result<usize, String> {
+    let moved = moved_data(dir);
+    if let Some(m) = moved.as_ref().filter(|m| !m.is_dir()) {
+        return Err(trf(lang, "err.lmb_data_dir", &[("p", &m.display().to_string())]));
+    }
     let mut copied = 0;
     let mut run = || -> io::Result<()> {
         copy_wanted(&dir.join("data"), &dest.join("data"), true, &mut copied)?;
         if let Some(moved) = &moved {
-            copy_wanted(moved, &dest.join("LARP_DATA_DIR"), true, &mut copied)?;
+            copy_wanted(moved, &dest.join(MOVED_DATA), true, &mut copied)?;
         }
-        copy_wanted(dir, &dest, false, &mut copied)
+        copy_wanted(dir, dest, false, &mut copied)
     };
     if let Err(e) = run() {
         // a part of a backup must not pass for one
-        let _ = fs::remove_dir_all(&dest);
-        return Err(write_err(lang, &dest, &e));
+        let _ = fs::remove_dir_all(dest);
+        return Err(write_err(lang, dest, &e));
     }
-    Ok((copied > 0).then_some(dest))
+    Ok(copied)
 }
 
 #[cfg(test)]

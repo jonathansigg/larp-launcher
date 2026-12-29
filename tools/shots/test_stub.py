@@ -27,6 +27,16 @@ class StubCoversUi(unittest.TestCase):
         self.assertIn("movement", t["groups"])
         self.assertTrue(t["key_names"] and t["classic"])
 
+    def test_lmb_settings(self):
+        import cdp
+
+        options = {o["id"]: o for o in cdp.lmb_settings()["options"]}
+        self.assertGreater(len(options), 100)
+        self.assertEqual((options["display.frame_rate"]["min"], options["display.frame_rate"]["max"]), (0, 1000))
+        self.assertEqual(options["raw_block.map_msaa"]["choices"], ["default", "off", "on"])
+        for o in options.values():
+            self.assertTrue(o["kind"] in ("int", "number") or o["value"] in o["choices"], o["id"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,6 @@
 [package]
 name = "larp-launcher"
-version = "0.6.3"
+version = "0.7.0"
 description = "A community launcher for larp: update check, Play, recommended settings, system check, crash help and a controls editor"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/jonathansigg/larp-launcher"
@@ -20,6 +20,7 @@ ureq = { version = "2", features = ["json"] }
 flate2 = "1"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 crc32fast = "1"
+toml_edit = "0.25"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"

@@ -34,7 +34,7 @@ The launcher's pages:
 - **Logs**: larp's log files (play.log), a performance analysis of the last session with
   findings and "Apply" / "Go to setting" buttons.
 - **System**: hardware check, Resizable BAR, page file, runtimes, these AI assistants.
-- **Quelle / Source**: which larp build is installed and updates.
+- **Engine**: which engine is selected (larp or larp-more-better), which larp build is installed, and updates.
 
 ## Reading play.log performance lines
 

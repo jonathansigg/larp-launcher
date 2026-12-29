@@ -76,7 +76,7 @@ The third line has to say `OK`. Then go on with [Setting up larp](#setup).
 
 ## Setting up larp
 
-1. Open **Source**, leave **Release** selected and click **Install**. The launcher picks the build for your system and graphics card and checks the download.
+1. Open **Engine**, leave **Release** selected and click **Install**. The launcher picks the build for your system and graphics card and checks the download.
 2. On **Start**, choose your **Game folder**, if the launcher has not found it by itself.
 3. Optional: **Recommended settings** suggests values that suit your PC. On **System**, the **Runtimes** card shows whether all graphics files are complete.
 4. Click the arrow beside **PLAY** and choose **Prepare and play**. larp makes the shaders, which can take 10 to 60 minutes the first time, and then the game starts by itself. **PLAY** alone works too.
@@ -85,7 +85,7 @@ On Linux, the first start also sets up Proton. This takes a few minutes more, an
 
 ## Updating
 
-- **larp and mods:** **Check for updates** at the bottom left. Your saves, settings and mods stay, and **Restore previous version** on **Source** goes back.
+- **larp and mods:** **Check for updates** at the bottom left. Your saves, settings and mods stay, and **Restore previous version** on **Engine** goes back.
 - **The launcher itself** updates itself when you agree, on Windows and Linux. On Linux, replace a launcher up to 0.6.0 by hand once: close it, download the new archive and replace the file `larp-launcher`.
 
 ## Removing it
@@ -96,7 +96,7 @@ On Linux, the first start also sets up Proton. This takes a few minutes more, an
 ## If something does not work
 
 - **PLAY is greyed out:** larp is not installed yet or the game folder is missing; the line below the button says which.
-- **`larp.exe` is missing:** a virus scanner has probably removed it. Click **Repair larp** on **Source** and add the larp folder to the scanner's exceptions.
+- **`larp.exe` is missing:** a virus scanner has probably removed it. Click **Repair larp** on **Engine** and add the larp folder to the scanner's exceptions.
 - **Linux, "umu-run is required" or "no Steam Proton installation found":** steps 1 and 2 above are not complete.
 - **Linux, no HDR:** this needs KDE Plasma with Wayland. Switch HDR on for your main screen in the system settings, and in the launcher under *Graphics & display*. The log then says `swap chain: HDR10`.
 - **Linux, the window does not open:** start `./larp-launcher` in a terminal; it names a missing library.

@@ -32,6 +32,17 @@ mod launch;
 #[cfg(target_os = "linux")]
 mod linux;
 mod lmb;
+mod lmb_backup;
+mod lmb_build;
+mod lmb_controls;
+#[cfg(target_os = "linux")]
+mod lmb_linux;
+mod lmb_mods;
+mod lmb_pages;
+mod lmb_presets;
+mod lmb_settings;
+#[cfg(target_os = "linux")]
+mod lmb_tools;
 mod loadorder;
 mod logs;
 mod modgit;
@@ -127,6 +138,8 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 #[derive(Serialize)]
 struct StateInfo {
     larp_dir: String,
+    /// The engine PLAY and the pages are about, "larp" or "lmb" (`selected_engine`).
+    engine: &'static str,
     /// None until the UI has picked a language.
     lang: Option<String>,
     build: String,
@@ -172,6 +185,7 @@ fn state_of(st: &paths::LauncherState, dir: &Path, running: bool) -> StateInfo {
         build: procs::current_build(dir),
         build_short: procs::build_label(dir),
         larp_dir: dir.to_string_lossy().into_owned(),
+        engine: selected_engine(st, dir),
         // during a job the folder is its working state (a first install fills it)
         target_error: if installed || UPDATING.load(Ordering::SeqCst) { None } else { paths::check_target(st.lang(), dir).err() },
         installed,
@@ -185,6 +199,48 @@ fn state_of(st: &paths::LauncherState, dir: &Path, running: bool) -> StateInfo {
         os: std::env::consts::OS,
         safe_next: installed && !running && prepare::was_killed(&paths::larp_cache_dir(dir)),
     }
+}
+
+const LARP: &str = "larp";
+const LMB: &str = "lmb";
+
+/// The chosen engine; without a choice larp, or larp-more-better where only that is installed.
+/// `dir`: the larp folder.
+fn selected_engine(st: &paths::LauncherState, dir: &Path) -> &'static str {
+    match st.engine.as_deref() {
+        Some(LMB) => LMB,
+        Some(_) => LARP,
+        None if !paths::is_larp_dir(dir) && lmb::installed_version(&lmb_dir_of(st)).is_some() => LMB,
+        None => LARP,
+    }
+}
+
+/// Err unless `engine` is the chosen one: the settings files of the other are never changed, also
+/// not by a page that still shows it.
+fn need_engine(engine: &str) -> Result<(), String> {
+    let st = paths::load_state();
+    engine_or_err(&st, &larp_dir(&st), engine)
+}
+
+fn engine_or_err(st: &paths::LauncherState, dir: &Path, engine: &str) -> Result<(), String> {
+    if selected_engine(st, dir) == engine {
+        return Ok(());
+    }
+    Err(tr(st.lang(), if engine == LARP { "err.engine_lmb" } else { "err.engine_larp" }).to_string())
+}
+
+/// Stores the engine, "larp" or "lmb"; it need not be installed yet.
+#[tauri::command]
+async fn set_engine(engine: String) -> Result<(), String> {
+    blocking(move || {
+        let _l = lock(&STATE_LOCK);
+        let mut st = paths::load_state();
+        let lang = st.lang().to_string();
+        need_no_job(&lang)?;
+        st.engine = Some(if engine == LMB { LMB } else { LARP }.to_string());
+        save_state_locked(&lang, &st)
+    })
+    .await?
 }
 
 /// Stores the UI language: one of `i18n::LANGS`.
@@ -1003,6 +1059,41 @@ struct LmbInfo {
     ready: bool,
     /// Why the release list could not be read.
     error: Option<String>,
+    /// None on Windows, where their own setup does this.
+    linux: Option<LmbLinux>,
+    /// Release or a branch built here (`src/lmb_build.rs`); None where it cannot be built.
+    source: Option<Source>,
+    /// What the installed version was built from; None: a release.
+    built: Option<lmb_build::Built>,
+}
+
+/// What larp-more-better needs on Linux besides its release (`src/lmb_linux.rs`).
+#[derive(Serialize)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+struct LmbLinux {
+    /// The chosen game folder, else larp's; empty when there is none.
+    game_dir: String,
+    /// The programs that setting up and playing need and this PC does not have.
+    missing: Vec<String>,
+    /// Our setup is complete, for the installed release and this game folder.
+    set_up: bool,
+}
+
+#[cfg(target_os = "linux")]
+fn lmb_linux_info(st: &paths::LauncherState, dir: &Path, installed: Option<&str>) -> Option<LmbLinux> {
+    let game_dir = lmb_game_dir_of(st);
+    let set_up = installed.is_some_and(|v| lmb_linux::set_up(dir, v, Path::new(&game_dir)));
+    Some(LmbLinux { game_dir, missing: lmb_tools::missing(), set_up })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn lmb_linux_info(_: &paths::LauncherState, _: &Path, _: Option<&str>) -> Option<LmbLinux> {
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn lmb_game_dir_of(st: &paths::LauncherState) -> String {
+    st.lmb_game_dir.clone().unwrap_or_else(|| launch::game_dir_setting(&larp_dir(st)))
 }
 
 fn lmb_dir_of(st: &paths::LauncherState) -> PathBuf {
@@ -1020,6 +1111,8 @@ fn lmb_taken(st: &paths::LauncherState) -> Vec<PathBuf> {
     taken.push(larp_dir(st));
     taken.extend(local.iter().flat_map(|l| [l.join("larp"), l.join("larp-launcher")]));
     taken.extend(paths::cache_dir().and_then(|c| c.parent().map(Path::to_path_buf)));
+    #[cfg(target_os = "linux")]
+    taken.extend([linux::data_root(), linux::cache_root(), lmb_tools::folder()].into_iter().flatten());
     taken
 }
 
@@ -1053,18 +1146,23 @@ fn lmb_latest(lang: &str, refresh: bool) -> Result<lmb::Latest, String> {
 }
 
 #[tauri::command]
-async fn lmb_info(refresh: bool) -> Result<LmbInfo, String> {
+async fn lmb_info(refresh: bool, local: Option<bool>) -> Result<LmbInfo, String> {
     blocking(move || {
         let st = paths::load_state();
         let dir = lmb_dir_of(&st);
         let installed = lmb::installed_version(&dir);
-        let (latest, error) = match lmb_latest(st.lang(), refresh) {
-            Ok(l) => (Some(l.version), None),
-            Err(e) => (None, Some(e)),
+        // `local`: only what is on this PC (the Start page's engine switch), no release list
+        let (latest, error) = match (!local.unwrap_or(false)).then(|| lmb_latest(st.lang(), refresh)) {
+            Some(Ok(l)) => (Some(l.version), None),
+            Some(Err(e)) => (None, Some(e)),
+            None => (None, None),
         };
         LmbInfo {
             update: matches!((&latest, &installed), (Some(l), Some(i)) if lmb::newer(l, i)),
-            ready: installed.is_some() && lmb::ready(&dir),
+            ready: installed.is_some() && lmb_ready(&dir),
+            linux: lmb_linux_info(&st, &dir, installed.as_deref()),
+            source: lmb_build::supported().then(|| lmb_source_of(&st)),
+            built: installed.as_ref().and_then(|_| lmb_build::installed(&dir)),
             dir: dir.to_string_lossy().into_owned(),
             installed,
             latest,
@@ -1084,6 +1182,7 @@ async fn start_lmb_install(app: AppHandle, dir: String) -> Result<bool, String> 
     CANCEL.store(false, Ordering::SeqCst);
     let (d, l) = (dir.clone(), lang.clone());
     let (release, guard) = blocking(move || {
+        need_engine(LMB)?;
         if procs::larp_running_strict() {
             return Err(procs::running_text(&l).to_string());
         }
@@ -1107,6 +1206,15 @@ async fn start_lmb_install(app: AppHandle, dir: String) -> Result<bool, String> 
 }
 
 fn run_lmb_install(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Latest) -> Result<JobOk, String> {
+    let zip = lmb_download(app, lang, release)?;
+    let (version, update) = lmb_put(app, lang, dir, &zip)?;
+    let _ = std::fs::remove_file(&zip);
+    let done = if update { "msg.lmb_updated" } else { "msg.install_done" };
+    Ok(JobOk { msg: trf(lang, done, &[("tag", &version)]), warnings: Vec::new(), commit_warning: None })
+}
+
+/// The release's zip, checked against its sha256; one that is there already is taken.
+fn lmb_download(app: &AppHandle, lang: &str, release: &lmb::Latest) -> Result<PathBuf, String> {
     let asset = &release.asset;
     if !safe_asset_name(&asset.name) {
         return Err(tr(lang, "err.zip_layout").into());
@@ -1125,6 +1233,12 @@ fn run_lmb_install(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Lates
     if CANCEL.load(Ordering::SeqCst) {
         return Err(tr(lang, "err.download_cancelled").into());
     }
+    Ok(zip)
+}
+
+/// Backs up the saves and settings and installs `zip`: the version, and whether larp-more-better
+/// was there before.
+fn lmb_put(app: &AppHandle, lang: &str, dir: &Path, zip: &Path) -> Result<(String, bool), String> {
     let _ = app.emit("job-cancellable", false);
     if procs::larp_running_strict() {
         return Err(procs::running_text(lang).into());
@@ -1138,10 +1252,167 @@ fn run_lmb_install(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Lates
     }
     // also when an update that did not finish is made up for
     let update = lmb::installed_version(dir).is_some() || lmb::ready(dir);
-    let version = lmb::install_zip(lang, dir, &zip)?;
+    Ok((lmb::install_zip(lang, dir, zip)?, update))
+}
+
+fn lmb_source_of(st: &paths::LauncherState) -> Source {
+    st.lmb_source.clone().unwrap_or_else(lmb_build::default_source)
+}
+
+/// Changes where larp-more-better comes from; a field left out stays (`lmb_build::change`).
+#[tauri::command]
+async fn lmb_set_source(mode: Option<source::Mode>, repo: Option<String>, branch: Option<String>) -> Result<(), String> {
+    blocking(move || {
+        let _state = lock(&STATE_LOCK);
+        let mut st = paths::load_state();
+        let lang = st.lang().to_string();
+        engine_or_err(&st, &larp_dir(&st), LMB)?;
+        need_no_job(&lang)?;
+        st.lmb_source = Some(lmb_build::change(&lang, lmb_source_of(&st), mode, repo.as_deref(), branch.as_deref())?);
+        save_state_locked(&lang, &st)
+    })
+    .await?
+}
+
+/// Builds the chosen branch of larp-more-better and installs it in `dir` as a job, with the rest
+/// from the newest release. Ok(false): a job already runs.
+#[tauri::command]
+async fn start_lmb_build(app: AppHandle, dir: String) -> Result<bool, String> {
+    let dir = PathBuf::from(dir.trim().trim_matches('"').trim());
+    let (_, lang) = blocking(current).await?;
+    if !lmb_build::supported() {
+        return Err(tr(&lang, "err.lmb_build_windows").to_string());
+    }
+    let (d, l) = (dir.clone(), lang.clone());
+    let Some(guard) = blocking(move || take_slot(&l, &d)).await?? else { return Ok(false) };
+    CANCEL.store(false, Ordering::SeqCst);
+    let (d, l) = (dir.clone(), lang.clone());
+    let (release, src, guard) = blocking(move || {
+        need_engine(LMB)?;
+        if procs::larp_running_strict() {
+            return Err(procs::running_text(&l).to_string());
+        }
+        let src = lmb_source_of(&paths::load_state());
+        let taken = lmb_taken(&paths::load_state());
+        lmb::check_target(&l, &d, &taken)?;
+        lmb::check_idle(&l, &d)?;
+        // nothing is downloaded or created before the build could run
+        let release = first_branch_ready(&l, current_prereqs(), &UiGit(&l), &src, || lmb_latest(&l, false))?;
+        let guard = lock_target(&l, &d, guard)?;
+        // again, now that no other window can start there
+        lmb::check_target(&l, &d, &taken)?;
+        let _state = lock(&STATE_LOCK);
+        let mut st = paths::load_state();
+        st.lmb_dir = Some(d.to_string_lossy().into_owned());
+        save_state_locked(&l, &st)?;
+        Ok::<_, String>((release, src, guard))
+    })
+    .await??;
+    let _ = app.emit("job-cancellable", true);
+    spawn_job(app, guard, lang.clone(), dir.clone(), move |app| run_lmb_build(app, &lang, &dir, &release, &src));
+    Ok(true)
+}
+
+fn run_lmb_build(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Latest, src: &Source) -> Result<JobOk, String> {
+    let line = |l: &str| emit_line(app, l);
+    let git = UiGit(lang);
+    // before the long build, and kept for the next one
+    let base = lmb_download(app, lang, release)?;
+    let plan = build::plan(src);
+    let local = lmb_build::prepare(lang, &git, &plan, lmb_build::installed(dir).as_ref(), &line, &CANCEL)?;
+    let mut warnings = Vec::new();
+    if lmb_build::hal_changed(&git, &plan.dir, lmb_build::REPO, &format!("v{}", release.version), &CANCEL) == Some(true) {
+        warnings.push(tr(lang, "msg.lmb_build_hal").to_string());
+    }
+    lmb_build::compile(lang, &plan.dir, &line, &CANCEL)?;
+    line(tr(lang, "msg.lmb_build_package"));
+    let zip = lmb_build::package(lang, &base, &plan.dir, &local)?;
+    if CANCEL.load(Ordering::SeqCst) {
+        return Err(tr(lang, "err.build_cancelled").into());
+    }
+    let put = lmb_put(app, lang, dir, &zip);
     let _ = std::fs::remove_file(&zip);
-    let done = if update { "msg.lmb_updated" } else { "msg.install_done" };
-    Ok(JobOk { msg: trf(lang, done, &[("tag", &version)]), warnings: Vec::new(), commit_warning: None })
+    let (version, _) = put?;
+    Ok(JobOk { msg: trf(lang, "msg.lmb_built", &[("tag", &version), ("branch", &src.branch)]), warnings, commit_warning: None })
+}
+
+/// Whether the game can be started: a setup of ours that stopped halfway must run again first.
+fn lmb_ready(dir: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    if lmb_linux::is_interrupted(dir) {
+        return false;
+    }
+    lmb::ready(dir)
+}
+
+/// Remembers the user's game folder for `start_lmb_setup`; an empty one goes back to larp's. It is
+/// only read, here and later.
+#[cfg(target_os = "linux")]
+#[tauri::command]
+async fn lmb_set_game_dir(dir: String) -> Result<(), String> {
+    blocking(move || {
+        let lang = paths::load_state().lang().to_string();
+        let dir = dir.trim().trim_matches('"').trim();
+        if !dir.is_empty() {
+            lmb_linux::find_source(&lang, Path::new(dir))?;
+        }
+        let _state = lock(&STATE_LOCK);
+        need_no_job(&lang)?;
+        let mut st = paths::load_state();
+        st.lmb_game_dir = Some(dir.to_string()).filter(|d| !d.is_empty());
+        save_state_locked(&lang, &st)
+    })
+    .await?
+}
+
+/// Sets the installed larp-more-better up from the user's game files as a job: builds its tools
+/// if needed, converts and bakes. Ok(false): a job already runs.
+#[cfg(target_os = "linux")]
+#[tauri::command]
+async fn start_lmb_setup(app: AppHandle) -> Result<bool, String> {
+    let (dir, lang) = blocking(lmb_installed).await??;
+    let (d, l) = (dir.clone(), lang.clone());
+    let Some(guard) = blocking(move || take_slot(&l, &d)).await?? else { return Ok(false) };
+    CANCEL.store(false, Ordering::SeqCst);
+    let (d, l) = (dir.clone(), lang.clone());
+    let (game, version, plan, guard) = blocking(move || {
+        need_engine(LMB)?;
+        if procs::larp_running_strict() {
+            return Err(procs::running_text(&l).to_string());
+        }
+        let st = paths::load_state();
+        lmb::check_target(&l, &d, &lmb_taken(&st))?;
+        lmb::check_idle(&l, &d)?;
+        let game = lmb_game_dir_of(&st);
+        if game.is_empty() {
+            return Err(tr(&l, "err.no_game_dir").to_string());
+        }
+        let guard = lock_target(&l, &d, guard)?;
+        // again, now that no other window can work there
+        let version = lmb::installed_version(&d).ok_or_else(|| trf(&l, "err.dir_not_found", &[("p", &d.display().to_string())]))?;
+        let plan = lmb_linux::check(&l, &d, Path::new(&game))?;
+        Ok::<_, String>((PathBuf::from(game), version, plan, guard))
+    })
+    .await??;
+    let _ = app.emit("job-cancellable", true);
+    spawn_job(app, guard, lang.clone(), dir.clone(), move |app| {
+        let run = lmb_linux::Run {
+            lang: &lang,
+            cancel: &CANCEL,
+            on_line: &|l| emit_line(app, l),
+            cancellable: &|on| {
+                let _ = app.emit("job-cancellable", on);
+            },
+            proc: Path::new("/proc"),
+        };
+        let tools = lmb_tools::tools(&run, &UiGit(&lang), &version)?;
+        // building took a while
+        lmb::check_idle(&lang, &dir)?;
+        let _theirs = lmb::lock(&lang, &dir, &[lmb::START_LOCK, lmb::SETUP_LOCK])?;
+        lmb_linux::setup(&run, &plan, &tools, &version, &game)?;
+        Ok(JobOk { msg: trf(&lang, "msg.lmb_set_up", &[("tag", &version)]), warnings: Vec::new(), commit_warning: None })
+    });
+    Ok(true)
 }
 
 /// The installed folder, for a button of the card.
@@ -1169,12 +1440,23 @@ async fn lmb_open(play: bool) -> Result<(), String> {
         if procs::larp_running() {
             return Err(procs::running_text(&lang).to_string());
         }
-        let mut cmd = std::process::Command::new(dir.join(lmb::EXE));
-        cmd.current_dir(&dir);
-        if play && lmb::ready(&dir) {
-            cmd.arg("--play");
+        let play = play && lmb_ready(&dir);
+        #[cfg(target_os = "linux")]
+        {
+            // not while a restore or a mod change of ours is at work: on Windows their launcher waits
+            // for this lock, but in Wine it does not see ours
+            let _theirs = lmb::lock(&lang, &dir, &[lmb::START_LOCK])?;
+            lmb_tools::start(&lang, &dir, play)
         }
-        cmd.spawn().map(drop).map_err(|e| trf(&lang, "err.lmb_start", &[("e", &e.to_string())]))
+        #[cfg(not(target_os = "linux"))]
+        {
+            let mut cmd = std::process::Command::new(dir.join(lmb::EXE));
+            cmd.current_dir(&dir);
+            if play {
+                cmd.arg("--play");
+            }
+            cmd.spawn().map(drop).map_err(|e| trf(&lang, "err.lmb_start", &[("e", &e.to_string())]))
+        }
     })
     .await?
 }
@@ -1188,6 +1470,9 @@ async fn lmb_backup() -> Result<Option<String>, String> {
             return Err(procs::running_text(&lang).to_string());
         }
         need_no_job(&lang)?;
+        // Wine's file locks and ours do not see each other, so their programs must not run
+        #[cfg(target_os = "linux")]
+        lmb::check_idle(&lang, &dir)?;
         // their launcher changes saves only while it holds this one
         let _theirs = lmb::lock(&lang, &dir, &[lmb::START_LOCK])?;
         lmb::backup(&lang, &dir, launch::unix_now()).map(|p| p.map(|p| p.display().to_string()))
@@ -1200,6 +1485,37 @@ async fn lmb_open_folder() -> Result<(), String> {
     blocking(|| {
         let (dir, lang) = lmb_installed()?;
         crash::open_url(&dir.to_string_lossy()).map_err(|e| trf(&lang, "err.open_folder", &[("e", &e)]))
+    })
+    .await?
+}
+
+/// larp-more-better's settings and presets, from its `lmb.toml`. Only reads.
+#[tauri::command]
+async fn lmb_load_settings() -> Result<lmb_settings::Loaded, String> {
+    blocking(|| lmb_installed().map(|(dir, lang)| lmb_settings::load(&lang, &dir))).await?
+}
+
+/// The installed folder for a change to its files: only while larp-more-better is selected and
+/// neither the game nor a job runs.
+fn lmb_writable() -> Result<(PathBuf, String), String> {
+    need_engine(LMB)?;
+    let (dir, lang) = lmb_installed()?;
+    need_no_job(&lang)?;
+    if joblock::held_elsewhere(&dir) {
+        return Err(tr(&lang, "err.other_launcher").to_string());
+    }
+    if procs::larp_running_strict() {
+        return Err(procs::running_text(&lang).to_string());
+    }
+    Ok((dir, lang))
+}
+
+/// Writes them, never while the game, a job or one of larp-more-better's programs runs.
+#[tauri::command]
+async fn lmb_save_settings(changes: Vec<lmb_settings::Change>) -> Result<(), String> {
+    blocking(move || {
+        let (dir, lang) = lmb_writable()?;
+        lmb_settings::save(&lang, &dir, &changes)
     })
     .await?
 }
@@ -1796,6 +2112,8 @@ async fn start_mod_install(app: AppHandle, id: String, tag: Option<String>, repa
     CANCEL.store(false, Ordering::SeqCst);
     let (d, l) = (dir.clone(), lang.clone());
     let (entry, release) = blocking(move || {
+        // a mod can set an option in larp's menu_style.ini
+        need_engine(LARP)?;
         job_precheck(&l, &d, false)?;
         let entry = mod_entry(&l, &id)?;
         mods::gpu_check(&l, entry, known_vendor())?;
@@ -1829,6 +2147,7 @@ async fn start_mod_delete(app: AppHandle, id: String) -> Result<bool, String> {
     CANCEL.store(false, Ordering::SeqCst);
     let (d, l) = (dir.clone(), lang.clone());
     let entry = blocking(move || {
+        need_engine(LARP)?;
         job_precheck(&l, &d, false)?;
         mod_entry(&l, &id)
     })
@@ -2116,6 +2435,7 @@ async fn move_vise_load_order(file: String, up: bool) -> Result<LoadOrderMoved, 
 
 async fn move_in_order(folder: loadorder::Folder, file: String, up: bool) -> Result<LoadOrderMoved, String> {
     blocking(move || {
+        need_engine(LARP)?;
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
         let Some(_guard) = take_slot(&lang, &dir)? else { return Err(tr(&lang, "err.updating").to_string()) };
@@ -2431,6 +2751,7 @@ async fn start_custom_mod_install(
     let (d, l) = (dir.clone(), lang.clone());
     let picked = asset.as_deref().is_some_and(|a| !a.trim().is_empty());
     let (repo, release, chosen) = blocking(move || {
+        need_engine(LARP)?;
         job_precheck(&l, &d, false)?;
         let (repo, release, chosen) = match asset.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
             Some(name) => {
@@ -2479,6 +2800,7 @@ async fn start_custom_mod_delete(app: AppHandle, repo: String, forget: bool) -> 
     CANCEL.store(false, Ordering::SeqCst);
     let (d, l) = (dir.clone(), lang.clone());
     let entry = blocking(move || {
+        need_engine(LARP)?;
         job_precheck(&l, &d, false)?;
         custom_mods::custom_of(&paths::load_state(), &d, repo.trim())
             .ok_or_else(|| trf(&l, "err.mod_custom_unknown", &[("repo", repo.trim())]))
@@ -2503,6 +2825,7 @@ async fn start_custom_mod_delete(app: AppHandle, repo: String, forget: bool) -> 
 #[tauri::command]
 async fn set_custom_plugin_enabled(repo: String, on: bool) -> Result<(), String> {
     blocking(move || {
+        need_engine(LARP)?;
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
         let Some(_guard) = take_slot(&lang, &dir)? else { return Err(tr(&lang, "err.updating").to_string()) };
@@ -2672,6 +2995,7 @@ async fn start_vise_install(app: AppHandle, confirm_proxy: Option<bool>) -> Resu
     CANCEL.store(false, Ordering::SeqCst);
     let (d, l) = (dir.clone(), lang.clone());
     let release = blocking(move || {
+        need_engine(LARP)?;
         job_precheck(&l, &d, false)?;
         let rec = bundle::record_of(&paths::load_state(), &d);
         let st = bundle::bundle_state(&d, rec.as_ref());
@@ -2697,6 +3021,7 @@ async fn start_vise_delete(app: AppHandle) -> Result<bool, String> {
     CANCEL.store(false, Ordering::SeqCst);
     let (d, l) = (dir.clone(), lang.clone());
     let rec = blocking(move || {
+        need_engine(LARP)?;
         job_precheck(&l, &d, false)?;
         bundle::record_of(&paths::load_state(), &d).ok_or_else(|| trf(&l, "err.mod_not_installed", &[("name", bundle::VISE_NAME)]))
     })
@@ -2722,6 +3047,7 @@ async fn start_vise_delete(app: AppHandle) -> Result<bool, String> {
 #[tauri::command]
 async fn set_vise_enabled(on: bool) -> Result<(), String> {
     blocking(move || {
+        need_engine(LARP)?;
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
         let Some(_guard) = take_slot(&lang, &dir)? else { return Err(tr(&lang, "err.updating").to_string()) };
@@ -2740,6 +3066,7 @@ async fn set_vise_enabled(on: bool) -> Result<(), String> {
 #[tauri::command]
 async fn set_vise_script_enabled(name: String, on: bool) -> Result<(), String> {
     blocking(move || {
+        need_engine(LARP)?;
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
         let Some(_guard) = take_slot(&lang, &dir)? else { return Err(tr(&lang, "err.updating").to_string()) };
@@ -2790,6 +3117,8 @@ fn start_larp(app: AppHandle, no_mods: bool, no_safe: bool, prepare: bool) -> Re
         return Err(tr(&lang, "err.updating").into());
     }
     need_larp(&lang, &dir)?;
+    // the start writes larp's settings
+    engine_or_err(&st, &dir, LARP)?;
     if joblock::held_elsewhere(&dir) {
         return Err(tr(&lang, "err.other_launcher").into());
     }
@@ -3673,8 +4002,15 @@ async fn open_issue(fields: issue::IssueFields) -> Result<bool, String> {
 
 /// Moves a v1 options.ini's keys into their stores and, once, its frame_rate into settings.ini (never while larp runs or when that cannot
 /// be checked) and notes the moved keys for the UI. A failed migration does not stop
-/// loading: its message is kept for the UI, and it is retried next time.
+/// loading: its message is kept for the UI, and it is retried next time. Not while
+/// larp-more-better is the chosen engine.
 fn migrate(dir: &std::path::Path) {
+    if need_engine(LARP).is_ok() {
+        migrate_larp(dir);
+    }
+}
+
+fn migrate_larp(dir: &std::path::Path) {
     // not before larp has run: a settings.ini the launcher made for it is no sign of that, and
     // the v1 values wait in options.ini until larp has written its own file
     if !paths::is_larp_dir(dir) || procs::larp_running_strict() || !stores::larp_has_run(dir) {
@@ -3722,6 +4058,7 @@ async fn load_settings() -> Result<AllSettings, String> {
 #[tauri::command]
 async fn save_settings(changes: Vec<Change>) -> Result<(), String> {
     blocking(move || {
+        need_engine(LARP)?;
         let (dir, lang) = current();
         save_settings_in(&lang, &dir, &changes, procs::larp_running_strict())
     })
@@ -3854,6 +4191,7 @@ async fn recommended_values() -> Result<Vec<recommend::RecMark>, String> {
 #[tauri::command]
 async fn apply_recommendations(picks: Vec<recommend::Pick>) -> Result<(), String> {
     blocking(move || {
+        need_engine(LARP)?;
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
         need_no_job(&lang)?;
@@ -3972,6 +4310,7 @@ async fn load_controls() -> Result<ControlsInfo, String> {
 #[tauri::command]
 async fn save_controls(ops: Vec<controls::ControlOp>) -> Result<controls::ControlsView, String> {
     blocking(move || {
+        need_engine(LARP)?;
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
         need_no_job(&lang)?;
@@ -4231,6 +4570,7 @@ struct ImportDone {
 #[tauri::command]
 async fn backup_import(path: String, settings: bool, saves: bool, source: Option<bool>) -> Result<ImportDone, String> {
     blocking(move || {
+        need_engine(LARP)?;
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
         // the uninstall's slot: larp not running, no job, the folder's lock file
@@ -4936,6 +5276,7 @@ fn is_cache_download(path: &Path) -> bool {
 /// (`cache-progress`, `cache-done`). Ok(true): started.
 #[tauri::command]
 async fn cache_restore_start(app: AppHandle, path: String, parts: Vec<String>) -> Result<bool, String> {
+    blocking(|| need_engine(LARP)).await??;
     let (dir, lang) = blocking(current).await?;
     let (d, l) = (dir.clone(), lang.clone());
     let guard = blocking(move || cache_slot(&l, &d)).await??;
@@ -5227,9 +5568,32 @@ fn main() {
             lmb_info,
             lmb_set_dir,
             start_lmb_install,
+            lmb_set_source,
+            start_lmb_build,
+            #[cfg(target_os = "linux")]
+            lmb_set_game_dir,
+            #[cfg(target_os = "linux")]
+            start_lmb_setup,
             lmb_open,
             lmb_backup,
             lmb_open_folder,
+            lmb_load_settings,
+            lmb_pages::lmb_load_controls,
+            lmb_pages::lmb_save_controls,
+            lmb_pages::lmb_mods,
+            lmb_pages::lmb_mod_install,
+            lmb_pages::lmb_mod_set,
+            lmb_pages::lmb_mod_remove,
+            lmb_pages::lmb_backups,
+            lmb_pages::lmb_restore,
+            lmb_pages::lmb_export,
+            lmb_pages::lmb_import,
+            lmb_pages::lmb_drive_upload,
+            lmb_pages::lmb_drive_list,
+            lmb_pages::lmb_drive_get,
+            lmb_pages::lmb_drive_delete,
+            lmb_save_settings,
+            set_engine,
             open_prereq_link,
             install_prereq_with_winget,
             check_source_updates,
@@ -5378,13 +5742,13 @@ mod tests {
         std::fs::write(&ini, own).unwrap();
         let opts = d.join("options.ini");
         std::fs::write(&opts, "resolution = 5120x1440\r\nframe_rate = 40\r\n").unwrap();
-        migrate(&d);
+        migrate_larp(&d);
         assert_eq!(std::fs::read_to_string(&ini).unwrap(), own, "the user's file is untouched");
         assert_eq!(std::fs::read_to_string(&opts).unwrap(), "resolution = 5120x1440\r\nframe_rate = 40\r\n");
         assert!(!d.join("launcher-options.ini").exists(), "no frame-rate marker either");
         // larp ran: the chosen resolution stays
         std::fs::write(title.join("crashes.log"), "x").unwrap();
-        migrate(&d);
+        migrate_larp(&d);
         assert!(std::fs::read_to_string(&ini).unwrap().contains("resolution = 1920x1080"));
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -5960,6 +6324,28 @@ mod tests {
         assert_eq!(installed_release(&root.join("moved-away"), &src), None);
         make_larp(&root.join("Old"));
         assert_eq!(installed_release(&root.join("Old"), &src).as_deref(), Some("v1.2.3"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_other_engines_settings_are_refused() {
+        let root = tmp("engine");
+        let (larp, two) = (root.join("Larp"), root.join("lmb"));
+        let mut st = paths::LauncherState { lmb_dir: Some(two.display().to_string()), ..Default::default() };
+        // nothing chosen, nothing installed: larp
+        assert_eq!(selected_engine(&st, &larp), LARP);
+        std::fs::create_dir_all(&two).unwrap();
+        std::fs::write(two.join("release-manifest.json"), r#"{"package_format":"moonshot-v1","version":"0.9.1"}"#).unwrap();
+        std::fs::write(two.join(lmb::EXE), "").unwrap();
+        assert_eq!(selected_engine(&st, &larp), LMB, "the only one installed");
+        make_larp(&larp);
+        assert_eq!(selected_engine(&st, &larp), LARP);
+
+        for (chosen, other) in [(LARP, LMB), (LMB, LARP)] {
+            st.engine = Some(chosen.into());
+            assert_eq!(engine_or_err(&st, &larp, chosen), Ok(()));
+            assert!(engine_or_err(&st, &larp, other).is_err());
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 

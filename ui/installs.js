@@ -1,7 +1,7 @@
 "use strict";
 
 // Several larp installations side by side (main.rs/installs.rs): the list at the top of the
-// Source page (switch, default ★, rename, open, remove), the "New installation" dialog and the
+// Engine page (switch, default ★, rename, open, remove), the "New installation" dialog and the
 // "larp version" selector on the Start page. The current installation is the larp folder all
 // pages show and act on; switching it reloads them (app.js reloadAll). Loaded after source.js
 // (its job panel and helpers) and before app.js, which calls initInstalls(), instRunState()

@@ -93,8 +93,13 @@ pub fn list() -> Vec<Screen> {
     Vec::new()
 }
 
+#[cfg(not(windows))]
+pub fn numbered() -> Vec<Screen> {
+    Vec::new()
+}
+
 #[cfg(windows)]
-pub use win::{list, place};
+pub use win::{list, numbered, place};
 
 #[cfg(windows)]
 mod win {
@@ -142,8 +147,22 @@ mod win {
     /// The connected screens, the main one first, then from left to right. Screens that show the
     /// same picture count once.
     pub fn list() -> Vec<Screen> {
+        let mut out: Vec<Screen> = with_devices().into_iter().map(|(_, s)| s).collect();
+        out.sort_by_key(|s| (!s.primary, s.x, s.y));
+        out
+    }
+
+    /// The same screens in the order larp-more-better numbers them: the main one, then by Windows'
+    /// name (`\\.\DISPLAYn`).
+    pub fn numbered() -> Vec<Screen> {
+        let mut out = with_devices();
+        out.sort_by_key(|(device, s)| (!s.primary, device.to_ascii_lowercase()));
+        out.into_iter().map(|(_, s)| s).collect()
+    }
+
+    fn with_devices() -> Vec<(String, Screen)> {
         let hdr = crate::hardware::hdr_outputs();
-        let mut out: Vec<Screen> = Vec::new();
+        let mut out: Vec<(String, Screen)> = Vec::new();
         for p in paths() {
             let mut source = DISPLAYCONFIG_SOURCE_DEVICE_NAME {
                 header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
@@ -176,10 +195,12 @@ mod win {
                 mode.Anonymous1.Anonymous2.dmPosition
             };
             let id = text(&monitor.monitorDevicePath);
-            if id.is_empty() || out.iter().any(|s| (s.x, s.y) == (place.x, place.y)) {
+            if id.is_empty() || out.iter().any(|(_, s)| (s.x, s.y) == (place.x, place.y)) {
                 continue;
             }
-            out.push(Screen {
+            let device = text(&source.viewGdiDeviceName);
+            let hdr_on = hdr.contains(&device);
+            let screen = Screen {
                 id,
                 name: text(&monitor.monitorFriendlyDeviceName),
                 x: place.x,
@@ -187,10 +208,10 @@ mod win {
                 width: mode.dmPelsWidth,
                 height: mode.dmPelsHeight,
                 primary: (place.x, place.y) == (0, 0),
-                hdr_on: hdr.contains(&text(&source.viewGdiDeviceName)),
-            });
+                hdr_on,
+            };
+            out.push((device, screen));
         }
-        out.sort_by_key(|s| (!s.primary, s.x, s.y));
         out
     }
 

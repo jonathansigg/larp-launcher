@@ -38,7 +38,7 @@ pub enum Layer {
 }
 
 /// An action of larp's F10 → Controls tab.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Copy, Serialize)]
 pub struct Action {
     /// Its controls.ini key; the UI's label is `ctl.action.<key>`.
     pub key: &'static str,
@@ -116,7 +116,7 @@ pub const ACTIONS: &[Action] = &[
 
 /// Binding keys larp reads that the F10 tab does not show (`binding_key_names`), with their
 /// `build_bindings` defaults. Profiles remove and set them like the actions.
-const EXTRAS: &[(&str, &str)] = &[("melee", "none"), ("confirm", "Enter"), ("cancel", "Backspace"), ("pause", "P"), ("map", "M")];
+pub const EXTRAS: &[(&str, &str)] = &[("melee", "none"), ("confirm", "Enter"), ("cancel", "Backspace"), ("pause", "P"), ("map", "M")];
 
 /// mouse.rs `CLASSIC_PRESET`, verbatim.
 pub const CLASSIC: &[(&str, &str)] = &[
@@ -719,7 +719,7 @@ pub fn set_binding(lang: &str, text: &str, action: &str, keys: &[String]) -> Res
 }
 
 /// A decimal number as larp's rows write it: digits, optionally a point and digits.
-fn decimal(v: &str) -> Option<f64> {
+pub fn decimal(v: &str) -> Option<f64> {
     let (int, frac) = v.split_once('.').unwrap_or((v, "0"));
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     (digits(int) && digits(frac)).then(|| v.parse().ok()).flatten()
