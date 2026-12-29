@@ -48,6 +48,9 @@
 
   const S = {
     updating: false,
+    // ?engine=lmb: larp-more-better is the selected engine; ?lmb=none: it is not installed
+    engine: q.get("engine") === "lmb" ? "lmb" : "larp",
+    lmbOptions: window.__SHOTS_FIXTURES.lmbOptions.map((o) => ({ ...o, fixed: o.id === "graphics.latency_mode" ? "LARP_REFLEX" : null })),
     running: ["prepare", "stuck"].includes(q.get("scene")),
     // ?scene=stuck: larp ended, but Windows does not get rid of its process
     stuck: q.get("scene") === "stuck",
@@ -527,6 +530,7 @@
 
   const H = {
     get_state: () => ({
+      engine: S.engine,
       larp_dir: S.branch ? LARP2 : LARP,
       lang: LANG,
       build: S.branch ? "larp main a9d03b7 (own build, 2026-12-08, + 2 extensions)" : "larp v1.3.0 (8c41f0e, 2026-11-30, release)",
@@ -543,6 +547,10 @@
       safe_next: new URLSearchParams(location.search).get("scene") === "safe",
     }),
     set_lang: () => null,
+    set_engine: ({ engine }) => {
+      S.engine = engine;
+      return null;
+    },
     load_settings: () => ({
       start: START,
       game,
@@ -747,7 +755,7 @@
       const linux = q.get("os") === "linux";
       return {
         dir: S.lmbDir || (linux ? "/home/player/Games/larp-more-better" : "D:\\Games\\larp-more-better"),
-        installed: "0.9.0", latest: "0.9.1", update: true, ready: true, error: null,
+        installed: q.get("lmb") === "none" ? null : "0.9.0", latest: "0.9.1", update: q.get("lmb") !== "none", ready: q.get("lmb") !== "none", error: null,
         linux: linux ? { game_dir: S.lmbGameDir, missing: S.lmbSetUp ? [] : ["umu-run"], set_up: S.lmbSetUp } : null,
       };
     },
@@ -769,6 +777,15 @@
     lmb_open: () => null,
     lmb_backup: () => null,
     lmb_open_folder: () => null,
+    lmb_load_settings: () => ({
+      file: q.get("os") === "linux" ? "/home/player/Games/larp-more-better/lmb.toml" : "D:\\Games\\larp-more-better\\lmb.toml",
+      options: q.get("lset") === "old" ? [] : S.lmbOptions,
+      error: q.get("lset") === "old" ? "The settings of larp-more-better (lmb.toml) cannot be changed here yet – open its own window once so it creates or updates them, then close it again" : null,
+    }),
+    lmb_save_settings: ({ changes }) => {
+      for (const c of changes) S.lmbOptions.find((o) => o.id === c.id).value = c.value;
+      return null;
+    },
     list_runtimes: () => ({
       mfg_unlocker: false,
       runtimes: [

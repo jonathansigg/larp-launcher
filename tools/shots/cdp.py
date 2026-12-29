@@ -78,13 +78,50 @@ def controls_tables():
     return {"actions": actions, "groups": groups, "key_names": keys, "classic": classic}
 
 
+def lmb_options():
+    """OPTIONS of src/lmb_settings.rs as lmb_load_settings returns them, all at their default."""
+    src = _read("src", "lmb_settings.rs")
+    named = {n: re.findall(r'"([^"]+)"', v) for n, v in re.findall(r"const (\w+): Kind = Kind::Choice\(&\[(.*?)\]\);", src)}
+    out = []
+    for line in src.split("const OPTIONS", 1)[1].split("\n];", 1)[0].splitlines()[1:]:
+        kind = re.search(r"Kind::(\w+)(?:\((.*?)\)[,)])?", line)
+        if line.strip().startswith("Opt {"):
+            section, key, text = (re.search(n + r': "([^"]+)"', line).group(1) for n in ("section", "key", "text"))
+            group, default = "display", "off"
+        else:
+            group, key, second = re.match(r'\s*(\w+)\("(\w+)", "?(\w+)', line).groups()
+            section, text = group, second
+            if group == "raw":
+                group, section, text, default = "untested", "raw_block", key, "default"
+            else:
+                tail = re.search(r', (DEFAULT|"[^"]*"), "[^"]*"\),$', line).group(1)
+                default = "default" if tail == "DEFAULT" else tail.strip('"')
+        o = {"id": f"{section}.{key}", "group": group, "text": text, "kind": "choice", "choices": [], "min": 0, "max": 0,
+             "default": default, "value": default, "fixed": None}
+        if kind is None:
+            o["choices"] = list(named[re.search(r"\b(QUALITY|BVH|INHERITED)\b", line).group(1)])
+        elif kind.group(1) == "Int":
+            o["kind"] = "int"
+            o["min"], o["max"] = map(int, kind.group(2).split(","))
+        elif kind.group(1) == "Bool":
+            o["choices"] = ["off", "on"]
+            o["kind"] = "choice" if default == "default" else "bool"
+        else:
+            o["choices"] = re.findall(r'"([^"]+)"', kind.group(2))
+        if default == "default" and o["choices"] and "default" not in o["choices"]:
+            o["choices"].insert(0, "default")
+        out.append(o)
+    return out
+
+
 def fixtures_js():
-    """The demo files the stub reads (play.log and settings.ini samples, the controls tables),
-    as a JS global."""
+    """The demo files the stub reads (play.log and settings.ini samples, the controls tables,
+    larp-more-better's options), as a JS global."""
     data = {
         "playLog": _read("tests", "fixtures", "play-perf-sample.log"),
         "settingsIni": _read("tests", "fixtures", "settings-v1.2.3.ini"),
         "controls": controls_tables(),
+        "lmbOptions": lmb_options(),
     }
     # the launcher's version from Cargo.toml, so the shots show the version being released
     with open(os.path.join(os.path.dirname(UI), "Cargo.toml"), encoding="utf-8") as f:

@@ -1,6 +1,6 @@
 "use strict";
 
-// The "Quelle" (install source) card, the update banner that follows the source, and the job
+// The install source card on the Engine page, the update banner that follows the source, and the job
 // panel (the log of an install or build, its download progress and Cancel). Loaded before
 // app.js, which calls initSource() and the render hooks (sourceRunState, renderSource).
 //
@@ -1500,8 +1500,8 @@ function renderBannerAction() {
   const btn = $("update-btn");
   const why = $("update-why");
   const interrupted = !!(SRC.info && SRC.info.interrupted);
-  // "Zur Quelle": to the interrupted install's buttons, and to the first install (not needed
-  // on the Source page itself)
+  // "Go to Engine": to the interrupted install's buttons, and to the first install (not needed
+  // on the Engine page itself)
   const goto = $("banner-goto");
   goto.classList.toggle("hidden", !interrupted && (app.installed || nav.page === "source"));
   // before the first install it is the way to the install: a main button, not a link

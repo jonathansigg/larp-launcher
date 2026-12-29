@@ -1,11 +1,18 @@
 "use strict";
 
-// The larp-more-better card of the Installations page (src/lmb.rs): lmb_info, lmb_set_dir,
+// The larp-more-better card of the Engine page (src/lmb.rs): lmb_info, lmb_set_dir,
 // start_lmb_install, lmb_open, lmb_backup, lmb_open_folder. On Linux (lmb_info has `linux`) also
 // lmb_set_game_dir and start_lmb_setup. Jobs use the job panel
 // (source.js) through startExtraJob (mods.js). app.js calls renderLmb() from renderRunState()
 // (nav.js when a page is shown), lmbRefresh() after a game run and lmbLanguage() after a language
-// switch. Nothing is asked before the page is first shown.
+// switch.
+//
+// It also owns the choice of the engine: the tiles on the Engine page and the switch beside PLAY
+// (shown once larp-more-better is installed or selected) are the same one, kept in launcher.json
+// (get_state `engine`, set_engine). With larp-more-better selected PLAY is lmb_open {play:true}, the
+// pages hide what is larp's (style.css, body.engine-lmb), Settings shows lmbsettings.js, and the
+// pages that only change larp's files are blocked (nav.js LARP_ONLY).
+// Until the Engine page is shown, lmb_info is asked with `local`: no release list.
 
 const LMB = {
   info: null, // lmb_info
@@ -19,6 +26,8 @@ const LMB = {
   storing: 0, // folder calls not yet answered
   opening: false, // their window was just started
   backingUp: false,
+  picking: 0, // set_engine calls not yet answered
+  picks: 0, // all of them; get_state's answer to an older question does not count (app.js)
 };
 const LMB_OPEN_GAP = 3000; // ms in which a second click starts no second window
 const LMB_RETRY_GAP = 60000; // ms between two tries after an error (GitHub's rate limit)
@@ -27,8 +36,10 @@ async function loadLmb(refresh) {
   const seq = ++LMB.seq;
   LMB.loading = true;
   LMB.askedAt = Date.now();
+  // once the card was shown, the release list stays part of the answer
+  LMB.full = LMB.full || nav.page === "source";
   try {
-    const info = await invoke("lmb_info", { refresh: !!refresh });
+    const info = await invoke("lmb_info", { refresh: !!refresh, local: !LMB.full });
     if (seq !== LMB.seq) return;
     LMB.info = info;
     LMB.failed = !!info.error;
@@ -38,7 +49,7 @@ async function loadLmb(refresh) {
     toast(errText(e), true);
   }
   LMB.loading = false;
-  renderLmb();
+  renderRunState(); // PLAY depends on it too
 }
 
 // Something outside may have changed (lmb's setup or self-update, the network is back). After an
@@ -51,8 +62,9 @@ function lmbRefresh() {
 
 function renderLmb() {
   const info = LMB.info;
-  // the first look: the Installations page is shown, and the system is known
-  if (!LMB.askedAt && nav.page === "source" && app.os) loadLmb(false);
+  // the first look once the system is known; again when the card is first shown
+  if (app.os && (!LMB.askedAt || (nav.page === "source" && !LMB.full))) loadLmb(false);
+  renderEngine();
   if (!info) return;
   // a refused folder: the buttons would still act on the stored one, so they wait
   const has = !!info.installed && !LMB.dirError;
@@ -110,7 +122,7 @@ function lmbStore(command, field, errorKey) {
     } catch (e) {
       LMB[errorKey] = errText(e);
       LMB.storing--;
-      renderLmb();
+      renderRunState();
       return;
     }
     LMB.storing--;
@@ -123,7 +135,16 @@ function lmbStore(command, field, errorKey) {
 }
 
 // lmb's setup can move an install to the typed folder.
-const lmbSetDir = () => lmbStore("lmb_set_dir", "lmb-dir", "dirError");
+// Unsaved edits of the Settings page are for the lmb.toml of the folder shown so far.
+function lmbSetDir() {
+  if (lsetDirty() && $("lmb-dir").value !== LMB.info.dir) {
+    $("lmb-dir").value = LMB.info.dir;
+    LMB.dirError = null;
+    renderRunState();
+    return toast(t("engine.unsaved"), true);
+  }
+  return lmbStore("lmb_set_dir", "lmb-dir", "dirError");
+}
 const lmbSetGameDir = () => lmbStore("lmb_set_game_dir", "lmb-game-dir", "gameError");
 
 async function lmbPick(field, title, store) {
@@ -153,31 +174,119 @@ async function lmbSetup() {
 // Backend texts (the errors) come in the new language only when asked again.
 function lmbLanguage() {
   if (!LMB.info) return;
+  if (LSET.data && LSET.data.error) LSET.loadedFor = "";
   if (LMB.dirError) lmbSetDir();
   if (LMB.gameError) lmbSetGameDir();
   if (!LMB.dirError && !LMB.gameError) loadLmb(false);
 }
 
 // A button of the installed card: a folder just typed is stored first.
+// Returns whether it worked.
 async function lmbAct(action) {
   await LMB.setting;
-  if (LMB.dirError) return;
+  if (LMB.dirError) return false;
   try {
     await action();
+    return true;
   } catch (e) {
     toast(errText(e), true);
+    return false;
   }
 }
 
 async function lmbOpen(play) {
   if (LMB.opening) return;
   LMB.opening = true;
-  renderLmb();
-  await lmbAct(() => invoke("lmb_open", { play }));
+  renderRunState();
+  const ok = await lmbAct(() => invoke("lmb_open", { play }));
+  if (!ok) app.startingUntil = 0; // PLAY does not stay at "starting"
   setTimeout(() => {
     LMB.opening = false;
-    renderLmb();
+    renderRunState();
   }, LMB_OPEN_GAP);
+}
+
+/* ---------- the engine ---------- */
+
+// "larp" or "lmb". larp's running preparation keeps its page.
+const engine = () => (app.engine === "lmb" && !PREP.active ? "lmb" : "larp");
+
+// Why PLAY cannot start larp-more-better: a key or "".
+function lmbPlayBlock() {
+  if (LMB.dirError) return "engine.dir_error";
+  if (!LMB.info) return LMB.failed ? "engine.not_installed" : "engine.checking";
+  if (!LMB.info.installed) return "engine.not_installed";
+  const { linux, ready } = LMB.info;
+  if (linux && linux.missing.includes("umu-run")) return "engine.need_umu";
+  if (linux && !linux.set_up) return "engine.need_setup";
+  if (!ready) return linux ? "engine.need_setup" : "engine.need_own_setup";
+  return "";
+}
+
+const engineButtons = () => document.querySelectorAll("#engine-seg button, #engine-tiles button");
+
+function renderEngine() {
+  const chosen = engine();
+  const lmb = chosen === "lmb";
+  const info = LMB.info;
+  const installed = info && info.installed;
+  $("engine-seg").classList.toggle("hidden", !installed && !lmb);
+  const locked = !!runBlock() || PREP.active || LMB.opening;
+  for (const b of engineButtons()) {
+    setRadio(b, b.dataset.engine === chosen);
+    b.disabled = locked;
+  }
+  const source = srcInfo();
+  if (source && !["", DEFAULT_REPO].includes(source.repo)) setI18n($("engine-larp-name"), "engine.fork");
+  else setRaw($("engine-larp-name"), "larp (larp City)");
+  setRaw($("engine-larp-repo"), source ? repoShort(source.repo) : "");
+  if (app.installed) setRaw($("engine-larp-version"), $("build").textContent);
+  else setI18n($("engine-larp-version"), "engine.none");
+  setRaw($("engine-larp-dir"), $("dir-view").title);
+  if (installed) setRaw($("engine-lmb-version"), installed);
+  else if (info) setI18n($("engine-lmb-version"), "engine.none");
+  setRaw($("engine-lmb-dir"), info ? info.dir : "");
+  document.body.classList.toggle("engine-lmb", lmb);
+  // what belongs to larp is hidden on the Start page only
+  document.body.classList.toggle("lmb-start", lmb && nav.page === "start");
+  $("engine-panel").classList.toggle("hidden", !lmb);
+  $("engine-settings").disabled = $("lset-open").disabled = locked || !installed || !!LMB.dirError;
+  if (!lmb) return;
+  if (installed) setI18n($("engine-version"), "lmb.version", { tag: installed });
+  else setRaw($("engine-version"), "");
+  $("engine-linux").classList.toggle("hidden", !(info && info.linux));
+  lsetSync();
+}
+
+// Unsaved edits belong to the engine they were made for, so they are settled first.
+async function pickEngine(chosen) {
+  if (chosen === app.engine || runBlock() || PREP.active) return;
+  if (app.saving || changedIds().length || ctlDirty() || lsetDirty()) return toast(t("engine.unsaved"), true);
+  const before = app.engine;
+  LMB.picking++;
+  LMB.picks++;
+  app.engine = chosen;
+  renderRunState();
+  try {
+    await invoke("set_engine", { engine: chosen });
+  } catch (e) {
+    app.engine = before;
+    toast(errText(e), true);
+  }
+  LMB.picking--;
+  renderRunState();
+  // larp's own steps of loading were left out meanwhile (main.rs migrate)
+  if (app.engine === "larp" && !changedIds().length) loadSettings();
+}
+
+// PLAY, whichever engine is selected. app.js's play() is larp's.
+function playChosen() {
+  if (engine() !== "lmb") return play();
+  if ($("play").disabled) return;
+  app.startingUntil = Date.now() + 15000;
+  setTimeout(() => renderRunState(), 15100);
+  setTimeout(refreshState, 1500);
+  lmbOpen(true);
 }
 
 async function lmbBackup() {
@@ -194,6 +303,11 @@ async function lmbBackup() {
 
 function initLmb() {
   if (!window.__TAURI__ || !window.__TAURI__.core) return;
+  engineButtons().forEach((b) => b.addEventListener("click", () => pickEngine(b.dataset.engine)));
+  segmentedKeys($("engine-seg"));
+  segmentedKeys($("engine-tiles"));
+  $("engine-settings").addEventListener("click", () => lmbOpen(false));
+  $("engine-manage").addEventListener("click", () => showPage("source", { focus: $("lmb-heading") }));
   $("lmb-play").addEventListener("click", () => lmbOpen(true));
   $("lmb-settings").addEventListener("click", () => lmbOpen(false));
   $("lmb-folder").addEventListener("click", () => lmbAct(() => invoke("lmb_open_folder")));

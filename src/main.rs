@@ -34,6 +34,7 @@ mod linux;
 mod lmb;
 #[cfg(target_os = "linux")]
 mod lmb_linux;
+mod lmb_settings;
 #[cfg(target_os = "linux")]
 mod lmb_tools;
 mod loadorder;
@@ -131,6 +132,8 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 #[derive(Serialize)]
 struct StateInfo {
     larp_dir: String,
+    /// The engine PLAY and the pages are about, "larp" or "lmb" (`selected_engine`).
+    engine: &'static str,
     /// None until the UI has picked a language.
     lang: Option<String>,
     build: String,
@@ -176,6 +179,7 @@ fn state_of(st: &paths::LauncherState, dir: &Path, running: bool) -> StateInfo {
         build: procs::current_build(dir),
         build_short: procs::build_label(dir),
         larp_dir: dir.to_string_lossy().into_owned(),
+        engine: selected_engine(st, dir),
         // during a job the folder is its working state (a first install fills it)
         target_error: if installed || UPDATING.load(Ordering::SeqCst) { None } else { paths::check_target(st.lang(), dir).err() },
         installed,
@@ -189,6 +193,48 @@ fn state_of(st: &paths::LauncherState, dir: &Path, running: bool) -> StateInfo {
         os: std::env::consts::OS,
         safe_next: installed && !running && prepare::was_killed(&paths::larp_cache_dir(dir)),
     }
+}
+
+const LARP: &str = "larp";
+const LMB: &str = "lmb";
+
+/// The chosen engine; without a choice larp, or larp-more-better where only that is installed.
+/// `dir`: the larp folder.
+fn selected_engine(st: &paths::LauncherState, dir: &Path) -> &'static str {
+    match st.engine.as_deref() {
+        Some(LMB) => LMB,
+        Some(_) => LARP,
+        None if !paths::is_larp_dir(dir) && lmb::installed_version(&lmb_dir_of(st)).is_some() => LMB,
+        None => LARP,
+    }
+}
+
+/// Err unless `engine` is the chosen one: the settings files of the other are never changed, also
+/// not by a page that still shows it.
+fn need_engine(engine: &str) -> Result<(), String> {
+    let st = paths::load_state();
+    engine_or_err(&st, &larp_dir(&st), engine)
+}
+
+fn engine_or_err(st: &paths::LauncherState, dir: &Path, engine: &str) -> Result<(), String> {
+    if selected_engine(st, dir) == engine {
+        return Ok(());
+    }
+    Err(tr(st.lang(), if engine == LARP { "err.engine_lmb" } else { "err.engine_larp" }).to_string())
+}
+
+/// Stores the engine, "larp" or "lmb"; it need not be installed yet.
+#[tauri::command]
+async fn set_engine(engine: String) -> Result<(), String> {
+    blocking(move || {
+        let _l = lock(&STATE_LOCK);
+        let mut st = paths::load_state();
+        let lang = st.lang().to_string();
+        need_no_job(&lang)?;
+        st.engine = Some(if engine == LMB { LMB } else { LARP }.to_string());
+        save_state_locked(&lang, &st)
+    })
+    .await?
 }
 
 /// Stores the UI language: one of `i18n::LANGS`.
@@ -1090,14 +1136,16 @@ fn lmb_latest(lang: &str, refresh: bool) -> Result<lmb::Latest, String> {
 }
 
 #[tauri::command]
-async fn lmb_info(refresh: bool) -> Result<LmbInfo, String> {
+async fn lmb_info(refresh: bool, local: Option<bool>) -> Result<LmbInfo, String> {
     blocking(move || {
         let st = paths::load_state();
         let dir = lmb_dir_of(&st);
         let installed = lmb::installed_version(&dir);
-        let (latest, error) = match lmb_latest(st.lang(), refresh) {
-            Ok(l) => (Some(l.version), None),
-            Err(e) => (None, Some(e)),
+        // `local`: only what is on this PC (the Start page's engine switch), no release list
+        let (latest, error) = match (!local.unwrap_or(false)).then(|| lmb_latest(st.lang(), refresh)) {
+            Some(Ok(l)) => (Some(l.version), None),
+            Some(Err(e)) => (None, Some(e)),
+            None => (None, None),
         };
         LmbInfo {
             update: matches!((&latest, &installed), (Some(l), Some(i)) if lmb::newer(l, i)),
@@ -1327,6 +1375,30 @@ async fn lmb_open_folder() -> Result<(), String> {
     blocking(|| {
         let (dir, lang) = lmb_installed()?;
         crash::open_url(&dir.to_string_lossy()).map_err(|e| trf(&lang, "err.open_folder", &[("e", &e)]))
+    })
+    .await?
+}
+
+/// The settings larp-more-better shares with larp, from its `lmb.toml`. Only reads.
+#[tauri::command]
+async fn lmb_load_settings() -> Result<lmb_settings::Loaded, String> {
+    blocking(|| lmb_installed().map(|(dir, lang)| lmb_settings::load(&lang, &dir))).await?
+}
+
+/// Writes them, never while the game, a job or one of larp-more-better's programs runs.
+#[tauri::command]
+async fn lmb_save_settings(changes: Vec<lmb_settings::Change>) -> Result<(), String> {
+    blocking(move || {
+        need_engine(LMB)?;
+        let (dir, lang) = lmb_installed()?;
+        need_no_job(&lang)?;
+        if joblock::held_elsewhere(&dir) {
+            return Err(tr(&lang, "err.other_launcher").to_string());
+        }
+        if procs::larp_running_strict() {
+            return Err(procs::running_text(&lang).to_string());
+        }
+        lmb_settings::save(&lang, &dir, &changes)
     })
     .await?
 }
@@ -1923,6 +1995,8 @@ async fn start_mod_install(app: AppHandle, id: String, tag: Option<String>, repa
     CANCEL.store(false, Ordering::SeqCst);
     let (d, l) = (dir.clone(), lang.clone());
     let (entry, release) = blocking(move || {
+        // a mod can set an option in larp's menu_style.ini
+        need_engine(LARP)?;
         job_precheck(&l, &d, false)?;
         let entry = mod_entry(&l, &id)?;
         mods::gpu_check(&l, entry, known_vendor())?;
@@ -3800,8 +3874,15 @@ async fn open_issue(fields: issue::IssueFields) -> Result<bool, String> {
 
 /// Moves a v1 options.ini's keys into their stores and, once, its frame_rate into settings.ini (never while larp runs or when that cannot
 /// be checked) and notes the moved keys for the UI. A failed migration does not stop
-/// loading: its message is kept for the UI, and it is retried next time.
+/// loading: its message is kept for the UI, and it is retried next time. Not while
+/// larp-more-better is the chosen engine.
 fn migrate(dir: &std::path::Path) {
+    if need_engine(LARP).is_ok() {
+        migrate_larp(dir);
+    }
+}
+
+fn migrate_larp(dir: &std::path::Path) {
     // not before larp has run: a settings.ini the launcher made for it is no sign of that, and
     // the v1 values wait in options.ini until larp has written its own file
     if !paths::is_larp_dir(dir) || procs::larp_running_strict() || !stores::larp_has_run(dir) {
@@ -3849,6 +3930,7 @@ async fn load_settings() -> Result<AllSettings, String> {
 #[tauri::command]
 async fn save_settings(changes: Vec<Change>) -> Result<(), String> {
     blocking(move || {
+        need_engine(LARP)?;
         let (dir, lang) = current();
         save_settings_in(&lang, &dir, &changes, procs::larp_running_strict())
     })
@@ -3981,6 +4063,7 @@ async fn recommended_values() -> Result<Vec<recommend::RecMark>, String> {
 #[tauri::command]
 async fn apply_recommendations(picks: Vec<recommend::Pick>) -> Result<(), String> {
     blocking(move || {
+        need_engine(LARP)?;
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
         need_no_job(&lang)?;
@@ -4099,6 +4182,7 @@ async fn load_controls() -> Result<ControlsInfo, String> {
 #[tauri::command]
 async fn save_controls(ops: Vec<controls::ControlOp>) -> Result<controls::ControlsView, String> {
     blocking(move || {
+        need_engine(LARP)?;
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
         need_no_job(&lang)?;
@@ -4358,6 +4442,7 @@ struct ImportDone {
 #[tauri::command]
 async fn backup_import(path: String, settings: bool, saves: bool, source: Option<bool>) -> Result<ImportDone, String> {
     blocking(move || {
+        need_engine(LARP)?;
         let (dir, lang) = current();
         need_larp(&lang, &dir)?;
         // the uninstall's slot: larp not running, no job, the folder's lock file
@@ -5361,6 +5446,9 @@ fn main() {
             lmb_open,
             lmb_backup,
             lmb_open_folder,
+            lmb_load_settings,
+            lmb_save_settings,
+            set_engine,
             open_prereq_link,
             install_prereq_with_winget,
             check_source_updates,
@@ -5509,13 +5597,13 @@ mod tests {
         std::fs::write(&ini, own).unwrap();
         let opts = d.join("options.ini");
         std::fs::write(&opts, "resolution = 5120x1440\r\nframe_rate = 40\r\n").unwrap();
-        migrate(&d);
+        migrate_larp(&d);
         assert_eq!(std::fs::read_to_string(&ini).unwrap(), own, "the user's file is untouched");
         assert_eq!(std::fs::read_to_string(&opts).unwrap(), "resolution = 5120x1440\r\nframe_rate = 40\r\n");
         assert!(!d.join("launcher-options.ini").exists(), "no frame-rate marker either");
         // larp ran: the chosen resolution stays
         std::fs::write(title.join("crashes.log"), "x").unwrap();
-        migrate(&d);
+        migrate_larp(&d);
         assert!(std::fs::read_to_string(&ini).unwrap().contains("resolution = 1920x1080"));
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -6091,6 +6179,28 @@ mod tests {
         assert_eq!(installed_release(&root.join("moved-away"), &src), None);
         make_larp(&root.join("Old"));
         assert_eq!(installed_release(&root.join("Old"), &src).as_deref(), Some("v1.2.3"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_other_engines_settings_are_refused() {
+        let root = tmp("engine");
+        let (larp, two) = (root.join("Larp"), root.join("lmb"));
+        let mut st = paths::LauncherState { lmb_dir: Some(two.display().to_string()), ..Default::default() };
+        // nothing chosen, nothing installed: larp
+        assert_eq!(selected_engine(&st, &larp), LARP);
+        std::fs::create_dir_all(&two).unwrap();
+        std::fs::write(two.join("release-manifest.json"), r#"{"package_format":"moonshot-v1","version":"0.9.1"}"#).unwrap();
+        std::fs::write(two.join(lmb::EXE), "").unwrap();
+        assert_eq!(selected_engine(&st, &larp), LMB, "the only one installed");
+        make_larp(&larp);
+        assert_eq!(selected_engine(&st, &larp), LARP);
+
+        for (chosen, other) in [(LARP, LMB), (LMB, LARP)] {
+            st.engine = Some(chosen.into());
+            assert_eq!(engine_or_err(&st, &larp, chosen), Ok(()));
+            assert!(engine_or_err(&st, &larp, other).is_err());
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 

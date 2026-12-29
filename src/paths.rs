@@ -282,6 +282,10 @@ where
 #[serde(default)]
 pub struct LauncherState {
     pub larp_dir: Option<String>,
+    /// The engine PLAY and the pages are about: "larp" or "lmb" (larp-more-better); None: never
+    /// chosen (main's `selected_engine`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
     /// The folder of larp-more-better (`src/lmb.rs`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lmb_dir: Option<String>,
@@ -375,6 +379,7 @@ impl Default for LauncherState {
     fn default() -> Self {
         LauncherState {
             larp_dir: None,
+            engine: None,
             series: "x".into(),
             lang: None,
             sources: BTreeMap::new(),

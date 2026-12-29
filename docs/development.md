@@ -11,7 +11,8 @@ What is not obvious from the code. Each source file starts with a comment that d
 | Install, update, releases | `install`, `releases`, `update`, `source`, `joblock` | `source.js` |
 | Build larp from a branch | `build` | `source.js` |
 | Several installations | `installs` | `installs.js` |
-| larp-more-better, the second engine (on Linux also its setup and Proton start) | `lmb`, `lmb_linux`, `lmb_tools`, its commands in `main.rs` | `lmb.js`, card `#lmb` on the Installations page |
+| larp-more-better, the second engine (on Linux also its setup and Proton start), and the choice of the engine | `lmb`, `lmb_linux`, `lmb_tools`, its commands, `selected_engine` and `set_engine` in `main.rs` | `lmb.js`: card `#lmb` and the tiles on the Engine page (its id is still `source`), the switch beside PLAY; `body.engine-lmb` in `style.css` hides what is larp's |
+| Settings larp-more-better shares with larp | `lmb_settings` | `lmbsettings.js`, `#lset` on the Settings page |
 | Start the game, prepare shaders | `launch`, `prepare`, `procs` (find and stop larp), `stuck` (a larp Windows cannot remove), `gamedir`, `gamepads` | `app.js`, `prepare.js`, `gamepads.js` |
 | Screen the game opens on (Windows) | `screen` | `screen.js`, `rendersize.js` |
 | Settings | `settings`, `stores`, `ini`, `options`, `firststart`, `titlevalues` | `app.js`, `titlevalue.js`, `larp-settings-i18n.js` (generated), `setting-texts-extra.js` |
@@ -89,7 +90,9 @@ node --check ui/<changed file>.js
 - **Screenshots on Linux** (`tools/shots`): set `SHOTS_BROWSER` to a Chrome/Chromium; as root it needs a small wrapper script that adds `--no-sandbox`. Without Segoe UI the pictures use the next font in the UI's stack (Inter), so they look slightly different from ones made on Windows. Redo all of them at once, not single ones, so they match.
 - **GitHub Pages deploy** sometimes fails with "No artifacts named github-pages": `gh run rerun`.
 - **Pull requests from a fork** to larp show no checks (`action_required`) until one of their maintainers approves the run. Another commit does not help. Many reviewers there are AI-assisted and comment on every commit; answer once per real point.
-- **larp-more-better's folder is partly the user's:** the launcher writes only what the release's `release-manifest.json` names, never saves, `lmb.toml`, packs, mods, caches or the converted `larp.exe`, even if the manifest names them (`USERS` in `src/lmb.rs`). Files a new version no longer ships are removed. It refuses while the game or lmb's own window or setup runs, and a folder that overlaps a larp installation.
+- **larp-more-better's folder is partly the user's:** the launcher writes only what the release's `release-manifest.json` names, never saves, `lmb.toml` (but for the settings in `lmb_settings`, see below), packs, mods, caches or the converted `larp.exe`, even if the manifest names them (`USERS` in `src/lmb.rs`). Files a new version no longer ships are removed. It refuses while the game or lmb's own window or setup runs, and a folder that overlaps a larp installation.
+- **larp-more-better reads its settings from `lmb.toml`, not `settings.ini`.** Its launcher always passes that file; the ini files beside its saves are imported once and then ignored, so a change there does nothing. `lmb_settings` therefore edits `lmb.toml` (`toml_edit`, only the changed values), first copying it to `launcher-backups/lmb.toml/` (`first.toml` once, `previous.toml` each time). A missing, unreadable or old-layout file, or a waiting `settings-backup/pending.json`, is left to larp-more-better: the page asks to open its window once. The option table is that of v0.9.1; compare it with `launcher/crates/larp-settings-core/src/registry.rs` there when a new version changes settings.
+- **A command that writes larp's settings files needs `need_engine(LARP)`**, one for `lmb.toml` `need_engine(LMB)`: the files of the engine that is not selected are never changed. The options.ini migration waits as well.
 - **larp-more-better's setup can move the install.** That is why the folder field stays editable after the install (`lmb_set_dir`); `ui/lmb.js` keeps a refused path in the field and holds back the buttons, which would act on the stored folder.
 - **A PR's page can lag** a few seconds behind a push; check with `git ls-remote` before pushing again.
 - **Backslashes in inline Python** (bash heredocs) go wrong easily; use an editor tool for texts with Windows paths.
@@ -119,6 +122,7 @@ node --check ui/<changed file>.js
 
 ## Decisions and why
 
+- **Two engines, no list to add more.** Another engine needs its own code for install, start and settings; a fork of larp is only another repository address on larp's card.
 - **No npm, no framework:** the UI is plain files, so anyone with Rust can build it.
 - **VISE gets its own switch:** it loads through `bin\xinput1_4.dll`, not `mods\`, so "Start without mods" does not turn it off. The controller check loads the system's XInput by full path for the same reason.
 - **Mods come from any public Git site** (`src/modhost.rs`). GitHub, GitLab and Gitea/Forgejo release lists are understood; what an unknown site runs is asked once and kept in `launcher.json` (`forge`). A bare `owner/repo` is GitHub, any other project is written with its host in front (`gitlab.com/group/project`). The host is the user's to type, so connections go to public addresses only, API redirects are not followed, and a mod's files come only from its own host. A site that keeps its files elsewhere (S3) is therefore refused at the download. The launcher's own update stays GitHub-only; larp comes from GTA HUB's mirror, larp's own server or another source the user picks (`src/source.rs`).

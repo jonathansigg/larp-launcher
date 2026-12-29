@@ -53,6 +53,7 @@ Still open from earlier:
 
 ## Now
 
+- **Engine page and settings per engine (2026-12-29, in PR #25):** the Source page is now Engine (larp or larp-more-better, the same choice as beside PLAY, `engine` in launcher.json); Graphics & display shows larp-more-better's shared settings while it is selected (`src/lmb_settings.rs`, `ui/lmbsettings.js`); Mods, Controls and Backup are blocked then, System and Logs have a note. Tested with temp folders and headless on the stub only; **to try** on Windows and Linux with a real larp-more-better: switch, change a setting, look at it in its own window, PLAY, switch back. Website and README pictures still say Source: change them with the release that has this.
 - **larp-more-better inside the launcher on Linux (2026-12-28):** `src/lmb_linux.rs` (setup, a Rust port of the Blood tool in `tools/lmb-linux/`), `src/lmb_tools.rs` (builds the tools with cargo, starts with umu-run), the card shows on Linux. In a pull request, not merged or released. **Waiting on the maintainer:** setup and PLAY on a real Linux PC.
 
 - **larp-more-better on Linux ([#16](https://github.com/jonathansigg/larp-launcher/issues/16), 2026-12-28):** `tools/lmb-linux/` has the build script and the Blood setup tool (Blood 0.0.26). The tools build on Linux and accept the v0.9.1 release files; the full setup was only tested with stand-in tools and made-up game files. The maintainer reported their test as passed (2026-12-28) and #23 was merged. Independent of PR #22.
