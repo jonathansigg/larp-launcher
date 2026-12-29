@@ -19,9 +19,9 @@
 //! fitting release: one request per repo, an error per row. Nothing here needs the network.
 
 use crate::i18n::{tr, trf};
-use crate::modhost::Forge;
 use crate::mods::{self, is_plain_file, parse_sums, plain_name, sha256_file, sha256_hex, write_err, ModFile, MODS_DIR};
 use crate::releases::{same_tag, Asset};
+use crate::repo::Forge;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -95,7 +95,7 @@ pub fn custom_id(repo: &str) -> String {
 
 /// The page of the project `repo`.
 pub fn repo_url(repo: &str) -> String {
-    crate::modhost::Repo::from_key(repo).url()
+    crate::repo::Repo::from_key(repo).url()
 }
 
 /// The name of the curated mod (catalog or bundle) that lives in `repo`, if any: it cannot be
@@ -588,7 +588,7 @@ pub fn vise_protected(rec: Option<&crate::bundle::BundleRecord>) -> Vec<String> 
 }
 
 /// The paths (relative to the larp folder, lowercase, `/`) of an own VISE plugin a larp release
-/// update must not write (`bundle::kept_paths_in`); nothing for a mod in `mods\`.
+/// update must not write (`kept::kept_paths_in`); nothing for a mod in `mods\`.
 pub fn kept_paths(c: &CustomMod) -> Vec<String> {
     if c.kind != ModKind::VisePlugin {
         return Vec::new();

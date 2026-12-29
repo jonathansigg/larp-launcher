@@ -358,7 +358,7 @@ fn install_with(lang: &str, install: &Path, rt: &Runtime, dl: &Path, hooks: &Hoo
     fs::create_dir_all(&staging).map_err(|e| write_err(lang, &staging, &e))?;
     let _tidy = Tidy(staging.clone());
     let get = |url: &str, name: &str, size: u64, sha256: &str| -> Result<PathBuf, String> {
-        let host = install::https_host(url).unwrap_or_default();
+        let host = crate::repo::https_host(url).unwrap_or_default();
         let dest = staging.join(format!("get-{name}"));
         (hooks.line)(&trf(lang, "msg.mod_download", &[("name", name)]));
         fetch(&host, &Asset { name: name.into(), url: url.into(), size, sha256: Some(sha256.into()) }, &dest)?;

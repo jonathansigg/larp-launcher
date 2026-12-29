@@ -53,7 +53,7 @@ pub enum Recipe {
 pub struct ModEntry {
     pub id: &'static str,
     pub name: &'static str,
-    /// The project (`modhost::Repo::from_key`): `owner/name` on github.com, or with the host in
+    /// The project (`repo::Repo::from_key`): `owner/name` on github.com, or with the host in
     /// front, `gitlab.com/group/name`.
     pub repo: &'static str,
     /// Where the project was before: not to be added as an own mod either. What the launcher
@@ -98,8 +98,8 @@ impl ModEntry {
     }
 
     /// The project's host and path.
-    pub fn project(&self) -> crate::modhost::Repo {
-        crate::modhost::Repo::from_key(self.repo)
+    pub fn project(&self) -> crate::repo::Repo {
+        crate::repo::Repo::from_key(self.repo)
     }
 
     /// The project's page.

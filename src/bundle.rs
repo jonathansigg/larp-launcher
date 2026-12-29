@@ -14,7 +14,7 @@
 //! `mods\` stay on update and on removal; another changed file is kept as `.bak` on update and
 //! kept on removal. A `xinput1_4.dll` that is not ours is moved to `xinput1_4.dll.pre-vise.bak` (launcher 0.3.0: `.vise-bak`)
 //! after a confirm and put back on removal. larp release updates leave every recorded file alone
-//! (`kept_paths`, used by `install::install_zip`).
+//! (`kept`, used by `install::install_zip`).
 //!
 //! A top-level script `scripts\<name>.luau` may wait in `scripts\.disabled\` (VISE ignores that
 //! folder; vise_scripts.rs switches it): it keeps its recorded path, and update, state and removal
@@ -25,6 +25,7 @@
 use crate::i18n::{tr, trf};
 use crate::mods::{free_backup, parse_sums, sha256_file, sha256_hex, write_err};
 use crate::releases::Asset;
+pub use crate::vise_scripts::{BIN, SCRIPTS_OFF};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -44,8 +45,6 @@ const MANIFEST_FILE: &str = "vise-bundle.json";
 const SCHEMA: &str = "vise.bundle_manifest.v1";
 pub const CORE: &str = "vise_core.dll";
 
-/// The folder of the larp folder VISE goes into (next to larp.exe).
-pub const BIN: &str = "bin";
 /// The proxy DLL larp loads (the bundle's `entry_proxy`).
 pub const PROXY: &str = "xinput1_4.dll";
 /// The proxy while the card's switch is off.
@@ -55,8 +54,6 @@ pub const PROXY_BAK: &str = "xinput1_4.dll.pre-vise.bak";
 /// The backup name of launcher 0.3.0: still restored on removal.
 pub const PROXY_BAK_OLD: &str = "xinput1_4.dll.vise-bak";
 
-/// The folder in `scripts\` VISE ignores: a script there is switched off.
-pub const SCRIPTS_OFF: &str = ".disabled";
 /// VISE's demo trainer (cheats on F4..F11, F10 is larp's menu): off after a fresh install.
 pub const TRAINER: &str = "scripts/vise_trainer.luau";
 
@@ -334,49 +331,6 @@ pub fn set_record(st: &mut crate::paths::LauncherState, install: &Path, rec: Opt
                 }
             }
         }
-    }
-}
-
-/// The paths (relative to the larp folder, lowercase, `/`) a larp release update must not
-/// write in `install`: every recorded bundle file, and the proxy's `.off`, `.pre-vise.bak` and `.vise-bak`; also the files of own VISE plugins.
-pub fn kept_paths_in(st: &crate::paths::LauncherState, install: &Path) -> HashSet<String> {
-    let mut out = HashSet::new();
-    for rec in st.bundles.get(&crate::source::install_key(install)).into_iter().flat_map(|m| m.values()) {
-        out.extend(rec.files.iter().map(|f| format!("{BIN}/{}", f.path).to_ascii_lowercase()));
-        out.extend(rec.files.iter().filter_map(|f| script_off_rel(&f.path)).map(|off| format!("{BIN}/{off}").to_ascii_lowercase()));
-        out.insert(format!("{BIN}/{PROXY}"));
-        out.insert(format!("{BIN}/{PROXY_OFF}"));
-        out.insert(format!("{BIN}/{PROXY_BAK}"));
-        out.insert(format!("{BIN}/{PROXY_BAK_OLD}"));
-    }
-    // the files of own VISE plugins (custom_mods.rs) under bin\plugins\
-    for c in st.custom_mods.get(&crate::source::install_key(install)).into_iter().flatten() {
-        out.extend(crate::custom_mods::kept_paths(c));
-    }
-    out
-}
-
-/// `kept_paths_in` for launcher.json (tests: what `hooks::KEPT` holds, else nothing, so a test
-/// never reads the real launcher.json).
-pub fn kept_paths(install: &Path) -> HashSet<String> {
-    #[cfg(test)]
-    {
-        let _ = install;
-        hooks::KEPT.with(|k| k.borrow().clone()).unwrap_or_default()
-    }
-    #[cfg(not(test))]
-    {
-        kept_paths_in(&crate::paths::load_state(), install)
-    }
-}
-
-#[cfg(test)]
-pub(crate) mod hooks {
-    use std::cell::RefCell;
-    use std::collections::HashSet;
-    thread_local! {
-        /// What `kept_paths` answers in tests.
-        pub static KEPT: RefCell<Option<HashSet<String>>> = const { RefCell::new(None) };
     }
 }
 

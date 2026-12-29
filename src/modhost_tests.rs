@@ -1,4 +1,5 @@
 use super::*;
+use crate::repo::public_ip;
 
 const LAB: &str = include_str!("../tests/fixtures/releases-worldsmith-gitlab.json");
 

@@ -29,6 +29,7 @@ mod install;
 mod installs;
 mod issue;
 mod joblock;
+mod kept;
 mod launch;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -60,6 +61,7 @@ mod procs;
 mod rebar;
 mod recommend;
 mod releases;
+mod repo;
 mod runtimes;
 mod screen;
 mod selfupdate;
@@ -974,8 +976,8 @@ fn run_install(
             .iter()
             .filter_map(|r| source::split_https(r).ok())
             .map(|(h, _)| h)
-            .find(|h| install::https_host(&asset.url).as_ref() == Some(h))
-            .unwrap_or_else(|| modhost::GITHUB.to_string());
+            .find(|h| repo::https_host(&asset.url).as_ref() == Some(h))
+            .unwrap_or_else(|| repo::GITHUB.to_string());
         if asset.sha256.is_none() {
             emit_line(app, &trf(lang, "msg.install_no_checksum", &[("name", &asset.name)]));
         }
@@ -1891,7 +1893,7 @@ struct ModRow {
     id: &'static str,
     name: &'static str,
     url: String,
-    /// The host the project is on, as the UI names it (`modhost::Repo::label`).
+    /// The host the project is on, as the UI names it (`repo::Repo::label`).
     host: String,
     license: &'static str,
     desc_key: &'static str,
@@ -2024,7 +2026,7 @@ fn mod_download(app: &AppHandle, lang: &str, host: &str, dl: &Path, id: &str, as
     }
     emit_line(app, &trf(lang, "msg.mod_download", &[("name", &asset.name)]));
     // only GitHub names a file's checksum itself (`modhost::notes_sums`)
-    if host != modhost::GITHUB && asset.sha256.is_some() {
+    if host != repo::GITHUB && asset.sha256.is_some() {
         emit_line(app, &trf(lang, "msg.mod_sum_from_notes", &[("host", host), ("name", &asset.name)]));
     }
     let progress = |done: u64, total: u64| {
@@ -2475,7 +2477,7 @@ struct CustomRow {
     id: String,
     repo: String,
     url: String,
-    /// The host the project is on, as the UI names it (`modhost::Repo::label`).
+    /// The host the project is on, as the UI names it (`repo::Repo::label`).
     host: String,
     /// The asset name pattern the update check follows.
     asset: String,
@@ -2549,7 +2551,7 @@ async fn list_mods_extra() -> Result<ModsExtra, String> {
             .map(|c| CustomRow {
                 id: c.id(),
                 url: custom_mods::repo_url(&c.repo),
-                host: modhost::Repo::from_key(&c.repo).label().to_string(),
+                host: repo::Repo::from_key(&c.repo).label().to_string(),
                 files: c.files.iter().map(|f| custom_mods::shown_in(c.kind, &mods::display_name(&f.name))).collect(),
                 state: custom_mods::custom_state(&dir, &c),
                 enabled: custom_mods::plugin_enabled(&dir, &c),
@@ -2651,14 +2653,14 @@ fn run_custom_install(
     std::fs::create_dir_all(&dl).map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
     // no host and no project path holds a "+", so two projects cannot collide
     let id = format!("custom-{}", repo.replace('/', "+"));
-    let host = modhost::Repo::from_key(repo).host;
+    let host = repo::Repo::from_key(repo).host;
     let file = if modgit::is_blob(&asset.url) {
         if !safe_asset_name(&asset.name) {
             return Err(trf(lang, "err.download", &[("e", &asset.name)]));
         }
         emit_line(app, &trf(lang, "msg.mod_download", &[("name", &asset.name)]));
         let dest = dl.join(format!("mod-{id}-{}", asset.name));
-        modgit::fetch(lang, &modhost::Repo::from_key(repo), asset, &dest, &CANCEL)?;
+        modgit::fetch(lang, &repo::Repo::from_key(repo), asset, &dest, &CANCEL)?;
         dest
     } else {
         mod_download(app, lang, &host, &dl, &id, asset)?
@@ -2856,7 +2858,7 @@ async fn open_catalog_link(repo: Option<String>) -> Result<(), String> {
             Some(r) => catalog::list(&lang, false)?
                 .into_iter()
                 .find(|e| e.repo == r)
-                .map(|e| modhost::Repo::from_key(&e.repo).url())
+                .map(|e| repo::Repo::from_key(&e.repo).url())
                 .ok_or_else(|| trf(&lang, "err.unknown_link", &[("name", &r)]))?,
         };
         crash::open_url(&url).map_err(|e| trf(&lang, "err.open_chat", &[("e", &e)]))
@@ -2958,8 +2960,8 @@ fn run_vise_install(
 ) -> Result<JobOk, String> {
     let dl = paths::cache_dir().ok_or_else(|| tr(lang, "err.state_path").to_string())?.join("dl");
     std::fs::create_dir_all(&dl).map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
-    let file = mod_download(app, lang, modhost::GITHUB, &dl, bundle::VISE_ID, &release.asset)?;
-    let p = mod_download(app, lang, modhost::GITHUB, &dl, bundle::VISE_ID, &release.sums)?;
+    let file = mod_download(app, lang, repo::GITHUB, &dl, bundle::VISE_ID, &release.asset)?;
+    let p = mod_download(app, lang, repo::GITHUB, &dl, bundle::VISE_ID, &release.sums)?;
     let sums = std::fs::read_to_string(&p).map_err(|e| trf(lang, "err.download", &[("e", &e.to_string())]))?;
     let _ = std::fs::remove_file(&p);
     if CANCEL.load(Ordering::SeqCst) {

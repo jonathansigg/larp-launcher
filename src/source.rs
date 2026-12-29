@@ -184,10 +184,10 @@ pub(crate) fn split_https(url: &str) -> Result<(String, String), &'static str> {
 
 /// Checks a repo URL for `mode` and returns it normalized (host lowercased, no `.git`, no
 /// trailing `/`). Only `https://` is accepted; Release needs a project on a public site
-/// (`modhost::Repo::ok`; on GitHub exactly `<owner>/<repo>`).
+/// (`repo::Repo::ok`; on GitHub exactly `<owner>/<repo>`).
 pub fn validate_repo(lang: &str, url: &str, mode: Mode) -> Result<String, String> {
     let (host, path) = split_https(url).map_err(|k| tr(lang, k).to_string())?;
-    if mode == Mode::Release && !(crate::modhost::Repo { host: host.clone(), path: path.clone() }).ok() {
+    if mode == Mode::Release && !(crate::repo::Repo { host: host.clone(), path: path.clone() }).ok() {
         return Err(tr(lang, "err.repo_github").to_string());
     }
     Ok(format!("https://{host}/{path}"))

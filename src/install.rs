@@ -10,9 +10,11 @@
 
 use crate::common::{checked_files, is_link, safe_rel};
 use crate::i18n::{tr, trf};
-use crate::modhost::{self, GITHUB};
+use crate::modhost::{self};
 use crate::paths::STAGING;
 use crate::releases::{Asset, Release};
+use crate::repo::https_host;
+use crate::repo::GITHUB;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -315,32 +317,6 @@ fn write_err(lang: &str, p: &Path, e: &dyn std::fmt::Display) -> String {
 }
 
 // ---------------------------------------------------------------- download
-
-/// The lowercase host of an `https://` URL, or None when it is not a plain one: no
-/// credentials, no port but 443, no backslash, space or control character.
-pub(crate) fn https_host(url: &str) -> Option<String> {
-    let scheme = "https://";
-    if url.len() < scheme.len() || !url[..scheme.len()].eq_ignore_ascii_case(scheme) {
-        return None;
-    }
-    if url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\\') {
-        return None;
-    }
-    let rest = &url[scheme.len()..];
-    let auth = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
-    if auth.contains('@') {
-        return None;
-    }
-    let host = match auth.rsplit_once(':') {
-        Some((h, "443")) => h,
-        Some(_) => return None,
-        None => auth,
-    };
-    if host.is_empty() || !host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
-        return None;
-    }
-    Some(host.to_ascii_lowercase())
-}
 
 /// The URL a redirect from `from` to `location` leads to, when its host is one of `allowed`. A
 /// `/path` location stays on `from`'s host. Err holds what to show as the refused address.
@@ -1092,7 +1068,7 @@ pub fn install_zip(lang: &str, install: &Path, zip_path: &Path, from_full: bool,
     // plan
     let own = own_exe_name();
     // files a bundle mod (VISE) recorded under bin\ stay as they are (bundle.rs)
-    let kept = crate::bundle::kept_paths(install);
+    let kept = crate::kept::kept_paths(install);
     let mut plan: Vec<Planned> = Vec::new();
     let mut seen = HashSet::new();
     let mut skipped_links: Vec<String> = Vec::new();

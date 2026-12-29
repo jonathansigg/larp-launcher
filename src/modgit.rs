@@ -7,11 +7,11 @@
 //!
 //! Nothing of the repository is ever checked out or run (a bare clone: no hooks, filters or
 //! submodules), git may only speak https to the one host, at an address of the public internet
-//! (`modhost::resolve_public`), follows no redirect, uses no credentials and none of the user's
+//! (`repo::resolve_public`), follows no redirect, uses no credentials and none of the user's
 //! git settings, and is stopped when it takes too long or too much space.
 
 use crate::i18n::{tr, trf};
-use crate::modhost::{host_ok, resolve_public, Repo};
+use crate::repo::{host_ok, resolve_public, Repo};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};

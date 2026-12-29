@@ -759,7 +759,7 @@ fn a_vise_plugin_installs_only_its_plugins_folder_into_bin_plugins() {
     }
     let mut lstate = crate::paths::LauncherState::default();
     set_custom(&mut lstate, &install, &rec.repo, Some(rec.clone()));
-    assert!(crate::bundle::kept_paths_in(&lstate, &install).contains("bin/plugins/modmee.asi"));
+    assert!(crate::kept::kept_paths_in(&lstate, &install).contains("bin/plugins/modmee.asi"));
 }
 
 #[test]

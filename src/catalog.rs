@@ -95,7 +95,7 @@ fn plain(s: &str, max: usize) -> String {
 
 /// Whether the UI may show the picture at `url`.
 fn image_ok(url: &str) -> bool {
-    url.len() <= 500 && crate::install::https_host(url).is_some_and(|h| IMAGE_HOSTS.contains(&h.as_str()))
+    url.len() <= 500 && crate::repo::https_host(url).is_some_and(|h| IMAGE_HOSTS.contains(&h.as_str()))
 }
 
 /// The directory's answer as entries: only listed ones at an address the launcher could use,
@@ -130,7 +130,7 @@ fn parse(json: &str, pages: &BTreeMap<String, String>) -> Result<Vec<Entry>, Str
         let category = if CATEGORIES.contains(&r.category.as_str()) { r.category } else { "other".to_string() };
         out.push(Entry {
             name,
-            url: modhost::Repo::from_key(&repo).url(),
+            url: crate::repo::Repo::from_key(&repo).url(),
             installable: !PROGRAMS.contains(&category.as_str()),
             curated: crate::custom_mods::curated_conflict(&repo).is_some(),
             category,

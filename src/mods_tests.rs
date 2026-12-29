@@ -131,7 +131,7 @@ fn worldsmith_release_from_the_fixture() {
 
 fn ws_at_gitlab() -> String {
     crate::modhost::github_shape(
-        crate::modhost::Forge::GitLab,
+        crate::repo::Forge::GitLab,
         "gitlab.com",
         include_str!("../tests/fixtures/releases-worldsmith-gitlab.json"),
     )
