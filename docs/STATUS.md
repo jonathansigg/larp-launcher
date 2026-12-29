@@ -4,7 +4,7 @@ Last updated: 2026-12-29. Update this file at the end of every piece of work (se
 
 ## Next session (written 2026-12-29)
 
-**0.8.0 is prepared and waits for the maintainer:** merge the release pull request, then tag the merged `master` (`git tag -a v0.8.0 -m "larp Launcher 0.8.0"`, push the tag; tags are refused from cloud sessions) and check the release (development.md, *Release*, from step 5). The latest published version is 0.7.0 (2026-12-29).
+**0.8.1 is being released** (no changes to the app since 0.8.0). After the tag: check the release (development.md, *Release*, step 6).
 
 First:
 
@@ -23,7 +23,7 @@ First:
 
 Recent work:
 
-- **CI on own Linux runners (2026-12-29):** pull request #30, all checks green on those runners (about 18 minutes with a cold cache, 4 of them apt; a runner profile with the packages of `tools/ci/system-libs.sh` would skip that). The maintainer set up the runner manager and the variable `LINUX_RUNNER`. Waits for the maintainer's ok to merge.
+- **CI on own Linux runners:** PR #30 merged (2026-12-29); a runner profile with the packages of `tools/ci/system-libs.sh` would save about 4 minutes. Released as 0.8.1 at the maintainer's request, without changes to the app (screenshots and roadmap not rendered again).
 - **PR #28 merged (2026-12-29):** choice of the Proton and of the release, crash display for larp-more-better, branch build on Linux, shared saves, settings takeover, recommended settings.
 
 - **Stuck larp on Windows** (2026-12-28): recognised and reported, see item 4 below. PR #24 merged with the maintainer's ok.
