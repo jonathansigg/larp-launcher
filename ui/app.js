@@ -518,6 +518,7 @@ function togglePopover(open) {
 
 // "Ohne Mods starten" applies to this one start: it is cleared once larp has started.
 async function play() {
+  if (!(await shareBefore())) return; // share.js
   app.startingUntil = Date.now() + 15000;
   renderRunState();
   const noMods = $("no-mods").checked;

@@ -36,6 +36,8 @@ mod lmb_backup;
 mod lmb_build;
 mod lmb_controls;
 #[cfg(target_os = "linux")]
+mod lmb_cross;
+#[cfg(target_os = "linux")]
 mod lmb_linux;
 mod lmb_mods;
 mod lmb_pages;
@@ -63,6 +65,9 @@ mod runtimes;
 mod screen;
 mod selfupdate;
 mod settings;
+mod share;
+mod share_pages;
+mod share_settings;
 mod source;
 mod stores;
 mod stuck;
@@ -1053,18 +1058,36 @@ struct LmbInfo {
     /// The chosen folder, else the suggested one.
     dir: String,
     installed: Option<String>,
+    /// The newest release, of the pre-releases too if they are shown.
     latest: Option<String>,
+    /// `latest` is offered as an update (`lmb::update_offered`).
     update: bool,
+    /// The user chose the installed version although `latest` is newer.
+    kept: bool,
+    /// What can be installed, newest first.
+    releases: Vec<LmbRelease>,
+    /// The first version that can be, when there are older ones; those are not in `releases`.
+    first: Option<&'static str>,
     /// Their setup has run: PLAY starts the game.
     ready: bool,
     /// Why the release list could not be read.
     error: Option<String>,
     /// None on Windows, where their own setup does this.
     linux: Option<LmbLinux>,
-    /// Release or a branch built here (`src/lmb_build.rs`); None where it cannot be built.
-    source: Option<Source>,
+    /// Release or a branch built here (`src/lmb_build.rs`).
+    source: Source,
     /// What the installed version was built from; None: a release.
     built: Option<lmb_build::Built>,
+}
+
+#[derive(Serialize)]
+struct LmbRelease {
+    version: String,
+    prerelease: bool,
+    published: String,
+    size: u64,
+    /// Lower than the installed version: the UI asks first.
+    older: bool,
 }
 
 /// What larp-more-better needs on Linux besides its release (`src/lmb_linux.rs`).
@@ -1075,6 +1098,9 @@ struct LmbLinux {
     game_dir: String,
     /// The programs that setting up and playing need and this PC does not have.
     missing: Vec<String>,
+    /// What building a branch needs (`src/lmb_cross.rs`).
+    #[cfg(target_os = "linux")]
+    build: lmb_cross::Prereqs,
     /// Our setup is complete, for the installed release and this game folder.
     set_up: bool,
 }
@@ -1083,7 +1109,7 @@ struct LmbLinux {
 fn lmb_linux_info(st: &paths::LauncherState, dir: &Path, installed: Option<&str>) -> Option<LmbLinux> {
     let game_dir = lmb_game_dir_of(st);
     let set_up = installed.is_some_and(|v| lmb_linux::set_up(dir, v, Path::new(&game_dir)));
-    Some(LmbLinux { game_dir, missing: lmb_tools::missing(), set_up })
+    Some(LmbLinux { game_dir, missing: lmb_tools::missing(), build: lmb_cross::prereqs(), set_up })
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -1140,9 +1166,26 @@ fn checked_lmb_dir(lang: &str, st: &paths::LauncherState, dir: &str) -> Result<O
     Ok(Some(dir.to_string()))
 }
 
-fn lmb_latest(lang: &str, refresh: bool) -> Result<lmb::Latest, String> {
-    let json = releases::fetch_repo_releases(lang, lmb::OWNER, lmb::REPO, refresh)?;
-    lmb::latest(&json).ok_or_else(|| trf(lang, "err.releases_fetch", &[("e", "no release with a checksum")]))
+fn lmb_releases(lang: &str, refresh: bool) -> Result<lmb::Releases, String> {
+    let all = lmb::releases(&releases::fetch_repo_releases(lang, lmb::OWNER, lmb::REPO, refresh)?);
+    if all.list.is_empty() {
+        return Err(trf(lang, "err.releases_fetch", &[("e", "no release with a checksum")]));
+    }
+    Ok(all)
+}
+
+/// The release `version`, which the user picked, or else the newest one, of the pre-releases too
+/// if `test`.
+fn lmb_release(lang: &str, version: Option<&str>, test: bool) -> Result<lmb::Release, String> {
+    let all = lmb_releases(lang, false)?;
+    let found = match version {
+        Some(v) => all.get(v),
+        None => all.latest(test),
+    };
+    found.cloned().ok_or_else(|| match version {
+        Some(v) => trf(lang, "err.release_not_found", &[("tag", v)]),
+        None => trf(lang, "err.releases_fetch", &[("e", "no release with a checksum")]),
+    })
 }
 
 #[tauri::command]
@@ -1151,17 +1194,32 @@ async fn lmb_info(refresh: bool, local: Option<bool>) -> Result<LmbInfo, String>
         let st = paths::load_state();
         let dir = lmb_dir_of(&st);
         let installed = lmb::installed_version(&dir);
+        let source = lmb_source_of(&st);
         // `local`: only what is on this PC (the Start page's engine switch), no release list
-        let (latest, error) = match (!local.unwrap_or(false)).then(|| lmb_latest(st.lang(), refresh)) {
-            Some(Ok(l)) => (Some(l.version), None),
-            Some(Err(e)) => (None, Some(e)),
-            None => (None, None),
+        let (all, error) = match (!local.unwrap_or(false)).then(|| lmb_releases(st.lang(), refresh)) {
+            Some(Ok(all)) => (all, None),
+            Some(Err(e)) => (lmb::Releases::default(), Some(e)),
+            None => (lmb::Releases::default(), None),
         };
+        let latest = all.latest(source.show_test).map(|r| r.version.clone());
+        let is = |v: &str| installed.as_deref().is_some_and(|i| releases::same_tag(i, v));
+        let rows = all.list.iter().filter(|r| source.show_test || !r.prerelease || is(&r.version)).map(|r| LmbRelease {
+            older: installed.as_deref().is_some_and(|i| lmb::newer(i, &r.version)),
+            version: r.version.clone(),
+            prerelease: r.prerelease,
+            published: r.published.clone(),
+            size: r.asset.size,
+        });
+        let pair = latest.as_deref().zip(installed.as_deref());
+        let update = pair.is_some_and(|(l, i)| lmb::update_offered(l, i, source.release_tag.as_deref()));
         LmbInfo {
-            update: matches!((&latest, &installed), (Some(l), Some(i)) if lmb::newer(l, i)),
+            update,
+            kept: !update && pair.is_some_and(|(l, i)| lmb::newer(l, i)),
+            releases: rows.collect(),
+            first: all.older.then_some(lmb::FIRST),
             ready: installed.is_some() && lmb_ready(&dir),
             linux: lmb_linux_info(&st, &dir, installed.as_deref()),
-            source: lmb_build::supported().then(|| lmb_source_of(&st)),
+            source,
             built: installed.as_ref().and_then(|_| lmb_build::installed(&dir)),
             dir: dir.to_string_lossy().into_owned(),
             installed,
@@ -1172,9 +1230,10 @@ async fn lmb_info(refresh: bool, local: Option<bool>) -> Result<LmbInfo, String>
     .await
 }
 
-/// Installs or updates larp-more-better in `dir` as a job. Ok(false): a job already runs.
+/// Installs release `version` of larp-more-better in `dir` as a job, also over a newer one; None:
+/// the newest. Ok(false): a job already runs.
 #[tauri::command]
-async fn start_lmb_install(app: AppHandle, dir: String) -> Result<bool, String> {
+async fn start_lmb_install(app: AppHandle, dir: String, version: Option<String>) -> Result<bool, String> {
     let dir = PathBuf::from(dir.trim().trim_matches('"').trim());
     let (_, lang) = blocking(current).await?;
     let (d, l) = (dir.clone(), lang.clone());
@@ -1189,7 +1248,7 @@ async fn start_lmb_install(app: AppHandle, dir: String) -> Result<bool, String> 
         let taken = lmb_taken(&paths::load_state());
         lmb::check_target(&l, &d, &taken)?;
         lmb::check_idle(&l, &d)?;
-        let release = lmb_latest(&l, false)?;
+        let release = lmb_release(&l, version.as_deref(), lmb_source_of(&paths::load_state()).show_test)?;
         let guard = lock_target(&l, &d, guard)?;
         // again, now that no other window can start there
         lmb::check_target(&l, &d, &taken)?;
@@ -1205,16 +1264,40 @@ async fn start_lmb_install(app: AppHandle, dir: String) -> Result<bool, String> 
     Ok(true)
 }
 
-fn run_lmb_install(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Latest) -> Result<JobOk, String> {
+fn run_lmb_install(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Release) -> Result<JobOk, String> {
     let zip = lmb_download(app, lang, release)?;
+    let before = lmb::installed_version(dir);
     let (version, update) = lmb_put(app, lang, dir, &zip)?;
     let _ = std::fs::remove_file(&zip);
+    let mut warnings = Vec::new();
+    if before.is_some_and(|b| lmb::newer(&b, &version)) {
+        warnings.push(tr(lang, "msg.lmb_older").to_string());
+    }
+    if let Err(e) = lmb_keep_choice(lang, &version) {
+        warnings.push(e);
+    }
     let done = if update { "msg.lmb_updated" } else { "msg.install_done" };
-    Ok(JobOk { msg: trf(lang, done, &[("tag", &version)]), warnings: Vec::new(), commit_warning: None })
+    Ok(JobOk { msg: trf(lang, done, &[("tag", &version)]), warnings, commit_warning: None })
+}
+
+/// Remembers the just installed `version` as the user's choice if there was a newer one to take,
+/// so that no update is offered for it; the newest one is followed by its updates.
+fn lmb_keep_choice(lang: &str, version: &str) -> Result<(), String> {
+    let all = lmb_releases(lang, false).unwrap_or_default();
+    let _state = lock(&STATE_LOCK);
+    let mut st = paths::load_state();
+    let mut src = lmb_source_of(&st);
+    let chosen = all.latest(src.show_test).is_some_and(|l| lmb::newer(&l.version, version)).then(|| version.to_string());
+    if src.release_tag == chosen {
+        return Ok(());
+    }
+    src.release_tag = chosen;
+    st.lmb_source = Some(src);
+    save_state_locked(lang, &st)
 }
 
 /// The release's zip, checked against its sha256; one that is there already is taken.
-fn lmb_download(app: &AppHandle, lang: &str, release: &lmb::Latest) -> Result<PathBuf, String> {
+fn lmb_download(app: &AppHandle, lang: &str, release: &lmb::Release) -> Result<PathBuf, String> {
     let asset = &release.asset;
     if !safe_asset_name(&asset.name) {
         return Err(tr(lang, "err.zip_layout").into());
@@ -1252,7 +1335,21 @@ fn lmb_put(app: &AppHandle, lang: &str, dir: &Path, zip: &Path) -> Result<(Strin
     }
     // also when an update that did not finish is made up for
     let update = lmb::installed_version(dir).is_some() || lmb::ready(dir);
-    Ok((lmb::install_zip(lang, dir, zip)?, update))
+    let version = lmb::install_zip(lang, dir, zip)?;
+    if !update {
+        lmb_first_settings(app, lang, dir);
+    }
+    Ok((version, update))
+}
+
+/// Gives larp-more-better the settings recommended for this PC while it has none. Without them it
+/// starts with its defaults, so a failure is only a line in the log.
+fn lmb_first_settings(app: &AppHandle, lang: &str, dir: &Path) {
+    match share_settings::first_settings(lang, dir, &hardware_cached().hw) {
+        Ok(true) => emit_line(app, tr(lang, "msg.lmb_recommended")),
+        Ok(false) => {}
+        Err(e) => emit_line(app, &e),
+    }
 }
 
 fn lmb_source_of(st: &paths::LauncherState) -> Source {
@@ -1261,14 +1358,21 @@ fn lmb_source_of(st: &paths::LauncherState) -> Source {
 
 /// Changes where larp-more-better comes from; a field left out stays (`lmb_build::change`).
 #[tauri::command]
-async fn lmb_set_source(mode: Option<source::Mode>, repo: Option<String>, branch: Option<String>) -> Result<(), String> {
+async fn lmb_set_source(
+    mode: Option<source::Mode>,
+    repo: Option<String>,
+    branch: Option<String>,
+    show_test: Option<bool>,
+) -> Result<(), String> {
     blocking(move || {
         let _state = lock(&STATE_LOCK);
         let mut st = paths::load_state();
         let lang = st.lang().to_string();
         engine_or_err(&st, &larp_dir(&st), LMB)?;
         need_no_job(&lang)?;
-        st.lmb_source = Some(lmb_build::change(&lang, lmb_source_of(&st), mode, repo.as_deref(), branch.as_deref())?);
+        let mut src = lmb_build::change(&lang, lmb_source_of(&st), mode, repo.as_deref(), branch.as_deref())?;
+        src.show_test = show_test.unwrap_or(src.show_test);
+        st.lmb_source = Some(src);
         save_state_locked(&lang, &st)
     })
     .await?
@@ -1280,9 +1384,6 @@ async fn lmb_set_source(mode: Option<source::Mode>, repo: Option<String>, branch
 async fn start_lmb_build(app: AppHandle, dir: String) -> Result<bool, String> {
     let dir = PathBuf::from(dir.trim().trim_matches('"').trim());
     let (_, lang) = blocking(current).await?;
-    if !lmb_build::supported() {
-        return Err(tr(&lang, "err.lmb_build_windows").to_string());
-    }
     let (d, l) = (dir.clone(), lang.clone());
     let Some(guard) = blocking(move || take_slot(&l, &d)).await?? else { return Ok(false) };
     CANCEL.store(false, Ordering::SeqCst);
@@ -1297,7 +1398,11 @@ async fn start_lmb_build(app: AppHandle, dir: String) -> Result<bool, String> {
         lmb::check_target(&l, &d, &taken)?;
         lmb::check_idle(&l, &d)?;
         // nothing is downloaded or created before the build could run
-        let release = first_branch_ready(&l, current_prereqs(), &UiGit(&l), &src, || lmb_latest(&l, false))?;
+        #[cfg(target_os = "linux")]
+        let refusal = lmb_cross::refusal(&l);
+        #[cfg(not(target_os = "linux"))]
+        let refusal = prereq_refusal(&l, current_prereqs());
+        let release = first_branch_ready(&l, refusal, &UiGit(&l), &src, || lmb_release(&l, None, false))?;
         let guard = lock_target(&l, &d, guard)?;
         // again, now that no other window can start there
         lmb::check_target(&l, &d, &taken)?;
@@ -1313,7 +1418,7 @@ async fn start_lmb_build(app: AppHandle, dir: String) -> Result<bool, String> {
     Ok(true)
 }
 
-fn run_lmb_build(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Latest, src: &Source) -> Result<JobOk, String> {
+fn run_lmb_build(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Release, src: &Source) -> Result<JobOk, String> {
     let line = |l: &str| emit_line(app, l);
     let git = UiGit(lang);
     // before the long build, and kept for the next one
@@ -1325,6 +1430,14 @@ fn run_lmb_build(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Latest,
         warnings.push(tr(lang, "msg.lmb_build_hal").to_string());
     }
     lmb_build::compile(lang, &plan.dir, &line, &CANCEL)?;
+    #[cfg(target_os = "linux")]
+    {
+        // the setup runs on Linux itself, with this branch's own tools
+        let version = lmb_build::version(&release.version, &local.short);
+        let run = lmb_linux::Run { lang, cancel: &CANCEL, on_line: &line, cancellable: &|_| {}, proc: Path::new("/proc") };
+        run.say("msg.lmb_tools", &[("tag", &version)]);
+        lmb_tools::tools_of_build(&run, &plan.dir, &version)?;
+    }
     line(tr(lang, "msg.lmb_build_package"));
     let zip = lmb_build::package(lang, &base, &plan.dir, &local)?;
     if CANCEL.load(Ordering::SeqCst) {
@@ -1333,7 +1446,8 @@ fn run_lmb_build(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Latest,
     let put = lmb_put(app, lang, dir, &zip);
     let _ = std::fs::remove_file(&zip);
     let (version, _) = put?;
-    Ok(JobOk { msg: trf(lang, "msg.lmb_built", &[("tag", &version), ("branch", &src.branch)]), warnings, commit_warning: None })
+    let done = if cfg!(target_os = "linux") { "msg.lmb_built_linux" } else { "msg.lmb_built" };
+    Ok(JobOk { msg: trf(lang, done, &[("tag", &version), ("branch", &src.branch)]), warnings, commit_warning: None })
 }
 
 /// Whether the game can be started: a setup of ours that stopped halfway must run again first.
@@ -1410,6 +1524,7 @@ async fn start_lmb_setup(app: AppHandle) -> Result<bool, String> {
         lmb::check_idle(&lang, &dir)?;
         let _theirs = lmb::lock(&lang, &dir, &[lmb::START_LOCK, lmb::SETUP_LOCK])?;
         lmb_linux::setup(&run, &plan, &tools, &version, &game)?;
+        lmb_first_settings(app, &lang, &dir);
         Ok(JobOk { msg: trf(&lang, "msg.lmb_set_up", &[("tag", &version)]), warnings: Vec::new(), commit_warning: None })
     });
     Ok(true)
@@ -1428,7 +1543,7 @@ fn lmb_installed() -> Result<(PathBuf, String), String> {
 
 /// `play`: start the game (`--play`) if their setup has run; else their window.
 #[tauri::command]
-async fn lmb_open(play: bool) -> Result<(), String> {
+async fn lmb_open(app: AppHandle, play: bool) -> Result<(), String> {
     blocking(move || {
         let (dir, lang) = lmb_installed()?;
         if UPDATING.load(Ordering::SeqCst) {
@@ -1446,10 +1561,14 @@ async fn lmb_open(play: bool) -> Result<(), String> {
             // not while a restore or a mod change of ours is at work: on Windows their launcher waits
             // for this lock, but in Wine it does not see ours
             let _theirs = lmb::lock(&lang, &dir, &[lmb::START_LOCK])?;
-            lmb_tools::start(&lang, &dir, play)
+            lmb_tools::start(&lang, &dir, play, move |text| {
+                let _ = app.emit("lmb-failed", text);
+            })
         }
         #[cfg(not(target_os = "linux"))]
         {
+            // their launcher shows a crash itself there
+            let _ = app;
             let mut cmd = std::process::Command::new(dir.join(lmb::EXE));
             cmd.current_dir(&dir);
             if play {
@@ -1557,16 +1676,16 @@ fn build_precheck_dir(lang: &str, dir: &Path, first: bool) -> Result<bool, Strin
 }
 
 /// What a first install with Branch checks before anything is downloaded or created: the build
-/// prerequisites `p`, then that the branch exists in the repo. Only then `base` (resolving the
+/// prerequisites (`refusal`: why it cannot run), then that the branch exists in the repo. Only then `base` (resolving the
 /// base release, which leads to its download) runs.
 fn first_branch_ready<T>(
     lang: &str,
-    p: build::Prereqs,
+    refusal: Option<String>,
     git: &dyn Git,
     src: &Source,
     base: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
-    if let Some(e) = prereq_refusal(lang, p) {
+    if let Some(e) = refusal {
         return Err(e);
     }
     if build::remote_tip(lang, git, &src.repo, &src.branch)?.is_none() {
@@ -1699,7 +1818,7 @@ async fn start_build(app: AppHandle, first: Option<bool>) -> Result<bool, String
         let src = source_of(&l, &d).0;
         if fresh {
             // nothing is downloaded or created before the build could run
-            let base = first_branch_ready(&l, current_prereqs(), &UiGit(&l), &src, || base_release(&l, &d))?;
+            let base = first_branch_ready(&l, prereq_refusal(&l, current_prereqs()), &UiGit(&l), &src, || base_release(&l, &d))?;
             return Ok((src, Some(base)));
         }
         match prereq_refusal(&l, current_prereqs()) {
@@ -5592,6 +5711,11 @@ fn main() {
             lmb_pages::lmb_drive_list,
             lmb_pages::lmb_drive_get,
             lmb_pages::lmb_drive_delete,
+            share_pages::share_state,
+            share_pages::share_set,
+            share_pages::share_sync,
+            share_pages::share_settings_offer,
+            share_pages::share_settings_larp,
             lmb_save_settings,
             set_engine,
             open_prereq_link,
@@ -5914,7 +6038,6 @@ mod tests {
         let root = tmp("first-ready");
         let dir = root.join("Larp");
         let src = Source { mode: source::Mode::Branch, branch: "fix".into(), ..Source::default_for(hardware::Vendor::Nvidia) };
-        let all = build::Prereqs::all();
         let tip = format!("{}\trefs/heads/fix\n", "a".repeat(40));
         let heads: &'static str = Box::leak(tip.into_boxed_str());
         let git = |heads: &'static str, fail: bool| FakeRemote { heads, fail, calls: Default::default() };
@@ -5930,18 +6053,18 @@ mod tests {
             (build::Prereqs { msvc: false, ..build::Prereqs::all() }, "err.msvc_missing"),
         ] {
             let g = git(heads, false);
-            assert_eq!(first_branch_ready("de", p, &g, &src, base), Err(tr("de", key).to_string()));
+            assert_eq!(first_branch_ready("de", prereq_refusal("de", p), &g, &src, base), Err(tr("de", key).to_string()));
             assert!(g.calls.borrow().is_empty());
         }
         // the branch is gone, or the remote cannot be asked
         let g = git("", false);
-        assert_eq!(first_branch_ready("en", all.clone(), &g, &src, base), Err(trf("en", "err.branch_missing", &[("branch", "fix")])));
-        assert!(first_branch_ready("en", all.clone(), &git(heads, true), &src, base).is_err());
+        assert_eq!(first_branch_ready("en", None, &g, &src, base), Err(trf("en", "err.branch_missing", &[("branch", "fix")])));
+        assert!(first_branch_ready("en", None, &git(heads, true), &src, base).is_err());
         assert_eq!(downloads.get(), 0, "nothing was downloaded");
         assert!(!dir.exists(), "no folder was created");
         // everything there: the base release is resolved (and then downloaded)
         let g = git(heads, false);
-        assert_eq!(first_branch_ready("en", all.clone(), &g, &src, base), Ok("v1.2.4"));
+        assert_eq!(first_branch_ready("en", None, &g, &src, base), Ok("v1.2.4"));
         assert_eq!(downloads.get(), 1);
         assert!(g.calls.borrow()[0].starts_with("ls-remote --heads"), "{:?}", g.calls.borrow());
         let _ = std::fs::remove_dir_all(&root);

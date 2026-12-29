@@ -46,9 +46,20 @@
 
   /* ---------- state the flows change ---------- */
 
+  const LMB_NEEDS = {
+    needs: [
+      { name: "git", ok: true },
+      { name: "Rust (rustup)", ok: true },
+      { name: "C compiler (cc)", ok: true },
+      { name: "clang", ok: false },
+      { name: "mingw-w64", ok: false },
+    ],
+    command: "sudo pacman -S --needed clang mingw-w64-gcc",
+  };
   const S = {
     updating: false,
-    // ?engine=lmb: larp-more-better is the selected engine; ?lmb=none: it is not installed
+    // ?engine=lmb: larp-more-better is the selected engine; ?lmb=none: it is not installed;
+    // ?lmb=kept: the user stays on an older version of it; ?lmb=newest: 0.9.1 is installed
     engine: q.get("engine") === "lmb" ? "lmb" : "larp",
     lmb: {
       ...window.__SHOTS_FIXTURES.lmb,
@@ -70,7 +81,7 @@
     ],
     // ?os=linux: larp-more-better's Linux state; ?scene=lmb-setup is the one before its setup
     lmbGameDir: "/home/player/Games/TheGame",
-    // ?lmbmode=branch: a branch of it is built here (Windows)
+    // ?lmbmode=branch: a branch of it is built here; on Linux ?lmbneeds=missing: not everything for it is there
     lmbSource: { repo: "https://github.com/larp-more-better/larp-more-better", mode: q.get("lmbmode") === "branch" ? "branch" : "release", branch: "main" },
     lmbSetUp: q.get("scene") !== "lmb-setup",
     // ?scene=branch: the current installation builds main + extensions (the Source shot)
@@ -768,9 +779,16 @@
       const linux = q.get("os") === "linux";
       return {
         dir: S.lmbDir || (linux ? "/home/player/Games/larp-more-better" : "D:\\Games\\larp-more-better"),
-        installed: q.get("lmb") === "none" ? null : "0.9.0", latest: "0.9.1", update: q.get("lmb") !== "none", ready: q.get("lmb") !== "none", error: null,
-        linux: linux ? { game_dir: S.lmbGameDir, missing: S.lmbSetUp ? [] : ["umu-run"], set_up: S.lmbSetUp } : null,
-        source: linux ? null : S.lmbSource,
+        installed: q.get("lmb") === "none" ? null : q.get("lmb") === "newest" ? "0.9.1" : "0.9.0", latest: "0.9.1", update: !["none", "kept", "newest"].includes(q.get("lmb")), ready: q.get("lmb") !== "none", error: null,
+        kept: q.get("lmb") === "kept",
+        releases: [
+          { version: "0.10.0-rc1", prerelease: true, published: "2026-12-28T10:00:00Z", size: 412_000_000, older: false },
+          { version: "0.9.1", prerelease: false, published: "2026-12-26T18:00:00Z", size: 405_000_000, older: false },
+          { version: "0.9.0", prerelease: false, published: "2026-12-26T09:00:00Z", size: 405_000_000, older: q.get("lmb") === "newest" },
+        ].filter((r) => S.lmbSource.show_test || !r.prerelease),
+        first: "0.9.0",
+        linux: linux ? { game_dir: S.lmbGameDir, missing: S.lmbSetUp ? [] : ["umu-run"], set_up: S.lmbSetUp, build: q.get("lmbneeds") === "missing" ? LMB_NEEDS : { needs: LMB_NEEDS.needs.map((n) => ({ ...n, ok: true })), command: null } } : null,
+        source: S.lmbSource,
         built: q.get("lmbmode") === "built" ? { repo: S.lmbSource.repo, branch: "main", commit: "0".repeat(40), short: "0000000" } : null,
       };
     },
@@ -792,7 +810,8 @@
     lmb_set_source: (patch) => {
       if (patch.repo === "") patch.repo = "https://github.com/larp-more-better/larp-more-better";
       if (patch.repo && !patch.repo.startsWith("https://")) throw "Not a repository address.";
-      Object.assign(S.lmbSource, patch);
+      const { showTest, ...rest } = patch;
+      Object.assign(S.lmbSource, rest, showTest === undefined ? {} : { show_test: showTest });
       return null;
     },
     start_lmb_build: () => null,
@@ -839,6 +858,21 @@
     lmb_drive_list: () => [{ id: "l1", name: "larp-more-better-backup.zip", size: 1810432, createdTime: iso(93600) }],
     lmb_drive_get: () => S.lmbBackups[0].id,
     lmb_drive_delete: () => null,
+    // ?share=ask: the saves of both engines differ; ?share=failed: they cannot be synced
+    share_state: () => ({ available: q.get("lmb") !== "none", enabled: true, at: Math.floor(Date.now() / 1000) - 7200 }),
+    share_set: () => null,
+    share_sync: ({ choice }) => {
+      const side = (files, size, ago) => ({ files, size, newest: Math.floor(Date.now() / 1000) - ago });
+      if (q.get("share") === "failed") return { status: "failed", error: "larp-more-better has not finished an exchange of saves of its own", outcome: null };
+      if (q.get("share") === "ask" && !choice)
+        return { status: "ask", error: null, outcome: { from: null, seen: "1", larp: side(12, 4400000, 90000), lmb: side(14, 4600000, 7200) } };
+      return { status: "off", error: null, outcome: null };
+    },
+    share_settings_offer: () =>
+      q.get("engine") === "lmb"
+        ? { rows: [{ key: "upscaler_mode", id: "graphics.upscaler_mode", larp: null, from: "quality", to: "perf" }, { key: "frame_rate", id: "display.frame_rate", larp: null, from: "0", to: "60" }], skipped: ["frame_generator"] }
+        : { rows: [{ key: "upscaler_mode", id: "", larp: { store: "settings", section: "picture", key: "upscaler_mode", value: "balanced" }, from: "quality", to: "balanced" }], skipped: ["display_mode"] },
+    share_settings_larp: () => null,
     lmb_save_settings: ({ changes }) => {
       for (const c of changes) S.lmb.options.find((o) => o.id === c.id).value = c.value;
       return null;

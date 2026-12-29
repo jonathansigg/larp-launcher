@@ -399,7 +399,7 @@ fn changed_outputs(lang: &str, root: &Path, new: &Path) -> Result<Vec<&'static s
 }
 
 /// `path`, or `path-2`, `path-3` ... when that is taken.
-fn free_name(path: &Path) -> PathBuf {
+pub(crate) fn free_name(path: &Path) -> PathBuf {
     let named = |n: u32| {
         let mut s = path.as_os_str().to_os_string();
         s.push(format!("-{n}"));
@@ -409,7 +409,7 @@ fn free_name(path: &Path) -> PathBuf {
 }
 
 /// The time for names of backups, such as `20250131-120000`.
-fn stamp() -> String {
+pub(crate) fn stamp() -> String {
     let [y, mo, d, h, mi, s] = crate::linux::local_time();
     format!("{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}")
 }

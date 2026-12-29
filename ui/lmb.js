@@ -28,6 +28,8 @@ const LMB = {
   backingUp: false,
   picking: 0, // set_engine calls not yet answered
   picks: 0, // all of them; get_state's answer to an older question does not count (app.js)
+  picked: null, // the version clicked in the release list; null: the one offered (lmbRelease)
+  listed: "", // what the release list was made from: the focus in it stays
 };
 const LMB_OPEN_GAP = 3000; // ms in which a second click starts no second window
 const LMB_RETRY_GAP = 60000; // ms between two tries after an error (GitHub's rate limit)
@@ -80,11 +82,17 @@ function renderLmb() {
   setRaw($("lmb-error"), error);
   $("lmb-error").classList.toggle("hidden", !error);
   const install = $("lmb-install");
-  // a build of the user's own can always go back to the release
-  setI18n(install, !has ? "lmb.install" : info.update ? "lmb.update" : info.built ? "lmb.back" : "lmb.current", { tag: info.latest });
+  const release = lmbRelease();
+  const there = has && !!release && release.version === info.installed;
+  const behind = info.update || info.kept; // there is a newer one
+  let text = "lmb.install";
+  if (there) text = behind ? "src.reason_installed" : "lmb.current";
+  else if (has) text = behind && release && release.version === info.latest ? "lmb.update" : "lmb.back";
+  setI18n(install, text, { tag: release ? release.version : "" });
   // installed, but the release list is unreadable: nothing is known to be up to date
-  install.classList.toggle("hidden", (has && !info.latest) || lmbBranchMode());
-  install.disabled = blocked || !!LMB.dirError || !info.latest || (has && !info.update && !info.built);
+  install.classList.toggle("hidden", (has && !release) || lmbBranchMode());
+  install.disabled = blocked || !!LMB.dirError || !release || there;
+  renderLmbReleases(release, blocked);
   const linux = info.linux;
   // Linux plays only after the setup step, and through umu-run
   const playable = !linux || (linux.set_up && !linux.missing.includes("umu-run"));
@@ -94,6 +102,57 @@ function renderLmb() {
   $("lmb-backup").disabled = blocked || LMB.backingUp;
   renderLmbLinux(linux, has, blocked);
   renderLmbBuild(blocked); // lmbbuild.js
+}
+
+// The release Install takes: the one clicked, else the update, else the installed one, else the
+// newest (a build of the user's own is not in the list and can always go back to a release).
+function lmbRelease() {
+  const { releases, update, installed, latest } = LMB.info;
+  const find = (version) => releases.find((r) => r.version === version);
+  return (LMB.picked && find(LMB.picked)) || (!update && installed && find(installed)) || find(latest) || releases[0] || null;
+}
+
+function renderLmbReleases(release, blocked) {
+  const { info } = LMB;
+  $("lmb-show-test").checked = info.source.show_test;
+  $("lmb-show-test").disabled = blocked;
+  const list = $("lmb-rel-list");
+  const made = JSON.stringify([info.releases, info.installed, release && release.version, currentLang]);
+  if (made !== LMB.listed) {
+    LMB.listed = made;
+    const had = list.contains(document.activeElement) ? document.activeElement.dataset.tag : null;
+    const row = (r) => ({ ...r, tag: r.version, installed: r.version === info.installed, package: "full", size_full: r.size });
+    const pick = (version) => {
+      LMB.picked = version;
+      renderLmb();
+    };
+    list.replaceChildren(...info.releases.map((r) => releaseButton(row(r), release && release.version, pick)));
+    const again = had && [...list.children].find((b) => b.dataset.tag === had);
+    if (again) again.focus();
+  }
+  const status = $("lmb-rel-status");
+  const none = !info.releases.length && !info.error; // the error has its own line
+  status.classList.toggle("hidden", !none);
+  if (none) setI18n(status, LMB.loading ? "src.releases_loading" : "src.releases_none");
+  $("lmb-kept").classList.toggle("hidden", !info.kept);
+  if (info.kept) setI18n($("lmb-kept"), "lmb.kept", { tag: info.latest });
+  $("lmb-first").classList.toggle("hidden", !info.first);
+  if (info.first) setI18n($("lmb-first"), "lmb.first", { tag: info.first });
+}
+
+async function lmbInstall() {
+  if (runBlock()) return toast(t(runBlock()[0]), true);
+  if (dialogOpen()) return;
+  await LMB.setting; // a folder just typed
+  const release = lmbRelease();
+  if (LMB.dirError || !release) return;
+  if (release.older) {
+    const texts = { from: LMB.info.installed, tag: release.version };
+    if (!(await confirmDialog("lmb.older_title", "lmb.older_text", "src.install", texts))) return;
+    if (runBlock()) return toast(t(runBlock()[0]), true);
+  }
+  const { version } = release;
+  startExtraJob("start_lmb_install", { dir: $("lmb-dir").value, version }, ["job.mod_install", { name: "larp-more-better", tag: version }]);
 }
 
 // The extra step of Linux: the game folder, the missing programs and "Set up".
@@ -200,10 +259,16 @@ async function lmbAct(action) {
 
 async function lmbOpen(play) {
   if (LMB.opening) return;
+  await LMB.setting; // the saves are those of the folder just typed
+  if (!LMB.dirError && !(await shareBefore())) {
+    app.startingUntil = 0;
+    return renderRunState();
+  }
   LMB.opening = true;
   renderRunState();
   const ok = await lmbAct(() => invoke("lmb_open", { play }));
-  if (!ok) app.startingUntil = 0; // PLAY does not stay at "starting"
+  if (ok) lmbCrashOver();
+  else app.startingUntil = 0; // PLAY does not stay at "starting"
   setTimeout(() => {
     LMB.opening = false;
     renderRunState();
@@ -255,6 +320,7 @@ function renderEngine() {
   document.body.classList.toggle("lmb-start", lmb && nav.page === "start");
   $("engine-panel").classList.toggle("hidden", !lmb);
   ctlSync();
+  renderShare(); // share.js
   $("engine-settings").disabled = $("lmods-window").disabled = $("lset-open").disabled = locked || !installed || !!LMB.dirError;
   if (!lmb) return;
   if (installed) setI18n($("engine-version"), "lmb.version", { tag: installed });
@@ -323,11 +389,16 @@ function initLmb() {
   $("lmb-game-dir").addEventListener("change", lmbSetGameDir);
   $("lmb-game-pick").addEventListener("click", () => lmbPick("lmb-game-dir", "lmb.game_pick_title", lmbSetGameDir));
   $("lmb-setup").addEventListener("click", lmbSetup);
-  $("lmb-install").addEventListener("click", () => {
-    if (runBlock()) return toast(t(runBlock()[0]), true);
-    startExtraJob("start_lmb_install", { dir: $("lmb-dir").value }, ["job.mod_install", { name: "larp-more-better", tag: LMB.info.latest }]);
+  $("lmb-install").addEventListener("click", lmbInstall);
+  segmentedKeys($("lmb-rel-list"));
+  $("lmb-show-test").addEventListener("change", (e) => lmbSaveSource({ showTest: e.target.checked }));
+  window.__TAURI__.event.listen("lmb-failed", (e) => {
+    app.startingUntil = 0;
+    renderRunState();
+    lmbFailed(e.payload);
   });
   window.__TAURI__.event.listen("job-done", () => {
+    LMB.picked = null;
     if (LMB.askedAt) loadLmb(false);
   });
   window.addEventListener("focus", lmbRefresh);
