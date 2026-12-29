@@ -32,9 +32,10 @@ Tried with throwaway programs that are not in the repository (Rust 1.100.1, `x86
   called included file access and starting a program, and calls from eight Rust threads at once.
 - **A trap in Blood** (such as an integer overflow) returns 0 and leaves an error code when Blood is a library. When Blood owns `main`, it ends the program (exit code 101).
 - **A Rust panic** under a Blood `main` is caught as usual on Linux. In the launcher's MinGW build under Wine it ended the program;
-  with Microsoft's tools this has to be tried again.
+  built for Microsoft's ABI it was caught under Wine too. On real Windows, the *Blood gate 1* workflow checks it.
 - The shared library needed two more stand-ins for Microsoft's startup library than `mingw-libs.sh` has (`_DllMainCRTStartup`, `_setjmp`).
-- The Windows exe had no launcher icon: Tauri adds it to programs that Rust links. Blood also links without an application manifest.
+- The Windows exe had no launcher icon: Tauri adds it to programs that Rust links. `windows: Windows { icon }` in `package.blood` adds one,
+  with version info and Blood's own manifest. That lacks version 6 of the common controls, which the launcher needs to start; [gate 1](../spike/blood/gate1/README.md) replaces it.
 
 ## A web view from Blood
 
