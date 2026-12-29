@@ -346,6 +346,10 @@ fn command(umu: &Path, dir: &Path, prefix: &Path, proton: Option<&OsStr>, play: 
     cmd.env("WINEPREFIX", prefix).current_dir(dir);
     if play && crate::lmb_settings::hdr_on(dir) && crate::linux::wayland_for_hdr() {
         cmd.env(crate::linux::PROTON_WAYLAND, "1");
+        // Wayland alone left the game in SDR on a real PC; a value the user set stays
+        if std::env::var_os("PROTON_FORCE_HDR").is_none() {
+            cmd.env("PROTON_FORCE_HDR", "1");
+        }
     } else {
         cmd.env("WAYLAND_DISPLAY", "");
     }
