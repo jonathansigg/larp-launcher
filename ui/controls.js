@@ -3,7 +3,8 @@
 // "Steuerung": larp's key mapping (controls.ini) for Automatisch, Maus & Tastatur and a custom
 // input mode. Edits collect as ops (src/controls.rs ControlOp) behind the save bar; the card
 // shows them applied locally the way controls::apply_ops + controls::load would, and after
-// [Speichern] the view save_controls returns. Nothing is written from here; larp running or
+// [Speichern] the view save_controls returns. With larp-more-better selected the same editor
+// shows its mapping (lmb_load_controls, lmb_save_controls). Nothing is written from here; larp running or
 // an update locks the card.
 
 // The names larp writes for keys: controls::KEY_NAMES, same order (a Rust test compares them).
@@ -67,6 +68,7 @@ const CENTER_KEYS = { 1: "ctl.center.on", auto: "ctl.center.auto", 0: "ctl.cente
 const BOOL_OPTIONS = ["enabled", "invert_y", "wheel_invert", "keyboard_driving"];
 
 const ctl = {
+  source: "", // whose mapping this is: "larp", or larp-more-better's install (ctlSync)
   info: null, // load_controls(): actions, groups, key_names, sensitivity_range, ...
   saved: null, // the view as loaded or returned by save_controls
   view: null, // saved with ops applied
@@ -94,6 +96,11 @@ function ctlKeysOf(text) {
   return text.split(",").map(ctlNormalize).filter(Boolean);
 }
 
+// larp-more-better's mapping (src/lmb_controls.rs) is in its lmb.toml and has presets of its own
+const ctlLmb = () => ctl.source.startsWith("lmb|");
+const ctlProfiles = () => (ctl.info && ctl.info.presets ? [...ctl.info.presets.map((p) => p[0]), "custom"] : PROFILES);
+// the keys a profile sets; the other actions get their default
+const ctlPreset = (name) => new Map(ctl.info.presets ? (ctl.info.presets.find((p) => p[0] === name) || ["", []])[1] : name === "classic" ? ctl.info.classic : []);
 const ctlAction = (key) => ctl.info.actions.find((a) => a.key === key);
 const ctlBinding = (view, action) => view.bindings.find((b) => b.action === action);
 const ctlLabel = (action) => t(`ctl.action.${action}`);
@@ -115,11 +122,11 @@ function ctlApplyOp(view, op) {
       break;
     }
     case "set_profile": {
-      const classic = new Map(ctl.info.classic);
+      const preset = ctlPreset(op.profile);
       if (op.profile !== "custom") {
         for (const b of view.bindings) {
           const a = ctlAction(b.action);
-          const text = op.profile === "classic" && classic.has(b.action) ? classic.get(b.action) : a.default;
+          const text = preset.has(b.action) ? preset.get(b.action) : a.default;
           b.keys = ctlKeysOf(text);
         }
       }
@@ -175,13 +182,18 @@ function ctlConflicts(view, action, key) {
 /* ---------- loading and saving ---------- */
 
 async function loadControls() {
+  const source = ctlSource();
+  if (source !== ctl.source) ctl.saved = null; // not the other engine's keys under this one's error
+  ctl.source = source;
   try {
-    const info = await invoke("load_controls");
+    const info = await (ctlLmb() ? invoke("lmb_load_controls") : invoke("load_controls"));
+    if (source !== ctl.source) return; // the engine changed meanwhile
     ctl.info = info;
     ctl.saved = info.view;
     ctl.fileExists = info.file_exists;
     ctl.error = null;
   } catch (e) {
+    if (source !== ctl.source) return;
     ctl.error = errText(e);
   }
   ctl.ops = [];
@@ -191,11 +203,20 @@ async function loadControls() {
   updateSaveState();
 }
 
+const ctlSource = () => (engine() === "lmb" ? `lmb|${lsetInstall()}` : "larp");
+
+// Loads the mapping of the selected engine when the shown one is not that; `again` also when it
+// is. lmb.js calls it with every render.
+function ctlSync(again) {
+  if (ctlDirty() || app.saving || (engine() === "lmb" && !lsetInstall())) return;
+  if (again || (ctl.source && ctl.source !== ctlSource())) loadControls();
+}
+
 // Called by save(): writes the pending ops; Err is thrown on (ops stay pending).
 // Edits made while the save runs stay pending (on top of the returned view).
 async function saveControls() {
   const sent = ctl.ops.slice();
-  const view = await invoke("save_controls", { ops: sent });
+  const view = await (ctlLmb() ? invoke("lmb_save_controls", { ops: sent }) : invoke("save_controls", { ops: sent }));
   ctl.saved = view;
   ctl.fileExists = true;
   ctl.ops = ctl.ops.filter((o) => !sent.includes(o));
@@ -239,7 +260,8 @@ function ctlRunState() {
 // the card says so (and offers the switch, which matters in that mode only).
 function ctlEnabledState() {
   const card = $("controls-card");
-  const auto = startVal("controls") === "auto";
+  // larp-more-better has no input mode here, so its switch always counts
+  const auto = ctlLmb() || startVal("controls") === "auto";
   const field = card.querySelector(".ctl-enabled");
   if (field) field.classList.toggle("hidden", !auto);
   const note = card.querySelector(".ctl-disabled");
@@ -279,7 +301,7 @@ function ctlCheckbox(key) {
   const mark = ctlEl("span", "box");
   mark.setAttribute("aria-hidden", "true");
   const text = ctlEl("span");
-  setI18n(text, `ctl.${key}`);
+  setI18n(text, ctlLmb() && key === "enabled" ? "ctl.lmb_enabled" : `ctl.${key}`);
   wrap.append(box, mark, text);
   return { wrap, box };
 }
@@ -294,7 +316,7 @@ function ctlOptions() {
   seg.setAttribute("role", "radiogroup");
   seg.dataset.i18nAriaLabel = "ctl.profile";
   seg.setAttribute("aria-label", t("ctl.profile"));
-  for (const p of PROFILES) {
+  for (const p of ctlProfiles()) {
     const b = ctlEl("button");
     b.type = "button";
     b.setAttribute("role", "radio");
@@ -447,12 +469,12 @@ function renderControls() {
     parts.push(e);
   } else if (ctl.saved) {
     const intro = ctlEl("div", "muted small ctl-intro");
-    setI18n(intro, ctl.fileExists ? "ctl.intro" : "ctl.new_file");
+    setI18n(intro, ctlLmb() ? "ctl.lmb_intro" : ctl.fileExists ? "ctl.intro" : "ctl.new_file");
     const running = ctlEl("div", "soft-warn ctl-running hidden");
     setI18n(running, "ctl.running");
     const disabled = ctlEl("div", "soft-warn ctl-disabled hidden");
     disabled.setAttribute("role", "note");
-    setI18n(disabled, "ctl.disabled_note");
+    setI18n(disabled, ctlLmb() ? "ctl.lmb_disabled_note" : "ctl.disabled_note");
     parts.push(intro, running, disabled, ctlOptions(), ctlBindings());
   }
   card.replaceChildren(...parts);
@@ -545,7 +567,9 @@ function askProfile(profile, from) {
   if (ctlLocked()) return;
   ctl.confirm = { profile, lastFocus: from };
   const name = t(`ctl.profile.${profile}`);
-  setI18n($("ctl-confirm-text"), `ctl.confirm.${profile}`, { profile: name });
+  // the text of Modern names larp's default
+  const text = ctlLmb() && profile !== "custom" ? "classic" : profile;
+  setI18n($("ctl-confirm-text"), `ctl.confirm.${text}`, { profile: name });
   $("ctl-confirm").classList.remove("hidden");
   $("ctl-confirm-cancel").focus();
 }

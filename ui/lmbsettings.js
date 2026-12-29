@@ -7,7 +7,8 @@
 // (lmb-texts.js); larp's explanation is shown only for the game's own fields, as its other ones
 // describe larp.
 // app.js calls lsetDirty() / lsetBad() in updateSaveState(), lsetSave() in save(), lsetRender() on
-// Discard and a language switch; lmb.js calls lsetSync() with every render.
+// Discard and a language switch; the controller options are a card of the Controls page, and
+// lmbpages.js has the one of the Mods page. lmb.js calls lsetSync() with every render.
 
 const LSET = {
   data: null, // lmb_load_settings
@@ -27,6 +28,10 @@ const LSET_NAMES = {
   reflex: "Reflex",
   reflex_boost: "Reflex + Boost",
   frame_warp: "Frame Warp",
+  square_dpad_down: "□ / X + ↓",
+  stick_clicks: "L3 + R3",
+  steam_grip: "Steam Grip",
+  steam: "Steam",
 };
 // what 0 means for a number, by the option's text name
 const LSET_ZERO = {
@@ -50,7 +55,7 @@ const lsetInstall = () => (LMB.info && LMB.info.installed ? `${LMB.info.installe
 
 // Loads the options when the page needs them; `again` also when it has them, unless edits are open.
 function lsetSync(again) {
-  if (engine() !== "lmb" || nav.page !== "settings" || !lsetInstall() || lsetDirty() || app.saving) return;
+  if (engine() !== "lmb" || !["settings", "controls", "mods"].includes(nav.page) || !lsetInstall() || lsetDirty() || app.saving) return;
   if (again || LSET.loadedFor !== lsetInstall()) lsetLoad();
 }
 
@@ -246,7 +251,7 @@ function lsetRender(keep) {
   setRaw($("lset-error"), (data && data.error) || "");
   $("lset-error").classList.toggle("hidden", !(data && data.error));
   setRaw($("lset-file"), data ? data.file : "");
-  for (const group of LSET_GROUPS) {
+  for (const group of [...LSET_GROUPS, "controller"]) {
     const list = options.filter((o) => o.group === group);
     // an invalid number is not kept over a language switch
     for (const o of list) {
@@ -254,6 +259,8 @@ function lsetRender(keep) {
     }
     $(`lset-${group}`).replaceChildren(...list.map(lsetField));
   }
+  // on the Controls page, so the search leaves it alone
+  $("lset-controller-card").classList.toggle("hidden", !options.some((o) => o.group === "controller"));
   $("lset-search").classList.toggle("hidden", !options.length);
   lsetPresets();
   lsetHint();
@@ -264,7 +271,7 @@ function lsetRender(keep) {
 const lsetNumberOk = (o) => LSET.cur.get(o.id) === o.default || lsetNumber(o, LSET.cur.get(o.id));
 
 function lsetNumber(o, text) {
-  if (!/^\d+(\.\d+)?$/.test(text) || (o.step === 1 && !/^(0|[1-9]\d*)$/.test(text))) return false;
+  if (!/^-?\d+(\.\d+)?$/.test(text) || (o.step === 1 && !/^(0|-?[1-9]\d*)$/.test(text))) return false;
   const steps = Number(text) / o.step;
   return Number(text) >= o.min && Number(text) <= o.max && Math.abs(steps - Math.round(steps)) < 1e-6;
 }
@@ -374,5 +381,8 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
   // its own window may have written meanwhile
-  window.addEventListener("focus", () => lsetSync(true));
+  window.addEventListener("focus", () => {
+    lsetSync(true);
+    if (engine() === "lmb" && nav.page === "controls") ctlSync(true);
+  });
 });

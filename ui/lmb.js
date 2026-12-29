@@ -10,8 +10,8 @@
 // It also owns the choice of the engine: the tiles on the Engine page and the switch beside PLAY
 // (shown once larp-more-better is installed or selected) are the same one, kept in launcher.json
 // (get_state `engine`, set_engine). With larp-more-better selected PLAY is lmb_open {play:true}, the
-// pages hide what is larp's (style.css, body.engine-lmb), Settings shows lmbsettings.js, and the
-// pages that only change larp's files are blocked (nav.js LARP_ONLY).
+// pages hide what is larp's (style.css, body.engine-lmb), Settings shows lmbsettings.js, Mods and
+// Backup lmbpages.js, and Controls has its keys (controls.js) and controller options.
 // Until the Engine page is shown, lmb_info is asked with `local`: no release list.
 
 const LMB = {
@@ -137,7 +137,7 @@ function lmbStore(command, field, errorKey) {
 // lmb's setup can move an install to the typed folder.
 // Unsaved edits of the Settings page are for the lmb.toml of the folder shown so far.
 function lmbSetDir() {
-  if (lsetDirty() && $("lmb-dir").value !== LMB.info.dir) {
+  if ((lsetDirty() || ctlDirty()) && $("lmb-dir").value !== LMB.info.dir) {
     $("lmb-dir").value = LMB.info.dir;
     LMB.dirError = null;
     renderRunState();
@@ -175,6 +175,7 @@ async function lmbSetup() {
 function lmbLanguage() {
   if (!LMB.info) return;
   if (LSET.data && LSET.data.error) LSET.loadedFor = "";
+  if (ctlLmb() && ctl.error) ctlSync(true);
   if (LMB.dirError) lmbSetDir();
   if (LMB.gameError) lmbSetGameDir();
   if (!LMB.dirError && !LMB.gameError) loadLmb(false);
@@ -250,12 +251,14 @@ function renderEngine() {
   // what belongs to larp is hidden on the Start page only
   document.body.classList.toggle("lmb-start", lmb && nav.page === "start");
   $("engine-panel").classList.toggle("hidden", !lmb);
-  $("engine-settings").disabled = $("lset-open").disabled = locked || !installed || !!LMB.dirError;
+  ctlSync();
+  $("engine-settings").disabled = $("lmods-window").disabled = $("lset-open").disabled = locked || !installed || !!LMB.dirError;
   if (!lmb) return;
   if (installed) setI18n($("engine-version"), "lmb.version", { tag: installed });
   else setRaw($("engine-version"), "");
   $("engine-linux").classList.toggle("hidden", !(info && info.linux));
   lsetSync();
+  lpagesSync();
 }
 
 // Unsaved edits belong to the engine they were made for, so they are settled first.

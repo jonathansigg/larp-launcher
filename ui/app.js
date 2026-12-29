@@ -457,7 +457,7 @@ function renderHero() {
   renderPads();
   // the key mapping (controls.js) is for Automatisch, Maus & Tastatur and a custom mode, not
   // for the controller modes
-  $("controls-card").dataset.allowed = String(mode === "auto" || mode === "mnk" || mode === "custom");
+  $("controls-card").dataset.allowed = String(engine() === "lmb" || mode === "auto" || mode === "mnk" || mode === "custom");
   ctlRunState();
 
   const intro = $("intro");

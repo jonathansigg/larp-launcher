@@ -221,7 +221,7 @@ function renderCatalog() {
 
 // The installed mods changed (mods.js), or the page was opened.
 function catalogChanged() {
-  if (!app.installed || $("page-mods").classList.contains("hidden")) return;
+  if (engine() === "lmb" || !app.installed || $("page-mods").classList.contains("hidden")) return;
   if (!CATALOG.list && !CATALOG.loading && !CATALOG.error) loadCatalog(false);
   else renderCatalog();
 }
