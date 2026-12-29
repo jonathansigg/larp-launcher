@@ -6,6 +6,7 @@
 //! run.sh refuses a data or cache folder inside the larp folder, so both live where it puts them
 //! (`data_root`, `cache_root`), shared by every larp folder on this PC.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
@@ -70,9 +71,65 @@ fn larp_setting(name: &str) -> Option<PathBuf> {
     if let Some(v) = env_path(name) {
         return Some(v);
     }
+    config_value(name).map(PathBuf::from).filter(|p| p.is_absolute())
+}
+
+/// The value of `name` in larp's `linux.env` on this PC.
+fn config_value(name: &str) -> Option<String> {
     let file = env_path("LARP_LINUX_CONFIG").or_else(|| Some(config_home()?.join("larp").join("linux.env")))?;
     let text = std::fs::read_to_string(file).ok()?;
-    env_file_value(&text, name, &home()?.to_string_lossy()).map(PathBuf::from).filter(|p| p.is_absolute())
+    env_file_value(&text, name, &home()?.to_string_lossy())
+}
+
+// ---------------------------------------------------------------- larp's Proton
+
+/// The PROTONPATH that gives a program started with umu-run the Proton larp runs with: the one in
+/// the launcher's environment, else in larp's `linux.env`, else what run.sh takes by itself. None:
+/// nothing found, umu then downloads its own.
+pub fn proton_path() -> Option<OsString> {
+    let own = std::env::var_os("PROTONPATH").filter(|v| !v.is_empty());
+    // umu also takes a name such as `GE-Proton`, so this need not be a folder
+    own.or_else(|| config_value("PROTONPATH").map(Into::into)).or_else(|| {
+        let nvidia = Path::new("/proc/driver/nvidia/version").exists();
+        default_proton(&steam_roots(&home()?), nvidia).map(Into::into)
+    })
+}
+
+fn steam_roots(home: &Path) -> Vec<PathBuf> {
+    [".local/share/Steam", ".steam/root", ".steam/steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam"]
+        .iter()
+        .map(|r| home.join(r))
+        .collect()
+}
+
+/// run.sh's choice without a PROTONPATH, as larp's release notes describe it (v1.2.3-linux.1):
+/// Proton Experimental on NVIDIA; elsewhere the newest GE-Proton that brings FSR 4, if there is
+/// one. The other of the two when the first is not installed.
+fn default_proton(roots: &[PathBuf], nvidia: bool) -> Option<PathBuf> {
+    let usable = |p: &PathBuf| p.join("proton").is_file();
+    let experimental =
+        || crate::gamedir::steam_libraries(roots).iter().map(|l| l.join("steamapps/common/Proton - Experimental")).find(usable);
+    let ge = || {
+        let tools = roots.iter().filter_map(|r| std::fs::read_dir(r.join("compatibilitytools.d")).ok()).flatten().flatten();
+        let versions = tools.filter_map(|e| Some((ge_version(&e.file_name().to_string_lossy())?, e.path())));
+        versions.filter(|(v, p)| *v >= GE_MINIMUM && *v != GE_WITHDRAWN && usable(p)).max().map(|(_, p)| p)
+    };
+    if nvidia {
+        experimental().or_else(ge)
+    } else {
+        ge().or_else(experimental)
+    }
+}
+
+/// The oldest GE-Proton our installation guide names for larp.
+const GE_MINIMUM: (u32, u32) = (11, 16);
+/// Withdrawn by its author.
+const GE_WITHDRAWN: (u32, u32) = (11, 18);
+
+/// `GE-Proton11-19` or `GE-Proton11-19-x86_64`: (11, 19).
+fn ge_version(folder: &str) -> Option<(u32, u32)> {
+    let mut parts = folder.strip_prefix("GE-Proton")?.split('-');
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
 }
 
 /// run.sh's LARP_LINUX_DATA: the Proton prefix, the DLSS links and `data/` with the saves.

@@ -13,6 +13,7 @@ const crash = {
   report: null, // crash_report() of the last failed run, or null
   message: "", // the play-failed text
   runSeen: false, // larp was seen running since that crash
+  lmb: false, // it was larp-more-better, of which the backend has no report
 };
 
 function storedSite() {
@@ -67,6 +68,7 @@ function hideCrashPanel() {
 async function crashFailed(msg) {
   crash.message = String(msg || t("play.failed"));
   crash.runSeen = false;
+  crash.lmb = false;
   try {
     crash.report = await invoke("crash_report");
   } catch (e) {
@@ -76,9 +78,23 @@ async function crashFailed(msg) {
   showCrashPanel();
 }
 
+// lmb-failed: larp-more-better ended with an error soon after its start (Linux).
+function lmbFailed(msg) {
+  Object.assign(crash, { report: null, message: String(msg), runSeen: false, lmb: true });
+  showCrashPanel();
+  toast(crash.message, true); // on every page
+}
+
+// Its next start puts that crash away.
+function lmbCrashOver() {
+  if (!crash.lmb) return;
+  Object.assign(crash, { message: "", lmb: false });
+  hideCrashPanel();
+}
+
 // Called on every state poll: a run seen running that ends without a new crash clears it.
 function crashRunState(running, ended) {
-  if (!crash.report && !crash.message) return;
+  if (crash.lmb || (!crash.report && !crash.message)) return;
   if (running) crash.runSeen = true;
   if (ended && crash.runSeen) {
     // play-failed may still be on its way: ask the backend, which forgets older crashes at

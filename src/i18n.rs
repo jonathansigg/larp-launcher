@@ -386,6 +386,14 @@ static TEXTS: &[Row] = &[
         "Não foi possível iniciar o larp-more-better: {e}",
         "larp-more-better hät nöd chöne gstartet werde: {e}",
     ]),
+    ("err.lmb_ended", [
+        "larp-more-better ist nach {s} Sekunden mit einem Fehler beendet worden (Code: {code}).\nProtokoll des Starts: {log}\nProtokolle des Spiels: {logs}",
+        "larp-more-better ended with an error after {s} seconds (code: {code}).\nLog of the start: {log}\nThe game’s logs: {logs}",
+        "larp-more-better terminó con un error después de {s} segundos (código: {code}).\nRegistro del inicio: {log}\nRegistros del juego: {logs}",
+        "larp-more-better s’est arrêté avec une erreur après {s} secondes (code : {code}).\nJournal du démarrage : {log}\nJournaux du jeu : {logs}",
+        "O larp-more-better terminou com um erro depois de {s} segundos (código: {code}).\nLog do início: {log}\nLogs do jogo: {logs}",
+        "larp-more-better isch nach {s} Sekunde mit emene Fähler beändet worde (Code: {code}).\nProtokoll vom Start: {log}\nProtokoll vom Spiel: {logs}",
+    ]),
     ("msg.lmb_backup", [
         "Spielstände gesichert: {p}",
         "Saves backed up: {p}",

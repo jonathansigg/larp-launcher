@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Linux: larp-more-better starts with the same Proton as larp.** The launcher used to leave the choice to umu-launcher, whose own Proton was in use when the game crashed after a few seconds on a PC where larp runs with another one. It now takes `PROTONPATH` from its environment or from `~/.config/larp/linux.env`, else Proton Experimental or an installed GE-Proton, as larp does. Whether this ends the crash is not confirmed yet.
+- **Linux: a crash of larp-more-better soon after the start is shown** on the Start page, with the exit code and where the logs are. The logs of the last ten starts are kept in `~/.local/share/larp-launcher/lmb/old-logs`.
+
 ## 0.7.0
 
 **Highlight:** [larp-more-better](https://github.com/larp-more-better/larp-more-better) as a second engine beside larp.

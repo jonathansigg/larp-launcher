@@ -2,7 +2,8 @@
 //! setup tools, built on this PC from its source (GPL-3.0-or-later; a port of
 //! `tools/lmb-linux/build-tools.sh`), and its start under Proton with umu-launcher.
 //!
-//! All of it is kept in `folder()`: `tools/<version>`, `pfx` (the Wine prefix) and `start.log`.
+//! All of it is kept in `folder()`: `tools/<version>`, `pfx` (the Wine prefix), `start.log` and
+//! `old-logs` (what earlier starts wrote).
 
 use crate::build::{branch_ok, run_streamed, RunEnd};
 use crate::i18n::{tr, trf};
@@ -10,7 +11,7 @@ use crate::lmb::EXE;
 use crate::lmb_linux::Run;
 use crate::mods::write_err;
 use crate::source::Git;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -209,6 +210,48 @@ pub fn started() -> bool {
 
 /// How long `start` waits to tell a start that fails at once.
 const EARLY: Duration = Duration::from_millis(2500);
+/// Up to this long after a start an end with an error counts as a failed start. Umu may first
+/// fetch its container or a Proton.
+const FAILED_START: Duration = Duration::from_secs(180);
+/// How many starts `old-logs` keeps.
+const OLD_LOGS: usize = 10;
+
+/// Copies what the last start wrote to `<base>/old-logs/<time>`, as this one writes it anew: our
+/// `start.log`, and the game's own logs in `dir`. Best effort: it must not keep the game from starting.
+fn keep_logs(base: &Path, dir: &Path) {
+    let logs = dir.join("logs");
+    let files = [base.join("start.log"), logs.join("play.log"), logs.join("play.log.err"), logs.join("session.json")];
+    let files: Vec<&PathBuf> = files.iter().filter(|f| f.is_file()).collect();
+    if files.is_empty() {
+        return;
+    }
+    let all = base.join("old-logs");
+    let to = crate::lmb_linux::free_name(&all.join(crate::lmb_linux::stamp()));
+    let copy = || files.iter().try_for_each(|f| fs::copy(f, to.join(f.file_name().unwrap_or_default())).map(drop));
+    if let Err(e) = fs::create_dir_all(&to).and_then(|_| copy()) {
+        eprintln!("old logs {}: {e}", to.display());
+    }
+    let mut kept: Vec<PathBuf> = fs::read_dir(&all).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    kept.sort();
+    for old in &kept[..kept.len().saturating_sub(OLD_LOGS)] {
+        let _ = fs::remove_dir_all(old);
+    }
+}
+
+/// The game's exit code as their launcher noted it in `dir`, for a run since `since` (seconds
+/// since 1970). A program's own code has only eight bits here: a crash's may read as 0.
+fn noted_code(dir: &Path, since: i64) -> Option<i64> {
+    let text = fs::read(dir.join("logs").join("session.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_slice(&text).ok()?;
+    (v["start"].as_i64()? >= since - 2).then(|| v["exit_code"].as_i64())?
+}
+
+/// What to tell of a run that ended with an error, with where its logs are.
+fn failed_text(lang: &str, base: &Path, dir: &Path, secs: u64, code: &str) -> String {
+    let start_log = base.join("start.log").display().to_string();
+    let logs = dir.join("logs").display().to_string();
+    trf(lang, "err.lmb_ended", &[("s", &secs.to_string()), ("code", code), ("log", &start_log), ("logs", &logs)])
+}
 
 /// Whether this is a Zen 5 processor and `dir` has their runtime for it. Their launcher then
 /// expects its own setup to have installed that and would ask for it again.
@@ -218,8 +261,8 @@ fn wants_zen5(dir: &Path, cpuinfo: &str) -> bool {
 }
 
 /// Starts larp-more-better in `dir` under Proton: the game (`play`), else its window. It goes on
-/// when the launcher is closed.
-pub fn start(lang: &str, dir: &Path, play: bool) -> Result<(), String> {
+/// when the launcher is closed. `failed` gets the text when it ends with an error soon after.
+pub fn start(lang: &str, dir: &Path, play: bool, failed: impl FnOnce(String) + Send + 'static) -> Result<(), String> {
     let umu = find(&program_dirs(), UMU).ok_or_else(|| trf(lang, "err.lmb_missing", &[("names", UMU)]))?;
     let base = folder().ok_or_else(|| tr(lang, "err.state_path").to_string())?;
     let prefix = prefix().ok_or_else(|| tr(lang, "err.state_path").to_string())?;
@@ -227,8 +270,14 @@ pub fn start(lang: &str, dir: &Path, play: bool) -> Result<(), String> {
     if STARTED.swap(true, Ordering::SeqCst) {
         return Err(tr(lang, "err.lmb_busy").into());
     }
-    let r =
-        start_with(lang, command(&umu, dir, &prefix, play, wants_zen5(dir, &cpuinfo)), &base, || STARTED.store(false, Ordering::SeqCst));
+    let proton = crate::linux::proton_path();
+    let cmd = command(&umu, dir, &prefix, proton.as_deref(), play, wants_zen5(dir, &cpuinfo));
+    let r = start_with(lang, cmd, &base, dir, |text| {
+        STARTED.store(false, Ordering::SeqCst);
+        if let Some(text) = text {
+            failed(text);
+        }
+    });
     if r.is_err() {
         STARTED.store(false, Ordering::SeqCst);
     }
@@ -249,7 +298,7 @@ fn shared_read_only(dir: &Path, prefix: &Path, own: Option<OsString>) -> Option<
     Some(all)
 }
 
-fn command(umu: &Path, dir: &Path, prefix: &Path, play: bool, zen5: bool) -> Command {
+fn command(umu: &Path, dir: &Path, prefix: &Path, proton: Option<&OsStr>, play: bool, zen5: bool) -> Command {
     let mut cmd = Command::new(umu);
     for (name, _) in std::env::vars_os() {
         // ours, and larp's with Linux paths
@@ -263,7 +312,9 @@ fn command(umu: &Path, dir: &Path, prefix: &Path, play: bool, zen5: bool) -> Com
     } else {
         cmd.arg(dir.join(EXE)).args(play.then_some("--play"));
     }
-    // GAMEID and PROTONPATH stay the user's; without them umu takes its own defaults. No Wayland is
+    // the Proton larp runs with: umu's own default crashed the game where larp's worked
+    cmd.envs(proton.map(|p| ("PROTONPATH", p)));
+    // GAMEID stays the user's; without it umu takes its own default. No Wayland is
     // what their Steam shortcut for Proton sets (`steam_shortcut.rs`); HDR has no other way to the
     // screen, as with larp (`launch.rs`).
     cmd.env("WINEPREFIX", prefix).current_dir(dir);
@@ -279,34 +330,55 @@ fn command(umu: &Path, dir: &Path, prefix: &Path, play: bool, zen5: bool) -> Com
     cmd
 }
 
-fn start_with(lang: &str, mut cmd: Command, base: &Path, ended: impl FnOnce() + Send + 'static) -> Result<(), String> {
+/// `ended` is called once the program has ended, with the text of a failure `start` could not
+/// answer any more.
+fn start_with(
+    lang: &str,
+    mut cmd: Command,
+    base: &Path,
+    dir: &Path,
+    ended: impl FnOnce(Option<String>) + Send + 'static,
+) -> Result<(), String> {
     use std::os::unix::process::CommandExt;
     let fail = |e: &dyn std::fmt::Display| trf(lang, "err.lmb_start", &[("e", &e.to_string())]);
     let log = base.join("start.log");
     fs::create_dir_all(base).map_err(|e| fail(&e))?;
+    keep_logs(base, dir);
     let out = fs::File::create(&log).map_err(|e| fail(&e))?;
     let err = out.try_clone().map_err(|e| fail(&e))?;
     // its own group: Ctrl+C in the terminal the launcher runs in does not end the game
     let mut child = cmd.stdin(Stdio::null()).stdout(out).stderr(err).process_group(0).spawn().map_err(|e| fail(&e))?;
-    let end = Instant::now() + EARLY;
-    while Instant::now() < end {
+    let begun = Instant::now();
+    let since = crate::launch::unix_now() as i64;
+    while begun.elapsed() < EARLY {
         match child.try_wait() {
             Ok(Some(status)) => {
-                ended();
+                ended(None);
                 if status.success() {
                     return Ok(());
                 }
                 let text = String::from_utf8_lossy(&fs::read(&log).unwrap_or_default()).into_owned();
                 let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
                 let last = lines[lines.len().saturating_sub(5)..].join("\n");
-                return Err(if last.is_empty() { fail(&status) } else { fail(&last) });
+                let what = if last.is_empty() { status.to_string() } else { last };
+                return Err(fail(&format!("{what}\n{}", log.display())));
             }
             _ => std::thread::sleep(Duration::from_millis(50)),
         }
     }
+    let (lang, base, dir) = (lang.to_string(), base.to_path_buf(), dir.to_path_buf());
     std::thread::spawn(move || {
-        let _ = child.wait();
-        ended();
+        let status = child.wait();
+        let took = begun.elapsed();
+        let noted = noted_code(&dir, since).filter(|c| *c != 0);
+        let code = match status {
+            Ok(s) if !s.success() || noted.is_some() => {
+                // `exit status: 5`, `signal: 6 (SIGABRT)`: a signal has no code
+                noted.or(s.code().map(i64::from)).map_or_else(|| s.to_string(), |c| c.to_string())
+            }
+            _ => return ended(None),
+        };
+        ended((took < FAILED_START).then(|| failed_text(&lang, &base, &dir, took.as_secs(), &code)));
     });
     Ok(())
 }

@@ -1428,7 +1428,7 @@ fn lmb_installed() -> Result<(PathBuf, String), String> {
 
 /// `play`: start the game (`--play`) if their setup has run; else their window.
 #[tauri::command]
-async fn lmb_open(play: bool) -> Result<(), String> {
+async fn lmb_open(app: AppHandle, play: bool) -> Result<(), String> {
     blocking(move || {
         let (dir, lang) = lmb_installed()?;
         if UPDATING.load(Ordering::SeqCst) {
@@ -1446,10 +1446,14 @@ async fn lmb_open(play: bool) -> Result<(), String> {
             // not while a restore or a mod change of ours is at work: on Windows their launcher waits
             // for this lock, but in Wine it does not see ours
             let _theirs = lmb::lock(&lang, &dir, &[lmb::START_LOCK])?;
-            lmb_tools::start(&lang, &dir, play)
+            lmb_tools::start(&lang, &dir, play, move |text| {
+                let _ = app.emit("lmb-failed", text);
+            })
         }
         #[cfg(not(target_os = "linux"))]
         {
+            // their launcher shows a crash itself there
+            let _ = app;
             let mut cmd = std::process::Command::new(dir.join(lmb::EXE));
             cmd.current_dir(&dir);
             if play {

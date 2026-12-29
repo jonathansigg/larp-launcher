@@ -31,7 +31,7 @@ What is not obvious from the code. Each source file starts with a comment that d
 
 ## Where things are stored
 
-larp-more-better on Linux keeps its built tools, Proton prefix and start log in `~/.local/share/larp-launcher/lmb`. The launcher never ships those tools: it builds them from upstream's source at the installed release's tag (chosen over shipping GPL binaries or requiring the Blood compiler).
+larp-more-better on Linux keeps its built tools, Proton prefix, start log and the logs of the last ten starts (`old-logs/<time>`) in `~/.local/share/larp-launcher/lmb`. The launcher never ships those tools: it builds them from upstream's source at the installed release's tag (chosen over shipping GPL binaries or requiring the Blood compiler).
 
 - `launcher.json` in `%APPDATA%/larp-launcher`: the launcher's own preferences, including the list of installations. Trying things out: set `LARP_LAUNCHER_DIR` to a temp copy of larp; it forces the **larp** folder only, `launcher.json` stays the real one.
 - larp's own files (`settings.ini`, `controls.ini`) are edited in place and shared with larp's F10 menu, so a change in one shows in the other. `stores.rs` says which option lives where. The old `options.ini` is only migrated.
@@ -110,6 +110,10 @@ node --check ui/<changed file>.js
 - **Backslashes in inline Python** (bash heredocs) go wrong easily; use an editor tool for texts with Windows paths.
 - LF/CRLF warnings from git are harmless.
 - **Linux, start:** `umu-run larp.exe` gives no output; run.sh runs it through a batch file that writes `play.log`. The exit code is read from that file's last line, because a script's own has eight bits only.
+- **Linux, larp-more-better's Proton:** `linux::proton_path` gives it larp's: `PROTONPATH` from the environment, from `linux.env`, else run.sh's own choice. That choice is taken from larp's release notes (v1.2.3-linux.1: Proton Experimental on NVIDIA, elsewhere the newest GE-Proton that brings FSR 4), not from the current run.sh; compare them when a larp folder is at hand. The fallback to the other of the two is ours.
+- **Linux, what larp-more-better does not get from run.sh or setup.sh:** the native `d3dcompiler_47.dll` in the prefix (its docs name black world geometry as the sign that it is missing), `VKD3D_CONFIG=pipeline_library_app_cache` and, on AMD, `PROTON_FSR4_UPGRADE=1`. All three are only known from larp's release notes and untried with it.
+- **Linux, NVIDIA, GE-Proton 11-19:** its vkd3d-proton turns `VK_EXT_descriptor_heap` off unless `PROTON_VKD3D_DESCRIPTOR_HEAP=1` is set. Another launcher for a changed larp-more-better 0.8.1 sets it, because some PCs lost the graphics device after some minutes without it. Nothing shows that 0.9.1 needs it, and it does not match a crash after 5 s, so the launcher does not set it; a value in the launcher's environment is passed on.
+- **DLSS files of larp-more-better:** its `THIRD-PARTY.txt` lists `bin/dlss` and `bin/streamline` as part of the release, and its launcher says to extract the full archive again when `sl.interposer.dll` is missing. Its new setup (0.9) fetches nothing from NVIDIA; only the old PowerShell setup downloads Streamline. `lmb::install_zip` writes every file the release's manifest names, so check that manifest before suspecting the install.
 - **Linux, settings:** run.sh sets variables such as `LARP_FRAME_RATE` and `LARP_UPSCALER` that win over `settings.ini`. `linux::chosen_settings` passes the user's values along. Adding one there is needed when run.sh gets another such default.
 - **Linux, file names:** mod files are compared by their exact name there, while Wine ignores case. A `worldsmith.dll` and a `WorldSmith.dll` count as two files.
 - **Linux, gamepads:** a pad is a device with the BTN_GAMEPAD key. `js*` alone is not enough (some keyboard receivers have one), and `kbd` does not rule a pad out (an Xbox pad over Bluetooth has it).

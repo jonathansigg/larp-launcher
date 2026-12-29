@@ -203,7 +203,8 @@ async function lmbOpen(play) {
   LMB.opening = true;
   renderRunState();
   const ok = await lmbAct(() => invoke("lmb_open", { play }));
-  if (!ok) app.startingUntil = 0; // PLAY does not stay at "starting"
+  if (ok) lmbCrashOver();
+  else app.startingUntil = 0; // PLAY does not stay at "starting"
   setTimeout(() => {
     LMB.opening = false;
     renderRunState();
@@ -326,6 +327,11 @@ function initLmb() {
   $("lmb-install").addEventListener("click", () => {
     if (runBlock()) return toast(t(runBlock()[0]), true);
     startExtraJob("start_lmb_install", { dir: $("lmb-dir").value }, ["job.mod_install", { name: "larp-more-better", tag: LMB.info.latest }]);
+  });
+  window.__TAURI__.event.listen("lmb-failed", (e) => {
+    app.startingUntil = 0;
+    renderRunState();
+    lmbFailed(e.payload);
   });
   window.__TAURI__.event.listen("job-done", () => {
     if (LMB.askedAt) loadLmb(false);

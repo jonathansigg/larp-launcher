@@ -151,7 +151,7 @@ fn proton_starts_the_right_program() {
     fs::create_dir(&dir).unwrap();
     let start = |play, zen5| {
         let (tx, rx) = std::sync::mpsc::channel();
-        let r = start_with("en", command(&umu, &dir, &t.join("pfx"), play, zen5), &t, move || {
+        let r = start_with("en", command(&umu, &dir, &t.join("pfx"), None, play, zen5), &t, &dir, move |_| {
             let _ = tx.send(());
         });
         assert!(rx.recv().is_ok(), "it says that it ended");
@@ -163,7 +163,8 @@ fn proton_starts_the_right_program() {
     assert_eq!(start(false, true), (Ok(()), line(format!("{d}/larp-launcher.exe"))));
     assert_eq!(start(true, true), (Ok(()), line(format!("{d}/larp.exe"))));
     fs::write(dir.join("fail"), "").unwrap();
-    assert!(start(true, false).0.unwrap_err().ends_with("no Proton"));
+    let e = start(true, false).0.unwrap_err();
+    assert!(e.ends_with(&format!("no Proton\n{}", t.join("start.log").display())), "{e}");
     // Zen 5 counts only with their runtime for it
     let cpu = "processor\t: 0\ncpu family\t: 26\n";
     assert!(!wants_zen5(&dir, cpu));
@@ -185,5 +186,67 @@ fn proton_sees_the_game_folder_on_any_drive() {
     fs::create_dir_all(&game).unwrap();
     assert_eq!((shared(None), shared(Some(""))), (Some(game.clone().into()), Some(game.clone().into())));
     assert_eq!(shared(Some("/x")), Some(format!("/x:{}", game.display()).into()));
+    let _ = fs::remove_dir_all(&t);
+}
+
+#[test]
+fn the_game_gets_larps_proton() {
+    let of = |proton: Option<&str>| {
+        let cmd = command(Path::new("umu-run"), Path::new("/lmb"), Path::new("/pfx"), proton.map(OsStr::new), true, false);
+        let v = cmd.get_envs().find(|(k, _)| *k == "PROTONPATH").and_then(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()));
+        v
+    };
+    assert_eq!(of(Some("/s/GE-Proton11-19")).as_deref(), Some("/s/GE-Proton11-19"));
+    assert_eq!(of(None), None, "umu's own");
+}
+
+#[test]
+fn a_crash_after_the_start_is_told_and_its_logs_are_kept() {
+    let t = tmp("crash");
+    let (umu, dir) = (t.join("umu-run"), t.join("lmb"));
+    fs::create_dir_all(dir.join("logs")).unwrap();
+    // past `EARLY`; `$0.code` is the exit code
+    put_program(&umu, "#!/bin/sh\necho first\nsleep 3\nexit $(cat \"$0.code\")\n");
+    let run = |code: &str| {
+        fs::write(t.join("umu-run.code"), code).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let cmd = command(&umu, &dir, &t.join("pfx"), None, true, false);
+        start_with("en", cmd, &t, &dir, move |text| tx.send(text).unwrap()).unwrap();
+        rx.recv().unwrap()
+    };
+    let text = run("134").unwrap();
+    assert!(text.contains("134") && text.contains(&t.join("start.log").display().to_string()), "{text}");
+    assert!(text.contains(&dir.join("logs").display().to_string()), "{text}");
+    assert!(!t.join("old-logs").exists(), "nothing before the first start");
+    // the next start keeps them; a clean end is no failure
+    for name in ["play.log", "play.log.err"] {
+        fs::write(dir.join("logs").join(name), name).unwrap();
+    }
+    assert_eq!(run("0"), None);
+    let kept: Vec<PathBuf> = fs::read_dir(t.join("old-logs")).unwrap().flatten().map(|e| e.path()).collect();
+    assert_eq!(kept.len(), 1);
+    let read = |n: &str| fs::read_to_string(kept[0].join(n)).unwrap();
+    assert_eq!((read("start.log"), read("play.log"), read("play.log.err")), ("first\n".into(), "play.log".into(), "play.log.err".into()));
+    // a crash code whose last eight bits are 0, as their launcher noted it
+    let session = |start: i64| fs::write(dir.join("logs/session.json"), format!(r#"{{"start":{start},"exit_code":-1073741824}}"#)).unwrap();
+    let now = crate::launch::unix_now() as i64;
+    session(now + 1);
+    assert!(run("0").unwrap().contains("-1073741824"));
+    session(now - 60);
+    assert_eq!(noted_code(&dir, now), None, "an older run's");
+    let _ = fs::remove_dir_all(&t);
+}
+
+#[test]
+fn only_the_newest_old_logs_stay() {
+    let t = tmp("oldlogs");
+    fs::write(t.join("start.log"), "x").unwrap();
+    for i in 0..OLD_LOGS {
+        fs::create_dir_all(t.join(format!("old-logs/20200101-0000{i:02}"))).unwrap();
+    }
+    keep_logs(&t, &t.join("lmb"));
+    let left = fs::read_dir(t.join("old-logs")).unwrap().count();
+    assert_eq!(left, OLD_LOGS);
+    assert!(!t.join("old-logs/20200101-000000").exists() && t.join("old-logs/20200101-000001").exists());
     let _ = fs::remove_dir_all(&t);
 }

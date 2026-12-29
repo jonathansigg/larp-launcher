@@ -106,7 +106,7 @@ fn scan(place: &Path, found: &mut Vec<PathBuf>, deadline: Instant) {
 }
 
 /// The Steam libraries: each root, then the paths its `steamapps\libraryfolders.vdf` lists.
-fn steam_libraries(roots: &[PathBuf]) -> Vec<PathBuf> {
+pub(crate) fn steam_libraries(roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut libs = Vec::new();
     for root in roots {
         libs.push(root.clone());
