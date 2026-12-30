@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Stops a push that would publish private data (tools/ci/private_data.py).
+# git passes the remote as $1 and one line per ref on stdin:
+# <local ref> <local sha> <remote ref> <remote sha>
+set -euo pipefail
+
+# the checker beside this hook: the one of the checkout, or the installed copy
+root="$(cd "$(dirname "$0")/.." && pwd)"
+
+py=""
+for candidate in python3 python py; do
+  if "$candidate" -I -c '' >/dev/null 2>&1; then py="$candidate"; break; fi
+done
+if [ -z "$py" ]; then
+  echo "pre-push: Python 3 is needed for the private data check." >&2
+  exit 1
+fi
+
+remote="$1"
+status=0
+while read -r _ local_sha _ remote_sha; do
+  # all zeros: the ref is being deleted, nothing is published
+  case "$local_sha" in *[!0]*) ;; *) continue ;; esac
+  # only what the remote does not have yet
+  revisions=("$local_sha" --not)
+  if git remote | grep -Fxq -- "$remote"; then revisions+=("--remotes=$remote"); fi
+  case "$remote_sha" in
+    *[!0]*) if git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then revisions+=("$remote_sha"); fi ;;
+  esac
+  "$py" -I "$root/tools/ci/private_data.py" "${revisions[@]}" || status=1
+done
+exit "$status"

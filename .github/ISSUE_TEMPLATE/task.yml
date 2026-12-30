@@ -1,0 +1,78 @@
+name: Task
+description: A planned piece of work that one person or one AI thread can finish and verify on its own
+labels: ["task"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A task is understandable without any earlier chat. Way of working: `.claude/instructions/project-workflow/INSTRUCTIONS.md`.
+        This repository is public: no names, e-mail addresses, home paths, hardware of a real person or secrets.
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should be achieved, and why?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Relevant files, what is known, what has been ruled out.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: Criteria that can be checked.
+      value: |
+        - [ ]
+    validations:
+      required: true
+  - type: textarea
+    id: tests
+    attributes:
+      label: Test steps
+      description: How to check the result, on Windows and on Linux. Say if a system does not apply.
+      value: |
+        Windows:
+        1.
+
+        Linux:
+        1.
+    validations:
+      required: true
+  - type: input
+    id: instructions
+    attributes:
+      label: Instructions
+      description: Names from .claude/instructions/INDEX.md that match the task.
+      placeholder: "project-workflow, git, doc"
+  - type: input
+    id: thread
+    attributes:
+      label: Thread
+      description: Level, model and effort, from the classification table of project-workflow.
+      placeholder: "Level: medium · model: sonnet · effort: medium"
+  - type: textarea
+    id: delegation
+    attributes:
+      label: Delegation with skills
+      description: One row per subtask. Leave the table empty if the thread does it itself.
+      value: |
+        | No. | Subtask | Role | model | effort | Skills | waits for |
+        |---|---|---|---|---|---|---|
+  - type: textarea
+    id: boundaries
+    attributes:
+      label: Boundaries
+      description: What may be changed, and what not.
+    validations:
+      required: true
+  - type: input
+    id: dependencies
+    attributes:
+      label: Dependencies
+      description: '"Blocked by: #<no.>" or "none".'
+      placeholder: "none"

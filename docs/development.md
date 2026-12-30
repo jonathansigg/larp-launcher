@@ -75,6 +75,23 @@ node --check ui/<changed file>.js
 - **`compare::tests::every_command_answers_the_same_in_both_versions` can fail on a very busy PC** with "larp-more-better is still open" for a few commands: other tests start stand-ins for it at the same time, and the retries are used up. Seen with twice as many busy programs as processor cores; alone it passes.
 - **Formatting:** `rustfmt.toml` (width 140). The whole code base was reformatted once with the CI change (squash-merged, so blame shows that commit for many lines; `git log -L` or `git blame <commit>^ -- file` looks past it).
 
+## Private data check
+
+The repository is public. `tools/ci/private_data.py` reads, for every commit of a range: added lines, names of new files, the message, author and committer (addresses; names against the local list), and for annotated tags message and tagger. It runs in the `pre-push` hook (below) and in the `lint` job of CI (pull requests: base to head; pushes: before to after, or the newest commit only if there is no earlier one). By hand: `python3 -I tools/ci/private_data.py origin/master..HEAD`.
+
+`bash .githooks/install.sh` turns the hooks on for a clone and its worktrees. It sets `core.hooksPath` to wrappers in `.git/larp-hooks`, which run the hooks of the checkout, or the copy installed beside them (with a line saying so) when the checkout has none, e.g. an old branch. Run it again to renew that copy. It does not replace another `core.hooksPath` without `--force`.
+
+It finds e-mail addresses (except noreply, example and test ones), home folders (except placeholder names), private keys, common token formats and the words of the local list (`LARP_PRIVATE_WORDS` names a file, else `~/.config/larp-launcher/private-words`). Without a list it says so. Matches are printed masked. It fails when git or the named list fails. A deliberate line carries `private-data: allow`; test data that looks like a secret is better put together at run time.
+
+Known limits:
+
+- A safety net, not a guarantee. CI does not have the local list, and real names, hardware or other projects are only found through it.
+- What is pushed is public at once: CI finds it too late to take it back. Change a leaked secret, and do not count on deleting the commit.
+- Binary files (any with a NUL byte, also UTF-16 text), pictures and their metadata are not read. Neither are branch names, issues, pull request texts and comments, or what GitHub writes into a squash merge.
+- A home folder name with a space is read up to the space. Passwords and tokens in other formats are not recognised.
+- Commits from before the check still hold test data and addresses it would report. A push that is not limited by a remote's known branches (to a URL, or to a new remote never fetched) reads the whole history and stops on them: fetch the remote first, or check the own range by hand and use `git push --no-verify`.
+- Contributors whose commits carry a real address fail the `lint` check; GitHub's setting *Keep my email addresses private* gives a noreply one.
+
 ## Parallel work
 
 1. `git worktree add -q -b feat/X ../larp-launcher-X master`, one subagent per worktree.
