@@ -47,6 +47,16 @@ House rules for the code:
 - Tests must not write to a real larp install; use temp folders (see the `LARP_LAUNCHER_DIR` variable).
 - Every user-facing text goes through the translation files.
 
+## Git hooks
+
+This repository is public. Turn the hooks on once per clone:
+
+```bash
+bash .githooks/install.sh
+```
+
+They check the commit message and stop a push that contains private data: e-mail addresses, home paths, keys, tokens, and the words of your own list (`~/.config/larp-launcher/private-words`, one per line, never committed). CI runs the same check without your list. What it finds and what it misses: [docs/development.md](docs/development.md#private-data-check).
+
 ## AI-assisted contributions
 
 AI help is fine; much of this project was written that way. You are responsible for what you submit: read and understand it, test it, and mark AI-assisted commits with a `Co-Authored-By` line naming the tool.
