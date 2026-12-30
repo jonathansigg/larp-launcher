@@ -95,6 +95,10 @@ fn parse_comment(block: &[&str]) -> (String, String, Vec<String>, Option<(f64, f
 }
 
 pub fn parse(text: &str) -> Vec<Setting> {
+    #[cfg(feature = "blood")]
+    if let Some(r) = crate::blood::ini_parse(text) {
+        return r;
+    }
     let mut out = Vec::new();
     let mut section = String::new();
     let mut block: Vec<&str> = Vec::new();
@@ -154,7 +158,14 @@ fn insert_pos(lines: &[String], section: &str) -> Option<usize> {
     found.then_some(pos)
 }
 
-pub fn set_values(text: &str, changes: &[(String, String, String)]) -> String {
+/// Section, key and new value.
+pub type Change = (String, String, String);
+
+pub fn set_values(text: &str, changes: &[Change]) -> String {
+    #[cfg(feature = "blood")]
+    if let Some(r) = crate::blood::ini_set_values(text, changes) {
+        return r;
+    }
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut lines: Vec<String> = text.split_inclusive('\n').map(str::to_string).collect();
     let mut applied = vec![false; changes.len()];
@@ -221,6 +232,10 @@ pub fn set_values(text: &str, changes: &[(String, String, String)]) -> String {
 /// end of the text follows the block, so no double blank lines are left. Every other line
 /// stays as it is, line endings included.
 pub fn remove_keys(text: &str, section: &str, keys: &[&str]) -> String {
+    #[cfg(feature = "blood")]
+    if let Some(r) = crate::blood::ini_remove_keys(text, section, keys) {
+        return r;
+    }
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let kind = |i: usize| classify(strip_eol(lines[i]));
     let mut remove = vec![false; lines.len()];
@@ -261,6 +276,10 @@ pub fn remove_keys(text: &str, section: &str, keys: &[&str]) -> String {
 /// comments stay (as larp's F10 removes binding lines from controls.ini); every other line
 /// stays as it is, line endings included.
 pub fn remove_key_lines(text: &str, drop: impl Fn(&str, &str) -> bool) -> String {
+    #[cfg(feature = "blood")]
+    if let Some(r) = crate::blood::ini_remove_key_lines(text, &drop) {
+        return r;
+    }
     let mut section = String::new();
     let mut out = String::with_capacity(text.len());
     for raw in text.split_inclusive('\n') {

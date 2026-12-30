@@ -1,0 +1,7 @@
+/// The launcher's code that is ported to Blood. It is called through `larp.answer` only.
+Package {
+    name: "larp"
+    version: "0.1.0"
+    caps: [.Fs]
+    test_caps: [.Fs, .Net, .Process, .Env, .Stdio, .Tty, .Clock, .Random, .Db, .Scheduler]
+}

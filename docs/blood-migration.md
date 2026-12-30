@@ -1,6 +1,8 @@
 # Blood migration plan (issue #17)
 
-2026-12-29, for launcher 0.7.0 and Blood 0.0.26. **A proposal: nothing here starts without the maintainer's approval.**
+2026-12-29, for launcher 0.7.0 and Blood 0.0.26. **Each phase needs the maintainer's approval.** Approved: phases 0 and 1 (done) and, on
+2026-12-30, the start of phase 2, with no release that has Blood in it before the maintainer's test on Windows. The pilot is built, see
+[Phase 2: how it went](#phase-2-how-it-went).
 What was tried is in [blood-spike.md](blood-spike.md).
 
 ## Recommendation
@@ -74,6 +76,35 @@ The app can be released from `master` after every phase, and phases 3 to 5 are s
 **Why the pilot starts with `ini`:** it is small, has 13 tests, writes nothing itself, and every settings page depends on it.
 `durable` and `joblock` are small too, but a mistake there damages user files, so they wait for phase 4.
 
+### Phase 2: how it went
+
+2026-12-30, in [blood/](../blood/README.md), Blood 0.0.26. Where it differs from the plan above:
+
+- **No command moved.** The four modules hold no command, only functions that commands use, so `table::PORTED` is still empty. The functions ask
+  Blood first and keep their Rust code below. The comparison tool runs whole commands with the ported functions on one side and the Rust ones on the other.
+- **`stuck`: the decisions only.** Asking Windows about a process and ending it (`stuck::win`, about half of the module) stays in Rust until phase 5.
+- **`ini::remove_key_lines`** takes a function. That stays in Rust while its callers do, so this one needs two calls to Blood.
+- Blood's code stays beside Rust's in the pilot only. Nothing is replaced in the releases yet.
+
+Checked: 38 tests in Blood; all of the launcher's tests on Linux with Blood in use; 6.7 million calls with fixtures and generated broken input, from eight
+threads, without a difference on Linux and under Wine (MinGW build). Five mistakes put in on purpose were all found. The program opens on Linux (Xvfb)
+and shows the settings page. **Not checked:** real Windows and Microsoft's compiler (the workflow *Blood pilot* does that, and the test by hand), a real
+stuck larp, a trap in the middle of a write (nothing ported writes).
+
+**Measured effort**, for gate 2:
+
+| | |
+|---|---|
+| Rust logic ported | about 465 lines |
+| Blood for it | 650 lines, and 80 for the door |
+| Tests in Blood | 350 lines |
+| Rust to reach it and to compare | 630 lines |
+| Work | one AI session, about half an hour from the first line to the checked program on Linux and under Wine |
+| Speed | a whole `settings.ini` in 0.22 ms instead of 0.11 ms, because of the JSON between the two |
+
+**This cannot be scaled up to 34,500 lines.** The pilot is text in, text out; phases 4 to 6 have files, network, threads and Windows, and the slow
+part there is trying things on real PCs. Blood itself cost little time: about fifteen refusals by its compiler, mostly about views and types, no wrong result.
+
 ## Gates
 
 | Gate | Go only if | Otherwise |
@@ -83,6 +114,8 @@ The app can be released from `master` after every phase, and phases 3 to 5 are s
 | **3, before phase 4** | the comparison finds no difference in phase 3; a trap or a kill in the middle of a write leaves user files whole | stop with a mixed app or go back |
 | **4, before phase 5** | downloads pass the bad-certificate test with Windows' own TLS; full 32-bit exit codes on Windows | keep network and game start in Rust |
 | **5, before the Rust code goes** | every point of the parity list below checked on both systems | keep the Rust host |
+
+**Gate 2, still open:** the test by hand on Windows, the release and its two weeks, and one Blood update (0.0.26 is still in use).
 
 **Gate 1, automatic (GitHub's Windows machine, Microsoft's compiler):**
 
@@ -138,6 +171,8 @@ Do phase 1, keep Rust and Tauri, and use Blood for separate tools such as `tools
 Look at #17 again when Blood calls Windows stable and promises compatibility. Nothing is lost by waiting: phase 1 stays useful, and the spike can be run again.
 
 ## Decisions for the maintainer
+
+1 and the start of phase 2 are decided, see the top.
 
 1. Approve phases 0 and 1 now, or stay on Rust and close or park #17?
 2. Is keeping the web UI, with one small C shim per system, fine as the goal?

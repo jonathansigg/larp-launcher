@@ -1,0 +1,326 @@
+/// Model of the layer's ini files (settings.ini, options.ini): parsing of documented keys and a
+/// line-preserving writer. The port of `src/ini.rs`; keep both in step while the Rust one exists.
+namespace larp.ini
+
+@derive(Eq, Show, std.Json)
+pub struct Setting {
+    pub section: str,
+    pub key: str,
+    pub value: str,
+    pub title: str,
+    pub help: str,
+    /// Allowed values; empty means free text.
+    pub choices: Vec<str>,
+    /// The bits of the two `f64`, because JSON has neither NaN nor infinity; empty for no range.
+    pub range: Vec<u64>,
+}
+
+@derive(std.Json)
+pub struct Change { pub section: str, pub key: str, pub value: str }
+
+@derive(Eq, Show, std.Json)
+pub struct KeyLine { pub section: str, pub key: str }
+
+enum Line {
+    Blank,
+    Comment { text: view str },
+    Section { name: view str },
+    /// `after_eq`: the byte just after the `=` in the line without its end
+    Key { key: view str, after_eq: u64 },
+    Other,
+}
+
+fn classify(line: str) -> Line from { line } {
+    let t = larp.text.trim(line)
+    if t.len() == 0 { return .Blank }
+    let first = t.byte(0)
+    if first == ';' || first == '#' {
+        let from: u64 = if t.len() > 1 && t.byte(1) == ' ' { 2 } else { 1 }
+        return Line.Comment { text: t[from..] }
+    }
+    if first == '[' && t.byte(t.len() - 1) == ']' {
+        return Line.Section { name: larp.text.trim(t[1..t.len() - 1]) }
+    }
+    match larp.text.find(line, "=") {
+        .Some(eq) => Line.Key { key: larp.text.trim(line[..eq]), after_eq: eq + 1 },
+        .None => Line.Other,
+    }
+}
+
+struct Values { choices: Vec<str>, range: Vec<u64> }
+
+fn split_once(s: str, sep: str) -> Option<(view str, view str)> from { s } {
+    match larp.text.find(s, sep) {
+        .Some(i) => .Some((s[..i], s[i + sep.len()..])),
+        .None => .None,
+    }
+}
+
+fn range_of(item: str) -> Vec<u64> {
+    let .Some(ends) = split_once(item, " to ") else { return [] }
+    match (larp.text.parse_f64(larp.text.trim(ends.0)), larp.text.parse_f64(larp.text.trim(ends.1))) {
+        (.Some(a), .Some(b)) => [a.to_bits(), b.to_bits()],
+        _ => [],
+    }
+}
+
+/// Parses the "Values:" line.
+fn parse_values(rest: str) -> Values {
+    let list: view str = match larp.text.find(rest, ". ") {
+        .Some(i) => rest[..i],
+        .None => larp.text.trim_end_byte(larp.text.trim_end(rest), '.'),
+    }
+    let found = Values { choices: [], range: [] }
+    let at: u64 = 0
+    loop {
+        let end = std.text.find_sub_in(list, at, list.len(), ", ") ?? list.len()
+        let item = larp.text.trim(list[at..end])
+        let range = range_of(item)
+        if range.len() > 0 {
+            found.range = move range
+        } else {
+            let cut = if item.ends_with(")") { larp.text.find(item, " (") ?? item.len() } else { item.len() }
+            found.choices.push(item[..cut].clone())
+        }
+        if end == list.len() { break }
+        at = end + 2
+    }
+    found
+}
+
+const VALUES: str = "Values: "
+
+struct Comment { title: str, help: str, values: Values }
+
+/// Splits a comment block into title, help and values.
+fn parse_comment(block: Vec<view str>) -> Comment {
+    let out = Comment { title: "", help: "", values: Values { choices: [], range: [] } }
+    let first = true
+    for l in block {
+        let t = larp.text.trim(l)
+        if t.starts_with(VALUES) {
+            let rest = t[VALUES.len()..].clone()
+            out.values = parse_values(rest)
+            continue
+        }
+        let part = t
+        if first {
+            first = false
+            match split_once(t, ". ") {
+                .Some(ends) => {
+                    out.title = ends.0.to_owned()
+                    part = ends.1
+                }
+                .None => {
+                    out.title = larp.text.trim_end_byte(t, '.').to_owned()
+                    continue
+                }
+            }
+        }
+        if part.len() > 0 {
+            if out.help.len() > 0 { out.help.push(" ") }
+            out.help.push(part)
+        }
+    }
+    out
+}
+
+pub fn parse(text: str) -> Vec<Setting> {
+    let out: Vec<Setting> = []
+    let section: view str = ""
+    let block: Vec<view str> = []
+    for raw in larp.text.lines_with_end(text) {
+        let line = larp.text.strip_eol(raw)
+        match classify(line) {
+            .Comment { text } => block.push(move text),
+            .Blank | .Other => block.clear(),
+            .Section { name } => {
+                section = name
+                block.clear()
+            }
+            .Key { key, after_eq } => {
+                let c = parse_comment(block)
+                block.clear()
+                let Comment { title, help, values } = move c
+                let Values { choices, range } = move values
+                out.push(Setting {
+                    section: section.to_owned(),
+                    key: key.to_owned(),
+                    value: larp.text.trim(line[after_eq..]).to_owned(),
+                    title,
+                    help,
+                    choices,
+                    range,
+                })
+            }
+        }
+    }
+    out
+}
+
+/// Every key line of `text`, in order.
+pub fn key_lines(text: str) -> Vec<KeyLine> {
+    let out: Vec<KeyLine> = []
+    let section: view str = ""
+    for raw in larp.text.lines_with_end(text) {
+        match classify(larp.text.strip_eol(raw)) {
+            .Section { name } => { section = name }
+            .Key { key, .. } => out.push(KeyLine { section: section.to_owned(), key: key.to_owned() }),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Position at which a new key of `section` is inserted (after the section's last key, else right
+/// after its header); none when the section is missing.
+fn insert_pos(lines: Vec<str>, section: str) -> Option<u64> {
+    let here = section.len() == 0
+    let found = here
+    let pos: u64 = 0
+    for i in 0..lines.len() {
+        match classify(larp.text.strip_eol(lines[i])) {
+            .Section { name } => {
+                here = name == section
+                if here {
+                    found = true
+                    pos = i + 1
+                }
+            }
+            .Key { .. } => { if here { pos = i + 1 } }
+            _ => {}
+        }
+    }
+    if found { .Some(pos) } else { .None }
+}
+
+/// The last of `changes` for this key: later changes win.
+fn change_of(changes: Vec<Change>, section: str, key: str) -> Option<u64> {
+    let i = changes.len()
+    while i > 0 {
+        i -= 1
+        if changes[i].section == section && changes[i].key == key { return .Some(i) }
+    }
+    .None
+}
+
+fn end_line(mut lines: Vec<str>, i: u64, eol: str) {
+    if !lines[i].ends_with("\n") { lines[i].push(eol) }
+}
+
+pub fn set_values(text: str, changes: Vec<Change>) -> str {
+    let eol = if larp.text.find(text, "\r\n") is .Some(_) { "\r\n" } else { "\n" }
+    let lines: Vec<str> = []
+    let applied: Vec<bool> = [false for _ in changes]
+
+    let section: view str = ""
+    for raw in larp.text.lines_with_end(text) {
+        let line = larp.text.strip_eol(raw)
+        let new: str = raw.to_owned()
+        match classify(line) {
+            .Section { name } => { section = name }
+            .Key { key, after_eq } => {
+                // every matching line is rewritten
+                if change_of(changes, section, key) is .Some(win) {
+                    let value = line[after_eq..]
+                    let blank = value.len() - larp.text.trim_start(value).len()
+                    new = "${line[..after_eq + blank]}${changes[win].value}${raw[line.len()..]}"
+                    for i in 0..changes.len() {
+                        if changes[i].section == section && changes[i].key == key { applied[i] = true }
+                    }
+                }
+            }
+            _ => {}
+        }
+        lines.push(move new)
+    }
+
+    for i in 0..changes.len() {
+        if applied[i] { continue }
+        let c = changes[i]
+        // a later change to the same target wins; add the key only once
+        let win = change_of(changes, c.section, c.key) ?? i
+        for j in 0..changes.len() {
+            if changes[j].section == c.section && changes[j].key == c.key { applied[j] = true }
+        }
+        let new = "${c.key} = ${changes[win].value}$eol"
+        match insert_pos(lines, c.section) {
+            .Some(pos) => {
+                if pos > 0 { end_line(mut lines, pos - 1, eol) }
+                // `pos` is never past the end, the only thing `insert` fails for
+                try { lines.insert(pos, move new)? } catch { std.NotFound { .. } => {} }
+            }
+            .None => {
+                if lines.len() > 0 { end_line(mut lines, lines.len() - 1, eol) }
+                lines.push("[${c.section}]$eol")
+                lines.push(move new)
+            }
+        }
+    }
+    let out = ""
+    for l in lines { out.push(l) }
+    out
+}
+
+fn is_blank(line: str) -> bool {
+    larp.text.trim(line).len() == 0
+}
+
+/// `text` without the lines of `keys` (case-insensitive) in `section`, each with the comment lines
+/// right above it. A blank line before such a block goes too when a blank line or the end of the
+/// text follows the block, so no double blank lines are left. Every other line stays as it is,
+/// line endings included.
+pub fn remove_keys(text: str, section: str, keys: Vec<str>) -> str {
+    let lines = larp.text.lines_with_end(text)
+    let remove: Vec<bool> = [false for _ in lines]
+    let here = section.len() == 0
+    for i in 0..lines.len() {
+        match classify(larp.text.strip_eol(lines[i])) {
+            .Section { name } => { here = name == section }
+            .Key { key, .. } => {
+                if here && keys.any({ k => std.text.eq_ignore_ascii_case(k, key) }) {
+                    remove[i] = true
+                    let j = i
+                    while j > 0 && classify(larp.text.strip_eol(lines[j - 1])) is .Comment { .. } {
+                        j -= 1
+                        remove[j] = true
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let i: u64 = 0
+    while i < lines.len() {
+        if !remove[i] {
+            i += 1
+            continue
+        }
+        let start = i
+        while i < lines.len() && remove[i] { i += 1 }
+        if start > 0 && !remove[start - 1] && is_blank(lines[start - 1]) && (i == lines.len() || is_blank(lines[i])) {
+            remove[start - 1] = true
+        }
+    }
+    let out = ""
+    for k in 0..lines.len() {
+        if !remove[k] { out.push(lines[k]) }
+    }
+    out
+}
+
+/// `text` without the key lines for which `drop(section, key)` is true. Unlike `remove_keys`,
+/// comments stay; every other line stays as it is, line endings included.
+pub fn remove_key_lines(text: str, drop: (str, str) -> bool) -> str {
+    let section: view str = ""
+    let out = std.text.with_capacity(text.len())
+    for raw in larp.text.lines_with_end(text) {
+        match classify(larp.text.strip_eol(raw)) {
+            .Section { name } => { section = name }
+            .Key { key, .. } => { if drop(section.to_owned(), key.to_owned()) { continue } }
+            _ => {}
+        }
+        out.push(raw)
+    }
+    out
+}

@@ -1,0 +1,18 @@
+/// The launcher for users: Blood's `main` with the Rust launcher as a static library in it.
+/// `../build.sh` adds `lib/`, `icon.ico` and `app.manifest` and sets the version.
+Package {
+    name: "launcher"
+    version: "0.0.0"
+    entry: "launcher.main"
+    deps: [Dep { name: "larp", caps: [.Fs] }]
+    windows: Windows { icon: "icon.ico", product: "larp Launcher", description: "larp Launcher (Blood pilot)" }
+    ffi: Ffi {
+        symbols: ["larp_*"]
+        linux: Link { lib_dirs: ["lib"], libs: ["larpapp", "webkit2gtk-4.1", "gtk-3", "gdk-3", "gdk_pixbuf-2.0", "cairo", "cairo-gobject", "pango-1.0", "soup-3.0", "javascriptcoregtk-4.1", "atk-1.0", "gio-2.0", "gobject-2.0", "glib-2.0", "dbus-1", "gcc_s", "m"] }
+        windows: Link {
+            lib_dirs: ["lib"]
+            libs: ["larpapp", "advapi32", "bcrypt", "dbghelp", "hid", "ntdll", "ole32", "setupapi", "synchronization", "userenv", "ws2_32"]
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
+    }
+}

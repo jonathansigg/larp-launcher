@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build today's launcher as a Rust static library that a Blood `main` can link.
 # Usage: lib.sh OUT [VERSION] [TARGET]   OUT gets larpapp.lib (Windows) or liblarpapp.a
+# LARP_FEATURES names the Cargo features to turn on; blood/build.sh sets it for the pilot.
 # It works on a copy of the repository in OUT/src; the app's own Cargo.toml and sources stay as
 # they are. VERSION replaces the launcher's version there. The Rust release profile is the app's.
 set -euo pipefail
@@ -26,7 +27,7 @@ sed -i '0,/^mod /s//mod blood_host;\nmod /' src/main.rs
 
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$out/target}
 # the list of system libraries it prints is what package.blood must name
-cargo rustc --locked --release --lib ${target:+--target "$target"} -- --print native-static-libs
+cargo rustc --locked --release --lib ${target:+--target "$target"} ${LARP_FEATURES:+--features "$LARP_FEATURES"} -- --print native-static-libs
 for lib in larpapp.lib liblarpapp.a; do
     if [[ -f $CARGO_TARGET_DIR/${target:+$target/}release/$lib ]]; then
         cp "$CARGO_TARGET_DIR/${target:+$target/}release/$lib" "$out/"

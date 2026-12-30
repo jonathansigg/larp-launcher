@@ -1,0 +1,126 @@
+/// Telling a larp process that has ended for Windows but does not go away from one that runs or is
+/// just ending. The port of the decisions in `src/stuck.rs`, which explains them; asking Windows
+/// (`stuck::win`) stays in Rust, and so does the memory of `Tracker`: it is handed in and back.
+namespace larp.stuck
+
+/// How long a process must have been ending before it counts as stuck.
+pub const STUCK_AFTER_S: u64 = 60
+
+/// The most that the time between two looks counts. While the PC sleeps, nobody looks.
+pub const MAX_GAP_S: u64 = 5
+
+/// GetExitCodeProcess's answer for a process that has not ended.
+pub const STILL_ACTIVE: u32 = 259
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Presence { None, Running, Stuck }
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Stop { Done, Pending, Refused }
+
+/// A process and its creation time (0 when unknown), so that a pid used again is another one.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Id { pub pid: u32, pub created: u64 }
+
+/// One listed process: `ending` as Windows tells it now.
+@derive(Copy, Eq, Show, std.Json)
+pub struct Seen { pub id: Id, pub ending: bool }
+
+/// What Windows says about a listed process.
+@derive(Copy, Eq, Show)
+pub enum Probe {
+    /// Listed, but there is no such process any more.
+    NoSuchProcess,
+    /// It may not be opened (larp as administrator): nothing is known, so it runs.
+    Denied,
+    Open { exit_code: Option<u32>, signaled: bool, deleting: bool },
+}
+
+/// Whether the process is ending or has ended while it is still listed.
+pub fn ending(p: Probe) -> bool {
+    match p {
+        .NoSuchProcess => true,
+        .Denied => false,
+        .Open { exit_code, signaled, deleting } => {
+            let ended = match exit_code { .Some(c) => c != STILL_ACTIVE, .None => false }
+            signaled || deleting || ended
+        }
+    }
+}
+
+/// The result of ending a process: it is gone, or Windows took the order (or answered that it is
+/// ending already), or neither.
+pub fn stop_result(gone: bool, taken: bool) -> Stop {
+    if gone { .Done } else if taken { .Pending } else { .Refused }
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Ending {
+    pub id: Id,
+    /// How long it has been ending, as far as somebody looked.
+    pub for_s: u64,
+    pub last_look_s: u64,
+    /// We ended it: it counts as ending although Windows may still call it active.
+    pub killed: bool,
+}
+
+/// Remembers for how long each process has been ending. Times are seconds of any steady clock.
+@derive(Eq, Show, std.Json)
+pub struct Tracker { pub ending: Vec<Ending> }
+
+pub fn Tracker.new() -> Tracker { Tracker { ending: [] } }
+
+fn find(t: Tracker, id: Id) -> Option<u64> {
+    for i in 0..t.ending.len() {
+        if t.ending[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+/// Windows took our order to end `id`.
+pub fn Tracker.killed(mut t: Tracker, now_s: u64, id: Id) {
+    match find(t, id) {
+        .Some(i) => { t.ending[i].killed = true }
+        .None => t.ending.push(Ending { id, for_s: 0, last_look_s: now_s, killed: true }),
+    }
+}
+
+/// Takes in the larp processes listed now; forgets the ones that are gone or run after all.
+pub fn Tracker.look(mut t: Tracker, now_s: u64, seen: [Seen]) -> Presence {
+    let kept: Vec<Ending> = []
+    for e in t.ending {
+        let still = false
+        for s in seen {
+            if s.id == e.id && (s.ending || e.killed) { still = true }
+        }
+        if !still { continue }
+        let gap: u64 = if now_s > e.last_look_s { std.num.min(now_s - e.last_look_s, MAX_GAP_S) } else { 0 }
+        // the time comes from outside, and an overflow would end the program
+        let room = std.u64.MAX - e.for_s
+        kept.push(Ending { for_s: e.for_s + std.num.min(gap, room), last_look_s: now_s, ..e })
+    }
+    t.ending = move kept
+    for s in seen {
+        if s.ending && find(t, s.id) is .None {
+            t.ending.push(Ending { id: s.id, for_s: 0, last_look_s: now_s, killed: false })
+        }
+    }
+    if seen.len() == 0 { return .None }
+    for s in seen {
+        match find(t, s.id) {
+            .Some(i) => { if t.ending[i].for_s < STUCK_AFTER_S { return .Running } }
+            .None => return .Running,
+        }
+    }
+    .Stuck
+}
+
+/// Whether `pid` had been ending for too long at the last `look`.
+pub fn Tracker.is_stuck_pid(t: Tracker, pid: u32) -> bool {
+    t.ending.any({ e => e.id.pid == pid && e.for_s >= STUCK_AFTER_S })
+}
+
+/// Whether `pid` was ending at the last `look`, or was ended by us since.
+pub fn Tracker.is_ending_pid(t: Tracker, pid: u32) -> bool {
+    t.ending.any({ e => e.id.pid == pid })
+}

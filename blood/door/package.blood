@@ -1,0 +1,8 @@
+/// The ported code as a library for the tests (`cargo test --features blood`, see `../README.md`).
+/// No program that is handed out uses it.
+Package {
+    name: "door"
+    version: "0.1.0"
+    deps: [Dep { name: "larp", caps: [.Fs] }]
+    ffi: Ffi { symbols: ["larp_blood"] }
+}

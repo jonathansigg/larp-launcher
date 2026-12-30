@@ -6,6 +6,11 @@ license = "GPL-3.0-or-later"
 repository = "https://github.com/jonathansigg/larp-launcher"
 edition = "2021"
 
+[features]
+# the pilot build with functions ported to Blood (blood/README.md); off in every other build, and
+# without Blood's `main` such a program does not link
+blood = []
+
 [build-dependencies]
 tauri-build = "2"
 

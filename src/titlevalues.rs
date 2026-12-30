@@ -66,11 +66,19 @@ fn parse_line(line: &str) -> Option<BTreeMap<String, String>> {
 
 /// The title's own values from the last such line of a larp log; None when there is none.
 pub fn parse_title_values(log: &str) -> Option<BTreeMap<String, String>> {
+    #[cfg(feature = "blood")]
+    if let Some(r) = crate::blood::titlevalues_parse(log) {
+        return r;
+    }
     log.lines().rev().find_map(parse_line)
 }
 
 /// `parse_title_values` of `<install>\logs\play.log` (None when it is missing or has no line).
 pub fn from_play_log(install: &Path) -> Option<BTreeMap<String, String>> {
+    #[cfg(feature = "blood")]
+    if let Some(r) = crate::blood::titlevalues_from_play_log(install) {
+        return r;
+    }
     let bytes = std::fs::read(install.join("logs").join("play.log")).ok()?;
     parse_title_values(&String::from_utf8_lossy(&bytes))
 }
