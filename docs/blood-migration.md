@@ -88,8 +88,8 @@ The app can be released from `master` after every phase, and phases 3 to 5 are s
 
 Checked: 38 tests in Blood; all of the launcher's tests on Linux with Blood in use; 6.7 million calls with fixtures and generated broken input, from eight
 threads, without a difference on Linux and under Wine (MinGW build). Five mistakes put in on purpose were all found. The program opens on Linux (Xvfb)
-and shows the settings page. **Not checked:** real Windows and Microsoft's compiler (the workflow *Blood pilot* does that, and the test by hand), a real
-stuck larp, a trap in the middle of a write (nothing ported writes).
+and shows the settings page. The workflow *Blood pilot* passed on Linux and on Windows with
+Microsoft's compiler. **Not checked:** a real Windows PC (the test by hand), a real stuck larp, a trap in the middle of a write (nothing ported writes).
 
 **Measured effort**, for gate 2:
 

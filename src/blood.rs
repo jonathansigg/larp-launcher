@@ -167,6 +167,16 @@ pub fn ini_remove_key_lines(text: &str, drop: impl Fn(&str, &str) -> bool) -> Op
     call("ini.remove_key_lines", &json!({ "text": text, "drop": dropped }))
 }
 
+/// `path` as Blood takes it; None leaves it to Rust: a name that is not Unicode (possible on Linux),
+/// or on Windows a part ending in a dot or a space, which Blood's file calls refuse and Rust opens.
+fn for_blood(path: &Path) -> Option<&str> {
+    let trimmed = |c| matches!(c, std::path::Component::Normal(n) if n.to_string_lossy().ends_with(['.', ' ']));
+    if cfg!(windows) && path.components().any(trimmed) {
+        return None;
+    }
+    path.to_str()
+}
+
 /// Some(None): Blood says that there is no advice.
 pub fn nvheap_advice(install: &Path, code: i32, vram_gib: f64) -> Option<Option<HeapAdvice>> {
     #[derive(Deserialize)]
@@ -176,8 +186,7 @@ pub fn nvheap_advice(install: &Path, code: i32, vram_gib: f64) -> Option<Option<
         profile: String,
         command: Option<String>,
     }
-    // a folder whose name is not Unicode (possible on Linux) is left to Rust
-    let args = json!({ "install": install.to_str()?, "code": code, "vram_bits": vram_gib.to_bits() });
+    let args = json!({ "install": for_blood(install)?, "code": code, "vram_bits": vram_gib.to_bits() });
     let Some(a): Option<Answer> = call("nvheap.advice", &args)? else { return Some(None) };
     let fix_key = crate::nvheap::FIX_KEYS.into_iter().find(|k| *k == a.fix_key)?;
     Some(Some(HeapAdvice { fix_key, mb: a.mb, profile: a.profile, command: a.command }))
@@ -200,7 +209,7 @@ pub fn titlevalues_parse(log: &str) -> Option<TitleValues> {
 }
 
 pub fn titlevalues_from_play_log(install: &Path) -> Option<TitleValues> {
-    title_values("titlevalues.from_play_log", &json!({ "install": install.to_str()? }))
+    title_values("titlevalues.from_play_log", &json!({ "install": for_blood(install)? }))
 }
 
 pub fn stuck_ending(p: Probe) -> Option<bool> {

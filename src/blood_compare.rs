@@ -377,7 +377,10 @@ fn files(dir: &Path) -> Result<(), String> {
     // the same with a separator at the end, and on Windows with the other one
     let shown = dir.display().to_string();
     ask(Path::new(&format!("{shown}{}", std::path::MAIN_SEPARATOR)))?;
-    ask(Path::new(&shown.replace('\\', "/")))
+    ask(Path::new(&shown.replace('\\', "/")))?;
+    // Windows drops a dot or a space at the end of a name, Blood's file calls refuse them
+    ask(Path::new(&format!("{shown}.")))?;
+    ask(Path::new(&format!("{shown} ")))
 }
 
 /// The time of `f`, the best of some runs.
