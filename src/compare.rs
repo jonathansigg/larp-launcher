@@ -157,9 +157,10 @@ const LIMIT: Duration = Duration::from_secs(120);
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Side {
-    /// Every command in Rust.
+    /// Every command in Rust, down to the functions that are ported to Blood (`blood.rs`).
     Rust,
-    /// As the launcher runs them: `table::PORTED`, the rest in Rust.
+    /// As the launcher runs them: `table::PORTED`, the rest in Rust; with the feature `blood` their
+    /// ported functions in Blood.
     Ported,
     /// `tests::STAND_INS`, to test the tool itself.
     StandIns,
@@ -329,6 +330,11 @@ fn run_in(folder: &Path, work: &Path, job: &Job) -> Result<Report, String> {
         cmd.envs(names.iter().map(|n| (n, root.join(dir))));
     }
     cmd.envs([("TZ", "UTC0"), ("USER", "compare-user"), ("USERNAME", "compare-user"), ("COMPUTERNAME", "COMPARE-PC")]);
+    #[cfg(feature = "blood")]
+    {
+        let lib = std::env::var(crate::blood::LIB_ENV).ok().filter(|_| job.side == Side::Ported);
+        cmd.env(crate::blood::LIB_ENV, lib.unwrap_or("off".into()));
+    }
     let log = work.join("log.txt");
     let log_file = io(&log, fs::File::create(&log))?;
     cmd.stdin(Stdio::null()).stderr(io(&log, log_file.try_clone())?).stdout(log_file);

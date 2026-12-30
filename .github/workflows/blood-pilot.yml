@@ -1,0 +1,164 @@
+# Phase 2 of docs/blood-migration.md: the launcher with functions ported to Blood, built and compared
+# with the Rust versions. No other workflow and no release depends on it.
+name: Blood pilot
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "blood/**"
+      - "spike/blood/gate1/**"
+      - "src/blood*.rs"
+      - "src/ini.rs"
+      - "src/nvheap.rs"
+      - "src/stuck.rs"
+      - "src/titlevalues.rs"
+      - "src/compare*.rs"
+      - "src/table.rs"
+      - "tests/fixtures/**"
+      - "Cargo.*"
+      - ".github/workflows/blood-pilot.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-pilot-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BLOOD_VERSION: 0.0.26
+  # of the release's archives, as in its SHA256SUMS.txt
+  BLOOD_LINUX_SHA256: 48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
+  BLOOD_WINDOWS_SHA256: 99ce754484151e748bb0a02d67c5e2889c25ba56f1b1a805a28bc4d96d3f3cbb
+  # Blood's own installer for Windows, at the commit of the release
+  BLOOD_COMMIT: 5e39bf1df33b6f948a10ad29dc8060682bf0233d
+  INSTALLER_SHA256: 1c80c4dfb0140b60b75ca2821d3651321e045806b4325b7913be9db40be9d156
+
+jobs:
+  linux:
+    name: Blood pilot · Linux
+    # always GitHub's: this never needs the maintainer's runners
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: System libraries
+        run: |
+          bash tools/ci/system-libs.sh
+          sudo apt-get install -y --no-install-recommends clang lld xvfb xdotool
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Blood
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive=blood-$BLOOD_VERSION-linux-x86_64.tar.gz
+          curl -fsSL --retry 3 -o "$archive" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$archive"
+          printf '%s  %s\n' "$BLOOD_LINUX_SHA256" "$archive" | sha256sum -c -
+          mkdir blood
+          tar -xzf "$archive" -C blood
+          echo "$PWD/blood" >> "$GITHUB_PATH"
+      - name: Clippy (with the ported functions)
+        run: cargo clippy --all-targets --features blood -- -D warnings
+      - name: Blood's tests, and the launcher's with Blood
+        run: blood/build.sh test
+      - name: Build
+        run: |
+          export CARGO_TARGET_DIR=$PWD/target # where the cache looks
+          blood/build.sh pilot-out
+      - name: A Rust panic in a job is caught
+        timeout-minutes: 2
+        run: pilot-out/larp-launcher-blood --gate1-panic-check
+      - name: Blood and Rust answer the same
+        timeout-minutes: 10
+        run: pilot-out/larp-launcher-blood --blood-compare "$GITHUB_RUN_NUMBER"
+      - name: The launcher opens
+        timeout-minutes: 3
+        run: xvfb-run -a blood/open-check.sh pilot-out/larp-launcher-blood
+
+  windows:
+    name: Blood pilot · Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Blood and the shell scripts need LF
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Blood
+        working-directory: ${{ runner.temp }}
+        run: |
+          zip=blood-$BLOOD_VERSION-windows-x86_64.zip
+          curl -fsSL --retry 3 -o "$zip" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$zip"
+          curl -fsSL --retry 3 -o install-blood.ps1 "https://raw.githubusercontent.com/anomalyco/blood/$BLOOD_COMMIT/tools/install/install.ps1"
+          printf '%s  %s\n' "$BLOOD_WINDOWS_SHA256" "$zip" > blood-sums.txt
+          sha256sum -c blood-sums.txt
+          printf '%s  install-blood.ps1\n' "$INSTALLER_SHA256" | sha256sum -c -
+          pwsh -NoProfile -File install-blood.ps1 -ArchivePath "$zip" -ChecksumsPath blood-sums.txt \
+            -InstallRoot "$(cygpath -w "$PWD/blood")" -NoPathUpdate
+          cygpath -w "$PWD/blood/bin" >> "$GITHUB_PATH"
+      - name: Blood's tests
+        run: blood/build.sh test
+      - name: Build
+        id: build
+        run: |
+          CARGO_TARGET_DIR=$(cygpath -m "$PWD")/target # where the cache looks
+          export CARGO_TARGET_DIR
+          blood/build.sh pilot-out
+
+      # every check runs, also after one failed
+      - name: One exe with icon, version and manifest
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          python -I spike/blood/gate1/check_exe.py pilot-out/larp-launcher-blood.exe "$version" \
+            Common-Controls PerMonitorV2 longPathAware
+      - name: A Rust panic in a job is caught
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 2
+        run: pilot-out/larp-launcher-blood.exe --gate1-panic-check
+      - name: Blood and Rust answer the same
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 15
+        run: pilot-out/larp-launcher-blood.exe --blood-compare "$GITHUB_RUN_NUMBER"
+      - name: The launcher opens
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          # its own folder, away from the other files of the build
+          $dir = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'pilot-run')
+          $env:LARP_LAUNCHER_DIR = (New-Item -ItemType Directory (Join-Path $dir 'larp')).FullName
+          Copy-Item pilot-out/larp-launcher-blood.exe $dir
+          $p = Start-Process (Join-Path $dir 'larp-launcher-blood.exe') -PassThru
+          try {
+            for ($i = 0; $i -lt 60 -and $p.MainWindowTitle -notlike 'larp Launcher*'; $i++) {
+              Start-Sleep 1
+              $p.Refresh()
+              if ($p.HasExited) { throw "the launcher ended with exit code $($p.ExitCode)" }
+            }
+            if ($p.MainWindowTitle -notlike 'larp Launcher*') { throw 'no launcher window after a minute' }
+            "window: $($p.MainWindowTitle)"
+            Start-Sleep 15 # the page loads
+            $p.Refresh()
+            if ($p.HasExited) { throw "the launcher ended with exit code $($p.ExitCode)" }
+          } finally {
+            if (-not $p.HasExited) { $p.Kill($true) }
+          }
+      # a test build for the maintainer, not a release
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          name: blood-pilot-windows
+          path: pilot-out/larp-launcher-blood.exe
+          retention-days: 30

@@ -7,6 +7,10 @@ mod aiagents;
 mod aifix;
 mod aihelp;
 mod backup;
+#[cfg(feature = "blood")]
+mod blood;
+#[cfg(feature = "blood")]
+mod blood_compare;
 mod build;
 mod bundle;
 mod cachebackup;

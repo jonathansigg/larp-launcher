@@ -1,0 +1,141 @@
+/// NVIDIA's shader heap in the crash help: what larp said about it at the start of the failed run,
+/// and the command that fits. The port of `src/nvheap.rs`, which explains the log line.
+namespace larp.nvheap
+
+/// larp's own driver profile (`PROFILE` in its nvprofile.rs).
+const OWN_PROFILE: str = "Larp (shader heap)"
+
+/// How much of play.log's start is searched; larp prints the line before the game loads.
+const HEAD_BYTES: u64 = 262144
+
+/// The driver's default heap, MiB.
+const DEFAULT_MB: u32 = 512
+
+/// The driver profile of larp.exe as the log tells it.
+@derive(Eq, Show)
+pub struct HeapState {
+    pub mb: u32,
+    /// Another program's profile that larp.exe belongs to.
+    pub foreign: Option<str>,
+    /// The profile matched by the full path only, which `nv-profile` does not write.
+    pub by_path: bool,
+}
+
+/// What to tell instead of the known cause's general fix.
+@derive(Eq, Show, std.Json)
+pub struct HeapAdvice {
+    pub fix_key: str,
+    /// The heap of the failed run, MiB.
+    pub mb: u32,
+    /// The other program's profile, or empty.
+    pub profile: str,
+    /// For an administrator PowerShell; none when no command helps.
+    pub command: Option<str>,
+}
+
+const APPLICATION: str = " effective application: "
+const HEAP: str = "shader heap "
+
+fn state_line(log: str) -> Option<view str> from { log } {
+    for l in larp.text.lines(log) {
+        if !l.starts_with("nvidia ") { continue }
+        if larp.text.find(l, APPLICATION) is .Some(i) { return .Some(l[i + APPLICATION.len()..]) }
+    }
+    .None
+}
+
+pub fn parse(log: str) -> Option<HeapState> {
+    let .Some(state) = state_line(log) else { return .None }
+    // the profile's name comes first and may hold anything, so search from the end
+    let .Some(at) = larp.text.rfind(state, HEAP) else { return .None }
+    let heap: view str = state[at + HEAP.len()..]
+    let mb = DEFAULT_MB
+    if !heap.starts_with("not set") {
+        let .Some(end) = larp.text.find(heap, " MiB") else { return .None }
+        let .Some(n) = larp.text.parse_f64(heap[..end]) else { return .None }
+        // a number outside of u32 stops at its limits, as in Rust
+        mb = std.f64.round(n).to_u32()
+    }
+    let foreign: Option<str> = .None
+    if larp.text.strip_prefix(state, "profile \"") is .Some(rest) {
+        let .Some(end) = larp.text.rfind(rest, "\", matched application") else { return .None }
+        if rest[..end] != OWN_PROFILE { foreign = .Some(rest[..end].clone()) }
+    }
+    let by_path = larp.text.find(log, "effective application: the basename lookup did not identify the same profile") is .Some(_)
+    .Some(HeapState { mb, foreign, by_path })
+}
+
+/// The heap larp's documentation advises: 1024 MiB for cards with 8 to 10 GB, else 2048.
+fn wanted_mb(vram_gib: f64) -> u32 {
+    if vram_gib > 0.0 && vram_gib < 11.0 { 1024 } else { 2048 }
+}
+
+/// `path` as a PowerShell literal; it also ends a string at the typographic single quotes
+/// (U+2018 to U+201B), so each of them is written twice.
+pub fn ps_quote(path: str) -> str {
+    let b: [u8] = path
+    let out = std.text.with_capacity(path.len() + 2)
+    out.push("'")
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < b.len() {
+        let len: u64 = if b[i] == '\'' {
+            1
+        } else if i + 2 < b.len() && b[i] == 0xE2 && b[i + 1] == 0x80 && b[i + 2] >= 0x98 && b[i + 2] <= 0x9B {
+            3
+        } else {
+            0
+        }
+        if len == 0 {
+            i += 1
+            continue
+        }
+        out.push(path[from..i + len])
+        out.push(path[i..i + len])
+        i += len
+        from = i
+    }
+    out.push(path[from..])
+    out.push("'")
+    out
+}
+
+pub fn advise(move state: HeapState, exe: str, vram_gib: f64) -> HeapAdvice {
+    let wanted = wanted_mb(vram_gib)
+    let plain = "& ${ps_quote(exe)} nv-profile --mb $wanted"
+    let HeapState { mb, foreign, by_path } = move state
+    let (fix_key, command): (str, Option<str>) = if mb >= wanted {
+        ("crash.heap_enough.fix", .None)
+    } else if by_path {
+        ("crash.heap_by_path.fix", .None)
+    } else if foreign is .Some(_) {
+        ("crash.heap_foreign.fix", .Some("$plain --allow-existing-profile"))
+    } else {
+        ("crash.heap_small.fix", .Some(plain))
+    }
+    HeapAdvice { fix_key, mb, profile: foreign ?? "", command }
+}
+
+/// The first `HEAD_BYTES` of a file.
+fn read_head(path: str) -> std.bytes.Bytes needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = std.bytes.Bytes.new()
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    while out.len() < HEAD_BYTES {
+        if std.sys.Fs.read_at(fd, out.len(), HEAD_BYTES - out.len(), mut out)? == 0 { break }
+    }
+    out
+}
+
+/// The advice for a run of `install` whose exit code `code` says that the graphics card was
+/// removed or hung; none for other ends and when its play.log does not tell the heap.
+pub fn advice(install: str, code: i32, vram_gib: f64) -> Option<HeapAdvice> needs { std.sys.Fs } {
+    // DXGI_ERROR_DEVICE_REMOVED (0x887A0005) and DXGI_ERROR_DEVICE_HUNG (0x887A0006)
+    if code != -2005270523 && code != -2005270522 { return .None }
+    let flavor = std.path.host_flavor()
+    let logs = std.path.join_in(flavor, install, "logs")
+    let head = try { read_head(std.path.join_in(flavor, logs, "play.log"))? } catch { std.sys.IoError { .. } => return .None }
+    let .Some(state) = parse(std.text.from_utf8_lossy(head)) else { return .None }
+    let bin = std.path.join_in(flavor, install, "bin")
+    .Some(advise(move state, std.path.join_in(flavor, bin, "larp.exe"), vram_gib))
+}

@@ -1,0 +1,101 @@
+/// The title's own values of its settings, as larp reports them once per run in `logs/play.log`:
+///
+/// `settings       the title's own values: resolution=3840x2160, frame_rate=30, upscaler=off`
+///
+/// The port of `src/titlevalues.rs` without `stored` and `set_stored`, which belong to the
+/// launcher's state and stay in Rust.
+namespace larp.titlevalues
+
+@derive(Eq, Show, std.Json)
+pub struct Pair { pub key: str, pub value: str }
+
+/// The text that marks the line (the prefix before it may be padded, colored or timestamped).
+const MARKER: str = "the title's own values:"
+/// The same with a typographic apostrophe, in case a build prints one.
+const MARKER_TYPO: str = "the title’s own values:"
+
+const ESC: u8 = 27
+const BEL: u8 = 7
+
+/// `line` without ANSI escape sequences (CSI `ESC [ … final`, OSC `ESC ] … BEL/ESC \`, and
+/// `ESC x`). Only whole characters are left out.
+fn strip_ansi(line: str) -> str {
+    let b: [u8] = line
+    let out = std.text.with_capacity(line.len())
+    let i: u64 = 0
+    while i < b.len() {
+        let next = std.bytes.find_byte(b, i, b.len(), ESC)
+        out.push(line[i..next])
+        i = next + 1
+        if i >= b.len() { break }
+        let kind = b[i]
+        // the character after ESC, whatever it is
+        i += 1
+        while i < b.len() && b[i] >= 0x80 && b[i] < 0xC0 { i += 1 }
+        if kind == '[' {
+            // parameters and intermediates, then one final byte in @..~
+            while i < b.len() && (b[i] < 0x40 || b[i] > 0x7E) { i += 1 }
+            if i < b.len() { i += 1 }
+        } else if kind == ']' {
+            while i < b.len() {
+                let c = b[i]
+                i += 1
+                if c == BEL { break }
+                if c == ESC && i < b.len() && b[i] == '\\' {
+                    i += 1
+                    break
+                }
+            }
+        }
+    }
+    out
+}
+
+fn after(line: str, marker: str) -> Option<u64> {
+    match larp.text.find(line, marker) { .Some(i) => .Some(i + marker.len()), .None => .None }
+}
+
+/// The `key=value` pairs of one line; none when it is not larp's title-values line.
+fn parse_line(raw: str) -> Option<Vec<Pair>> {
+    let line = strip_ansi(raw)
+    let found = after(line, MARKER)
+    if found is .None { found = after(line, MARKER_TYPO) }
+    let .Some(from) = found else { return .None }
+    let out: Vec<Pair> = []
+    let at = from
+    loop {
+        let end = std.text.find_sub_in(line, at, line.len(), ",") ?? line.len()
+        let pair: view str = line[at..end]
+        if larp.text.find(pair, "=") is .Some(eq) {
+            let key = larp.text.trim(pair[..eq])
+            let value = larp.text.trim(pair[eq + 1..])
+            if key.len() > 0 && value.len() > 0 {
+                out.push(Pair { key: key.to_owned(), value: value.to_owned() })
+            }
+        }
+        if end == line.len() { break }
+        at = end + 1
+    }
+    .Some(out)
+}
+
+/// The title's own values from the last such line of a larp log, in the line's order (of a key
+/// that is there twice the later one counts); none when there is no such line.
+pub fn parse_title_values(log: str) -> Option<Vec<Pair>> {
+    let lines = larp.text.lines(log)
+    let i = lines.len()
+    while i > 0 {
+        i -= 1
+        let pairs = parse_line(lines[i])
+        if pairs is .Some(_) { return pairs }
+    }
+    .None
+}
+
+/// `parse_title_values` of `<install>/logs/play.log`; none when it is missing or has no line.
+pub fn from_play_log(install: str) -> Option<Vec<Pair>> needs { std.sys.Fs } {
+    let path = std.path.join_in(std.path.host_flavor(), install, "logs")
+    path = std.path.join_in(std.path.host_flavor(), path, "play.log")
+    let bytes = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return .None }
+    parse_title_values(std.text.from_utf8_lossy(bytes))
+}

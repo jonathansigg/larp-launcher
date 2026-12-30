@@ -1,0 +1,89 @@
+/// The one way in for Rust (`src/blood.rs`): a function's name and its arguments as JSON in, its
+/// result as JSON out. A trap ends the whole program, so nothing here may trap on any input.
+namespace larp
+
+@derive(std.Json) struct TextArg { text: str }
+@derive(std.Json) struct SetValues { text: str, changes: Vec<ini.Change> }
+@derive(std.Json) struct RemoveKeys { text: str, section: str, keys: Vec<str> }
+@derive(std.Json) struct RemoveKeyLines { text: str, drop: Vec<ini.KeyLine> }
+/// `vram_bits`: the bits of the `f64`, so that every value arrives as it is.
+@derive(std.Json) struct Advice { install: str, code: i32, vram_bits: u64 }
+@derive(std.Json) struct Install { install: str }
+/// `kind`: `gone`, `denied` or `open`; the rest counts for `open` only.
+@derive(std.Json) struct Probe { kind: str, exit_code: Option<u32>, signaled: bool, deleting: bool }
+@derive(std.Json) struct StopResult { gone: bool, taken: bool }
+@derive(std.Json) struct Killed { tracker: stuck.Tracker, now_s: u64, id: stuck.Id }
+@derive(std.Json) struct Look { tracker: stuck.Tracker, now_s: u64, seen: Vec<stuck.Seen> }
+@derive(std.Json) struct Looked { tracker: stuck.Tracker, presence: stuck.Presence }
+@derive(std.Json) struct PidArg { tracker: stuck.Tracker, pid: u32 }
+
+fn probe(p: Probe) -> stuck.Probe {
+    if p.kind == "open" {
+        .Open { exit_code: p.exit_code, signaled: p.signaled, deleting: p.deleting }
+    } else if p.kind == "gone" {
+        .NoSuchProcess
+    } else {
+        .Denied
+    }
+}
+
+fn run(name: str, input: [u8]) -> Option<str> needs { std.sys.Fs } fails { std.json.Bad } {
+    let out = match name {
+        "ini.parse" => std.json.encode(ini.parse(std.json.decode_bytes<TextArg>(input)?.text)),
+        "ini.key_lines" => std.json.encode(ini.key_lines(std.json.decode_bytes<TextArg>(input)?.text)),
+        "ini.set_values" => {
+            let a = std.json.decode_bytes<SetValues>(input)?
+            std.json.encode(ini.set_values(a.text, a.changes))
+        }
+        "ini.remove_keys" => {
+            let a = std.json.decode_bytes<RemoveKeys>(input)?
+            std.json.encode(ini.remove_keys(a.text, a.section, a.keys))
+        }
+        "ini.remove_key_lines" => {
+            let a = std.json.decode_bytes<RemoveKeyLines>(input)?
+            std.json.encode(ini.remove_key_lines(a.text, { s, k => a.drop.any({ d => d.section == s && d.key == k }) }))
+        }
+        "nvheap.advice" => {
+            let a = std.json.decode_bytes<Advice>(input)?
+            std.json.encode(nvheap.advice(a.install, a.code, std.f64.from_bits(a.vram_bits)))
+        }
+        "titlevalues.parse" => std.json.encode(titlevalues.parse_title_values(std.json.decode_bytes<TextArg>(input)?.text)),
+        "titlevalues.from_play_log" => std.json.encode(titlevalues.from_play_log(std.json.decode_bytes<Install>(input)?.install)),
+        "stuck.ending" => std.json.encode(stuck.ending(probe(std.json.decode_bytes<Probe>(input)?))),
+        "stuck.stop_result" => {
+            let a = std.json.decode_bytes<StopResult>(input)?
+            std.json.encode(stuck.stop_result(a.gone, a.taken))
+        }
+        "stuck.killed" => {
+            let Killed { tracker, now_s, id } = std.json.decode_bytes<Killed>(input)?
+            tracker.killed(now_s, id)
+            std.json.encode(tracker)
+        }
+        "stuck.look" => {
+            let Look { tracker, now_s, seen } = std.json.decode_bytes<Look>(input)?
+            let presence = tracker.look(now_s, seen)
+            std.json.encode(Looked { tracker, presence })
+        }
+        "stuck.is_stuck_pid" => {
+            let a = std.json.decode_bytes<PidArg>(input)?
+            std.json.encode(a.tracker.is_stuck_pid(a.pid))
+        }
+        "stuck.is_ending_pid" => {
+            let a = std.json.decode_bytes<PidArg>(input)?
+            std.json.encode(a.tracker.is_ending_pid(a.pid))
+        }
+        _ => return .None,
+    }
+    .Some(out)
+}
+
+/// Writes the answer of the function `name` to `out` and returns its length. A length above
+/// `out`'s: nothing was written, call again with that much room. -1: no such function, or `input`
+/// is not what it takes. Never 0, which is what a library returns after a trap.
+pub fn answer(name: [u8], input: [u8], mut out: [u8]) -> i64 needs { std.sys.Fs } {
+    let answer = try { run(std.text.from_utf8_lossy(name), input)? } catch { std.json.Bad { .. } => .None }
+    let .Some(text) = answer else { return -1 }
+    let bytes: [u8] = text
+    if bytes.len() <= out.len() { let _ = out.copy_from(bytes) }
+    bytes.len().to_i64()
+}

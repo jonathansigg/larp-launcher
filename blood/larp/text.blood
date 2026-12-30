@@ -1,0 +1,121 @@
+/// What the ported modules use of Rust's `str`, with the same results. Everything works on views
+/// of its argument; a cut is only made beside an ASCII character or at a character's start.
+namespace larp.text
+
+/// The length of the white space character (Unicode, as Rust's `char.is_whitespace`) that starts
+/// at `i`; 0 if there is none.
+fn space_at(b: [u8], i: u64) -> u64 {
+    let c = b[i]
+    if c == 32 || (c >= 9 && c <= 13) { return 1 }
+    if c == 0xC2 && i + 1 < b.len() && (b[i + 1] == 0x85 || b[i + 1] == 0xA0) { return 2 }
+    if c < 0xE1 || c > 0xE3 || i + 2 >= b.len() { return 0 }
+    let (d, e) = (b[i + 1], b[i + 2])
+    let space = match c {
+        0xE1 => d == 0x9A && e == 0x80, // U+1680
+        0xE2 => (d == 0x80 && ((e >= 0x80 && e <= 0x8A) || e == 0xA8 || e == 0xA9 || e == 0xAF)) || (d == 0x81 && e == 0x9F),
+        _ => d == 0x80 && e == 0x80, // U+3000
+    }
+    if space { 3 } else { 0 }
+}
+
+pub fn trim_start(s: str) -> view str {
+    let b: [u8] = s
+    let i: u64 = 0
+    while i < b.len() {
+        let n = space_at(b, i)
+        if n == 0 { break }
+        i += n
+    }
+    s[i..]
+}
+
+pub fn trim_end(s: str) -> view str {
+    let b: [u8] = s
+    let end = b.len()
+    while end > 0 {
+        let start = end - 1
+        while start > 0 && b[start] >= 0x80 && b[start] < 0xC0 { start -= 1 }
+        let n = space_at(b, start)
+        if n == 0 || start + n != end { break }
+        end = start
+    }
+    s[..end]
+}
+
+pub fn trim(s: str) -> view str {
+    trim_end(trim_start(s))
+}
+
+/// `s` without all of `c` at its end; `c` is ASCII.
+pub fn trim_end_byte(s: str, c: u8) -> view str {
+    let b: [u8] = s
+    let end = b.len()
+    while end > 0 && b[end - 1] == c { end -= 1 }
+    s[..end]
+}
+
+/// Where `needle` first starts in `s`.
+pub fn find(s: str, needle: str) -> Option<u64> {
+    std.text.find_sub_in(s, 0, s.len(), needle)
+}
+
+/// Where `needle` last starts in `s`.
+pub fn rfind(s: str, needle: str) -> Option<u64> {
+    let last: Option<u64> = .None
+    let at: u64 = 0
+    while std.text.find_sub_in(s, at, s.len(), needle) is .Some(i) {
+        last = .Some(i)
+        // the needles here start with an ASCII character, so the next byte starts a character
+        at = i + 1
+        if at > s.len() { break }
+    }
+    last
+}
+
+pub fn strip_prefix(s: str, prefix: str) -> Option<view str> from { s } {
+    if s.starts_with(prefix) { .Some(s[prefix.len()..]) } else { .None }
+}
+
+/// The lines of `s`, each with its `\n`; nothing for an empty text (Rust's `split_inclusive('\n')`).
+pub fn lines_with_end(s: str) -> Vec<view str> from { s } {
+    let out: Vec<view str> = []
+    let b: [u8] = s
+    let at: u64 = 0
+    while at < b.len() {
+        let end = std.bytes.find_byte(b, at, b.len(), 10)
+        let next = if end < b.len() { end + 1 } else { end }
+        let line: view str = s[at..next]
+        out.push(move line)
+        at = next
+    }
+    out
+}
+
+/// `line` without one `\n` and one `\r` before it.
+pub fn strip_eol(line: str) -> view str {
+    let b: [u8] = line
+    let end = b.len()
+    if end > 0 && b[end - 1] == 10 { end -= 1 }
+    if end > 0 && b[end - 1] == 13 { end -= 1 }
+    line[..end]
+}
+
+/// The lines of `s` as Rust's `str.lines` gives them: a `\r` goes only together with its `\n`.
+pub fn lines(s: str) -> Vec<view str> from { s } {
+    let out: Vec<view str> = []
+    let b: [u8] = s
+    let at: u64 = 0
+    while at < b.len() {
+        let end = std.bytes.find_byte(b, at, b.len(), 10)
+        let cut = if end < b.len() && end > at && b[end - 1] == 13 { end - 1 } else { end }
+        let line: view str = s[at..cut]
+        out.push(move line)
+        at = if end < b.len() { end + 1 } else { end }
+    }
+    out
+}
+
+/// The number `s` is as a whole; Blood reads the same forms as Rust.
+pub fn parse_f64(s: str) -> Option<f64> {
+    try { Option.Some(std.num.parse_f64(s)?) } catch { std.Malformed { .. } => .None }
+}

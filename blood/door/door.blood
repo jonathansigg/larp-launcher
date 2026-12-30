@@ -1,0 +1,7 @@
+namespace door
+
+/// `larp.answer` with a C interface. 0: a trap.
+@export("larp_blood")
+pub fn larp_blood(name: [u8], input: [u8], mut out: [u8]) -> i64 {
+    provide { std.sys.Host } { larp.answer(name, input, mut out) }
+}

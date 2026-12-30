@@ -31,6 +31,10 @@ struct HeapState {
     by_path: bool,
 }
 
+/// The texts of `HeapAdvice`.
+#[cfg(feature = "blood")]
+pub const FIX_KEYS: [&str; 4] = ["crash.heap_enough.fix", "crash.heap_by_path.fix", "crash.heap_foreign.fix", "crash.heap_small.fix"];
+
 /// What to tell instead of the known cause's general fix.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HeapAdvice {
@@ -97,6 +101,10 @@ fn advise(state: HeapState, exe: &str, vram_gib: f64) -> HeapAdvice {
 /// The advice for a run of `install` whose exit code `code` says that the graphics card was
 /// removed or hung; None for other ends and when its play.log does not tell the heap.
 pub fn advice(install: &Path, code: i32, vram_gib: f64) -> Option<HeapAdvice> {
+    #[cfg(feature = "blood")]
+    if let Some(r) = crate::blood::nvheap_advice(install, code, vram_gib) {
+        return r;
+    }
     // DXGI_ERROR_DEVICE_REMOVED and DXGI_ERROR_DEVICE_HUNG
     if !matches!(code as u32, 0x887A_0005 | 0x887A_0006) {
         return None;

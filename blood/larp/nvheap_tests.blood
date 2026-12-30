@@ -1,0 +1,74 @@
+/// The tests of `src/nvheap.rs`, in the same order.
+namespace larp.nvheap
+
+const EXE: str = "C:\\Games\\larp\\bin\\larp.exe"
+
+fn log(state: str) -> str {
+    "larp 1.3\r\nnvidia         effective application: $state, dxcache dir not set (driver default), dxcache cap not set (inherits global/driver default)\r\nnvidia         shader heap: x\r\n"
+}
+
+fn in_profile(name: str, heap: str) -> str {
+    log("profile \"$name\", matched application \"larp.exe\" (lookup \"$EXE\"), shader heap $heap")
+}
+
+fn advised(log: str, vram: f64) -> HeapAdvice {
+    match parse(log) {
+        .Some(state) => advise(state.clone(), EXE, vram),
+        .None => HeapAdvice { fix_key: "no state", mb: 0, profile: "", command: .None },
+    }
+}
+
+fn want(fix_key: str, mb: u32, profile: str, command: Option<str>) -> HeapAdvice {
+    HeapAdvice { fix_key: fix_key.clone(), mb, profile: profile.clone(), command: command.clone() }
+}
+
+test "another program's profile needs the opt-in" {
+    let a = advised(in_profile("Some, \"Game\"", "not set (the driver's 512 MiB)"), 15.6)
+    assert a == want("crash.heap_foreign.fix", 512, "Some, \"Game\"", .Some("& '$EXE' nv-profile --mb 2048 --allow-existing-profile"))
+}
+
+test "no profile or larp's own gets the plain command" {
+    let none = log("in no profile, shader heap not set (the driver's 512 MiB)")
+    assert advised(none, 11.99) == want("crash.heap_small.fix", 512, "", .Some("& '$EXE' nv-profile --mb 2048"))
+    assert advised(none, 0.0) == want("crash.heap_small.fix", 512, "", .Some("& '$EXE' nv-profile --mb 2048"))
+    assert advised(none, 8.0) == want("crash.heap_small.fix", 512, "", .Some("& '$EXE' nv-profile --mb 1024"))
+    let own = in_profile(OWN_PROFILE, "1024 MiB (0x40000000)")
+    assert advised(own, 15.6) == want("crash.heap_small.fix", 1024, "", .Some("& '$EXE' nv-profile --mb 2048"))
+}
+
+test "a large heap or an unreachable profile gets no command" {
+    assert advised(in_profile("larp", "2048 MiB (0x80000000)"), 15.6) == want("crash.heap_enough.fix", 2048, "larp", .None)
+    assert advised(in_profile(OWN_PROFILE, "1024 MiB (0x40000000)"), 8.0) == want("crash.heap_enough.fix", 1024, "", .None)
+    let by_path = in_profile("X", "1.75 MiB (0x001C0000)")
+    by_path.push("nvidia         effective application: the basename lookup did not identify the same profile. `nv-profile --mb` uses basenames\n")
+    assert advised(by_path, 15.6) == want("crash.heap_by_path.fix", 2, "X", .None)
+}
+
+test "other logs say nothing" {
+    assert parse("") is .None
+    assert parse("nvidia         shader heap: 512 MiB, the driver's default\n") is .None
+    assert parse("nvidia         effective application: could not be read\n") is .None
+}
+
+test "quotes for powershell" {
+    assert ps_quote("D:\\My Games\\O'Neil\\x’s") == "'D:\\My Games\\O''Neil\\x’’s'"
+}
+
+test "reads the start of play.log for a lost card only" {
+    provide { std.sys.Host } {
+        let d = std.r#test.TempDir.with_prefix("larp-nvheap-")?
+        defer std.r#test.TempDir.close(move d)?
+        std.sys.Fs.make_dir_all(d.join("logs"))?
+        let text = in_profile("larp", "not set (the driver's 512 MiB)")
+        for _ in 0..50000 { text.push("later line\n") }
+        std.sys.Fs.write(d.join("logs/play.log"), std.bytes.of_str(text))?
+        for code in [-2005270523i32, -2005270522] {
+            let a = advice(d.path(), code, 15.6)
+            assert a is .Some(_)
+            if a is .Some(x) { assert (x.command ?? "").contains(d.path()) }
+        }
+        assert advice(d.path(), -1073740791, 15.6) is .None
+        std.sys.Fs.remove(d.join("logs/play.log"))?
+        assert advice(d.path(), -2005270523, 15.6) is .None
+    }
+}

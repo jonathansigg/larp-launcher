@@ -1,0 +1,113 @@
+/// The tests of `src/stuck.rs` (those of the decisions), in the same order.
+namespace larp.stuck
+
+const A: Id = Id { pid: 10, created: 1 }
+const B: Id = Id { pid: 20, created: 2 }
+
+fn seen(id: Id, ending: bool) -> Seen { Seen { id, ending } }
+
+fn open(exit_code: Option<u32>, signaled: bool, deleting: bool) -> Probe {
+    .Open { exit_code, signaled, deleting }
+}
+
+/// Looks at `list` every 2 s, as the UI's poll does, from `from` to `to`; the last answer.
+fn poll(mut t: Tracker, from: u64, to: u64, list: [Seen]) -> Presence {
+    let last = Presence.None
+    let now = from
+    while now <= to {
+        last = t.look(now, list)
+        now += 2
+    }
+    last
+}
+
+test "any sign of the end counts and no access does not" {
+    assert !ending(open(.Some(STILL_ACTIVE), false, false))
+    assert !ending(open(.None, false, false))
+    assert !ending(.Denied)
+    assert ending(open(.Some(0xC0000005), false, false))
+    assert ending(open(.Some(0), false, false))
+    assert ending(open(.Some(STILL_ACTIVE), false, true))
+    assert ending(open(.Some(STILL_ACTIVE), true, false))
+    assert ending(.NoSuchProcess)
+}
+
+test "stop says what happened" {
+    assert stop_result(true, true) == .Done
+    assert stop_result(true, false) == .Done
+    assert stop_result(false, true) == .Pending
+    assert stop_result(false, false) == .Refused
+}
+
+test "a running larp never becomes stuck" {
+    let t = Tracker.new()
+    for now in [0u64, 5, 5000] {
+        assert t.look(now, [seen(A, false)]) == .Running
+    }
+    assert t.look(5001, []) == .None
+}
+
+test "a normal exit is running until it is gone" {
+    let t = Tracker.new()
+    assert poll(mut t, 100, 98 + STUCK_AFTER_S, [seen(A, true)]) == .Running
+    assert t.look(100 + STUCK_AFTER_S, []) == .None
+    // the pid used again, by a process that ends too: its own time counts
+    assert t.look(102 + STUCK_AFTER_S, [seen(Id { pid: A.pid, created: 9 }, true)]) == .Running
+}
+
+test "time without a look does not count" {
+    // the PC sleeps for ten hours while larp ends
+    let t = Tracker.new()
+    let _ = t.look(0, [seen(A, true)])
+    assert t.look(36000, [seen(A, true)]) == .Running
+    assert !t.is_stuck_pid(A.pid)
+    // the rest of the minute has to follow
+    assert poll(mut t, 36002, 36000 + STUCK_AFTER_S - MAX_GAP_S - 1, [seen(A, true)]) == .Running
+    assert poll(mut t, 36054, 36056, [seen(A, true)]) == .Stuck
+    // the same right after a kill
+    let k = Tracker.new()
+    k.killed(0, A)
+    assert k.look(36000, [seen(A, false)]) == .Running
+}
+
+test "ending for too long is stuck and clears by itself" {
+    let t = Tracker.new()
+    let _ = t.look(100, [seen(A, true)])
+    assert t.is_ending_pid(A.pid) && !t.is_stuck_pid(A.pid)
+    assert poll(mut t, 100, 100 + STUCK_AFTER_S, [seen(A, true)]) == .Stuck
+    assert t.is_stuck_pid(A.pid) && !t.is_stuck_pid(B.pid)
+    // it went after all
+    assert t.look(101 + STUCK_AFTER_S, []) == .None
+    assert !t.is_stuck_pid(A.pid)
+}
+
+test "a short sign does not add up" {
+    let t = Tracker.new()
+    let _ = poll(mut t, 0, 50, [seen(A, true)])
+    let _ = t.look(52, [seen(A, false)])
+    assert poll(mut t, 54, 80, [seen(A, true)]) == .Running
+}
+
+test "a killed one that windows calls active becomes stuck" {
+    let t = Tracker.new()
+    t.killed(100, A)
+    assert t.is_ending_pid(A.pid)
+    assert t.look(101, [seen(A, false)]) == .Running
+    assert poll(mut t, 102, 100 + STUCK_AFTER_S, [seen(A, false)]) == .Stuck
+    // a second Stop does not start the time again
+    t.killed(101 + STUCK_AFTER_S, A)
+    assert t.look(102 + STUCK_AFTER_S, [seen(A, false)]) == .Stuck
+}
+
+test "a stuck one beside a live one is running" {
+    let t = Tracker.new()
+    assert poll(mut t, 0, STUCK_AFTER_S, [seen(A, true), seen(B, false)]) == .Running
+    assert t.is_stuck_pid(A.pid)
+    assert t.look(STUCK_AFTER_S + 1, [seen(A, true)]) == .Stuck
+}
+
+test "a time that cannot be does not end the program" {
+    let t = Tracker { ending: [Ending { id: A, for_s: std.u64.MAX, last_look_s: 9, killed: false }] }
+    assert t.look(std.u64.MAX, [seen(A, true)]) == .Stuck
+    assert t.look(0, [seen(A, true)]) == .Stuck
+}

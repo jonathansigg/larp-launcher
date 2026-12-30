@@ -69,6 +69,10 @@ const STILL_ACTIVE: u32 = 259;
 /// Whether the process is ending or has ended while it is still listed.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn ending(p: Probe) -> bool {
+    #[cfg(feature = "blood")]
+    if let Some(r) = crate::blood::stuck_ending(p) {
+        return r;
+    }
     match p {
         Probe::NoSuchProcess => true,
         Probe::Denied => false,
@@ -80,6 +84,10 @@ pub fn ending(p: Probe) -> bool {
 /// ending already), or neither.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn stop_result(gone: bool, taken: bool) -> Stop {
+    #[cfg(feature = "blood")]
+    if let Some(r) = crate::blood::stuck_stop_result(gone, taken) {
+        return r;
+    }
     match (gone, taken) {
         (true, _) => Stop::Done,
         (false, true) => Stop::Pending,
@@ -91,18 +99,18 @@ pub fn stop_result(gone: bool, taken: bool) -> Stop {
 const MAX_GAP_S: u64 = 5;
 
 #[derive(Debug, Clone, Copy)]
-struct Ending {
+pub struct Ending {
     /// How long it has been ending, as far as somebody looked.
-    for_s: u64,
-    last_look_s: u64,
+    pub for_s: u64,
+    pub last_look_s: u64,
     /// We ended it: it counts as ending although Windows may still call it active.
-    killed: bool,
+    pub killed: bool,
 }
 
 /// Remembers for how long each process has been ending. Times are seconds of any steady clock.
 #[derive(Debug, Default)]
 pub struct Tracker {
-    ending: BTreeMap<Id, Ending>,
+    pub ending: BTreeMap<Id, Ending>,
 }
 
 impl Tracker {
@@ -112,11 +120,19 @@ impl Tracker {
 
     /// Windows took our order to end `id`.
     pub fn killed(&mut self, now_s: u64, id: Id) {
+        #[cfg(feature = "blood")]
+        if crate::blood::stuck_killed(self, now_s, id).is_some() {
+            return;
+        }
         self.ending.entry(id).or_insert(Ending { for_s: 0, last_look_s: now_s, killed: true }).killed = true;
     }
 
     /// Takes in the larp processes listed now; forgets the ones that are gone or run after all.
     pub fn look(&mut self, now_s: u64, seen: &[Seen]) -> Presence {
+        #[cfg(feature = "blood")]
+        if let Some(r) = crate::blood::stuck_look(self, now_s, seen) {
+            return r;
+        }
         self.ending.retain(|id, e| seen.iter().any(|s| s.id == *id && (s.ending || e.killed)));
         for e in self.ending.values_mut() {
             e.for_s += now_s.saturating_sub(e.last_look_s).min(MAX_GAP_S);
@@ -137,12 +153,20 @@ impl Tracker {
     /// Whether `pid` had been ending for too long at the last `look`.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub fn is_stuck_pid(&self, pid: u32) -> bool {
+        #[cfg(feature = "blood")]
+        if let Some(r) = crate::blood::stuck_is_stuck_pid(self, pid) {
+            return r;
+        }
         self.ending.iter().any(|(id, e)| id.0 == pid && e.for_s >= STUCK_AFTER_S)
     }
 
     /// Whether `pid` was ending at the last `look`, or was ended by us since.
     #[cfg_attr(not(windows), allow(dead_code))]
     pub fn is_ending_pid(&self, pid: u32) -> bool {
+        #[cfg(feature = "blood")]
+        if let Some(r) = crate::blood::stuck_is_ending_pid(self, pid) {
+            return r;
+        }
         self.ending.keys().any(|id| id.0 == pid)
     }
 }

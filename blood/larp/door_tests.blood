@@ -1,0 +1,26 @@
+/// The door for Rust: the answer's length, the retry with more room, and input that is not right.
+namespace larp
+
+fn ask(name: str, input: str) -> str needs { std.sys.Fs } {
+    let out: Vec<u8> = Vec.filled<u8>(400, 0)
+    let n = answer(name, input, mut out)
+    if n < 0 { return "refused" }
+    try { std.bytes.to_str(out[..n.to_u64()])? } catch { _ => "not UTF-8" }
+}
+
+test "answers, room and refusals" {
+    provide { std.sys.Host } {
+        assert ask("ini.key_lines", "{\"text\":\"[ä]\\nb = 1\\n\"}") == "[{\"section\":\"ä\",\"key\":\"b\"}]"
+        assert ask("stuck.ending", "{\"kind\":\"open\",\"exit_code\":null,\"signaled\":false,\"deleting\":true}") == "true"
+        assert ask("ini.nothing", "{\"text\":\"\"}") == "refused"
+        for bad in ["", "{", "[]", "{\"text\":1}", "{\"txt\":\"\"}", "null", "{\"text\":\"\"} x"] {
+            assert "$bad ${ask("ini.parse", bad)}" == "$bad refused"
+        }
+        // too little room: the length only
+        let small: Vec<u8> = Vec.filled<u8>(3, 7)
+        assert answer("ini.key_lines", "{\"text\":\"a=1\"}", mut small) == 26
+        assert small == [7, 7, 7]
+        // never empty, which would look like a trap
+        assert ask("ini.set_values", "{\"text\":\"\",\"changes\":[]}") == "\"\""
+    }
+}
