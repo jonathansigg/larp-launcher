@@ -107,10 +107,34 @@ jobs:
     name: Lint · rustfmt, Clippy, JavaScript, workflows
     runs-on: ${{ (vars.LINUX_RUNNER == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted", "Linux"]') || 'ubuntu-latest' }}
     steps:
+      # all history: the private data check reads every commit of the pull request or push
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       # first: a self-hosted image may lack curl or a C compiler, which the next steps need
       - name: System libraries
         run: bash tools/ci/system-libs.sh
+      - name: Tests of the CI tools
+        run: python3 -I -m unittest discover -s tools/ci -p "test_*.py"
+      # public repository: what is pushed can be read by anyone (docs/development.md). Findings are
+      # printed masked. GitHub's values come in as variables, never as part of the script.
+      - name: Private data check
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            # not the merge commit GitHub makes for the pull request: only the branch's own commits
+            revisions=("$BASE_SHA..$HEAD_SHA")
+          elif [ "$EVENT" = push ] && [ -n "${BEFORE//0/}" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            revisions=("$BEFORE..$GITHUB_SHA")
+          else
+            echo "No earlier commit to compare with: checking the newest commit only."
+            revisions=(--max-count=1 "$GITHUB_SHA")
+          fi
+          python3 -I tools/ci/private_data.py "${revisions[@]}"
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
