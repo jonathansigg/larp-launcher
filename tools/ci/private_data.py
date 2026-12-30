@@ -4,8 +4,9 @@
     python3 -I tools/ci/private_data.py origin/master..HEAD
 
 For every commit of the range it reads the added lines, the names of new files,
-the message and the author and committer addresses; for an annotated tag also
-its message and tagger. It finds e-mail addresses, home folders, private keys,
+the message and the author and committer; for an annotated tag also its message
+and tagger. Files with NUL bytes count as binary and are not read, whatever
+.gitattributes says. It finds e-mail addresses, home folders, private keys,
 common kinds of tokens and the words of a local list: one per line in the file
 named by LARP_PRIVATE_WORDS, else ~/.config/larp-launcher/private-words. That
 list never belongs into the repository.
@@ -23,22 +24,29 @@ import sys
 
 MARKER = "private-data: allow"
 
-# addresses that are not personal
+# addresses that are not personal: any at these domains
 SAFE_DOMAINS = ("users.noreply.github.com", "example.com", "example.org", "example.net", "evil.com")
-# before the @: machines, the way SSH remotes and URLs are written (git@host, https://pw@host) and the
-# stand-ins of the tests in src/
-SAFE_LOCAL_PARTS = {"noreply", "no-reply", "git", "user", "name", "you", "me", "x", "pw", "someone"}
+NOREPLY = ("noreply", "no-reply")
+# stand-ins before the @ (git@host and https://pw@host are how remotes are written), only together with
+# a forge or a domain for tests
+STAND_INS = {"git", "user", "name", "you", "me", "x", "pw", "someone"}
+STAND_IN_DOMAINS = ("github.com", "gitlab.com", "git.larpcity.xyz", "y.org")
+TEST_ENDINGS = ("test", "invalid", "example", "localhost")
+SAFE_ADDRESSES = ("name@gmail.com",)  # in the tests in src/
 FILE_ENDINGS = ("png", "jpg", "jpeg", "gif", "svg", "webp", "ico")
 
 # names after /home/ or C:\Users\ that stand for nobody; most come from the tests in src/
 PLACEHOLDERS = {
-    "you", "user", "username", "name", "me", "u", "x", "o", "jo", "john", "runner", "claude",
-    "someone", "someoneelse", "other.name", "max", "player", "example", "public", "default", "linuxbrew", "deck",
+    "you", "user", "username", "name", "me", "u", "x", "o", "runner", "claude",
+    "someone", "someoneelse", "other.name", "player", "example", "public", "default", "linuxbrew", "deck",
 }
 
-EMAIL = re.compile(r"[\w.%+-]+@(?:[\w-]+\.)+[^\W\d_]{2,}")
+# every repetition is bounded: without a bound a long line takes quadratic time
+EMAIL = re.compile(r"[\w.%+-]{1,64}@(?:[\w-]{1,63}\.){1,8}[^\W\d_]{2,24}")
 HOME = re.compile(
-    r"(?:(?<![\w.-])/(?:home|Users)/|(?<![A-Za-z])[A-Za-z]:(?:\\+|/)(?i:users)(?:\\+|/))"
+    # /home/, /var/home/, /Users/, Git Bash's /c/Users/, WSL's /mnt/c/Users/ and C:\Users\
+    r"(?:(?<![\w.-])(?:(?:/var)?/home/|/Users/|(?:/mnt)?/[A-Za-z]/(?i:users)/)"
+    r"|(?<![A-Za-z])[A-Za-z]:(?:\\+|/)(?i:users)(?:\\+|/))"
     r"(?P<name>[^/\\\s\"'`’<>:|*?()\[\],;{}$%]+)"
 )
 SECRETS = (
@@ -48,7 +56,7 @@ SECRETS = (
     ("Google API key", re.compile(r"\bAIza[A-Za-z0-9_-]{35}")),
     ("AWS access key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
     # a digit is required, so that long hyphenated names do not count
-    ("secret key", re.compile(r"\bsk-(?=[A-Za-z_-]*[0-9])[A-Za-z0-9_-]{20,}")),
+    ("secret key", re.compile(r"\bsk-(?=[A-Za-z_-]{0,100}[0-9])[A-Za-z0-9_-]{20,}")),
 )
 
 
@@ -80,10 +88,13 @@ def private_words() -> list[str]:
 def safe_address(address: str) -> bool:
     address = address.lower()
     local, _, domain = address.partition("@")
+    ending = domain.rsplit(".", 1)[-1]
     return (
-        local in SAFE_LOCAL_PARTS
+        address in SAFE_ADDRESSES
+        or local in NOREPLY
+        or (local in STAND_INS and (domain in STAND_IN_DOMAINS or ending in TEST_ENDINGS))
         or any(domain == d or domain.endswith("." + d) for d in SAFE_DOMAINS)
-        or domain.rsplit(".", 1)[-1] in FILE_ENDINGS  # icon@2x.png
+        or ending in FILE_ENDINGS  # icon@2x.png
     )
 
 
@@ -127,9 +138,15 @@ class Check:
 
     def address(self, where: str, role: str, address: str) -> None:
         local, _, domain = address.lower().partition("@")
-        if local in ("noreply", "no-reply") or domain == "users.noreply.github.com":
+        if local in NOREPLY or domain == "users.noreply.github.com":
             return
         self.report(where, f"{role} e-mail is not a noreply address", address[:2] + "***")
+
+    def name(self, where: str, role: str, name: str) -> None:
+        """Who wrote it: only the own words count, a name is not read as an address or a path."""
+        for pattern in self.words:
+            for m in pattern.finditer(name):
+                self.report(where, f"private word in the {role} name", name[m.start()] + "***")
 
     def message(self, where: str, message: str) -> None:
         for number, line in enumerate(message.split("\n"), 1):
@@ -139,7 +156,7 @@ class Check:
 def added_lines(parent: str, commit: str) -> dict:
     """{(file, line number): text} of what the commit adds compared with the parent."""
     diff = git("diff", "--unified=0", "--no-color", "--no-renames", "--no-ext-diff", "--no-textconv",
-               "--src-prefix=a/", "--dst-prefix=b/", parent, commit, "--")
+               "--text", "--src-prefix=a/", "--dst-prefix=b/", parent, commit, "--")
     lines, path, number, in_hunk = {}, "", 0, False
     for line in diff.split("\n"):
         if line.startswith("diff --git "):
@@ -160,11 +177,18 @@ def new_files(parent: str, commit: str) -> set:
     return set(filter(None, names.split("\0")))
 
 
+def is_binary(commit: str, path: str) -> bool:
+    """By the content, not by .gitattributes: those could switch the check off."""
+    return "\0" in git("cat-file", "blob", f"{commit}:{path}")
+
+
 def check_commit(check: Check, commit: str, empty_tree: str) -> None:
     short = commit[:9]
-    parents, author, committer, message = git(
-        "show", "-s", "--no-show-signature", "--format=%P%x00%ae%x00%ce%x00%B", commit
-    ).split("\0", 3)
+    parents, author_name, author, committer_name, committer, message = git(
+        "show", "-s", "--no-show-signature", "--format=%P%x00%an%x00%ae%x00%cn%x00%ce%x00%B", commit
+    ).split("\0", 5)
+    check.name(short, "author", author_name)
+    check.name(short, "committer", committer_name)
     check.address(short, "author", author)
     check.address(short, "committer", committer)
     check.message(short, message.rstrip("\n"))
@@ -177,7 +201,14 @@ def check_commit(check: Check, commit: str, empty_tree: str) -> None:
         names &= new_files(parent, commit)
     for name in sorted(names):
         check.text(f"{short} {check.masked(name)} (file name)", name)
+    binary = {}
     for (path, number), text in lines.items():
+        if not any(check.matches(text)):
+            continue
+        if path not in binary:
+            binary[path] = is_binary(commit, path)
+        if binary[path]:
+            continue
         check.text(f"{short} {check.masked(path)}:{number}", text)
 
 
@@ -196,9 +227,10 @@ def check_tags(check: Check, revisions: list[str]) -> None:
             header, _, message = git("cat-file", "tag", name).partition("\n\n")
             fields = dict(line.split(" ", 1) for line in header.split("\n"))
             where = f"tag {check.masked(fields.get('tag', ''))}"
-            tagger = re.search(r"<([^>]*)>", fields.get("tagger", ""))
+            tagger = re.match(r"(.*?) ?<([^>]*)>", fields.get("tagger", ""))
             if tagger:
-                check.address(where, "tagger", tagger[1])
+                check.name(where, "tagger", tagger[1])
+                check.address(where, "tagger", tagger[2])
             check.message(where, message.rstrip("\n"))
             name = fields["object"]
 
@@ -209,7 +241,11 @@ def main(argv: list[str]) -> int:
         print(__doc__.strip())
         return 2
     try:
-        check = Check(private_words())
+        words = private_words()
+        if not words:
+            print("Private data check: no list of private words, so names are not looked for "
+                  "(docs/development.md).")
+        check = Check(words)
         empty_tree = git("hash-object", "-t", "tree", os.devnull).strip()
         commits = git("rev-list", "--reverse", *revisions, "--").split()
         check_tags(check, revisions)

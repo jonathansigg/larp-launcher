@@ -67,7 +67,7 @@ class Repo(unittest.TestCase):
     def scan(self, *revs, **env):
         run = subprocess.run(
             [sys.executable, "-I", SCRIPT, *(revs or (f"{self.base}..HEAD",))],
-            cwd=self.repo, env={**self.env, **env}, capture_output=True, text=True,
+            cwd=self.repo, env={**self.env, **env}, capture_output=True, text=True, timeout=30,
         )
         return run.returncode, run.stdout + run.stderr
 
@@ -106,6 +106,9 @@ class AddedLines(Repo):
             "https://pw" + AT + "gitlab.com/g/p",
             "name" + AT + "gmail.com",
             "x" + AT + "y.org",
+            "git" + AT + "gitlab.com:g/p.git",
+            "pw" + AT + "git.larpcity.xyz",
+            "me" + AT + "host.test",
             "gitlab.com" + AT + "evil.com",
         ]
         self.commit("feat: x", {"a.txt": "\n".join(lines) + "\n"})
@@ -122,11 +125,57 @@ class AddedLines(Repo):
         win = "C:" + "\\Users\\"
         unix = "/ho" + "me/"
         names = ["<name>", "<user>", "{user}", "you", "user", "username", "runner", "claude", "someone",
-                 "$USER", "${USER}", "%USERNAME%", "me", "u", "x", "X", "Player", "example", "Jo", "O",
-                 "John", "max", "SomeoneElse", "Other.Name", "Public", "linuxbrew", "deck"]
+                 "$USER", "${USER}", "%USERNAME%", "me", "u", "x", "X", "Player", "example", "O",
+                 "SomeoneElse", "Other.Name", "Public", "linuxbrew", "deck"]
         lines = [win + n + "\\file" for n in names] + [unix + n + "/file" for n in names]
         lines += ["https://api.github.com/users/octocat", "https://example.com/ho" + "me/page"]
         self.commit("feat: x", {"a.txt": "\n".join(lines) + "\n"})
+        self.assert_clean(self.scan())
+
+    def test_stand_ins_with_a_real_domain(self):
+        for local in ("me", "name", "you", "x", "user", "git"):
+            with self.subTest(local=local):
+                before = self.git("rev-parse", "HEAD")
+                address = local + AT + "mailbox.net"
+                self.commit("feat: x", {"a.txt": f"{local} {address}\n"})
+                self.assert_found("e-mail address", address, self.scan(f"{before}..HEAD"))
+
+    def test_common_first_names_are_not_placeholders(self):
+        for name in ("max", "john", "jo"):
+            with self.subTest(name=name):
+                before = self.git("rev-parse", "HEAD")
+                self.commit("feat: x", {"a.txt": "/ho" + f"me/{name}/x {name}\n"})
+                code, out = self.scan(f"{before}..HEAD")
+                self.assertEqual(code, 1, out)
+
+    # 4) the same folders as other shells and systems write them
+    def test_home_paths_of_other_shells(self):
+        for prefix in ("/c/Us" + "ers/", "/mnt/c/Us" + "ers/", "/var/ho" + "me/"):
+            with self.subTest(prefix=prefix):
+                before = self.git("rev-parse", "HEAD")
+                self.commit("feat: x", {"a.txt": f"cd {prefix}janeroe/src  # {len(prefix)}\n"})
+                self.assert_found("home path", "janeroe", self.scan(f"{before}..HEAD"))
+
+    # 6) a long line must not take quadratic time
+    def test_long_line(self):
+        self.commit("feat: x", {"a.txt": "a" * 400_000 + "\n" + "sk-" * 100_000 + "\n"})
+        self.assert_clean(self.scan())  # scan() gives up after 30 seconds
+
+    def test_long_line_still_finds_an_address(self):
+        self.commit("feat: x", {"a.txt": "a" * 100_000 + " " + MAIL + "\n"})
+        self.assert_found("e-mail address", MAIL, self.scan())
+
+    # 1) attributes must not switch the check off; only real binary files are skipped
+    def test_attributes_do_not_hide_a_file(self):
+        for attribute in ("-diff", "binary"):
+            with self.subTest(attribute=attribute):
+                before = self.git("rev-parse", "HEAD")
+                self.commit("feat: x", {".gitattributes": f"*.dat {attribute}\n",
+                                        f"{attribute}.dat": f"{MAIL}\n"})
+                self.assert_found("e-mail address", MAIL, self.scan(f"{before}..HEAD"))
+
+    def test_binary_file_is_skipped(self):
+        self.commit("feat: x", {"a.bin": f"\0\1\2\n{MAIL}\n"})
         self.assert_clean(self.scan())
 
     def test_private_key_and_tokens(self):
@@ -247,6 +296,31 @@ class WordList(Repo):
         self.commit(f"feat: {self.WORD}")
         self.assert_found("private word", self.WORD, self.scan())
 
+    def test_author_committer_and_tagger_names(self):
+        words = self.words(self.WORD)
+        for var in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
+            with self.subTest(var=var):
+                before = self.git("rev-parse", "HEAD")
+                self.commit("feat: x", **{var: f"Jane {self.WORD}"})
+                code, out = self.scan(f"{before}..HEAD", LARP_PRIVATE_WORDS=words)
+                self.assert_found("private word", self.WORD, (code, out))
+                self.assertIn(var.split("_")[1].lower() + " name", out)
+        self.git("tag", "-a", "v1", "-m", "release", GIT_COMMITTER_NAME=self.WORD)
+        code, out = self.scan("v1", "--not", "HEAD", LARP_PRIVATE_WORDS=words)
+        self.assert_found("private word", self.WORD, (code, out))
+        self.assertIn("tagger name", out)
+
+    def test_names_are_not_read_as_addresses(self):
+        self.commit("feat: x", GIT_AUTHOR_NAME="bot /ho" + "me/janeroe " + MAIL)
+        self.assert_clean(self.scan())
+
+    # 10) without a list the check says so
+    def test_notice_without_a_list(self):
+        code, out = self.scan()
+        self.assertEqual(out.count("no list of private words"), 1, out)
+        code, out = self.scan(LARP_PRIVATE_WORDS=self.words(self.WORD))
+        self.assertNotIn("no list of private words", out)
+
     def test_a_named_list_that_cannot_be_read_fails(self):
         code, out = self.scan(LARP_PRIVATE_WORDS=os.path.join(self.dir, "missing"))
         self.assertEqual(code, 2, out)
@@ -288,8 +362,58 @@ class Hooks(Repo):
         self.git("init", "-q", "--bare", self.remote)
         self.git("remote", "add", "origin", self.remote)
         self.git("push", "-q", "origin", "master")
-        subprocess.run(["bash", ".githooks/install.sh"], cwd=self.repo, env=self.env, check=True,
-                       capture_output=True)
+        self.install()
+
+    def install(self, *args, check=True, cwd=None):
+        run = subprocess.run(["bash", os.path.join(self.repo, ".githooks", "install.sh"), *args],
+                             cwd=cwd or self.repo, env=self.env, capture_output=True, text=True)
+        if check:
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        return run.returncode, run.stdout + run.stderr
+
+    def branch_without_the_hooks(self):
+        self.git("checkout", "-q", "-b", "old", self.base)
+        self.assertFalse(os.path.exists(os.path.join(self.repo, ".githooks", "pre-push")))
+
+    def test_checkout_without_the_hooks_is_still_checked(self):
+        self.branch_without_the_hooks()
+        code, out = self.attempt("commit", "--allow-empty", "-m", "Added things")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("installed copy", out)
+        self.commit("feat: x", {"a.txt": f"{MAIL}\n"})
+        self.assert_found("e-mail address", MAIL, self.attempt("push", "origin", "old"))
+
+    def test_linked_worktree_without_the_hooks_is_checked(self):
+        other = os.path.join(self.dir, "other")
+        self.git("worktree", "add", "-q", "-b", "old", other, self.base)
+        run = subprocess.run(["git", "commit", "--allow-empty", "-m", "Added things"], cwd=other,
+                             env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    def test_a_tree_without_the_checker_fails(self):
+        os.remove(os.path.join(self.repo, "tools", "ci", "private_data.py"))
+        self.commit("feat: x", {"a.txt": "a\n"})
+        code, out = self.attempt("push", "origin", "master")
+        self.assertNotEqual(code, 0, out)
+
+    def test_install_again_and_over_the_earlier_setting(self):
+        first = self.git("config", "core.hooksPath")
+        self.install()
+        self.git("config", "core.hooksPath", ".githooks")
+        self.install()
+        self.assertEqual(self.git("config", "core.hooksPath"), first)
+
+    def test_install_keeps_another_hooks_path(self):
+        for scope in ("--local", "--global"):
+            with self.subTest(scope=scope):
+                self.git("config", "--local", "--unset-all", "core.hooksPath")
+                self.git("config", scope, "core.hooksPath", "elsewhere")
+                code, out = self.install(check=False)
+                self.assertNotEqual(code, 0, out)
+                self.assertIn("elsewhere", out)
+                self.assertEqual(self.git("config", "core.hooksPath"), "elsewhere")
+                self.install("--force")
+                self.assertNotEqual(self.git("config", "core.hooksPath"), "elsewhere")
 
     def attempt(self, *args):
         run = subprocess.run(["git", *args], cwd=self.repo, env=self.env, capture_output=True, text=True)

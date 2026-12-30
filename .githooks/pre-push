@@ -4,7 +4,8 @@
 # <local ref> <local sha> <remote ref> <remote sha>
 set -euo pipefail
 
-cd "$(git rev-parse --show-toplevel)"
+# the checker beside this hook: the one of the checkout, or the installed copy
+root="$(cd "$(dirname "$0")/.." && pwd)"
 
 py=""
 for candidate in python3 python py; do
@@ -26,6 +27,6 @@ while read -r _ local_sha _ remote_sha; do
   case "$remote_sha" in
     *[!0]*) if git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then revisions+=("$remote_sha"); fi ;;
   esac
-  "$py" -I tools/ci/private_data.py "${revisions[@]}" || status=1
+  "$py" -I "$root/tools/ci/private_data.py" "${revisions[@]}" || status=1
 done
 exit "$status"
