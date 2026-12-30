@@ -1,0 +1,136 @@
+# Phase 0 of docs/blood-migration.md: today's launcher under a Blood `main`, built with Microsoft's
+# tools. An experiment: no other workflow and no release depends on it.
+name: Blood gate 1
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "spike/**"
+      - ".github/workflows/blood-gate1.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-gate1-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BLOOD_VERSION: 0.0.26
+  # of the release's Windows zip, as in the release's SHA256SUMS.txt
+  BLOOD_SHA256: 99ce754484151e748bb0a02d67c5e2889c25ba56f1b1a805a28bc4d96d3f3cbb
+  # Blood's own installer, at the commit of the release
+  BLOOD_COMMIT: 5e39bf1df33b6f948a10ad29dc8060682bf0233d
+  INSTALLER_SHA256: 1c80c4dfb0140b60b75ca2821d3651321e045806b4325b7913be9db40be9d156
+
+jobs:
+  gate1:
+    name: Blood gate 1 · Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Blood's lock files and the shell scripts need LF
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Blood
+        working-directory: ${{ runner.temp }}
+        run: |
+          zip=blood-$BLOOD_VERSION-windows-x86_64.zip
+          curl -fsSL --retry 3 -o "$zip" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$zip"
+          curl -fsSL --retry 3 -o install-blood.ps1 "https://raw.githubusercontent.com/anomalyco/blood/$BLOOD_COMMIT/tools/install/install.ps1"
+          printf '%s  %s\n' "$BLOOD_SHA256" "$zip" > blood-sums.txt
+          sha256sum -c blood-sums.txt
+          printf '%s  install-blood.ps1\n' "$INSTALLER_SHA256" | sha256sum -c -
+          pwsh -NoProfile -File install-blood.ps1 -ArchivePath "$zip" -ChecksumsPath blood-sums.txt \
+            -InstallRoot "$(cygpath -w "$PWD/blood")" -NoPathUpdate
+          cygpath -w "$PWD/blood/bin" >> "$GITHUB_PATH"
+      - name: Versions
+        run: |
+          blood --version
+          clang --version
+          cargo --version
+      - name: Build
+        id: build
+        run: |
+          CARGO_TARGET_DIR=$(cygpath -m "$PWD")/target # where the cache looks
+          export CARGO_TARGET_DIR
+          spike/blood/gate1/build.sh gate1-out
+
+      # every check runs, also after one failed
+      - name: One exe with icon, version and manifest
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          check() { python -I spike/blood/gate1/check_exe.py "$@"; }
+          check gate1-out/exe/larp-launcher-gate1.exe "$version" Common-Controls PerMonitorV2 longPathAware
+          check gate1-out/exe/larp-launcher-gate1-old.exe 0.0.1 Common-Controls PerMonitorV2 longPathAware
+          check gate1-out/exe/blood-webview2.exe 0.1.0 PerMonitorV2
+      - name: A Rust panic in a job is caught
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 2
+        run: gate1-out/exe/larp-launcher-gate1.exe --gate1-panic-check
+      - name: Windows' TLS accepts a good certificate and refuses bad ones
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
+          fetch=gate1-out/exe/blood-fetch.exe
+          echo "== a public server"
+          "$fetch" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/SHA256SUMS.txt" sums.txt \
+            52d9e93dadad7a858957e3ec37fc831cbd6251f8b777c04eb5026dcd41285f61
+          echo "== the test CA is not trusted: everything is refused"
+          spike/blood/tls-test.sh "$fetch"
+          echo "== the test CA is trusted: only the good certificate is accepted"
+          TRUST=1 spike/blood/tls-test.sh "$fetch"
+      - name: The WebView2 window calls Blood
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 3
+        run: gate1-out/exe/blood-webview2.exe --self-test
+      - name: The launcher opens
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          # its own folder, away from the other programs of the build
+          $dir = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'gate1-run')
+          $env:LARP_LAUNCHER_DIR = (New-Item -ItemType Directory (Join-Path $dir 'larp')).FullName
+          Copy-Item gate1-out/exe/larp-launcher-gate1.exe $dir
+          $p = Start-Process (Join-Path $dir 'larp-launcher-gate1.exe') -PassThru
+          try {
+            for ($i = 0; $i -lt 60 -and $p.MainWindowTitle -notlike 'larp Launcher*'; $i++) {
+              Start-Sleep 1
+              $p.Refresh()
+              if ($p.HasExited) { throw "the launcher ended with exit code $($p.ExitCode)" }
+            }
+            if ($p.MainWindowTitle -notlike 'larp Launcher*') { throw 'no launcher window after a minute' }
+            "window: $($p.MainWindowTitle)"
+            Start-Sleep 15 # the page loads
+            $p.Refresh()
+            if ($p.HasExited) { throw "the launcher ended with exit code $($p.ExitCode)" }
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $image = [System.Drawing.Bitmap]::new($area.Width, $area.Height)
+            [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+            $image.Save((Join-Path $PWD 'gate1-out/launcher.png'))
+          } finally {
+            if (-not $p.HasExited) { $p.Kill($true) }
+          }
+
+      - name: Files for the test by hand
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cp spike/blood/gate1/README.md gate1-out/exe/
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          name: blood-gate1
+          path: |
+            gate1-out/exe/
+            gate1-out/launcher.png
+          retention-days: 30

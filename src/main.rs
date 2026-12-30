@@ -11,6 +11,9 @@ mod build;
 mod bundle;
 mod cachebackup;
 mod catalog;
+mod common;
+#[cfg(test)]
+mod compare;
 mod controls;
 mod crash;
 mod custom_mods;
@@ -19,6 +22,7 @@ mod diag;
 mod durable;
 mod firststart;
 mod gamedir;
+mod gamekeys;
 mod gamepads;
 mod gdrive;
 mod hardware;
@@ -28,6 +32,7 @@ mod install;
 mod installs;
 mod issue;
 mod joblock;
+mod kept;
 mod launch;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -37,11 +42,14 @@ mod lmb_build;
 mod lmb_controls;
 #[cfg(target_os = "linux")]
 mod lmb_cross;
+mod lmb_dir;
 #[cfg(target_os = "linux")]
 mod lmb_linux;
 mod lmb_mods;
 mod lmb_pages;
 mod lmb_presets;
+#[cfg(target_os = "linux")]
+mod lmb_proton;
 mod lmb_settings;
 #[cfg(target_os = "linux")]
 mod lmb_tools;
@@ -51,6 +59,7 @@ mod modgit;
 mod modhost;
 mod mods;
 mod nvheap;
+mod oldoptions;
 mod options;
 mod pagefile;
 mod paths;
@@ -60,7 +69,9 @@ mod presentmon;
 mod procs;
 mod rebar;
 mod recommend;
+mod records;
 mod releases;
+mod repo;
 mod runtimes;
 mod screen;
 mod selfupdate;
@@ -71,20 +82,30 @@ mod share_settings;
 mod source;
 mod stores;
 mod stuck;
+mod table;
 mod titlevalues;
 mod uninstall;
 mod update;
 mod vise_scripts;
 
+use gamekeys::Change;
 use i18n::{tr, trf};
 use serde::Serialize;
-use settings::{AllSettings, Change};
+use settings::AllSettings;
 use source::{Git, Source, SystemGit, UiGit};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
+
+/// What Tauri runs on: the real windows, in tests its stand-in without any. The tests call the
+/// commands the way the UI does (`compare`).
+#[cfg(not(test))]
+type Rt = tauri::Wry;
+#[cfg(test)]
+type Rt = tauri::test::MockRuntime;
+type AppHandle = tauri::AppHandle<Rt>;
 
 /// True while a job (an install or a build), a restore or a tidy runs in this process: one at
 /// a time. Across processes (two launcher windows) the larp folder's lock file (`joblock`)
@@ -148,7 +169,7 @@ struct StateInfo {
     /// None until the UI has picked a language.
     lang: Option<String>,
     build: String,
-    /// The sidebar pill's short text (`procs::build_label`); `build` is its tooltip.
+    /// The sidebar pill's short text (`source::build_label`); `build` is its tooltip.
     build_short: String,
     running: bool,
     /// `running` is a larp that ended but does not go away; only restarting Windows helps
@@ -187,8 +208,8 @@ async fn get_state() -> Result<StateInfo, String> {
 fn state_of(st: &paths::LauncherState, dir: &Path, running: bool) -> StateInfo {
     let installed = paths::is_larp_dir(dir);
     StateInfo {
-        build: procs::current_build(dir),
-        build_short: procs::build_label(dir),
+        build: source::current_build(dir),
+        build_short: source::build_label(dir),
         larp_dir: dir.to_string_lossy().into_owned(),
         engine: selected_engine(st, dir),
         // during a job the folder is its working state (a first install fills it)
@@ -468,7 +489,7 @@ fn tidy_new(lang: &str, dir: &Path) -> bool {
 
 /// Whether `dir` has a staging folder or a `bin\previous.trash-*` folder.
 fn has_leftovers(dir: &Path) -> bool {
-    std::fs::symlink_metadata(dir.join(install::STAGING)).is_ok()
+    std::fs::symlink_metadata(dir.join(paths::STAGING)).is_ok()
         || std::fs::read_dir(dir.join("bin"))
             .is_ok_and(|es| es.flatten().any(|e| e.file_name().to_string_lossy().to_lowercase().starts_with("previous.trash-")))
 }
@@ -978,8 +999,8 @@ fn run_install(
             .iter()
             .filter_map(|r| source::split_https(r).ok())
             .map(|(h, _)| h)
-            .find(|h| install::https_host(&asset.url).as_ref() == Some(h))
-            .unwrap_or_else(|| modhost::GITHUB.to_string());
+            .find(|h| repo::https_host(&asset.url).as_ref() == Some(h))
+            .unwrap_or_else(|| repo::GITHUB.to_string());
         if asset.sha256.is_none() {
             emit_line(app, &trf(lang, "msg.install_no_checksum", &[("name", &asset.name)]));
         }
@@ -1167,7 +1188,7 @@ fn checked_lmb_dir(lang: &str, st: &paths::LauncherState, dir: &str) -> Result<O
 }
 
 fn lmb_releases(lang: &str, refresh: bool) -> Result<lmb::Releases, String> {
-    let all = lmb::releases(&releases::fetch_repo_releases(lang, lmb::OWNER, lmb::REPO, refresh)?);
+    let all = lmb::releases(&releases::fetch_repo_releases(lang, lmb_dir::OWNER, lmb_dir::REPO, refresh)?);
     if all.list.is_empty() {
         return Err(trf(lang, "err.releases_fetch", &[("e", "no release with a checksum")]));
     }
@@ -1328,9 +1349,9 @@ fn lmb_put(app: &AppHandle, lang: &str, dir: &Path, zip: &Path) -> Result<(Strin
     }
     lmb::check_idle(lang, dir)?;
     // nothing of theirs is in a new folder yet that could take the locks
-    let names: &[&str] = if lmb::is_lmb_dir(dir) { &[lmb::START_LOCK, lmb::SETUP_LOCK] } else { &[] };
+    let names: &[&str] = if lmb_dir::is_lmb_dir(dir) { &[lmb::START_LOCK, lmb::SETUP_LOCK] } else { &[] };
     let _theirs = lmb::lock(lang, dir, names)?;
-    if let Some(to) = lmb::backup(lang, dir, launch::unix_now())? {
+    if let Some(to) = lmb::backup(lang, dir, common::unix_now())? {
         emit_line(app, &trf(lang, "msg.lmb_backup", &[("p", &to.display().to_string())]));
     }
     // also when an update that did not finish is made up for
@@ -1433,7 +1454,7 @@ fn run_lmb_build(app: &AppHandle, lang: &str, dir: &Path, release: &lmb::Release
     #[cfg(target_os = "linux")]
     {
         // the setup runs on Linux itself, with this branch's own tools
-        let version = lmb_build::version(&release.version, &local.short);
+        let version = lmb_dir::version(&release.version, &local.short);
         let run = lmb_linux::Run { lang, cancel: &CANCEL, on_line: &line, cancellable: &|_| {}, proc: Path::new("/proc") };
         run.say("msg.lmb_tools", &[("tag", &version)]);
         lmb_tools::tools_of_build(&run, &plan.dir, &version)?;
@@ -1561,7 +1582,7 @@ async fn lmb_open(app: AppHandle, play: bool) -> Result<(), String> {
             // not while a restore or a mod change of ours is at work: on Windows their launcher waits
             // for this lock, but in Wine it does not see ours
             let _theirs = lmb::lock(&lang, &dir, &[lmb::START_LOCK])?;
-            lmb_tools::start(&lang, &dir, play, move |text| {
+            lmb_tools::start(&lang, &dir, play, &lmb_settings::hdr_on, move |text| {
                 let _ = app.emit("lmb-failed", text);
             })
         }
@@ -1569,7 +1590,7 @@ async fn lmb_open(app: AppHandle, play: bool) -> Result<(), String> {
         {
             // their launcher shows a crash itself there
             let _ = app;
-            let mut cmd = std::process::Command::new(dir.join(lmb::EXE));
+            let mut cmd = std::process::Command::new(dir.join(lmb_dir::EXE));
             cmd.current_dir(&dir);
             if play {
                 cmd.arg("--play");
@@ -1594,7 +1615,7 @@ async fn lmb_backup() -> Result<Option<String>, String> {
         lmb::check_idle(&lang, &dir)?;
         // their launcher changes saves only while it holds this one
         let _theirs = lmb::lock(&lang, &dir, &[lmb::START_LOCK])?;
-        lmb::backup(&lang, &dir, launch::unix_now()).map(|p| p.map(|p| p.display().to_string()))
+        lmb::backup(&lang, &dir, common::unix_now()).map(|p| p.map(|p| p.display().to_string()))
     })
     .await?
 }
@@ -2009,7 +2030,7 @@ struct ModRow {
     id: &'static str,
     name: &'static str,
     url: String,
-    /// The host the project is on, as the UI names it (`modhost::Repo::label`).
+    /// The host the project is on, as the UI names it (`repo::Repo::label`).
     host: String,
     license: &'static str,
     desc_key: &'static str,
@@ -2142,7 +2163,7 @@ fn mod_download(app: &AppHandle, lang: &str, host: &str, dl: &Path, id: &str, as
     }
     emit_line(app, &trf(lang, "msg.mod_download", &[("name", &asset.name)]));
     // only GitHub names a file's checksum itself (`modhost::notes_sums`)
-    if host != modhost::GITHUB && asset.sha256.is_some() {
+    if host != repo::GITHUB && asset.sha256.is_some() {
         emit_line(app, &trf(lang, "msg.mod_sum_from_notes", &[("host", host), ("name", &asset.name)]));
     }
     let progress = |done: u64, total: u64| {
@@ -2593,7 +2614,7 @@ struct CustomRow {
     id: String,
     repo: String,
     url: String,
-    /// The host the project is on, as the UI names it (`modhost::Repo::label`).
+    /// The host the project is on, as the UI names it (`repo::Repo::label`).
     host: String,
     /// The asset name pattern the update check follows.
     asset: String,
@@ -2667,7 +2688,7 @@ async fn list_mods_extra() -> Result<ModsExtra, String> {
             .map(|c| CustomRow {
                 id: c.id(),
                 url: custom_mods::repo_url(&c.repo),
-                host: modhost::Repo::from_key(&c.repo).label().to_string(),
+                host: repo::Repo::from_key(&c.repo).label().to_string(),
                 files: c.files.iter().map(|f| custom_mods::shown_in(c.kind, &mods::display_name(&f.name))).collect(),
                 state: custom_mods::custom_state(&dir, &c),
                 enabled: custom_mods::plugin_enabled(&dir, &c),
@@ -2769,14 +2790,14 @@ fn run_custom_install(
     std::fs::create_dir_all(&dl).map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
     // no host and no project path holds a "+", so two projects cannot collide
     let id = format!("custom-{}", repo.replace('/', "+"));
-    let host = modhost::Repo::from_key(repo).host;
+    let host = repo::Repo::from_key(repo).host;
     let file = if modgit::is_blob(&asset.url) {
         if !safe_asset_name(&asset.name) {
             return Err(trf(lang, "err.download", &[("e", &asset.name)]));
         }
         emit_line(app, &trf(lang, "msg.mod_download", &[("name", &asset.name)]));
         let dest = dl.join(format!("mod-{id}-{}", asset.name));
-        modgit::fetch(lang, &modhost::Repo::from_key(repo), asset, &dest, &CANCEL)?;
+        modgit::fetch(lang, &repo::Repo::from_key(repo), asset, &dest, &CANCEL)?;
         dest
     } else {
         mod_download(app, lang, &host, &dl, &id, asset)?
@@ -2974,7 +2995,7 @@ async fn open_catalog_link(repo: Option<String>) -> Result<(), String> {
             Some(r) => catalog::list(&lang, false)?
                 .into_iter()
                 .find(|e| e.repo == r)
-                .map(|e| modhost::Repo::from_key(&e.repo).url())
+                .map(|e| repo::Repo::from_key(&e.repo).url())
                 .ok_or_else(|| trf(&lang, "err.unknown_link", &[("name", &r)]))?,
         };
         crash::open_url(&url).map_err(|e| trf(&lang, "err.open_chat", &[("e", &e)]))
@@ -3076,8 +3097,8 @@ fn run_vise_install(
 ) -> Result<JobOk, String> {
     let dl = paths::cache_dir().ok_or_else(|| tr(lang, "err.state_path").to_string())?.join("dl");
     std::fs::create_dir_all(&dl).map_err(|e| trf(lang, "err.write_file", &[("file", &dl.display().to_string()), ("e", &e.to_string())]))?;
-    let file = mod_download(app, lang, modhost::GITHUB, &dl, bundle::VISE_ID, &release.asset)?;
-    let p = mod_download(app, lang, modhost::GITHUB, &dl, bundle::VISE_ID, &release.sums)?;
+    let file = mod_download(app, lang, repo::GITHUB, &dl, bundle::VISE_ID, &release.asset)?;
+    let p = mod_download(app, lang, repo::GITHUB, &dl, bundle::VISE_ID, &release.sums)?;
     let sums = std::fs::read_to_string(&p).map_err(|e| trf(lang, "err.download", &[("e", &e.to_string())]))?;
     let _ = std::fs::remove_file(&p);
     if CANCEL.load(Ordering::SeqCst) {
@@ -3258,7 +3279,7 @@ fn start_larp(app: AppHandle, no_mods: bool, no_safe: bool, prepare: bool) -> Re
     let on_end = move |code: Option<i32>| {
         debugmode::end(&ended);
         if prepare::all_made(&play_log_text(&ended)) {
-            prepare::note_ready(&ended, &prepare::build_of(&ended), launch::unix_now());
+            prepare::note_ready(&ended, &prepare::build_of(&ended), common::unix_now());
         }
         if prepare {
             was_reported.store(!end_preparation(&ended_app, &ended, run, code), Ordering::SeqCst);
@@ -3365,7 +3386,7 @@ fn report_stuck_preparation(app: &AppHandle, dir: &Path, run: u64) {
         return;
     }
     if prepare::all_made(&play_log_text(dir)) {
-        prepare::note_ready(dir, &prepare::build_of(dir), launch::unix_now());
+        prepare::note_ready(dir, &prepare::build_of(dir), common::unix_now());
     }
     let _ = app.emit("prepare-done", PrepareDone { ok: false, stopped: PREPARE_STOPPED.load(Ordering::SeqCst), stuck: true });
 }
@@ -3429,7 +3450,7 @@ async fn prepare_status() -> Result<PrepareState, String> {
         let running = lock(&PREPARING).as_ref().map(|p| (p.dir.clone(), p.started_unix));
         if let Some((dir, started)) = running {
             let progress = Some(prepare::progress(&play_log_text(&dir)));
-            return PrepareState { progress, elapsed_s: launch::unix_now().saturating_sub(started), ready: false, hidden };
+            return PrepareState { progress, elapsed_s: common::unix_now().saturating_sub(started), ready: false, hidden };
         }
         let (dir, _) = current();
         let ready = prepare::is_ready(&dir, &paths::larp_cache_dir(&dir), &prepare::build_of(&dir));
@@ -3537,7 +3558,7 @@ struct Screens {
 async fn screens() -> Result<Screens, String> {
     blocking(|| {
         let (dir, _) = current();
-        let (now, all) = (launch::current_resolution(&dir), settings::installed_sizes(&dir));
+        let (now, all) = (launch::current_resolution(&dir), gamekeys::installed_sizes(&dir));
         let view = |s: screen::Screen| ScreenView {
             sizes: screen::sizes_for(&s, &all),
             auto: screen::resolution_for(&s, None, &now, &all).unwrap_or_else(|| now.clone()),
@@ -3649,7 +3670,7 @@ async fn diag_export(path: String) -> Result<DiagDone, String> {
         let play_path = PathBuf::from(&play.path);
         let log = read_log(&play_path);
         let figures = perf::figures(&log);
-        let now = launch::unix_now();
+        let now = common::unix_now();
         let last = diag::load_last_run(&dir);
         let session = diag::session(last.as_ref(), &figures, play.modified, now);
         if session.as_ref().is_some_and(|s| s.open) && procs::larp_running() {
@@ -3807,7 +3828,7 @@ async fn ai_help_prompt(action: String, error: String, log: Vec<String>) -> Resu
             error,
             log,
             launcher_version: env!("CARGO_PKG_VERSION").to_string(),
-            build: if installed { procs::build_label(&dir) } else { "not installed".into() },
+            build: if installed { source::build_label(&dir) } else { "not installed".into() },
             larp_dir: dir.display().to_string(),
             windows: format!("{} ({})", hw.windows, if hw.x64 { "64-bit" } else { "not 64-bit" }),
             gpu: hw.gpu_name.clone(),
@@ -3877,7 +3898,7 @@ async fn debug_state() -> Result<DebugState, String> {
         let st = paths::load_state();
         let dir = larp_dir(&st);
         let f = debugmode::load(&dir);
-        let now = launch::unix_now();
+        let now = common::unix_now();
         let screenshots = f
             .session
             .as_ref()
@@ -3973,8 +3994,8 @@ fn debug_inputs(st: &paths::LauncherState, dir: &Path, session: Option<debugmode
         },
         versions: debugmode::Versions {
             launcher: env!("CARGO_PKG_VERSION").to_string(),
-            larp: procs::build_label(dir),
-            build: procs::current_build(dir),
+            larp: source::build_label(dir),
+            build: source::current_build(dir),
             release,
             repo: src.repo.clone(),
             mode,
@@ -4032,7 +4053,7 @@ async fn debug_bundle(path: String, screenshots: Vec<String>) -> Result<BundleDo
         if session.ended_unix.is_none() && procs::larp_running() {
             return Err(procs::running_text(&lang).to_string());
         }
-        let end = debugmode::session_end(&session, launch::unix_now());
+        let end = debugmode::session_end(&session, common::unix_now());
         let shots: Vec<debugmode::Shot> = debugmode::find_screenshots(&debugmode::screenshot_dirs(&dir), session.started_unix, end)
             .into_iter()
             .filter(|s| screenshots.contains(&s.path))
@@ -4083,7 +4104,7 @@ async fn issue_draft(exit_code: Option<i32>) -> Result<issue::IssueFields, Strin
                 (Some(s), p)
             }
             // a crash right after a debug session's start: its end was noted moments ago
-            (Some(s), Some(_)) if s.ended_unix.is_some_and(|e| launch::unix_now().saturating_sub(e) < 600) => {
+            (Some(s), Some(_)) if s.ended_unix.is_some_and(|e| common::unix_now().saturating_sub(e) < 600) => {
                 (Some(s), dir.join("logs").join("play.log"))
             }
             _ => (None, dir.join("logs").join("play.log")),
@@ -4135,7 +4156,7 @@ fn migrate_larp(dir: &std::path::Path) {
     if !paths::is_larp_dir(dir) || procs::larp_running_strict() || !stores::larp_has_run(dir) {
         return;
     }
-    let result = stores::migrate_options(dir);
+    let result = oldoptions::migrate_options(dir);
     *MIGRATION_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = result.as_ref().err().cloned();
     match result {
         Ok(Some(keys)) => {
@@ -4149,7 +4170,7 @@ fn migrate_larp(dir: &std::path::Path) {
         Ok(None) => {}
         Err(e) => eprintln!("options.ini migration: {e}"),
     }
-    if let Err(e) = stores::copy_stock_frame_rate(dir) {
+    if let Err(e) = oldoptions::copy_stock_frame_rate(dir) {
         eprintln!("frame_rate copy: {e}");
     }
 }
@@ -4262,7 +4283,7 @@ async fn open_rebar_link() -> Result<(), String> {
 /// The adapted recommendations of `dir` that still hold (stale ones are removed and saved),
 /// the settings reference they are checked against and the PC state now; None outside a larp
 /// folder.
-fn adapted_layer(lang: &str, dir: &Path) -> Option<(adapted::AdaptedMap, Vec<aifix::SettingRef>, adapted::Basis)> {
+fn adapted_layer(lang: &str, dir: &Path) -> Option<(adapted::AdaptedMap, Vec<gamekeys::SettingRef>, adapted::Basis)> {
     let (full, hw) = aifix::schema(lang, dir)?;
     let refs = aifix::refs(&full, &hw, &Default::default());
     let map = adapted::current(dir, &refs);
@@ -5617,7 +5638,7 @@ fn fitted_window_size(work: (f64, f64)) -> (f64, f64) {
 
 /// Shrinks the window to the current monitor's work area when 1440x900 does not fit, and centres
 /// it (on that work area, so the taskbar does not cover it).
-fn fit_window(w: &tauri::WebviewWindow) {
+fn fit_window(w: &tauri::WebviewWindow<Rt>) {
     let Ok(Some(m)) = w.current_monitor() else { return };
     let scale = m.scale_factor();
     let area = m.work_area();
@@ -5645,7 +5666,7 @@ fn main() {
     std::thread::spawn(|| tidy(&current().0));
     // the .old of the launcher that just updated to this one
     std::thread::spawn(selfupdate::clean_up_old);
-    tauri::Builder::default()
+    tauri::Builder::<Rt>::new()
         // the Source card's build-folder picker
         .plugin(tauri_plugin_dialog::init())
         // the version in the title bar, so the user can tell which launcher is open
@@ -5657,192 +5678,7 @@ fn main() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            get_state,
-            set_lang,
-            set_larp_dir,
-            suggest_target,
-            installs::list_installations,
-            installs::installation_size,
-            installs::rename_installation,
-            installs::set_default_installation,
-            installs::use_installation,
-            installs::suggest_installation,
-            installs::create_installation,
-            installs::remove_installation,
-            installs::open_installation_folder,
-            get_source,
-            set_source,
-            list_releases,
-            list_branches,
-            parse_repo,
-            open_branch_page,
-            open_build_folder,
-            start_install,
-            start_build,
-            cancel_job,
-            restore_previous,
-            discard_previous,
-            open_install_folder,
-            lmb_info,
-            lmb_set_dir,
-            start_lmb_install,
-            lmb_set_source,
-            start_lmb_build,
-            #[cfg(target_os = "linux")]
-            lmb_set_game_dir,
-            #[cfg(target_os = "linux")]
-            start_lmb_setup,
-            lmb_open,
-            lmb_backup,
-            lmb_open_folder,
-            lmb_load_settings,
-            lmb_pages::lmb_load_controls,
-            lmb_pages::lmb_save_controls,
-            lmb_pages::lmb_mods,
-            lmb_pages::lmb_mod_install,
-            lmb_pages::lmb_mod_set,
-            lmb_pages::lmb_mod_remove,
-            lmb_pages::lmb_backups,
-            lmb_pages::lmb_restore,
-            lmb_pages::lmb_export,
-            lmb_pages::lmb_import,
-            lmb_pages::lmb_drive_upload,
-            lmb_pages::lmb_drive_list,
-            lmb_pages::lmb_drive_get,
-            lmb_pages::lmb_drive_delete,
-            share_pages::share_state,
-            share_pages::share_set,
-            share_pages::share_sync,
-            share_pages::share_settings_offer,
-            share_pages::share_settings_larp,
-            lmb_save_settings,
-            set_engine,
-            open_prereq_link,
-            install_prereq_with_winget,
-            check_source_updates,
-            list_mods,
-            mod_releases,
-            start_mod_install,
-            start_mod_delete,
-            get_load_order,
-            move_load_order,
-            get_vise_load_order,
-            move_vise_load_order,
-            open_mod_link,
-            check_launcher_update,
-            install_launcher_update,
-            open_launcher_release,
-            open_support_link,
-            list_mods_extra,
-            custom_mod_lookup,
-            mod_catalog,
-            open_catalog_link,
-            start_custom_mod_install,
-            start_custom_mod_delete,
-            open_custom_mod_link,
-            check_mod_updates,
-            vise_release,
-            start_vise_install,
-            start_vise_delete,
-            set_vise_enabled,
-            set_vise_script_enabled,
-            set_custom_plugin_enabled,
-            open_vise_link,
-            play,
-            prepare_start,
-            prepare_status,
-            prepare_cancel,
-            load_settings,
-            save_settings,
-            hardware_info,
-            rebar_check,
-            list_runtimes,
-            start_runtime_install,
-            start_runtime_delete,
-            open_runtime_link,
-            open_rebar_link,
-            package_check,
-            game_check,
-            detect_game_dirs,
-            set_game_dir,
-            preview_recommendations,
-            recommended_values,
-            apply_recommendations,
-            load_controls,
-            save_controls,
-            gamepads::list_gamepads,
-            crash_report,
-            open_chat,
-            ai_help_prompt,
-            debug_state,
-            set_debug_mode,
-            debug_report,
-            debug_bundle,
-            diag_default_path,
-            diag_export,
-            presentmon_state,
-            screens,
-            screen_set,
-            presentmon_enable,
-            presentmon_disable,
-            issue_draft,
-            open_issue,
-            uninstall_inventory,
-            uninstall_size,
-            start_uninstall,
-            open_saves_folder,
-            backup_info,
-            backup_export,
-            backup_preview,
-            backup_import,
-            open_backup_folder,
-            set_auto_backup,
-            gdrive_info,
-            gdrive_sign_in,
-            gdrive_cancel_sign_in,
-            gdrive_sign_out,
-            gdrive_set_auto,
-            gdrive_backup_now,
-            gdrive_list,
-            gdrive_download,
-            gdrive_delete,
-            gdrive_set_keep,
-            cache_info,
-            cache_sizes,
-            cache_backup_start,
-            cache_preview,
-            cache_restore_start,
-            cache_cancel,
-            cache_copy_check,
-            cache_drive_gate,
-            gdrive_set_cache_limit,
-            gdrive_cache_list,
-            gdrive_cache_download,
-            gdrive_cache_delete,
-            logs::logs_list,
-            logs::logs_read,
-            logs::logs_mask,
-            logs::logs_save,
-            logs::logs_open_folder,
-            logs::logs_follow,
-            logs::logs_unfollow,
-            logs::perf_analyze,
-            pagefile::pagefile_check,
-            pagefile::pagefile_apply,
-            pagefile::pagefile_restart,
-            aiagents::ai_agents_list,
-            aiagents::ai_agents_set,
-            aiagents::ai_perf_prompt,
-            aiagents::ai_run,
-            aifix::ai_instructions,
-            aifix::ai_user_instructions_set,
-            aifix::ai_parse_answer,
-            aifix::adapted_reset,
-            aiagents::ai_cancel,
-            aiagents::ai_open_docs,
-            quit_launcher
-        ])
+        .invoke_handler(table::handle)
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| panic!("{}: {e}", tr(&lang(), "err.app_start")));
 }
@@ -5945,7 +5781,7 @@ mod tests {
         assert_eq!(ok(&docs), Err(trf("de", "err.target_not_empty", &[("p", &shown(&docs))])));
         let game = root.join("GTA");
         std::fs::create_dir_all(&game).unwrap();
-        std::fs::write(game.join(launch::GAME_EXE), b"").unwrap();
+        std::fs::write(game.join(paths::GAME_EXE), b"").unwrap();
         assert_eq!(ok(&game), Err(trf("de", "err.target_game", &[("p", &shown(&game))])));
         if let Some(pf) = std::env::var_os("ProgramFiles") {
             let p = PathBuf::from(pf).join("Larp-test-not-created");
@@ -6387,7 +6223,7 @@ mod tests {
         // the game folder
         let gta = root.join("GTA");
         std::fs::create_dir_all(&gta).unwrap();
-        std::fs::write(gta.join(launch::GAME_EXE), b"").unwrap();
+        std::fs::write(gta.join(paths::GAME_EXE), b"").unwrap();
         assert_eq!(suggested_target("en", &gta), None);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -6459,7 +6295,7 @@ mod tests {
         assert_eq!(selected_engine(&st, &larp), LARP);
         std::fs::create_dir_all(&two).unwrap();
         std::fs::write(two.join("release-manifest.json"), r#"{"package_format":"moonshot-v1","version":"0.9.1"}"#).unwrap();
-        std::fs::write(two.join(lmb::EXE), "").unwrap();
+        std::fs::write(two.join(lmb_dir::EXE), "").unwrap();
         assert_eq!(selected_engine(&st, &larp), LMB, "the only one installed");
         make_larp(&larp);
         assert_eq!(selected_engine(&st, &larp), LARP);
@@ -6534,9 +6370,9 @@ mod tests {
         assert_eq!(take_slot("de", &d).err(), Some(tr("de", "err.other_launcher").to_string()));
         assert!(!UPDATING.load(Ordering::SeqCst), "a refused slot is not left taken");
         // the other window's job blocks this window's tidy too, and hides its working state
-        std::fs::create_dir_all(d.join(install::STAGING)).unwrap();
+        std::fs::create_dir_all(d.join(paths::STAGING)).unwrap();
         tidy(&d);
-        assert!(d.join(install::STAGING).is_dir(), "tidy never clears another job's staging");
+        assert!(d.join(paths::STAGING).is_dir(), "tidy never clears another job's staging");
         drop(other);
         // free again: one slot per process
         let slot = take_slot("en", &d).unwrap().expect("taken");

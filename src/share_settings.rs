@@ -6,6 +6,7 @@
 //! Only what was changed on the source side is offered: "default" says nothing about the other
 //! engine, whose defaults differ. The key mapping is not part of it.
 
+use crate::gamekeys;
 use crate::i18n::trf;
 use crate::lmb_settings::{self, Change, OptionInfo};
 use crate::recommend::{self, Rec};
@@ -43,7 +44,7 @@ pub struct Row {
     /// larp-more-better's option; empty where larp's settings change.
     pub id: String,
     /// larp's setting, as `rec` of its own recommendations; None where larp-more-better's change.
-    pub larp: Option<settings::Change>,
+    pub larp: Option<gamekeys::Change>,
     pub from: String,
     pub to: String,
 }
@@ -91,7 +92,7 @@ pub fn lmb_to_larp(options: &[OptionInfo], all: &AllSettings) -> Offer {
             Some(to) => out.rows.push(Row {
                 key: key.into(),
                 id: String::new(),
-                larp: Some(settings::Change { store, section: section.into(), key: key.into(), value: to.clone() }),
+                larp: Some(gamekeys::Change { store, section: section.into(), key: key.into(), value: to.clone() }),
                 from: now.into(),
                 to,
             }),
@@ -103,7 +104,7 @@ pub fn lmb_to_larp(options: &[OptionInfo], all: &AllSettings) -> Offer {
             offer(s.store, "", &s.setting.value, to);
         } else if let Some(s) = all.game.iter().find(|s| s.key == key) {
             let locked = all.first_start_only.contains(&format!("{}|{}", s.section, s.key));
-            let to = find(&s.choices).filter(|v| !locked && settings::validate_game_value("en", s, v).is_ok());
+            let to = find(&s.choices).filter(|v| !locked && gamekeys::validate_game_value("en", s, v).is_ok());
             offer(crate::stores::Store::Settings, &s.section, &s.value, to);
         }
     }
@@ -126,7 +127,7 @@ pub fn recommended_rows(hw: &crate::hardware::Hardware, options: &[OptionInfo]) 
 }
 
 /// Backs up larp's settings, if it has any, then writes `changes`; returns the backup.
-pub fn save_larp(lang: &str, install: &Path, changes: &[settings::Change]) -> Result<Option<PathBuf>, String> {
+pub fn save_larp(lang: &str, install: &Path, changes: &[gamekeys::Change]) -> Result<Option<PathBuf>, String> {
     let parts = backup::Parts { settings: true, saves: false };
     let kept = if backup::collect(install, parts).0.is_empty() {
         None

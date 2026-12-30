@@ -154,6 +154,12 @@ fn known_folder(which: Folder) -> Option<PathBuf> {
 
 #[cfg(windows)]
 fn known_folder_id(id: &windows::core::GUID) -> Option<PathBuf> {
+    // Windows does not take these from the environment: a run of the comparison tool must not get the
+    // real ones
+    #[cfg(test)]
+    if crate::compare::stopped_clock().is_some() {
+        return None;
+    }
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::UI::Shell::{SHGetKnownFolderPath, KF_FLAG_DEFAULT};
     // SAFETY: `id` is a valid GUID; the returned string is freed with CoTaskMemFree once copied.
@@ -257,7 +263,7 @@ fn game_dir_of(larp: &Path) -> Option<PathBuf> {
 fn refusal(lang: &str, env: &Env, game: Option<&Path>, p: &Path) -> Option<String> {
     let shown = p.display().to_string();
     let err = |key: &str| Some(trf(lang, key, &[("p", &shown)]));
-    if crate::install::is_link(p) {
+    if crate::common::is_link(p) {
         return err("err.uninst_link");
     }
     let parts = p.components().filter(|c| !matches!(c, Component::Prefix(_) | Component::RootDir)).count();
@@ -281,7 +287,7 @@ fn refusal(lang: &str, env: &Env, game: Option<&Path>, p: &Path) -> Option<Strin
 /// A larp folder as the launcher knows it: `bin\larp.exe`, a damaged one, a BUILD file or the
 /// launcher's backup manifest. Never larp-more-better's folder.
 fn recognised_larp(p: &Path) -> bool {
-    !crate::lmb::is_lmb_dir(p)
+    !crate::lmb_dir::is_lmb_dir(p)
         && (crate::paths::is_larp_dir(p)
             || crate::paths::is_damaged_larp_dir(p)
             || p.join("BUILD.txt").is_file()
@@ -291,7 +297,7 @@ fn recognised_larp(p: &Path) -> bool {
 
 /// The top-level folders of a larp folder that larp, its release zips and the launcher write
 /// (install.rs: the zip's `bin`, the user-data folders, the staging folder).
-const LARP_DIRS: [&str; 7] = ["bin", "data", "cache", "mods", "mfg", "logs", crate::install::STAGING];
+const LARP_DIRS: [&str; 7] = ["bin", "data", "cache", "mods", "mfg", "logs", crate::paths::STAGING];
 /// Its top-level files: the release zips' and the launcher's (BUILD files, settings, game-dir.txt,
 /// the lock file, the migration backup), larp's README/LICENSE, and larp's own `.cmd` files
 /// (`Update-larp.cmd`, the `series-x`/`series-s` starters, `configure.cmd`). Any other `.cmd`
@@ -329,7 +335,7 @@ fn larp_entry(name: &str, is_dir: bool) -> bool {
 
 /// larp's own data root (`%LOCALAPPDATA%\larp`): one of its folders is in it.
 fn recognised_root(p: &Path) -> bool {
-    !crate::lmb::is_lmb_dir(p) && LARP_ROOT_DIRS.iter().any(|d| p.join(d).is_dir())
+    !crate::lmb_dir::is_lmb_dir(p) && LARP_ROOT_DIRS.iter().any(|d| p.join(d).is_dir())
 }
 
 // ---------------------------------------------------------------- inventory
@@ -428,10 +434,10 @@ pub fn inventory(lang: &str, env: &Env) -> Inventory {
     let root = env.local.as_ref().map(|l| l.join(LARP_ROOT));
     let root_is_larp = root.as_deref().is_some_and(|r| same_path(r, larp));
     if exists(larp) && !larp.as_os_str().is_empty() && (!root_is_larp || recognised_larp(larp) || !recognised_root(larp)) {
-        push(Kind::Larp, larp, !recognised_larp(larp) && !crate::install::is_link(larp));
+        push(Kind::Larp, larp, !recognised_larp(larp) && !crate::common::is_link(larp));
     }
     if let Some(r) = root.as_deref().filter(|r| exists(r)) {
-        push(Kind::LarpRoot, r, !recognised_root(r) && !crate::install::is_link(r));
+        push(Kind::LarpRoot, r, !recognised_root(r) && !crate::common::is_link(r));
     }
     for s in staging_leftovers(larp) {
         push(Kind::Staging, &s, false);
@@ -488,7 +494,7 @@ fn walk_size(lang: &str, p: &Path) -> Result<u64, String> {
         return Ok(0);
     }
     if !m.is_dir() {
-        if p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(crate::launch::GAME_EXE)) {
+        if p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(crate::paths::GAME_EXE)) {
             let shown = p.parent().unwrap_or(p).display().to_string();
             return Err(trf(lang, "err.uninst_game", &[("p", &shown)]));
         }

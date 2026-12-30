@@ -1,5 +1,5 @@
 //! Schema of the v1 options.ini (read by the stock bin\launch.ps1, which throws on any unknown
-//! key or value). The launcher no longer edits options.ini: `stores::migrate_options` moves its
+//! key or value). The launcher no longer edits options.ini: `oldoptions::migrate_options` moves its
 //! keys into the stores they now live in and checks each value against these rules first.
 //! The Launcher store keeps the HDR and pipeline_wait rules (`stores::START_OPTIONS`).
 

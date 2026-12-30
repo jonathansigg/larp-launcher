@@ -1,0 +1,11 @@
+/// HTTPS with the TLS of the system: WinHTTP on Windows, libcurl on Linux.
+Package {
+    name: "fetch"
+    version: "0.1.0"
+    entry: "fetch.main"
+    ffi: Ffi {
+        symbols: ["curl_*", "fopen", "fclose", "WinHttp*", "GetLastError"]
+        linux: Link { libs: ["curl"] }
+        windows: Link { libs: ["winhttp"] }
+    }
+}

@@ -538,3 +538,12 @@ fn a_failed_downgrade_leaves_the_newer_version() {
     assert_eq!((tree(&dir), installed_version(&dir).as_deref()), (before, Some("0.9.1")));
     assert_eq!(fs::read_to_string(dir.join(EXE)).unwrap(), "new");
 }
+
+#[cfg(windows)]
+#[test]
+fn a_running_program_is_found_by_its_folder() {
+    let exe = std::env::current_exe().unwrap();
+    assert!(running_in(exe.parent().unwrap()));
+    let d = tmp("running-in");
+    assert!(!running_in(&d));
+}

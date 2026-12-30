@@ -4,7 +4,7 @@
 //! gets any input. Here: how far such a run is, read from the `play.log` it writes, and the note
 //! that this larp has its shaders ready.
 
-use crate::logs::strip_ansi;
+use crate::common::strip_ansi;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -259,9 +259,9 @@ mod tests {
         // the marker of this run goes, an older one stays
         let marker = cache.join(KILLED_MARKER);
         fs::write(&marker, "x").unwrap();
-        forget_kill(&cache, crate::launch::unix_now() + 100);
+        forget_kill(&cache, crate::common::unix_now() + 100);
         assert!(marker.exists());
-        forget_kill(&cache, crate::launch::unix_now() - 100);
+        forget_kill(&cache, crate::common::unix_now() - 100);
         assert!(!marker.exists());
         // a normal start in spite of it
         assert!(!was_killed(&cache));

@@ -6,7 +6,7 @@
 //! It never walks a whole drive and never follows a link.
 
 use crate::i18n::{tr, trf};
-use crate::launch::GAME_EXE;
+use crate::paths::GAME_EXE;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

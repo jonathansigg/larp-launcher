@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- For developers: a spike and a migration plan for a rewrite in Blood (`docs/blood-migration.md`). The app itself is unchanged.
+- For developers: the backend texts moved from `src/i18n.rs` to the data file `src/texts.json`. No text changed.
+- For developers: the modules in `src/` no longer depend on each other in one big circle (map in `docs/development.md`). The app itself is unchanged.
+- For developers: the UI's commands go through one table (`src/table.rs`), and a comparison tool in the tests (`src/compare.rs`) checks a command's answer and files against another version of it. The app itself is unchanged.
+
 ## 0.8.1
 
 Nothing changes in the app compared with 0.8.0. Only how the project is checked before a release changed.

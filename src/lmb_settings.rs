@@ -547,7 +547,7 @@ pub(crate) fn read(lang: &str, dir: &Path) -> Result<(String, DocumentMut), Stri
     let path = dir.join(FILE);
     let open_once = || tr(lang, "err.lmb_settings_open").to_string();
     // a link could lead the write to a file that is not theirs
-    if crate::install::is_link(&path) || dir.join(PENDING).exists() {
+    if crate::common::is_link(&path) || dir.join(PENDING).exists() {
         return Err(open_once());
     }
     let text = match fs::read(&path) {
@@ -623,15 +623,15 @@ pub fn load(lang: &str, dir: &Path) -> Loaded {
             let screens = screen::numbered();
             let count = if screens.is_empty() { SCREENS } else { screens.len() };
             let options = OPTIONS.iter().map(|o| info(&doc, o, count)).collect();
-            Loaded { file, options, presets: crate::lmb_presets::all(), screens, error: None }
+            Loaded { file, options, presets: crate::lmb_presets::all(&defaults()), screens, error: None }
         }
         Err(e) => Loaded { file, options: Vec::new(), presets: Vec::new(), screens: Vec::new(), error: Some(e) },
     }
 }
 
 /// Every option's id and default, for the presets.
-pub fn defaults() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
-    OPTIONS.iter().map(|o| (o.section, o.key, o.default))
+pub fn defaults() -> Vec<crate::lmb_presets::Default> {
+    OPTIONS.iter().map(|o| (o.section, o.key, o.default)).collect()
 }
 
 /// The id of the option with larp's key `text`, and `value` as the file has it; None: it does not
@@ -722,7 +722,7 @@ fn rendered(text: &str, doc: &DocumentMut) -> String {
 /// the previous one.
 fn keep(dir: &Path) -> io::Result<()> {
     let to = dir.join(BACKUP);
-    if [dir.join("launcher-backups"), to.clone()].iter().any(|p| crate::install::is_link(p)) {
+    if [dir.join("launcher-backups"), to.clone()].iter().any(|p| crate::common::is_link(p)) {
         return Err(io::Error::other("link"));
     }
     fs::create_dir_all(&to)?;

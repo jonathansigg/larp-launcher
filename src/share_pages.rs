@@ -88,7 +88,7 @@ pub(crate) async fn share_sync(start: bool, choice: Option<share::Choice>) -> Re
         if procs::larp_running_strict() {
             return Err(procs::running_text(&lang).to_string());
         }
-        let now = launch::unix_now();
+        let now = common::unix_now();
         share::recover_all(&lang, &dirs, now)?;
         if !on {
             return answer("off", None, None);
@@ -137,7 +137,7 @@ pub(crate) async fn share_settings_offer(recommended: bool) -> Result<share_sett
 /// Writes the rows the user kept into larp's settings; returns the backup of them. For
 /// larp-more-better that is `lmb_save_settings`, which copies its file first too.
 #[tauri::command]
-pub(crate) async fn share_settings_larp(changes: Vec<settings::Change>) -> Result<Option<String>, String> {
+pub(crate) async fn share_settings_larp(changes: Vec<gamekeys::Change>) -> Result<Option<String>, String> {
     blocking(move || {
         need_engine(LARP)?;
         let (dir, lang) = current();

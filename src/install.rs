@@ -8,9 +8,13 @@
 //! is written while larp runs, zip entries cannot point outside the larp folder, and downloads
 //! only talk to GitHub's hosts.
 
+use crate::common::{checked_files, is_link, safe_rel};
 use crate::i18n::{tr, trf};
-use crate::modhost::{self, GITHUB};
+use crate::modhost::{self};
+use crate::paths::STAGING;
 use crate::releases::{Asset, Release};
+use crate::repo::https_host;
+use crate::repo::GITHUB;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -19,9 +23,6 @@ use std::io::{self, BufReader, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use zip::ZipArchive;
-
-/// The staging folder inside the larp folder, so the final moves stay on one volume.
-pub const STAGING: &str = ".larp-launcher-staging";
 
 /// The BUILD files backed up with every install and build copy, in this order.
 const BUILD_FILES: [&str; 2] = ["BUILD.txt", "BUILD-LOCAL.txt"];
@@ -179,31 +180,6 @@ pub fn is_protected(rel: &Path, from_full: bool, exists: bool, own_exe_name: &st
     false
 }
 
-/// Whether a zip entry or manifest path is a plain relative path that stays inside the larp
-/// folder and names the same file on every Windows file system: no `..`, no absolute path, no
-/// drive letter or stream (`:`), no backslash, no empty part, no part ending in a dot or space,
-/// no device name and no 8.3 alias (`NAME~1`), which could all point at a protected file.
-pub(crate) fn safe_rel(rel: &str) -> bool {
-    if rel.is_empty() || rel.starts_with('/') {
-        return false;
-    }
-    if rel.chars().any(|c| c.is_control() || "\\:*?\"<>|".contains(c)) {
-        return false;
-    }
-    rel.split('/').all(|part| {
-        let lower = part.to_ascii_lowercase();
-        // `NUL .txt` and `COM¹` are device names too
-        let stem = lower.split('.').next().unwrap_or("").trim_end_matches(' ');
-        let device = matches!(stem, "con" | "prn" | "aux" | "nul" | "conin$" | "conout$")
-            || ((stem.starts_with("com") || stem.starts_with("lpt"))
-                && matches!(&stem[3..], "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"));
-        // 8 characters at most before the dot: a save's folder is `<name>~<16 hex digits>`
-        let short_alias = part.split('.').next().unwrap_or("").chars().count() <= 8
-            && part.as_bytes().windows(2).any(|w| w[0] == b'~' && w[1].is_ascii_digit());
-        !part.is_empty() && part != "." && part != ".." && !part.ends_with('.') && !part.ends_with(' ') && !device && !short_alias
-    })
-}
-
 /// Whether `rel` lies under one of the user-data folders (`DATA_DIRS`).
 fn is_data_path(rel: &str) -> bool {
     let parts = parts_of(rel);
@@ -243,13 +219,6 @@ fn mark_pending(install: &Path) {
     if prev.is_dir() {
         let _ = fs::write(prev.join(PENDING_MARKER), b"");
     }
-}
-
-/// Whether `p` is a symlink, junction or mount point: a reparse point whose tag is a name
-/// surrogate, which is what `is_symlink` reports on Windows. Other reparse points (OneDrive
-/// Files-On-Demand, dedup, containers) are ordinary folders here.
-pub(crate) fn is_link(p: &Path) -> bool {
-    fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink())
 }
 
 /// The first folder between `base` and the file `rel` that is a link (relative, `/`), since a
@@ -296,7 +265,7 @@ fn abandon(lang: &str, install: &Path, which: &[PathBuf]) -> Result<(), String> 
 
 /// `bin\<prefix><unix seconds>` (with `-N` when taken), not created yet.
 fn unique_dir(install: &Path, prefix: &str) -> PathBuf {
-    let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let ts = crate::common::unix_now();
     let bin = install.join("bin");
     let mut dest = bin.join(format!("{prefix}{ts}"));
     let mut n = 1;
@@ -348,32 +317,6 @@ fn write_err(lang: &str, p: &Path, e: &dyn std::fmt::Display) -> String {
 }
 
 // ---------------------------------------------------------------- download
-
-/// The lowercase host of an `https://` URL, or None when it is not a plain one: no
-/// credentials, no port but 443, no backslash, space or control character.
-pub(crate) fn https_host(url: &str) -> Option<String> {
-    let scheme = "https://";
-    if url.len() < scheme.len() || !url[..scheme.len()].eq_ignore_ascii_case(scheme) {
-        return None;
-    }
-    if url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\\') {
-        return None;
-    }
-    let rest = &url[scheme.len()..];
-    let auth = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
-    if auth.contains('@') {
-        return None;
-    }
-    let host = match auth.rsplit_once(':') {
-        Some((h, "443")) => h,
-        Some(_) => return None,
-        None => auth,
-    };
-    if host.is_empty() || !host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
-        return None;
-    }
-    Some(host.to_ascii_lowercase())
-}
 
 /// The URL a redirect from `from` to `location` leads to, when its host is one of `allowed`. A
 /// `/path` location stays on `from`'s host. Err holds what to show as the refused address.
@@ -551,26 +494,6 @@ pub fn download_from(
 }
 
 // ---------------------------------------------------------------- zip
-
-/// The zip's file entries as (index, name, size), checked: Err `err.zip_unsafe` for a symlink
-/// or a path that is not `safe_rel`. Folder entries are checked and left out.
-pub(crate) fn checked_files<R: Read + Seek>(lang: &str, archive: &mut ZipArchive<R>) -> Result<Vec<(usize, String, u64)>, String> {
-    let mut files = Vec::new();
-    for i in 0..archive.len() {
-        let f = archive.by_index_raw(i).map_err(|e| trf(lang, "err.zip_invalid", &[("e", &e.to_string())]))?;
-        let name = f.name().to_string();
-        let symlink = f.is_symlink() || f.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000);
-        let is_dir = f.is_dir();
-        let path = if is_dir { name.strip_suffix('/').unwrap_or(&name) } else { name.as_str() };
-        if symlink || !safe_rel(path) {
-            return Err(trf(lang, "err.zip_unsafe", &[("name", &name)]));
-        }
-        if !is_dir {
-            files.push((i, name, f.size()));
-        }
-    }
-    Ok(files)
-}
 
 /// `name` without the folder prefix `root` (compared case-insensitively); None when it lies
 /// outside `root`.
@@ -1145,7 +1068,7 @@ pub fn install_zip(lang: &str, install: &Path, zip_path: &Path, from_full: bool,
     // plan
     let own = own_exe_name();
     // files a bundle mod (VISE) recorded under bin\ stay as they are (bundle.rs)
-    let kept = crate::bundle::kept_paths(install);
+    let kept = crate::kept::kept_paths(install);
     let mut plan: Vec<Planned> = Vec::new();
     let mut seen = HashSet::new();
     let mut skipped_links: Vec<String> = Vec::new();

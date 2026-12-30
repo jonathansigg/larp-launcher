@@ -121,7 +121,7 @@ fn a_branch_built_here_brings_its_own_tools() {
     for name in ["git", "cc", "cargo"] {
         put_program(&t.join("bin").join(name), FAKE_CARGO);
     }
-    let version = crate::lmb_build::version("0.9.1", "abc1234");
+    let version = crate::lmb_dir::version("0.9.1", "abc1234");
     // no release has that tag
     assert_eq!(build(&FakeGit::new(COMMIT), &t, &version, false), Err(tr("en", "err.lmb_build_again").to_string()));
     let (cancel, clone, all) = (AtomicBool::new(false), t.join("clone"), t.join("lmb/tools"));
@@ -140,7 +140,7 @@ fn live_tools_of_the_first_supported_release() {
     let t = tmp("live");
     let cancel = AtomicBool::new(false);
     let run = Run { lang: "en", cancel: &cancel, on_line: &|l| println!("{l}"), cancellable: &|_| {}, proc: Path::new("/proc") };
-    let repo = format!("https://github.com/{}/{}", crate::lmb::OWNER, crate::lmb::REPO);
+    let repo = format!("https://github.com/{}/{}", crate::lmb_dir::OWNER, crate::lmb_dir::REPO);
     let dest = tools_in(&run, &crate::source::SystemGit, &t, &repo, "0.9.1", &program_dirs()).unwrap();
     for tool in TOOLS {
         assert!(Command::new(dest.join(tool)).arg("--help").output().unwrap().status.success(), "{tool}");
@@ -169,9 +169,10 @@ fn proton_starts_the_right_program() {
     fs::create_dir(&dir).unwrap();
     let start = |play, zen5| {
         let (tx, rx) = std::sync::mpsc::channel();
-        let r = start_with("en", command(&umu, &dir, &t.join("pfx"), None, play, zen5), &t, &dir, move |_| {
-            let _ = tx.send(());
-        });
+        let r =
+            start_with("en", command(&umu, &dir, &t.join("pfx"), None, play, zen5, &crate::lmb_settings::hdr_on), &t, &dir, move |_| {
+                let _ = tx.send(());
+            });
         assert!(rx.recv().is_ok(), "it says that it ended");
         (r, fs::read_to_string(t.join("start.log")).unwrap())
     };
@@ -210,7 +211,15 @@ fn proton_sees_the_game_folder_on_any_drive() {
 #[test]
 fn the_game_gets_the_chosen_proton() {
     let of = |proton: Option<&str>| {
-        let cmd = command(Path::new("umu-run"), Path::new("/lmb"), Path::new("/pfx"), proton.map(OsStr::new), true, false);
+        let cmd = command(
+            Path::new("umu-run"),
+            Path::new("/lmb"),
+            Path::new("/pfx"),
+            proton.map(OsStr::new),
+            true,
+            false,
+            &crate::lmb_settings::hdr_on,
+        );
         let v = cmd.get_envs().find(|(k, _)| *k == "PROTONPATH").and_then(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()));
         v
     };
@@ -231,7 +240,7 @@ fn a_crash_after_the_start_is_told_and_its_logs_are_kept() {
     let run = |code: &str| {
         fs::write(t.join("umu-run.code"), code).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
-        let cmd = command(&umu, &dir, &t.join("pfx"), None, true, false);
+        let cmd = command(&umu, &dir, &t.join("pfx"), None, true, false, &crate::lmb_settings::hdr_on);
         start_with("en", cmd, &t, &dir, move |text| tx.send(text).unwrap()).unwrap();
         rx.recv().unwrap()
     };
@@ -250,7 +259,7 @@ fn a_crash_after_the_start_is_told_and_its_logs_are_kept() {
     assert_eq!((read("start.log"), read("play.log"), read("play.log.err")), ("first\n".into(), "play.log".into(), "play.log.err".into()));
     // a crash code whose last eight bits are 0, as their launcher noted it
     let session = |start: i64| fs::write(dir.join("logs/session.json"), format!(r#"{{"start":{start},"exit_code":-1073741824}}"#)).unwrap();
-    let now = crate::launch::unix_now() as i64;
+    let now = crate::common::unix_now() as i64;
     session(now + 1);
     assert!(run("0").unwrap().contains("-1073741824"));
     session(now - 60);

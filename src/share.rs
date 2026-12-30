@@ -13,8 +13,8 @@
 //! versions only go to a larp that has written some itself: whether an older one reads them is not
 //! known, and it would start without a save.
 
+use crate::common::is_link;
 use crate::i18n::{tr, trf};
-use crate::install::is_link;
 use crate::mods::write_err;
 use crate::{backup, durable, lmb};
 use serde::{Deserialize, Serialize};

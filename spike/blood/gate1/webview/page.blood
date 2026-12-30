@@ -1,0 +1,40 @@
+/// The page of the test window. `invoke` is the part of Tauri's API that the launcher's pages use.
+namespace webview
+
+pub const PAGE: str = r#"<!doctype html>
+<meta charset="utf-8">
+<title>Blood and WebView2</title>
+<style>
+    body { font: 18px "Segoe UI", sans-serif; margin: 2em; background: #1b1e24; color: #e8e8e8 }
+    input { font: inherit; width: 20em; padding: .4em }
+    output { display: block; margin-top: 1em; min-height: 3em; white-space: pre-line }
+</style>
+<h2>WebView2 in a Blood program</h2>
+<label>Type something with umlauts: <input id="text" autofocus placeholder="äöü ß é ç ã"></label>
+<output id="answer">Blood has not answered yet.</output>
+<script>
+    const waiting = new Map();
+    let last = 0;
+    window.__TAURI__ = { core: { invoke: (cmd, args = {}) => new Promise((done, fail) => {
+        waiting.set(++last, { done, fail });
+        chrome.webview.postMessage(JSON.stringify({ id: last, cmd, args }));
+    }) } };
+    chrome.webview.addEventListener("message", e => {
+        const call = waiting.get(e.data.id);
+        waiting.delete(e.data.id);
+        if ("ok" in e.data) call.done(e.data.ok); else call.fail(e.data.err);
+    });
+    const { invoke } = window.__TAURI__.core;
+    const input = document.getElementById("text"), answer = document.getElementById("answer");
+    input.addEventListener("input", async () => { answer.textContent = await invoke("describe", { text: input.value }); });
+    invoke("describe", { text: "" }).then(t => { answer.textContent = t; });
+
+    // only with --self-test: a text with umlauts there and back, and an unknown command
+    async function selfTest() {
+        const text = "Grüße aus Köln, ça va? ação \u{1F980}";
+        const same = await invoke("echo", { text }) === text;
+        const refused = await invoke("nonsense").then(() => false, () => true);
+        await invoke("finish", { ok: same && refused });
+    }
+</script>
+"#

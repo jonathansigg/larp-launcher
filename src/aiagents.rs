@@ -14,7 +14,9 @@
 //! answer, `info` for the CLI's own notes) and ends with `ai-done` (`{ run, ok, msg }`).
 
 use crate::i18n::{tr, trf};
-use serde::{Deserialize, Serialize};
+pub use crate::records::AiSettings;
+use crate::{adapted, aifix, AppHandle};
+use serde::Serialize;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -22,7 +24,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
 
 /// A supported agent CLI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,21 +163,6 @@ pub const PROMPT_MAX_CHARS: usize = 14_000;
 
 // ---------------------------------------------------------------- settings (launcher.json)
 
-/// launcher.json `ai_agents`: which assistants the user switched on and the default one.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct AiSettings {
-    /// Ids of `AGENTS` switched on ("verwenden").
-    pub enabled: Vec<String>,
-    /// The id used by default; one of `enabled`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub default: Option<String>,
-    /// The user's own instructions (Markdown), appended to every run's instructions
-    /// (`aifix::instructions_md`, capped at `aifix::USER_MAX_CHARS`).
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub user_instructions: String,
-}
-
 impl AiSettings {
     /// Known ids only, each once, in `AGENTS` order; the default one of them (else the first).
     pub fn normalized(mut self) -> Self {
@@ -184,10 +171,6 @@ impl AiSettings {
             self.default = self.enabled.first().cloned();
         }
         self
-    }
-
-    pub fn is_default(&self) -> bool {
-        *self == AiSettings::default()
     }
 }
 
@@ -990,7 +973,7 @@ pub async fn ai_perf_prompt() -> Result<String, String> {
         let facts = PerfFacts {
             lang: lang.clone(),
             launcher_version: env!("CARGO_PKG_VERSION").to_string(),
-            build: if installed { crate::procs::build_label(&dir) } else { "not installed".into() },
+            build: if installed { crate::source::build_label(&dir) } else { "not installed".into() },
             windows: format!("{} ({})", hw.windows, if hw.x64 { "64-bit" } else { "not 64-bit" }),
             gpu: hw.gpu_name.clone(),
             vram_gib: hw.vram_gib,
@@ -1064,6 +1047,24 @@ pub fn ai_cancel() {
     if let Some(c) = crate::lock(&RUNNING).as_ref() {
         c.store(true, Ordering::SeqCst);
     }
+}
+
+/// An answer's text split into what is shown and the checked changes. The valid changes become
+/// adapted recommendations (source `ai`) now that the user sees them; nothing is applied.
+#[tauri::command]
+pub async fn ai_parse_answer(text: String, agent: Option<String>) -> Result<aifix::ParsedAnswer, String> {
+    crate::blocking(move || {
+        let (dir, lang) = crate::current();
+        let refs = aifix::current_refs(&lang, &dir);
+        let p = aifix::parse_answer(&lang, &refs, &text);
+        if !p.changes.is_empty() {
+            let name = agent.as_deref().and_then(self::agent).map_or("AI", |a| a.name);
+            let new = adapted::from_ai(&p.changes, name, &adapted::today(), &adapted::basis_now(&dir));
+            adapted::update(&dir, |m| adapted::upsert(m, new));
+        }
+        p
+    })
+    .await
 }
 
 #[cfg(test)]

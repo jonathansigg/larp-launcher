@@ -139,7 +139,7 @@ fn larp_takes_what_it_knows() {
 #[test]
 fn taking_over_backs_larps_settings_up() {
     let d = dir("save");
-    let change = |v: &str| settings::Change { store: Store::Menu, section: String::new(), key: "console".into(), value: v.into() };
+    let change = |v: &str| gamekeys::Change { store: Store::Menu, section: String::new(), key: "console".into(), value: v.into() };
     assert_eq!(save_larp("en", &d, &[change("series-s")]).unwrap(), None, "nothing there yet");
     let kept = save_larp("en", &d, &[change("series-x")]).unwrap().unwrap();
     assert!(kept.starts_with(d.join("backups")) && backup::read_backup("en", &kept).unwrap().files.len() == 1);
@@ -166,7 +166,7 @@ fn recommendations_in_larp_more_betters_words() {
         assert!(all.contains(&(v.0.into(), v.1.into())), "{v:?}");
     }
     // each size larp is recommended is one there
-    for &(width, height) in recommend::RESOLUTIONS {
+    for &(width, height) in gamekeys::RESOLUTIONS {
         let hw = Hardware { monitor: Some(Monitor { width, height, refresh_hz: 60, hdr_on: false }), ..nvidia() };
         assert!(recommended(&hw, false).iter().any(|(k, _)| k == "resolution"), "{width}x{height}");
     }

@@ -5,11 +5,12 @@
 //! All of it is kept in `folder()`: `tools/<version>`, `pfx` (the Wine prefix), `start.log` and
 //! `old-logs` (what earlier starts wrote).
 
-use crate::build::{branch_ok, run_streamed, RunEnd};
+use crate::build::branch_ok;
 use crate::i18n::{tr, trf};
-use crate::lmb::EXE;
+use crate::lmb_dir::EXE;
 use crate::lmb_linux::Run;
 use crate::mods::write_err;
+use crate::procs::{run_streamed, RunEnd};
 use crate::source::Git;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -76,7 +77,7 @@ fn remove_dir(lang: &str, dir: &Path) -> Result<(), String> {
 /// The folder with the tools of release `version`, built when it is not there yet.
 pub fn tools(run: &Run, git: &dyn Git, version: &str) -> Result<PathBuf, String> {
     let base = folder().ok_or_else(|| tr(run.lang, "err.state_path").to_string())?;
-    let repo = format!("https://github.com/{}/{}", crate::lmb::OWNER, crate::lmb::REPO);
+    let repo = format!("https://github.com/{}/{}", crate::lmb_dir::OWNER, crate::lmb_dir::REPO);
     tools_in(run, git, &base, &repo, version, &program_dirs())
 }
 
@@ -91,7 +92,7 @@ fn tools_in(run: &Run, git: &dyn Git, base: &Path, repo: &str, version: &str, di
     if TOOLS.iter().all(|t| is_program(&dest.join(t))) {
         return Ok(dest);
     }
-    if crate::lmb_build::is_build(version) {
+    if crate::lmb_dir::is_build(version) {
         // made with it (`tools_of_build`), and there is no tag to make them from
         return Err(tr(lang, "err.lmb_build_again").into());
     }
@@ -286,8 +287,15 @@ fn wants_zen5(dir: &Path, cpuinfo: &str) -> bool {
 }
 
 /// Starts larp-more-better in `dir` under Proton: the game (`play`), else its window. It goes on
-/// when the launcher is closed. `failed` gets the text when it ends with an error soon after.
-pub fn start(lang: &str, dir: &Path, play: bool, failed: impl FnOnce(String) + Send + 'static) -> Result<(), String> {
+/// when the launcher is closed. `hdr_on`: whether its settings in a folder have HDR on. `failed` gets
+/// the text when it ends with an error soon after.
+pub fn start(
+    lang: &str,
+    dir: &Path,
+    play: bool,
+    hdr_on: &dyn Fn(&Path) -> bool,
+    failed: impl FnOnce(String) + Send + 'static,
+) -> Result<(), String> {
     let umu = find(&program_dirs(), UMU).ok_or_else(|| trf(lang, "err.lmb_missing", &[("names", UMU)]))?;
     let base = folder().ok_or_else(|| tr(lang, "err.state_path").to_string())?;
     let prefix = prefix().ok_or_else(|| tr(lang, "err.state_path").to_string())?;
@@ -295,8 +303,8 @@ pub fn start(lang: &str, dir: &Path, play: bool, failed: impl FnOnce(String) + S
     if STARTED.swap(true, Ordering::SeqCst) {
         return Err(tr(lang, "err.lmb_busy").into());
     }
-    let proton = crate::linux::lmb_proton();
-    let cmd = command(&umu, dir, &prefix, proton.path.as_deref(), play, wants_zen5(dir, &cpuinfo));
+    let proton = crate::lmb_proton::lmb_proton();
+    let cmd = command(&umu, dir, &prefix, proton.path.as_deref(), play, wants_zen5(dir, &cpuinfo), hdr_on);
     let hint = proton.unfit.then(|| tr(lang, "err.lmb_proton"));
     let r = start_with(lang, cmd, &base, dir, move |text| {
         STARTED.store(false, Ordering::SeqCst);
@@ -324,7 +332,15 @@ fn shared_read_only(dir: &Path, prefix: &Path, own: Option<OsString>) -> Option<
     Some(all)
 }
 
-fn command(umu: &Path, dir: &Path, prefix: &Path, proton: Option<&OsStr>, play: bool, zen5: bool) -> Command {
+fn command(
+    umu: &Path,
+    dir: &Path,
+    prefix: &Path,
+    proton: Option<&OsStr>,
+    play: bool,
+    zen5: bool,
+    hdr_on: &dyn Fn(&Path) -> bool,
+) -> Command {
     let mut cmd = Command::new(umu);
     for (name, _) in std::env::vars_os() {
         // ours, and larp's with Linux paths
@@ -338,13 +354,13 @@ fn command(umu: &Path, dir: &Path, prefix: &Path, proton: Option<&OsStr>, play: 
     } else {
         cmd.arg(dir.join(EXE)).args(play.then_some("--play"));
     }
-    // `linux::lmb_proton`: umu's own default crashed the game
+    // `lmb_proton`: umu's own default crashed the game
     cmd.envs(proton.map(|p| ("PROTONPATH", p)));
     // GAMEID stays the user's; without it umu takes its own default. No Wayland is
     // what their Steam shortcut for Proton sets (`steam_shortcut.rs`); HDR has no other way to the
     // screen, as with larp (`launch.rs`).
     cmd.env("WINEPREFIX", prefix).current_dir(dir);
-    if play && crate::lmb_settings::hdr_on(dir) && crate::linux::wayland_for_hdr() {
+    if play && hdr_on(dir) && crate::linux::wayland_for_hdr() {
         cmd.env(crate::linux::PROTON_WAYLAND, "1");
         // Wayland alone left the game in SDR on a real PC; a value the user set stays
         if std::env::var_os("PROTON_FORCE_HDR").is_none() {
@@ -379,7 +395,7 @@ fn start_with(
     // its own group: Ctrl+C in the terminal the launcher runs in does not end the game
     let mut child = cmd.stdin(Stdio::null()).stdout(out).stderr(err).process_group(0).spawn().map_err(|e| fail(&e))?;
     let begun = Instant::now();
-    let since = crate::launch::unix_now() as i64;
+    let since = crate::common::unix_now() as i64;
     while begun.elapsed() < EARLY {
         match child.try_wait() {
             Ok(Some(status)) => {

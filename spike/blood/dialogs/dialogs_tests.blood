@@ -1,0 +1,13 @@
+namespace dialogs
+
+test "portal URIs become paths" {
+    assert path_of_uri("file:///tmp/a%20b%2520%C3%A4.zip") == .Some("/tmp/a b%20ä.zip")
+    assert path_of_uri("file:///tmp/%4") == .None
+    assert path_of_uri("file:///tmp/%zz") == .None
+    assert path_of_uri("file:///tmp/%ff") == .None
+    assert path_of_uri("https://example.com/a") == .None
+}
+
+test "a missing program is reported, not taken for cancel" {
+    provide { std.sys.Host } { assert run_tool("no-such-dialog-program", []) is .Unavailable(_) }
+}

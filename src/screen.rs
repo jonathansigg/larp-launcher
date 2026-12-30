@@ -330,7 +330,7 @@ mod tests {
 
     #[test]
     fn the_output_size_follows_the_screens_shape() {
-        let sizes = crate::settings::resolution_choices();
+        let sizes = crate::gamekeys::resolution_choices();
         let res = |w, h, current: &str| resolution_for(&screen("s", 0, w, h), None, current, &sizes);
         // an ultrawide setting on a TV
         assert_eq!(res(1920, 1080, "5120x1440").as_deref(), Some("1920x1080"));
@@ -347,13 +347,13 @@ mod tests {
         assert_eq!(res(3840, 1600, "1920x1080").as_deref(), Some("3440x1440"));
         assert_eq!(res(3840, 1200, "5120x1440").as_deref(), Some("3840x1200"));
         // an older larp without 16:10 sizes: the file's value stays
-        let base = crate::settings::BASE_SIZES.map(String::from);
+        let base = crate::gamekeys::BASE_SIZES.map(String::from);
         assert_eq!(resolution_for(&screen("s", 0, 1920, 1200), None, "1920x1080", &base), None);
     }
 
     #[test]
     fn a_picked_size_wins_while_it_suits_the_screen() {
-        let all = crate::settings::resolution_choices();
+        let all = crate::gamekeys::resolution_choices();
         let tv = screen("tv", 2560, 1920, 1080);
         assert_eq!(sizes_for(&tv, &all), ["1920x1080", "1664x936", "1280x720"]);
         assert_eq!(sizes_for(&screen("uw", 0, 5120, 1440), &all), ["5120x1440"]);

@@ -4,8 +4,8 @@
 
 use crate::i18n::{tr, trf};
 use crate::lmb::{self, BACKUPS, MOVED_DATA};
+use crate::lmb_settings;
 use crate::mods::write_err;
-use crate::{install, lmb_settings};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{self, Read};
@@ -80,7 +80,7 @@ fn units(from: &Path, to: &Path, titles: bool, out: &mut Vec<(PathBuf, PathBuf)>
     for e in entries {
         let e = e?;
         let (path, to) = (e.path(), to.join(e.file_name()));
-        if install::is_link(&path) {
+        if crate::common::is_link(&path) {
             continue;
         }
         if lmb::backed_up(&e.file_name().to_string_lossy()) {
@@ -276,7 +276,7 @@ pub fn import(lang: &str, dir: &Path, zip: &Path, stamp: u64) -> Result<String, 
     let shown = zip.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let none = || trf(lang, "err.lmb_backup_invalid", &[("p", &shown)]);
     let mut archive = fs::File::open(zip).ok().and_then(|f| zip::ZipArchive::new(f).ok()).ok_or_else(none)?;
-    let files = install::checked_files(lang, &mut archive)?;
+    let files = crate::common::checked_files(lang, &mut archive)?;
     let marker = files.iter().find(|f| f.1 == MARKER).map(|f| f.0).ok_or_else(none)?;
     let mut text = String::new();
     archive.by_index(marker).ok().and_then(|f| f.take(4096).read_to_string(&mut text).ok()).ok_or_else(none)?;

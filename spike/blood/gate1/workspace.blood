@@ -1,0 +1,4 @@
+Workspace {
+    members: ["launcher", "webview", "fetch"]
+    toolchain: "0.0.26"
+}

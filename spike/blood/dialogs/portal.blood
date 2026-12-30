@@ -1,0 +1,200 @@
+/// `org.freedesktop.portal.FileChooser` over libdbus.
+namespace dialogs
+
+@repr(transparent) @derive(Copy) priv struct Connection { priv raw: u64 }
+@repr(transparent) @derive(Copy) priv struct Message { priv raw: u64 }
+/// `DBusMessageIter`: 72 opaque bytes on 64-bit systems.
+@repr(C) priv struct Iter { words: [u64; 9] }
+
+pub extern service DBus {
+    priv fn bus_get(kind: i32, error: u64) -> Option<Connection> = "dbus_bus_get_private"
+    priv fn exit_on_disconnect(c: Connection, on: u32) = "dbus_connection_set_exit_on_disconnect"
+    priv fn close(c: Connection) = "dbus_connection_close"
+    priv fn unref(c: Connection) = "dbus_connection_unref"
+    priv fn unique_name(c: Connection) -> std.ffi.CStr = "dbus_bus_get_unique_name"
+    priv fn add_match(c: Connection, rule: std.ffi.CStr, error: u64) = "dbus_bus_add_match"
+    priv fn flush(c: Connection) = "dbus_connection_flush"
+    priv fn new_call(to: std.ffi.CStr, path: std.ffi.CStr, iface: std.ffi.CStr, method: std.ffi.CStr) -> Option<Message> = "dbus_message_new_method_call"
+    priv fn call(c: Connection, m: Message, timeout_ms: i32, error: u64) -> Option<Message> = "dbus_connection_send_with_reply_and_block"
+    priv fn read_write(c: Connection, timeout_ms: i32) -> u32 = "dbus_connection_read_write"
+    priv fn pop(c: Connection) -> Option<Message> = "dbus_connection_pop_message"
+    priv fn is_signal(m: Message, iface: std.ffi.CStr, name: std.ffi.CStr) -> u32 = "dbus_message_is_signal"
+    priv fn has_path(m: Message, path: std.ffi.CStr) -> u32 = "dbus_message_has_path"
+    priv fn message_unref(m: Message) = "dbus_message_unref"
+    priv fn append(m: Message, mut it: Iter) = "dbus_message_iter_init_append"
+    priv fn put_text(mut it: Iter, kind: i32, mut address: u64) -> u32 = "dbus_message_iter_append_basic"
+    priv fn put_u32(mut it: Iter, kind: i32, mut value: u32) -> u32 = "dbus_message_iter_append_basic"
+    priv fn put_byte(mut it: Iter, kind: i32, mut value: u8) -> u32 = "dbus_message_iter_append_basic"
+    priv fn enter(mut it: Iter, kind: i32, inner: Option<std.ffi.CStr>, mut sub: Iter) -> u32 = "dbus_message_iter_open_container"
+    priv fn leave(mut it: Iter, mut sub: Iter) -> u32 = "dbus_message_iter_close_container"
+    priv fn start(m: Message, mut it: Iter) -> u32 = "dbus_message_iter_init"
+    priv fn kind_of(mut it: Iter) -> i32 = "dbus_message_iter_get_arg_type"
+    priv fn get_text(mut it: Iter, mut address: u64) = "dbus_message_iter_get_basic"
+    priv fn get_u32(mut it: Iter, mut value: u32) = "dbus_message_iter_get_basic"
+    priv fn down(mut it: Iter, mut sub: Iter) = "dbus_message_iter_recurse"
+    priv fn next(mut it: Iter) -> u32 = "dbus_message_iter_next"
+}
+
+// D-Bus type codes.
+priv const TEXT: i32 = 115
+priv const U32: i32 = 117
+priv const BOOL: i32 = 98
+priv const BYTE: i32 = 121
+priv const ARRAY: i32 = 97
+priv const STRUCT: i32 = 114
+priv const ENTRY: i32 = 101
+priv const VARIANT: i32 = 118
+
+priv fn blank() -> Iter { Iter { words: [0; 9] } }
+
+priv fn put_str(mut it: Iter, text: str) needs { DBus } {
+    provide { std.mem.Arena } {
+        let address = (std.ffi.CStr.from_str(text) ?? c"").as_ptr()
+        let _ = DBus.put_text(mut it, TEXT, mut address)
+    }
+}
+
+/// Adds `{ key: variant }` to an `a{sv}`; `body` fills the variant.
+priv fn option(mut options: Iter, key: str, kind: std.ffi.CStr, body: (mut Iter) -> ()) needs { DBus } {
+    let entry = blank()
+    let value = blank()
+    let _ = DBus.enter(mut options, ENTRY, .None, mut entry)
+    put_str(mut entry, key)
+    let _ = DBus.enter(mut entry, VARIANT, .Some(kind), mut value)
+    body(mut value)
+    let _ = DBus.leave(mut entry, mut value)
+    let _ = DBus.leave(mut options, mut entry)
+}
+
+priv fn read_text(mut it: Iter) -> str needs { DBus, std.Unsafe } {
+    let address: u64 = 0
+    DBus.get_text(mut it, mut address)
+    let at = std.ffi.Ptr.from_raw<u8>(address)
+    let bytes = std.bytes.Bytes.new()
+    loop (i: u64 = 0) {
+        let b = at.read_at(i)
+        if b == 0 { break () }
+        bytes.push_byte(b)
+        continue(i + 1)
+    }
+    bytes.to_str() ?? ""
+}
+
+/// `file:///a%20b` as a path; the portal answers with URIs.
+pub fn path_of_uri(uri: str) -> Option<str> {
+    if !uri.starts_with("file:///") { return .None }
+    let bytes = std.bytes.Bytes.new()
+    loop (i: u64 = 7) {
+        if i >= uri.len() { break () }
+        if uri.byte(i) != '%' { bytes.push_byte(uri.byte(i)); continue(i + 1) }
+        if i + 2 >= uri.len() { return .None }
+        let .Some(high) = std.enc.hex_nibble(uri.byte(i + 1)) else { return .None }
+        let .Some(low) = std.enc.hex_nibble(uri.byte(i + 2)) else { return .None }
+        bytes.push_byte(high * 16 + low)
+        continue(i + 3)
+    }
+    try { .Some(bytes.to_str()?) } catch { std.Malformed { .. } => .None }
+}
+
+pub fn portal_ask(r: Request) -> Answer needs { DBus, std.Unsafe } {
+    let .Some(bus) = DBus.bus_get(0, 0) else { return .Unavailable("no session bus") }
+    defer DBus.unref(bus)
+    defer DBus.close(bus)
+    DBus.exit_on_disconnect(bus, 0)
+    provide { std.mem.Arena } {
+        // The answer comes as a signal from a path that is known in advance.
+        let me = DBus.unique_name(bus).to_str() ?? ":"
+        let request = "/org/freedesktop/portal/desktop/request/${me[1..me.len()].clone().replace(".", "_")}/blood_spike"
+        let c_request = std.ffi.CStr.from_str(request) ?? c""
+        let rule = std.ffi.CStr.from_str("type='signal',interface='org.freedesktop.portal.Request',member='Response',path='$request'") ?? c""
+        DBus.add_match(bus, rule, 0)
+        DBus.flush(bus)
+
+        let method = if r.kind == .Save { c"SaveFile" } else { c"OpenFile" }
+        let .Some(call) = DBus.new_call(c"org.freedesktop.portal.Desktop", c"/org/freedesktop/portal/desktop", c"org.freedesktop.portal.FileChooser", method) else { return .Unavailable("out of memory") }
+        defer DBus.message_unref(call)
+        let it = blank()
+        DBus.append(call, mut it)
+        put_str(mut it, "") // the parent window; a real program passes `x11:<id>` or `wayland:<handle>`
+        put_str(mut it, r.title)
+        let options = blank()
+        let _ = DBus.enter(mut it, ARRAY, .Some(c"{sv}"), mut options)
+        option(mut options, "handle_token", c"s") { mut v => put_str(mut v, "blood_spike") }
+        if r.kind == .Folder {
+            option(mut options, "directory", c"b") { mut v => { let yes: u32 = 1; let _ = DBus.put_u32(mut v, BOOL, mut yes) } }
+        }
+        if r.kind == .Save { option(mut options, "current_name", c"s") { mut v => put_str(mut v, r.name) } }
+        option(mut options, "current_folder", c"ay") { mut v => put_path(mut v, r.folder) }
+        if r.filter != "" && r.kind != .Folder { option(mut options, "filters", c"a(sa(us))") { mut v => put_filter(mut v, r.filter) } }
+        let _ = DBus.leave(mut it, mut options)
+
+        let .Some(reply) = DBus.call(bus, call, 25000, 0) else { return .Unavailable("no desktop portal with a file chooser") }
+        DBus.message_unref(reply)
+
+        while DBus.read_write(bus, 1000) != 0 {
+            while true {
+                let .Some(m) = DBus.pop(bus) else { break }
+                defer DBus.message_unref(m)
+                if DBus.is_signal(m, c"org.freedesktop.portal.Request", c"Response") != 0 && DBus.has_path(m, c_request) != 0 { return read_answer(m) }
+            }
+        }
+        .Unavailable("the session bus closed")
+    }
+}
+
+/// A folder as `ay` with its closing NUL.
+priv fn put_path(mut v: Iter, path: str) needs { DBus } {
+    let bytes = blank()
+    let _ = DBus.enter(mut v, ARRAY, .Some(c"y"), mut bytes)
+    for b in std.bytes.of_str(path) { let one = b; let _ = DBus.put_byte(mut bytes, BYTE, mut one) }
+    let end: u8 = 0
+    let _ = DBus.put_byte(mut bytes, BYTE, mut end)
+    let _ = DBus.leave(mut v, mut bytes)
+}
+
+/// One filter: `[(name, [(0, pattern)])]`.
+priv fn put_filter(mut v: Iter, pattern: str) needs { DBus } {
+    let list = blank()
+    let filter = blank()
+    let globs = blank()
+    let glob = blank()
+    let _ = DBus.enter(mut v, ARRAY, .Some(c"(sa(us))"), mut list)
+    let _ = DBus.enter(mut list, STRUCT, .None, mut filter)
+    put_str(mut filter, pattern)
+    let _ = DBus.enter(mut filter, ARRAY, .Some(c"(us)"), mut globs)
+    let _ = DBus.enter(mut globs, STRUCT, .None, mut glob)
+    let is_glob: u32 = 0
+    let _ = DBus.put_u32(mut glob, U32, mut is_glob)
+    put_str(mut glob, pattern)
+    let _ = DBus.leave(mut globs, mut glob)
+    let _ = DBus.leave(mut filter, mut globs)
+    let _ = DBus.leave(mut list, mut filter)
+    let _ = DBus.leave(mut v, mut list)
+}
+
+/// `Response(u, a{sv})`: 0 is an answer, 1 is cancel, 2 is "ended some other
+/// way", which the GTK portal sends for Escape. The paths are in `uris`.
+priv fn read_answer(m: Message) -> Answer needs { DBus, std.Unsafe } {
+    let it = blank()
+    if DBus.start(m, mut it) == 0 { return .Unavailable("empty portal answer") }
+    let code: u32 = 2
+    DBus.get_u32(mut it, mut code)
+    if code != 0 { return .Cancelled }
+    let _ = DBus.next(mut it)
+    let results = blank()
+    DBus.down(mut it, mut results)
+    while DBus.kind_of(mut results) == ENTRY {
+        let entry = blank()
+        DBus.down(mut results, mut entry)
+        if read_text(mut entry) == "uris" {
+            let value = blank()
+            let uris = blank()
+            let _ = DBus.next(mut entry)
+            DBus.down(mut entry, mut value)
+            DBus.down(mut value, mut uris)
+            if DBus.kind_of(mut uris) == TEXT && path_of_uri(read_text(mut uris)) is .Some(path) { return .Picked(path.clone()) }
+        }
+        let _ = DBus.next(mut results)
+    }
+    .Unavailable("the portal gave no file")
+}

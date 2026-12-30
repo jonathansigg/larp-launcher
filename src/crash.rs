@@ -4,7 +4,7 @@
 //!
 //! The known causes (`known_crashes.json`, embedded) come from larp main (larp-daily commit
 //! ffc3e9c): `docs/troubleshooting-and-crashes.md` (exit code table, sections 2 and 3) and
-//! README.md "Fast Self-Diagnosis". Their texts are i18n keys (`crash.*` in `i18n.rs`).
+//! README.md "Fast Self-Diagnosis". Their texts are i18n keys (`crash.*` in `texts.json`).
 //!
 //! crashes.log is `<install>\data\7952987A\crashes.log`: `apps/larp/src/run.rs` logs crashes
 //! beside the title's `temp` folder in the data folder (`LARP_DATA_DIR`, which the launcher
@@ -15,7 +15,6 @@ use crate::hardware::{Hardware, Vendor};
 use crate::i18n::{self, tr, trf};
 use crate::ini;
 use crate::nvheap::{self, HeapAdvice};
-use crate::procs;
 use crate::stores::{self, Store};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -395,7 +394,7 @@ pub fn capture(install: &Path, hw: &Hardware, code: Option<i32>, started_unix: u
         .cloned();
     let heap = code.filter(|_| hw.vendor == Vendor::Nvidia).and_then(|c| nvheap::advice(install, c, hw.vram_gib));
     CrashContext {
-        build: procs::current_build(install),
+        build: crate::source::current_build(install),
         console: value("console"),
         input: value("controls"),
         hardware: hw.clone(),

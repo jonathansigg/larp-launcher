@@ -2,7 +2,9 @@
 //! working directory, only the environment variables the launcher decides on.
 //!
 //! The console (Series X or S) is not passed: larp reads it from menu_style.ini.
+use crate::common::unix_now;
 use crate::i18n::{tr, trf};
+use crate::paths::GAME_EXE;
 use crate::procs::{self, PLAY_TAIL_LINES};
 use crate::stores::LauncherOptions;
 use std::fs::File;
@@ -20,9 +22,6 @@ use std::os::windows::process::CommandExt;
 /// CREATE_NO_WINDOW
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-/// The game's exe in the game folder.
-pub const GAME_EXE: &str = "game_scarlett_master.exe";
 
 /// The environment larp gets, on top of the launcher's own with every `LARP_*` variable removed.
 /// Paths and the trainer switch as the stock script sets them. Not set, so that larp's own files
@@ -129,7 +128,7 @@ pub struct Mode {
 /// settings.ini's `resolution`; "" when the file or the key is missing.
 pub fn current_resolution(install: &Path) -> String {
     let text = std::fs::read_to_string(crate::stores::store_path(install, crate::stores::Store::Settings)).unwrap_or_default();
-    crate::settings::parse_game(&text)
+    crate::gamekeys::parse_game(&text)
         .into_iter()
         .find(|s| s.section == "picture" && s.key == "resolution")
         .map_or_else(String::new, |s| s.value)
@@ -145,7 +144,7 @@ fn fit_to_screen(
     picked: Option<&str>,
 ) -> Option<(String, String)> {
     launcher.hdr &= screen.hdr_on;
-    let size = crate::screen::resolution_for(screen, picked, &current_resolution(install), &crate::settings::installed_sizes(install))?;
+    let size = crate::screen::resolution_for(screen, picked, &current_resolution(install), &crate::gamekeys::installed_sizes(install))?;
     Some(("LARP_RESOLUTION".into(), size))
 }
 
@@ -173,11 +172,6 @@ fn start_recording(
         (Start::Recording(_), r) => (Start::Recording(name), r),
         (other, r) => (other, r),
     }
-}
-
-/// Seconds since 1970 (0 if the clock is before it).
-pub fn unix_now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// Starts `<install>\bin\larp.exe` without waiting. stdout and stderr go to `logs\play.log`
@@ -326,7 +320,7 @@ fn failure_lines(play_log: &str, script_log: &str, larp_ran: bool) -> Vec<String
     let text = if larp_ran { play_log } else { script_log };
     let lines: Vec<String> = text
         .lines()
-        .map(|l| crate::logs::strip_ansi(l).trim().to_string())
+        .map(|l| crate::common::strip_ansi(l).trim().to_string())
         .filter(|l| !l.is_empty() && !l.starts_with("[larp exited with code"))
         .collect();
     let error = lines.iter().rposition(|l| l.starts_with("Error:") || l.starts_with("error:"));

@@ -1,0 +1,75 @@
+/// The dialogs the launcher uses, and the two command line programs that can show them.
+namespace dialogs
+
+@derive(Copy, Eq) pub enum Kind { Open, Save, Folder }
+
+/// `filter` is a pattern such as `*.zip`, or empty for all files.
+pub struct Request { kind: Kind, title: str, folder: str, name: str, filter: str }
+
+@derive(Eq, Show) pub enum Answer { Picked(str), Cancelled, Unavailable(str) }
+
+pub fn zenity_args(r: Request) -> Vec<str> {
+    let args: Vec<str> = ["--file-selection", "--title=${r.title}"]
+    match r.kind {
+        .Open => args.push("--filename=${r.folder}/"),
+        .Save => { args.push("--save"); args.push("--filename=${r.folder}/${r.name}") },
+        .Folder => { args.push("--directory"); args.push("--filename=${r.folder}/") },
+    }
+    if r.filter != "" { args.push("--file-filter=${r.filter}") }
+    args
+}
+
+pub fn kdialog_args(r: Request) -> Vec<str> {
+    let args: Vec<str> = ["--title", r.title.clone()]
+    match r.kind {
+        .Open => { args.push("--getopenfilename"); args.push(r.folder.clone()) },
+        .Save => { args.push("--getsavefilename"); args.push("${r.folder}/${r.name}") },
+        .Folder => { args.push("--getexistingdirectory"); args.push(r.folder.clone()) },
+    }
+    if r.filter != "" && r.kind != .Folder { args.push(r.filter.clone()) }
+    args
+}
+
+/// Both programs print the path and exit with 0, or exit with 1 when the user cancels.
+pub fn run_tool(program: str, args: Vec<str>) -> Answer needs { std.sys.Process } {
+    let command = std.sys.command(program)
+    command.args = args.clone()
+    let output = std.sys.Process.run_status(command) catch { std.sys.IoError { kind, .. } => return .Unavailable("$program: $kind") }
+    let path = output.stdout.trim()
+    match output.status {
+        .Code { code: 0 } if path != "" => .Picked(path),
+        .Code { code: 1 } => .Cancelled,
+        status => .Unavailable("$program: $status ${output.stderr.trim()}"),
+    }
+}
+
+/// The portal first: it shows the dialog of the user's desktop and works in a sandbox.
+pub fn ask(r: Request) -> Answer needs { DBus, std.Unsafe, std.sys.Process } {
+    let answer = portal_ask(r)
+    if answer is .Unavailable(_) { answer = run_tool("zenity", zenity_args(r)) }
+    if answer is .Unavailable(_) { answer = run_tool("kdialog", kdialog_args(r)) }
+    answer
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let kind: Option<Kind> = if args.len() < 3 { .None } else { match args[0] { "open" => .Some(.Open), "save" => .Some(.Save), "folder" => .Some(.Folder), _ => .None } }
+        let .Some(kind) = kind else {
+            std.sys.Stdio.eprintln("usage: dialogs open|save|folder auto|portal|zenity|kdialog START_FOLDER")
+            return 2
+        }
+        let r = Request { kind, title: "Spike: ${args[0]}", folder: args[2].clone(), name: "backup ä.zip", filter: "*.zip" }
+        let answer = match args[1] {
+            "zenity" => run_tool("zenity", zenity_args(r)),
+            "kdialog" => run_tool("kdialog", kdialog_args(r)),
+            "portal" => provide { std.Unsafe } { provide { DBus } { portal_ask(r) } },
+            _ => provide { std.Unsafe } { provide { DBus } { ask(r) } },
+        }
+        match answer {
+            .Picked(path) => { std.sys.Stdio.eprintln("picked: $path"); 0 },
+            .Cancelled => { std.sys.Stdio.eprintln("cancelled"); 1 },
+            .Unavailable(why) => { std.sys.Stdio.eprintln("unavailable: $why"); 3 },
+        }
+    }
+}

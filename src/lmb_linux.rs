@@ -7,8 +7,8 @@
 //! The game folder is only read. Converted files are made in `STATE`, checked, and only then moved
 //! in; what they replace goes to `BACKUPS`.
 
+use crate::common::is_link;
 use crate::i18n::{tr, trf};
-use crate::install::is_link;
 use crate::mods::{sha256_file, sha256_hex, write_err};
 use crate::procs::raw_line;
 use serde::{Deserialize, Serialize};
@@ -59,7 +59,7 @@ const RELEASE_TOOLS: [&str; 9] = [
     "cut10c_calls.json",
 ];
 /// The executable names their converter accepts, best first.
-const TITLE_NAMES: [&str; 2] = [crate::launch::GAME_EXE, "scarlett.exe"];
+const TITLE_NAMES: [&str; 2] = [crate::paths::GAME_EXE, "scarlett.exe"];
 
 /// How a setup reports and stops.
 pub struct Run<'a> {
@@ -304,7 +304,7 @@ fn lands_in(lang: &str, path: &Path) -> Result<PathBuf, String> {
 pub fn check(lang: &str, lmb: &Path, game: &Path) -> Result<Plan, String> {
     let root = fs::canonicalize(lmb).map_err(|e| read_err(lang, lmb, &e))?;
     let shown = root.display().to_string();
-    let needed = RELEASE_TOOLS.iter().map(|n| format!("tools/{n}")).chain([crate::lmb::EXE.to_string()]);
+    let needed = RELEASE_TOOLS.iter().map(|n| format!("tools/{n}")).chain([crate::lmb_dir::EXE.to_string()]);
     let missing: Vec<String> = needed.filter(|n| !root.join(n).is_file()).collect();
     if !missing.is_empty() {
         return Err(trf(lang, "err.lmb_incomplete", &[("files", &missing.join(", "))]));
@@ -410,7 +410,7 @@ pub(crate) fn free_name(path: &Path) -> PathBuf {
 
 /// The time for names of backups, such as `20250131-120000`.
 pub(crate) fn stamp() -> String {
-    let [y, mo, d, h, mi, s] = crate::linux::local_time();
+    let [y, mo, d, h, mi, s] = crate::common::local_time();
     format!("{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}")
 }
 
@@ -552,12 +552,12 @@ fn set_aside(lang: &str, path: &Path) -> Result<String, String> {
 
 /// Runs a tool with its output in the job log; the exit code (None: ended by a signal).
 fn run_tool(run: &Run, plan: &Plan, tools: &Path, name: &str, args: &[OsString], cancel: &AtomicBool) -> Result<Option<i32>, String> {
-    use crate::build::RunEnd;
+    use crate::procs::RunEnd;
     let shown: Vec<_> = args.iter().map(|a| a.to_string_lossy()).collect();
     (run.on_line)(&raw_line(&format!("> {name} {}", shown.join(" "))));
     let mut cmd = Command::new(tools.join(name));
     cmd.args(args).current_dir(&plan.root);
-    match crate::build::run_streamed(cmd, &|l| (run.on_line)(&raw_line(l)), cancel) {
+    match crate::procs::run_streamed(cmd, &|l| (run.on_line)(&raw_line(l)), cancel) {
         Ok(()) => Ok(Some(0)),
         Err(RunEnd::Code(code)) => Ok(code),
         Err(RunEnd::Cancelled) => Err(tr(run.lang, "err.lmb_cancelled").into()),

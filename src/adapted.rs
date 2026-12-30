@@ -7,34 +7,14 @@
 //!
 //! An entry is dropped again when the GPU driver or the larp build it was learned on changes,
 //! when its value is no longer allowed by the settings schema, when the key may not be adapted
-//! (`aifix::adaptable_key`), when a newer finding or AI answer sets the key to another value
+//! (`gamekeys::adaptable_key`), when a newer finding or AI answer sets the key to another value
 //! (the newer one replaces it), or on "Zurücksetzen". A session without a finding for the key
 //! keeps it.
 
-use crate::aifix::{self, SettingRef};
+use crate::gamekeys::SettingRef;
 use crate::perf::{Analysis, Severity};
-use crate::stores::Store;
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+pub use crate::records::{Adapted, AdaptedMap, AdaptedSource as Source, Basis};
 use std::path::Path;
-
-/// Where an adapted recommendation comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Source {
-    Log,
-    Ai,
-}
-
-/// What an adapted recommendation was learned on; a change of either drops it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Basis {
-    /// The main GPU's driver version ("32.0.15.6614 (NVIDIA 566.14)"); empty when unknown.
-    pub driver: String,
-    /// The larp build (`procs::build_label`); empty when unknown.
-    pub larp: String,
-}
 
 impl Basis {
     /// Still the same PC state: each part equal, or unknown on either side.
@@ -43,32 +23,6 @@ impl Basis {
         same(&self.driver, &now.driver) && same(&self.larp, &now.larp)
     }
 }
-
-/// One adapted recommendation (the map's key is the setting's key).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Adapted {
-    pub store: Store,
-    #[serde(default)]
-    pub section: String,
-    pub value: String,
-    pub source: Source,
-    /// The AI assistant's name (source `ai`).
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub agent: String,
-    /// The perf finding's id (source `log`; the UI shows its title).
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub finding: String,
-    /// Why, in the user's words of the time (the AI's `why`); empty for log findings.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub reason: String,
-    /// The day it was learned, "YYYY-MM-DD".
-    pub date: String,
-    #[serde(default)]
-    pub basis: Basis,
-}
-
-/// key → adapted recommendation, of one installation.
-pub type AdaptedMap = BTreeMap<String, Adapted>;
 
 /// Report windows (~5 s each) a session needs before its findings count as solid (~1 min).
 pub const MIN_WINDOWS: usize = 12;
@@ -91,7 +45,7 @@ pub fn date_of(secs: u64) -> String {
 }
 
 pub fn today() -> String {
-    date_of(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0))
+    date_of(crate::common::unix_now())
 }
 
 /// The adapted recommendations a play.log analysis gives: the "Anwenden" values of its warning
@@ -107,7 +61,7 @@ pub fn from_analysis(a: &Analysis, date: &str, basis: &Basis) -> Vec<(String, Ad
             continue;
         }
         for s in f.suggestions.iter().filter_map(|s| s.set.as_ref()) {
-            if !aifix::adaptable_key(&s.key) || out.iter().any(|(k, _)| *k == s.key) {
+            if !crate::gamekeys::adaptable_key(&s.key) || out.iter().any(|(k, _)| *k == s.key) {
                 continue;
             }
             out.push((
@@ -129,11 +83,11 @@ pub fn from_analysis(a: &Analysis, date: &str, basis: &Basis) -> Vec<(String, Ad
     out
 }
 
-/// The adapted recommendations of validated AI changes (`aifix::Proposed`).
-pub fn from_ai(changes: &[aifix::Proposed], agent: &str, date: &str, basis: &Basis) -> Vec<(String, Adapted)> {
+/// The adapted recommendations of validated AI changes (`gamekeys::Proposed`).
+pub fn from_ai(changes: &[crate::gamekeys::Proposed], agent: &str, date: &str, basis: &Basis) -> Vec<(String, Adapted)> {
     changes
         .iter()
-        .filter(|c| aifix::adaptable_key(&c.key))
+        .filter(|c| crate::gamekeys::adaptable_key(&c.key))
         .map(|c| {
             (
                 c.key.clone(),
@@ -172,7 +126,7 @@ pub fn prune(map: &mut AdaptedMap, refs: &[SettingRef], now: &Basis) -> Vec<Stri
     let mut gone = Vec::new();
     map.retain(|k, a| {
         let ok = a.basis.matches(now)
-            && aifix::check_value("en", refs, Some(a.store), Some(&a.section), k, &a.value).is_ok_and(|(_, v)| v == a.value);
+            && crate::gamekeys::check_value("en", refs, Some(a.store), Some(&a.section), k, &a.value).is_ok_and(|(_, v)| v == a.value);
         if !ok {
             gone.push(k.clone());
         }
@@ -201,7 +155,7 @@ static DRIVER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 /// The driver and larp build now, for `install`.
 pub fn basis_now(install: &Path) -> Basis {
     let driver = DRIVER.get_or_init(|| crate::debugmode::cpu_and_driver(&crate::hardware_cached().hw.gpu_name).1).clone();
-    let larp = if crate::paths::is_larp_dir(install) { crate::procs::build_label(install) } else { String::new() };
+    let larp = if crate::paths::is_larp_dir(install) { crate::source::build_label(install) } else { String::new() };
     Basis { driver, larp }
 }
 

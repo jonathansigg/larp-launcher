@@ -4,6 +4,8 @@ use super::*;
 use crate::source::SystemGit;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+#[cfg(windows)]
+use std::time::{Duration, Instant};
 
 fn tmp(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("larp-launcher-build-{}-{}", name, std::process::id()));

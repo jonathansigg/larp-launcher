@@ -26,9 +26,10 @@
 //! files aside and the new ones in. A failure moves everything back; what cannot be moved back
 //! is taken from the pre-import backup.
 
+use crate::common::{is_link, safe_rel};
 use crate::i18n::{tr, trf};
-use crate::install::{is_link, safe_rel};
 use crate::paths::LauncherState;
+pub use crate::records::{AutoBackup, LastBackup, Parts};
 use crate::source::Source;
 use crate::stores::FOLDER_MARKERS;
 use serde::{Deserialize, Serialize};
@@ -76,14 +77,6 @@ pub(crate) mod hooks {
 }
 
 // ---------------------------------------------------------------- types
-
-/// Which parts a backup holds, or an export or import takes.
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[serde(default)]
-pub struct Parts {
-    pub settings: bool,
-    pub saves: bool,
-}
 
 impl Parts {
     pub fn any(self) -> bool {
@@ -975,40 +968,12 @@ pub fn import_with(
 
 // ---------------------------------------------------------------- automatic backup
 
-/// The automatic backup's settings, in launcher.json.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-#[serde(default)]
-pub struct AutoBackup {
-    pub enabled: bool,
-    /// The folder the backups go to (e.g. inside OneDrive); None until chosen.
-    pub dir: Option<String>,
-    pub parts: Parts,
-}
-
-impl Default for AutoBackup {
-    fn default() -> Self {
-        AutoBackup { enabled: false, dir: None, parts: Parts { settings: true, saves: true } }
-    }
-}
-
-/// The newest backup the launcher made that worked (a zip export, the automatic folder backup or
-/// one into Google Drive), in launcher.json: the Start page's backup status and the Backup
-/// page's menu dot read it. Pre-import backups do not count.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
-#[serde(default)]
-pub struct LastBackup {
-    /// Unix seconds.
-    pub at: u64,
-    /// "file", "folder" or "drive" (`LastBackup::KINDS`).
-    pub kind: String,
-}
-
 impl LastBackup {
     pub const KINDS: [&'static str; 3] = ["file", "folder", "drive"];
 
     /// A backup of `kind` made now; None for a kind that is not one of `KINDS`.
     pub fn now(kind: &str) -> Option<LastBackup> {
-        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let at = crate::common::unix_now();
         Self::KINDS.contains(&kind).then(|| LastBackup { at, kind: kind.to_string() })
     }
 }
@@ -1115,23 +1080,9 @@ pub fn with_slot<G, T>(
 
 // ---------------------------------------------------------------- time
 
-/// Local time as (year, month, day, hour, minute, second).
-fn local_time() -> [u16; 6] {
-    #[cfg(windows)]
-    {
-        // SAFETY: plain call without arguments.
-        let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-        [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond]
-    }
-    #[cfg(not(windows))]
-    {
-        crate::linux::local_time()
-    }
-}
-
 /// Now as (`YYYY-MM-DD`, `YYYY-MM-DD_HHMMSS`, `YYYY-MM-DDTHH:MM:SS`).
 pub fn now_stamps() -> (String, String, String) {
-    let [y, mo, d, h, mi, s] = local_time();
+    let [y, mo, d, h, mi, s] = crate::common::local_time();
     (
         format!("{y:04}-{mo:02}-{d:02}"),
         format!("{y:04}-{mo:02}-{d:02}_{h:02}{mi:02}{s:02}"),

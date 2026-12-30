@@ -14,6 +14,7 @@
 
 use crate::hardware::Vendor;
 use crate::i18n::trf;
+pub use crate::records::{ModFile, ModRecord};
 use crate::releases::{sha256_of_digest, Asset};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -53,7 +54,7 @@ pub enum Recipe {
 pub struct ModEntry {
     pub id: &'static str,
     pub name: &'static str,
-    /// The project (`modhost::Repo::from_key`): `owner/name` on github.com, or with the host in
+    /// The project (`repo::Repo::from_key`): `owner/name` on github.com, or with the host in
     /// front, `gitlab.com/group/name`.
     pub repo: &'static str,
     /// Where the project was before: not to be added as an own mod either. What the launcher
@@ -98,8 +99,8 @@ impl ModEntry {
     }
 
     /// The project's host and path.
-    pub fn project(&self) -> crate::modhost::Repo {
-        crate::modhost::Repo::from_key(self.repo)
+    pub fn project(&self) -> crate::repo::Repo {
+        crate::repo::Repo::from_key(self.repo)
     }
 
     /// The project's page.
@@ -190,9 +191,9 @@ pub(crate) struct RawRelease {
 }
 
 /// A plain file name, safe as a download name and as a recorded name: one part by the rules of
-/// `install::safe_rel` (no folder, no device name, no 8.3 alias, no odd characters).
+/// `common::safe_rel` (no folder, no device name, no 8.3 alias, no odd characters).
 pub(crate) fn plain_name(name: &str) -> bool {
-    !name.contains('/') && crate::install::safe_rel(name)
+    !name.contains('/') && crate::common::safe_rel(name)
 }
 
 pub(crate) fn to_asset(a: &RawAsset) -> Asset {
@@ -302,7 +303,7 @@ pub fn dll_from_zip(lang: &str, zip_path: &Path, dll: &str) -> Result<Vec<u8>, S
     let invalid = |e: &dyn std::fmt::Display| trf(lang, "err.zip_invalid", &[("e", &e.to_string())]);
     let f = fs::File::open(zip_path).map_err(|e| invalid(&e))?;
     let mut archive = zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| invalid(&e))?;
-    let files = crate::install::checked_files(lang, &mut archive)?;
+    let files = crate::common::checked_files(lang, &mut archive)?;
     let hits: Vec<&(usize, String, u64)> =
         files.iter().filter(|(_, name, _)| name.rsplit('/').next().is_some_and(|n| n.eq_ignore_ascii_case(dll))).collect();
     let (index, size) = match hits.as_slice() {
@@ -324,22 +325,6 @@ pub fn dll_from_zip(lang: &str, zip_path: &Path, dll: &str) -> Result<Vec<u8>, S
 }
 
 // ---------------------------------------------------------------- state on disk
-
-/// One file the launcher wrote into a mod's folder (`ModEntry::dir`).
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-pub struct ModFile {
-    /// The file name in the mod's folder (no folder).
-    pub name: String,
-    /// Lowercase hex.
-    pub sha256: String,
-}
-
-/// What the launcher installed of one mod into one larp folder (launcher.json).
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-pub struct ModRecord {
-    pub tag: String,
-    pub files: Vec<ModFile>,
-}
 
 /// A mod's state in a larp folder.
 #[derive(Serialize, Debug, Clone, PartialEq, Eq, Default)]

@@ -1,0 +1,91 @@
+/// Windows: WinHTTP, which uses SChannel and the certificate store of Windows.
+namespace fetch
+
+/// An `HINTERNET`.
+@repr(transparent) @derive(Copy) priv struct Internet { priv raw: u64 }
+
+pub extern service WinHttp {
+    priv fn open(@ptr agent: [u16], access: u32, @ptr proxy: Option<[u16]>, @ptr bypass: Option<[u16]>, flags: u32) -> Option<Internet> = "WinHttpOpen"
+    priv fn connect(session: Internet, @ptr host: [u16], port: u16, reserved: u32) -> Option<Internet> = "WinHttpConnect"
+    priv fn open_request(connection: Internet, @ptr verb: [u16], @ptr path: [u16], @ptr version: Option<[u16]>, @ptr referrer: Option<[u16]>, accept: u64, flags: u32) -> Option<Internet> = "WinHttpOpenRequest"
+    priv fn set_option(h: Internet, option: u32, mut value: u32, size: u32) -> i32 = "WinHttpSetOption"
+    priv fn send(request: Internet, headers: u64, headers_len: u32, body: u64, body_len: u32, total: u32, context: u64) -> i32 = "WinHttpSendRequest"
+    priv fn receive(request: Internet, reserved: u64) -> i32 = "WinHttpReceiveResponse"
+    priv fn query_number(request: Internet, what: u32, name: u64, mut value: u32, mut size: u32, index: u64) -> i32 = "WinHttpQueryHeaders"
+    priv fn read(request: Internet, @ptr mut into: [u8], len: u32, mut got: u32) -> i32 = "WinHttpReadData"
+    priv fn close(h: Internet) -> i32 = "WinHttpCloseHandle"
+    priv fn last_error() -> u32 = "GetLastError"
+}
+
+priv const PIECE: u64 = 65536
+
+/// The certificate check is WinHTTP's default and nothing here turns it off. It also refuses to
+/// follow a redirect from https to http. Without `proxy`, it uses the proxy settings of Windows.
+pub fn winhttp_download(url: str, path: str, proxy: str) -> u64 needs { WinHttp, std.sys.Fs, std.sys.Stdio } fails { Problem, std.sys.IoError } {
+    let rest = url[8..url.len()]
+    let slash = rest.find("/") ?? rest.len()
+    let host = rest[0..slash].clone()
+    let target = if slash == rest.len() { "/" } else { rest[slash..rest.len()].clone() }
+    let port: u16 = 443
+    if (try host.find(":")) is .Ok(colon) {
+        let digits = std.num.parse_u64(host[colon + 1..host.len()]) catch { _ => fail Problem { text: "bad port" } }
+        if digits == 0 || digits > 65535 { fail Problem { text: "bad port" } }
+        port = digits.to_u16()
+        host = host[0..colon].clone()
+    }
+    let none: Option<[u16]> = .None
+    let agent = std.sys.utf8_to_utf16_nul("blood-spike")
+    let wide_proxy = std.sys.utf8_to_utf16_nul(proxy)
+    // 4: the proxy settings of Windows, 3: the given proxy.
+    let opened = if proxy == "" { WinHttp.open(agent, 4, none, none, 0) } else { WinHttp.open(agent, 3, .Some(wide_proxy.view_of()), none, 0) }
+    let session = check(opened, "WinHttpOpen")?
+    defer { let _ = WinHttp.close(session) }
+    let tls: u32 = 0x800 | 0x2000 // TLS 1.2 and 1.3
+    if WinHttp.set_option(session, 84, mut tls, 4) == 0 { fail last("WinHttpSetOption") }
+    let connection = check(WinHttp.connect(session, std.sys.utf8_to_utf16_nul(host), port, 0), "WinHttpConnect")?
+    defer { let _ = WinHttp.close(connection) }
+    // 0x00800000: WINHTTP_FLAG_SECURE
+    let request = check(WinHttp.open_request(connection, std.sys.utf8_to_utf16_nul("GET"), std.sys.utf8_to_utf16_nul(target), none, none, 0, 0x00800000), "WinHttpOpenRequest")?
+    defer { let _ = WinHttp.close(request) }
+    if WinHttp.send(request, 0, 0, 0, 0, 0, 0) == 0 { fail last("WinHttpSendRequest") }
+    if WinHttp.receive(request, 0) == 0 { fail last("WinHttpReceiveResponse") }
+    let status: u32 = 0
+    let size: u32 = 4
+    // 19: status code, 0x20000000: as a number
+    if WinHttp.query_number(request, 0x20000013, 0, mut status, mut size, 0) == 0 { fail last("WinHttpQueryHeaders") }
+    if status != 200 { fail Problem { text: "HTTP status $status" } }
+
+    let fd = std.sys.Fs.open(path, .Truncate)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let piece = Vec.filled<u8>(PIECE, 0)
+    let total: u64 = 0
+    let reads: u64 = 0
+    while true {
+        let got: u32 = 0
+        if WinHttp.read(request, mut piece, PIECE.to_u32(), mut got) == 0 { fail last("WinHttpReadData") }
+        if got == 0 { break }
+        std.sys.Fs.write_all(fd, piece.view_of()[0..got.to_u64()])?
+        total += got.to_u64()
+        reads += 1
+    }
+    say("WinHTTP: $reads reads while streaming")?
+    total
+}
+
+priv fn check(h: Option<Internet>, what: str) -> Internet needs { WinHttp } fails { Problem } {
+    let .Some(handle) = h else { fail last(what) }
+    handle
+}
+
+priv fn last(what: str) -> Problem needs { WinHttp } {
+    let code = WinHttp.last_error()
+    let why = match code {
+        12002 => " (timeout)",
+        12007 => " (name not resolved)",
+        12029 => " (cannot connect)",
+        12156 => " (redirect refused)",
+        12157 | 12175 => " (the certificate or TLS check failed)",
+        _ => "",
+    }
+    Problem { text: "$what: error $code$why" }
+}

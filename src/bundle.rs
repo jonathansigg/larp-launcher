@@ -14,7 +14,7 @@
 //! `mods\` stay on update and on removal; another changed file is kept as `.bak` on update and
 //! kept on removal. A `xinput1_4.dll` that is not ours is moved to `xinput1_4.dll.pre-vise.bak` (launcher 0.3.0: `.vise-bak`)
 //! after a confirm and put back on removal. larp release updates leave every recorded file alone
-//! (`kept_paths`, used by `install::install_zip`).
+//! (`kept`, used by `install::install_zip`).
 //!
 //! A top-level script `scripts\<name>.luau` may wait in `scripts\.disabled\` (VISE ignores that
 //! folder; vise_scripts.rs switches it): it keeps its recorded path, and update, state and removal
@@ -24,7 +24,9 @@
 
 use crate::i18n::{tr, trf};
 use crate::mods::{free_backup, parse_sums, sha256_file, sha256_hex, write_err};
+pub use crate::records::{BundleFile, BundleRecord};
 use crate::releases::Asset;
+pub use crate::vise_scripts::{BIN, SCRIPTS_OFF};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -44,8 +46,6 @@ const MANIFEST_FILE: &str = "vise-bundle.json";
 const SCHEMA: &str = "vise.bundle_manifest.v1";
 pub const CORE: &str = "vise_core.dll";
 
-/// The folder of the larp folder VISE goes into (next to larp.exe).
-pub const BIN: &str = "bin";
 /// The proxy DLL larp loads (the bundle's `entry_proxy`).
 pub const PROXY: &str = "xinput1_4.dll";
 /// The proxy while the card's switch is off.
@@ -55,8 +55,6 @@ pub const PROXY_BAK: &str = "xinput1_4.dll.pre-vise.bak";
 /// The backup name of launcher 0.3.0: still restored on removal.
 pub const PROXY_BAK_OLD: &str = "xinput1_4.dll.vise-bak";
 
-/// The folder in `scripts\` VISE ignores: a script there is switched off.
-pub const SCRIPTS_OFF: &str = ".disabled";
 /// VISE's demo trainer (cheats on F4..F11, F10 is larp's menu): off after a fresh install.
 pub const TRAINER: &str = "scripts/vise_trainer.luau";
 
@@ -178,7 +176,7 @@ pub fn prepare(lang: &str, zip_path: &Path, asset_name: &str, outer_sums: &str) 
     let invalid = |e: &dyn std::fmt::Display| trf(lang, "err.zip_invalid", &[("e", &e.to_string())]);
     let f = fs::File::open(zip_path).map_err(|e| invalid(&e))?;
     let mut archive = zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| invalid(&e))?;
-    let entries = crate::install::checked_files(lang, &mut archive)?;
+    let entries = crate::common::checked_files(lang, &mut archive)?;
     let layout = || tr(lang, "err.vise_layout").to_string();
     // one top folder holds everything
     let mut roots: Vec<&str> = entries.iter().map(|(_, n, _)| n.split_once('/').map_or("", |(r, _)| r)).collect();
@@ -255,33 +253,6 @@ pub fn prepare(lang: &str, zip_path: &Path, asset_name: &str, outer_sums: &str) 
 
 // ---------------------------------------------------------------- records
 
-/// One file the launcher wrote under `bin\`.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-pub struct BundleFile {
-    /// Relative to `bin\`, with `/`.
-    pub path: String,
-    /// Lowercase hex.
-    pub sha256: String,
-}
-
-/// What the launcher installed of a bundle into one larp folder (launcher.json `bundles`).
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-pub struct BundleRecord {
-    pub tag: String,
-    pub files: Vec<BundleFile>,
-    /// The bundle's `preserved_user_files` (relative to `bin\`).
-    #[serde(default)]
-    pub preserved: Vec<String>,
-    /// A foreign `xinput1_4.dll` was moved to `xinput1_4.dll.pre-vise.bak` (launcher 0.3.0: `.vise-bak`); removal puts it back.
-    #[serde(default)]
-    pub proxy_backup: bool,
-    /// The demo trainer was looked at once (`trainer_off_once`): never switched off again. Set
-    /// by every install of this launcher (a fresh one puts the trainer off itself); missing in
-    /// records of launcher 0.3.2 and older.
-    #[serde(default)]
-    pub trainer_checked: bool,
-}
-
 /// The VISE record of `install`.
 pub fn record_of(st: &crate::paths::LauncherState, install: &Path) -> Option<BundleRecord> {
     st.bundles.get(&crate::source::install_key(install)).and_then(|m| m.get(VISE_ID)).cloned()
@@ -334,49 +305,6 @@ pub fn set_record(st: &mut crate::paths::LauncherState, install: &Path, rec: Opt
                 }
             }
         }
-    }
-}
-
-/// The paths (relative to the larp folder, lowercase, `/`) a larp release update must not
-/// write in `install`: every recorded bundle file, and the proxy's `.off`, `.pre-vise.bak` and `.vise-bak`; also the files of own VISE plugins.
-pub fn kept_paths_in(st: &crate::paths::LauncherState, install: &Path) -> HashSet<String> {
-    let mut out = HashSet::new();
-    for rec in st.bundles.get(&crate::source::install_key(install)).into_iter().flat_map(|m| m.values()) {
-        out.extend(rec.files.iter().map(|f| format!("{BIN}/{}", f.path).to_ascii_lowercase()));
-        out.extend(rec.files.iter().filter_map(|f| script_off_rel(&f.path)).map(|off| format!("{BIN}/{off}").to_ascii_lowercase()));
-        out.insert(format!("{BIN}/{PROXY}"));
-        out.insert(format!("{BIN}/{PROXY_OFF}"));
-        out.insert(format!("{BIN}/{PROXY_BAK}"));
-        out.insert(format!("{BIN}/{PROXY_BAK_OLD}"));
-    }
-    // the files of own VISE plugins (custom_mods.rs) under bin\plugins\
-    for c in st.custom_mods.get(&crate::source::install_key(install)).into_iter().flatten() {
-        out.extend(crate::custom_mods::kept_paths(c));
-    }
-    out
-}
-
-/// `kept_paths_in` for launcher.json (tests: what `hooks::KEPT` holds, else nothing, so a test
-/// never reads the real launcher.json).
-pub fn kept_paths(install: &Path) -> HashSet<String> {
-    #[cfg(test)]
-    {
-        let _ = install;
-        hooks::KEPT.with(|k| k.borrow().clone()).unwrap_or_default()
-    }
-    #[cfg(not(test))]
-    {
-        kept_paths_in(&crate::paths::load_state(), install)
-    }
-}
-
-#[cfg(test)]
-pub(crate) mod hooks {
-    use std::cell::RefCell;
-    use std::collections::HashSet;
-    thread_local! {
-        /// What `kept_paths` answers in tests.
-        pub static KEPT: RefCell<Option<HashSet<String>>> = const { RefCell::new(None) };
     }
 }
 
@@ -440,7 +368,7 @@ fn current_path(bin: &Path, rel: &str, rec: Option<&BundleRecord>) -> PathBuf {
 
 /// A recorded path that stays inside `bin\` (a hand-edited launcher.json cannot point elsewhere).
 fn safe_recorded(rel: &str) -> bool {
-    crate::install::safe_rel(rel) && wanted(rel)
+    crate::common::safe_rel(rel) && wanted(rel)
 }
 
 fn proxy_is_ours(rec: Option<&BundleRecord>, p: &Path) -> bool {

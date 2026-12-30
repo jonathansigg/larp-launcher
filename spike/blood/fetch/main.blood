@@ -1,0 +1,55 @@
+/// `fetch URL FILE SHA256 [PROXY]`: downloads into `FILE.part`, checks the SHA-256, then renames.
+namespace fetch
+
+@derive(Show)
+pub struct Problem { text: str }
+
+pub fn say(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$line\n")?
+}
+
+/// Reads the file in pieces, so its size does not matter.
+pub fn sha256_file(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let hash = std.crypto.Sha256.new()
+    let piece = std.bytes.Bytes.with_capacity(65536)
+    while true {
+        piece.clear()
+        if std.sys.Fs.read_some(fd, mut piece)? == 0 { break }
+        hash.update(piece.view_of())
+    }
+    let digest = hash.finish()
+    let text = ""
+    std.enc.push_hex(mut text, digest, 32)
+    text
+}
+
+priv fn fetch(url: str, path: str, want: str, proxy: str) needs { Curl, WinHttp, std.Unsafe, std.sys.Fs, std.sys.Stdio } fails { Problem, std.sys.IoError } {
+    if !url.starts_with("https://") { fail Problem { text: "only https:// is allowed" } }
+    let part = "$path.part"
+    errdefer { let _ = try std.sys.Fs.remove(part) }
+    let bytes = match std.os.target() {
+        .Windows => winhttp_download(url, part, proxy)?,
+        _ => curl_download(url, part, proxy)?,
+    }
+    let got = sha256_file(part)?
+    if got != want { fail Problem { text: "SHA-256 is $got, expected $want" } }
+    std.sys.Fs.rename(part, path)?
+    say("ok: $bytes bytes, sha256 $got")?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() < 3 { std.sys.Stdio.eprintln("usage: fetch URL FILE SHA256 [PROXY]"); return 2 }
+        let proxy = if args.len() > 3 { args[3].clone() } else { "" }
+        try {
+            provide { std.Unsafe } { provide { Curl, WinHttp } { fetch(args[0], args[1], args[2], proxy)? } }
+            0
+        } catch {
+            Problem { text } => { std.sys.Stdio.eprintln("error: $text"); 1 },
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("error: $path: $kind"); 1 },
+        }
+    }
+}

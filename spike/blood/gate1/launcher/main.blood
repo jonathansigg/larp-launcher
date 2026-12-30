@@ -1,0 +1,15 @@
+/// Today's launcher, a Rust static library, started by Blood's `main`.
+/// `--gate1-panic-check` only checks that a panic in a job is caught: exit code 0 if it is.
+namespace launcher
+
+extern service App {
+    fn run() -> u8 = "larp_run"
+    fn panic_check() -> u8 = "larp_panic_check"
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, App } {
+        let args = std.os.args()
+        if args.len() > 0 && args[0] == "--gate1-panic-check" { App.panic_check() } else { App.run() }
+    }
+}

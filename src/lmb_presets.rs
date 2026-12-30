@@ -3,7 +3,6 @@
 //! v0.9.1 (`larp-settings-core/src/presets.rs`). Like there, a preset puts every quality setting
 //! and the whole `[raw_block]` at a value or back to its default and leaves personal ones alone.
 
-use crate::lmb_settings::defaults;
 use serde::Serialize;
 
 #[derive(Serialize, Debug)]
@@ -153,15 +152,19 @@ const SERIES_X: &[(&str, &str)] = &[("latency_mode", "reflex_boost")];
 const SERIES_S: &[(&str, &str)] = &[("console", "series-s"), ("upscaler_mode", "balanced")];
 const LOW_SPEC: &[(&str, &str)] = &[("console", "series-s"), ("low_memory", "on"), ("vram_limit", "85"), ("stream_budget", "3600")];
 
-fn preset(name: &'static str, parts: &[&[(&str, &str)]]) -> Info {
+/// Section, key and default of an option.
+pub type Default = (&'static str, &'static str, &'static str);
+
+fn preset(defaults: &[Default], name: &'static str, parts: &[&[(&str, &str)]]) -> Info {
     let own = |key: &str| parts.iter().flat_map(|p| p.iter()).find(|(k, _)| *k == key).map(|(_, v)| *v);
-    let values = defaults()
+    let values = defaults
+        .iter()
         .filter(|(section, key, _)| match *section {
             "graphics" => !PERSONAL.contains(key),
             "meta" => *key == "console",
             section => section == "raw_block",
         })
-        .map(|(section, key, default)| {
+        .map(|&(section, key, default)| {
             // every one of them has frame generation on
             let value = own(key).unwrap_or(if key == "fg_multiplier" { "2x" } else { default });
             (format!("{section}.{key}"), value.to_string())
@@ -170,12 +173,13 @@ fn preset(name: &'static str, parts: &[&[(&str, &str)]]) -> Info {
     Info { name, values }
 }
 
-pub fn all() -> Vec<Info> {
+/// The presets; `defaults`: every option's (`lmb_settings::defaults`).
+pub fn all(defaults: &[Default]) -> Vec<Info> {
     vec![
-        preset("PS5 Pro", &[CRISP, PS5_PRO]),
-        preset("Series X", &[SERIES_X]),
-        preset("Series S", &[SERIES_S]),
-        preset("Low-Spec 8GB", &[LOW_SPEC]),
-        preset("High-End PC", &[CRISP, HIGH_END]),
+        preset(defaults, "PS5 Pro", &[CRISP, PS5_PRO]),
+        preset(defaults, "Series X", &[SERIES_X]),
+        preset(defaults, "Series S", &[SERIES_S]),
+        preset(defaults, "Low-Spec 8GB", &[LOW_SPEC]),
+        preset(defaults, "High-End PC", &[CRISP, HIGH_END]),
     ]
 }

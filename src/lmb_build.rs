@@ -9,10 +9,11 @@
 //!
 //! On Windows with Microsoft's compiler as upstream does it, on Linux with `lmb_cross`.
 
-use crate::build::{run_streamed, BuildPlan, RunEnd};
+use crate::build::BuildPlan;
 use crate::i18n::{tr, trf};
-use crate::lmb::MANIFEST;
+use crate::lmb_dir::{version, MANIFEST};
 use crate::mods::{sha256_file, write_err};
+use crate::procs::{run_streamed, RunEnd};
 use crate::source::{Git, LocalBuild, Mode, Source};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -64,7 +65,7 @@ const PARTS: [Part; 6] = [
     Part { dir: "tools/larp-convert", args: &[], flags: STATIC, file: "larp-convert.exe", to: "tools/larp-convert.exe" },
     Part { dir: "tools/scarlett-gut", args: &[], flags: STATIC, file: "scarlett-gut.exe", to: "tools/scarlett-gut.exe" },
     Part { dir: "tools/larp-baker", args: &[], flags: STATIC, file: "larp-baker.exe", to: "tools/larp-baker.exe" },
-    Part { dir: "launcher", args: &["-p", "larp-launcher"], flags: STATIC, file: crate::lmb::EXE, to: crate::lmb::EXE },
+    Part { dir: "launcher", args: &["-p", "larp-launcher"], flags: STATIC, file: crate::lmb_dir::EXE, to: crate::lmb_dir::EXE },
 ];
 
 impl Part {
@@ -116,19 +117,6 @@ pub struct Built {
 pub fn installed(dir: &Path) -> Option<Built> {
     let manifest: Value = serde_json::from_slice(&fs::read(dir.join(MANIFEST)).ok()?).ok()?;
     serde_json::from_value(manifest.get(KEY)?.clone()).ok()
-}
-
-/// The version of a build on top of release `base`. Upstream's launcher and `lmb::newer` offer
-/// the next release over it, but not `base` itself: a suffix after `+` ranks above none there.
-pub fn version(base: &str, short: &str) -> String {
-    format!("{base}{MARK}{short}")
-}
-const MARK: &str = "+git.";
-
-/// Whether `version` is one of ours.
-#[cfg(target_os = "linux")]
-pub fn is_build(version: &str) -> bool {
-    version.contains(MARK)
 }
 
 // ---------------------------------------------------------------- the source

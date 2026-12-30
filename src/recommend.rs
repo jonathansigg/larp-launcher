@@ -34,10 +34,12 @@
 //! user can switch back to, and add rows of their own (`preview_adapted`). The user ticks the
 //! rows to apply, and `apply_selected` takes them, with the values shown, from a fresh preview.
 
+use crate::gamekeys::Change;
+use crate::gamekeys::{appendable, APPENDABLE, LAYER, PICTURE, PIPELINES, RESOLUTIONS};
 use crate::hardware::{Hardware, Vendor, VramTier};
 use crate::i18n::trf;
 use crate::ini;
-use crate::settings::{self, AllSettings, Change};
+use crate::settings::{self, AllSettings};
 use crate::stores::{self, Store};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -87,35 +89,8 @@ pub struct Pick {
 #[derive(Clone, Copy)]
 pub struct Layer<'a> {
     pub adapted: &'a crate::adapted::AdaptedMap,
-    pub refs: &'a [crate::aifix::SettingRef],
+    pub refs: &'a [crate::gamekeys::SettingRef],
     pub now: &'a crate::adapted::Basis,
-}
-
-/// The settings.ini section of the picture settings.
-const PICTURE: &str = "picture";
-/// The settings.ini section of the layer's own keys.
-const LAYER: &str = "layer";
-/// larp reads this key in any section, the last line winning (`layer_value_in`): larp writes
-/// it under [layer], older files have it in the top section.
-const PIPELINES: &str = "keep_graphics_pipelines";
-
-/// settings.ini keys a recommendation may add when the file lacks them: the section they go
-/// to and their values. Both exist since larp v1.2.3 (eb85fe3: `crates/larp-game/src/settings.rs`
-/// "hud_placement"; `crates/larp-hle/src/settings/file.rs` `default_text`, [layer]); a file
-/// written by an older larp can lack them.
-const APPENDABLE: &[(&str, &str, &[&str])] =
-    &[(PICTURE, "hud_placement", &["default", "centered", "screen edges"]), (LAYER, PIPELINES, &["default", "off", "on"])];
-
-fn appendable(key: &str) -> Option<(&'static str, &'static str, &'static [&'static str])> {
-    APPENDABLE.iter().find(|(_, k, _)| *k == key).copied()
-}
-
-/// The values of an APPENDABLE key in `section` (keep_graphics_pipelines: the top section or
-/// [layer], as larp reads it in any), for a line of it that lists none.
-pub fn known_values(section: &str, key: &str) -> Option<&'static [&'static str]> {
-    let (sec, _, values) = appendable(key)?;
-    let in_place = section == sec || (key == PIPELINES && section.is_empty());
-    in_place.then_some(values)
 }
 
 /// The line of `game` that `rec` changes: the same section and key, the last one winning. For
@@ -164,22 +139,6 @@ pub fn missing_appendable(game: &[ini::Setting]) -> Vec<ini::Setting> {
         })
         .collect()
 }
-
-/// The output sizes larp lists for `resolution` that a monitor can have natively (larp main,
-/// `crates/larp-game/src/settings.rs` `SETTINGS` "resolution"; left out: its 1664x936 and
-/// 1280x720). Older larp versions take only some of them (`settings::installed_sizes`).
-pub const RESOLUTIONS: &[(u32, u32)] = &[
-    (5120, 1440),
-    (3440, 1440),
-    (3840, 1200),
-    (3840, 2160),
-    (2880, 1800),
-    (2560, 1600),
-    (1920, 1200),
-    (2560, 1440),
-    (1920, 1080),
-    (1280, 800),
-];
 
 /// Every key a recommendation can set, with the UI key of its label (ui/i18n.js).
 pub const LABELS: &[(&str, &str)] = &[
@@ -371,7 +330,7 @@ fn located(all: &AllSettings, mut rec: Rec) -> Option<(Rec, String, &'static str
         if all.game_defaults && crate::firststart::needs_first_start(&s) {
             return None;
         }
-        settings::validate_game_value(crate::i18n::FALLBACK, &s, &rec.value).ok()?;
+        crate::gamekeys::validate_game_value(crate::i18n::FALLBACK, &s, &rec.value).ok()?;
         rec.section = s.section;
         s.value
     } else {
@@ -430,13 +389,14 @@ pub fn merge_adapted(recs: Vec<Rec>, adapted: &crate::adapted::AdaptedMap) -> Ve
 /// The adapted recommendations of `layer` that hold now, each with the setting it changes: the
 /// basis it was learned on still matches, and the reference still takes its value (key known,
 /// changeable, value allowed and unchanged by the check). Stale or invalid ones are left out.
-fn valid_adapted<'a>(layer: Layer<'a>) -> Vec<(&'a str, &'a crate::adapted::Adapted, &'a crate::aifix::SettingRef)> {
+fn valid_adapted<'a>(layer: Layer<'a>) -> Vec<(&'a str, &'a crate::adapted::Adapted, &'a crate::gamekeys::SettingRef)> {
     layer
         .adapted
         .iter()
         .filter(|(_, a)| a.basis.matches(layer.now))
         .filter_map(|(k, a)| {
-            let (r, v) = crate::aifix::check_value(crate::i18n::FALLBACK, layer.refs, Some(a.store), Some(&a.section), k, &a.value).ok()?;
+            let (r, v) =
+                crate::gamekeys::check_value(crate::i18n::FALLBACK, layer.refs, Some(a.store), Some(&a.section), k, &a.value).ok()?;
             (v == a.value).then_some((k.as_str(), a, r))
         })
         .collect()
@@ -451,7 +411,7 @@ pub fn preview_adapted(all: &AllSettings, recs: Vec<Rec>, layer: Option<Layer>) 
     let rows = preview(all, recs);
     let Some(layer) = layer else { return rows };
     let valid = valid_adapted(layer);
-    let same = |rec: &Rec, k: &str, r: &crate::aifix::SettingRef| {
+    let same = |rec: &Rec, k: &str, r: &crate::gamekeys::SettingRef| {
         rec.key == k && rec.store == r.store && (r.store != Store::Settings || rec.section == r.section)
     };
     let mut out = Vec::new();
@@ -754,7 +714,7 @@ mod tests {
             assert_eq!(resolution_row(&d, &h).is_some(), offered, "{name}");
             let change = Change { store: Store::Settings, section: "picture".into(), key: "resolution".into(), value: "1920x1200".into() };
             assert_eq!(settings::save("en", &d, &[change]).is_ok(), offered, "{name}");
-            assert_eq!(settings::installed_sizes(&d).iter().any(|s| s == "1920x1200"), offered, "{name}");
+            assert_eq!(crate::gamekeys::installed_sizes(&d).iter().any(|s| s == "1920x1200"), offered, "{name}");
             let _ = fs::remove_dir_all(&d);
         }
     }
@@ -782,7 +742,7 @@ mod tests {
             let path = stores::store_path(&d, Store::Settings);
             fs::write(&path, "[picture]\n; Values: default, 3440x1440, 1920x1200. x\nresolution = default\n").unwrap();
             fs::write(d.join("options.ini"), "resolution = 1920x1200\n").unwrap();
-            stores::migrate_options(&d).unwrap();
+            crate::oldoptions::migrate_options(&d).unwrap();
             assert_eq!(fs::read_to_string(&path).unwrap().contains("resolution = 1920x1200"), moved, "{name}");
             let _ = fs::remove_dir_all(&d);
         }
@@ -791,7 +751,7 @@ mod tests {
     /// No exact size: a value that fills the screen stays, else the smallest that does.
     #[test]
     fn resolution_that_fills_is_kept() {
-        let sizes: Vec<String> = settings::resolution_choices();
+        let sizes: Vec<String> = crate::gamekeys::resolution_choices();
         for (w, h) in [(2560, 1080), (3840, 1600), (5120, 2160)] {
             assert_eq!(resolution_for((w, h), "3440x1440", &sizes), "3440x1440", "{w}x{h}");
             assert_eq!(resolution_for((w, h), "default", &sizes), "3440x1440", "{w}x{h}");
@@ -856,10 +816,10 @@ mod tests {
                         }
                     };
                     // a size newer than v1.2.3: left out of the preview for these files
-                    if rec.key == "resolution" && !settings::BASE_SIZES.contains(&rec.value.as_str()) {
+                    if rec.key == "resolution" && !crate::gamekeys::BASE_SIZES.contains(&rec.value.as_str()) {
                         continue;
                     }
-                    settings::validate_game_value("en", s, &rec.value).unwrap_or_else(|e| panic!("{} {rec:?}: {e}", h.gpu_name));
+                    crate::gamekeys::validate_game_value("en", s, &rec.value).unwrap_or_else(|e| panic!("{} {rec:?}: {e}", h.gpu_name));
                     if text == DEFAULT_SETTINGS {
                         assert!(!s.choices.is_empty(), "{rec:?} has values in larp's file");
                     }

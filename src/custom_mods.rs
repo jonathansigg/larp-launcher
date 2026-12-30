@@ -19,10 +19,11 @@
 //! fitting release: one request per repo, an error per row. Nothing here needs the network.
 
 use crate::i18n::{tr, trf};
-use crate::modhost::Forge;
 use crate::mods::{self, is_plain_file, parse_sums, plain_name, sha256_file, sha256_hex, write_err, ModFile, MODS_DIR};
+pub use crate::records::{CustomMod, ModKind};
 use crate::releases::{same_tag, Asset};
-use serde::{Deserialize, Serialize};
+use crate::repo::Forge;
+use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
@@ -47,41 +48,6 @@ const DISABLED_DIR: &str = ".disabled";
 /// The plugins of VISE's bundle: never written by an own plugin, also with VISE installed by hand.
 const VISE_BUNDLED: [&str; 5] = ["hello.asi", "vise-luau.asi", "vise-menu.asi", "vise-mnk.asi", "vise-vfs.asi"];
 
-/// Where an own mod's files go.
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum ModKind {
-    /// Files in `<larp>\mods\`: `.dll`/`.asi` and, from a zip's `mods/` folder, its data (names
-    /// relative to it, with `/`). Entries without a kind are this one.
-    #[default]
-    Mods,
-    /// A VISE plugin: the content of the zip's `plugins/` folder in `<larp>\bin\plugins\` (names
-    /// relative to it, with `/`). VISE loads it, so "Ohne Mods starten" does not reach it.
-    VisePlugin,
-}
-
-/// An own mod in one larp folder (launcher.json `custom_mods`).
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-pub struct CustomMod {
-    /// The project as `modhost` writes it: `owner/repo` on github.com, else with its host in
-    /// front, `gitlab.com/group/project`; spelled as in the user's address.
-    pub repo: String,
-    /// The chosen asset's name with each version number as `*` (`asset_pattern`): the update
-    /// check takes the asset of a newer release that fits it.
-    pub asset: String,
-    /// The installed release; None while nothing is installed (after Delete).
-    #[serde(default)]
-    pub tag: Option<String>,
-    /// The files written into `mods\` (or `bin\plugins\`, see `kind`).
-    #[serde(default)]
-    pub files: Vec<ModFile>,
-    #[serde(default)]
-    pub kind: ModKind,
-    /// What the project's site runs (`modhost::detect`); None for GitHub.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub forge: Option<Forge>,
-}
-
 impl CustomMod {
     pub fn id(&self) -> String {
         custom_id(&self.repo)
@@ -95,7 +61,7 @@ pub fn custom_id(repo: &str) -> String {
 
 /// The page of the project `repo`.
 pub fn repo_url(repo: &str) -> String {
-    crate::modhost::Repo::from_key(repo).url()
+    crate::repo::Repo::from_key(repo).url()
 }
 
 /// The name of the curated mod (catalog or bundle) that lives in `repo`, if any: it cannot be
@@ -375,7 +341,7 @@ pub fn files_from_download(lang: &str, path: &Path, asset_name: &str, sums: Opti
     let invalid = |e: &dyn std::fmt::Display| trf(lang, "err.zip_invalid", &[("e", &e.to_string())]);
     let f = fs::File::open(path).map_err(|e| invalid(&e))?;
     let mut archive = zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| invalid(&e))?;
-    let entries = crate::install::checked_files(lang, &mut archive)?;
+    let entries = crate::common::checked_files(lang, &mut archive)?;
     // (index, name in the zip, name in the target folder, size)
     let top: Vec<(usize, String, String, u64)> =
         entries.iter().filter(|(_, n, _)| !n.contains('/') && is_program(n)).map(|(i, n, s)| (*i, n.clone(), n.clone(), *s)).collect();
@@ -454,7 +420,7 @@ fn target_dir(install: &Path, kind: ModKind) -> PathBuf {
 /// Whether a recorded or zipped `name` may be written: a safe relative path that does not end in
 /// `.new` (the staging name) and, in `plugins\`, is not under `.disabled\`.
 fn name_ok(kind: ModKind, name: &str) -> bool {
-    crate::install::safe_rel(name)
+    crate::common::safe_rel(name)
         && !name.to_ascii_lowercase().ends_with(".new")
         && !(kind == ModKind::VisePlugin && name.split('/').next().is_some_and(|t| t.eq_ignore_ascii_case(DISABLED_DIR)))
 }
@@ -588,7 +554,7 @@ pub fn vise_protected(rec: Option<&crate::bundle::BundleRecord>) -> Vec<String> 
 }
 
 /// The paths (relative to the larp folder, lowercase, `/`) of an own VISE plugin a larp release
-/// update must not write (`bundle::kept_paths_in`); nothing for a mod in `mods\`.
+/// update must not write (`kept::kept_paths_in`); nothing for a mod in `mods\`.
 pub fn kept_paths(c: &CustomMod) -> Vec<String> {
     if c.kind != ModKind::VisePlugin {
         return Vec::new();

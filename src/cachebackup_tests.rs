@@ -1,4 +1,5 @@
 use super::*;
+use crate::paths::CACHE_DIR;
 use std::sync::atomic::AtomicBool;
 
 fn tmp(name: &str) -> PathBuf {

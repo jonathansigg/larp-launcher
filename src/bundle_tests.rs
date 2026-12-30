@@ -1,5 +1,6 @@
 use super::*;
 use crate::i18n::tr;
+use crate::kept::{hooks, kept_paths_in};
 use std::cell::RefCell;
 use std::io::Write;
 use zip::write::SimpleFileOptions;

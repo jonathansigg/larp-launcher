@@ -1,0 +1,10 @@
+/// File dialogs on Linux: the XDG desktop portal over libdbus, or zenity or kdialog.
+Package {
+    name: "dialogs"
+    version: "0.1.0"
+    entry: "dialogs.main"
+    ffi: Ffi {
+        symbols: ["dbus_*"]
+        linux: Link { libs: ["dbus-1"] }
+    }
+}

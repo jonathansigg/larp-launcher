@@ -360,10 +360,6 @@ fn write_cache(path: &Path, c: &CacheFile) {
     }
 }
 
-fn now_secs() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
-}
-
 #[cfg(test)]
 fn fetch_with(
     lang: &str,
@@ -472,7 +468,7 @@ pub(crate) fn fetch_list(
 ) -> Result<String, String> {
     let path = crate::paths::cache_dir().map(|d| d.join(name));
     let max_age = if refresh { REFRESH_SECS } else { CACHE_SECS };
-    fetch_cached(lang, host, path.as_deref(), now_secs(), max_age, &|| release_list(get()?))
+    fetch_cached(lang, host, path.as_deref(), crate::common::unix_now(), max_age, &|| release_list(get()?))
 }
 
 /// The release list of `owner/repo` on GitHub as the API's JSON. Reused for 10 minutes (30
@@ -481,7 +477,7 @@ pub(crate) fn fetch_list(
 pub fn fetch_repo_releases(lang: &str, owner: &str, repo: &str, refresh: bool) -> Result<String, String> {
     let dir = crate::paths::cache_dir();
     let max_age = if refresh { REFRESH_SECS } else { CACHE_SECS };
-    fetch_aged(lang, owner, repo, dir.as_deref(), now_secs(), max_age, &|o, r| http_get(lang, o, r))
+    fetch_aged(lang, owner, repo, dir.as_deref(), crate::common::unix_now(), max_age, &|o, r| http_get(lang, o, r))
 }
 
 #[cfg(test)]

@@ -9,14 +9,15 @@
 //! `*.dmp` (the title's crash handler), `data\stalls.log` (`larp-gpu stall.rs`, in
 //! `LARP_DATA_DIR`) and `bin\vise.log` (VISE).
 
-use crate::{perf, settings, stores};
+use crate::common::strip_ansi;
+use crate::{perf, settings, stores, AppHandle};
 use serde::Serialize;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use tauri::Emitter;
 
 /// What a viewer loads at once, from the end ("Ältere laden" loads the piece before).
 pub const CHUNK_BYTES: u64 = 2 * 1024 * 1024;
@@ -30,50 +31,6 @@ const POLL_EVERY: Duration = Duration::from_millis(500);
 const HEAD_BYTES: usize = 64;
 /// The most of play.log the analysis reads (its end).
 const ANALYZE_BYTES: u64 = 64 * 1024 * 1024;
-
-/// `s` without ANSI escape sequences (larp's tracing lines are coloured: `ESC[2m` … `ESC[0m`).
-pub fn strip_ansi(s: &str) -> String {
-    if !s.contains('\u{1b}') {
-        return s.to_string();
-    }
-    let mut out = String::with_capacity(s.len());
-    let mut it = s.chars().peekable();
-    while let Some(c) = it.next() {
-        if c != '\u{1b}' {
-            out.push(c);
-            continue;
-        }
-        match it.peek() {
-            // CSI: parameters up to a final byte in @..~
-            Some('[') => {
-                it.next();
-                for n in it.by_ref() {
-                    if ('@'..='~').contains(&n) {
-                        break;
-                    }
-                }
-            }
-            // OSC: up to BEL or ESC \
-            Some(']') => {
-                it.next();
-                while let Some(n) = it.next() {
-                    if n == '\u{7}' {
-                        break;
-                    }
-                    if n == '\u{1b}' {
-                        it.next();
-                        break;
-                    }
-                }
-            }
-            Some(_) => {
-                it.next();
-            }
-            None => {}
-        }
-    }
-    out
-}
 
 /// A log file the page lists.
 #[derive(Debug, Clone, PartialEq, Serialize)]

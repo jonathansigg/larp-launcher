@@ -5,16 +5,15 @@
 
 use crate::i18n::{tr, trf};
 use crate::install;
+use crate::procs::{run_streamed, RunEnd};
 use crate::source::{format_build_local, managed_build_dir, validate_repo, Extra, Git, LocalBuild, Mode, Source};
 use serde::Serialize;
 use std::collections::HashSet;
 use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::sync::{Mutex, OnceLock};
 
 #[cfg(test)]
 pub(crate) mod hooks {
@@ -695,7 +694,7 @@ fn prepare_managed(lang: &str, git: &dyn Git, repo: &str, dir: &Path, on_line: &
                 }
             }
         }
-        let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let ts = crate::common::unix_now();
         let mut aside = sibling(dir, &format!(".broken-{ts}"));
         let mut n = 1;
         while aside.exists() {
@@ -748,14 +747,6 @@ fn clone_managed(lang: &str, git: &dyn Git, repo: &str, dir: &Path, on_line: &dy
 
 // ---------------------------------------------------------------- cargo
 
-/// How a streamed child process ended, when not with success.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum RunEnd {
-    Spawn(String),
-    Code(Option<i32>),
-    Cancelled,
-}
-
 /// Runs `cargo build --release -p larp` in `dir`, handing every output line to `on_line`.
 /// Setting `cancel` kills cargo and everything it started; that run is an error.
 pub fn cargo_build(lang: &str, dir: &Path, on_line: &dyn Fn(&str), cancel: &AtomicBool) -> Result<(), String> {
@@ -788,78 +779,6 @@ pub fn without_unchanged(lang: &str, text: &str) -> String {
 /// What a cancelled build reports: `err.build_cancelled`, nothing in the larp folder changed.
 pub fn cancelled_text(lang: &str) -> String {
     with_unchanged(lang, tr(lang, "err.build_cancelled"))
-}
-
-/// Kills `child` and its descendants (cargo leaves rustc running otherwise).
-fn kill_tree(child: &mut std::process::Child) {
-    crate::procs::kill_descendants(child);
-    let _ = child.kill();
-    let _ = child.wait();
-}
-
-/// Runs `cmd`, passing its stdout and stderr lines to `on_line` on this thread, until it exits
-/// or `cancel` is set. The readers are detached threads, so a grandchild that keeps a pipe
-/// open cannot hold this up for more than a moment after the exit.
-pub(crate) fn run_streamed(mut cmd: Command, on_line: &dyn Fn(&str), cancel: &AtomicBool) -> Result<(), RunEnd> {
-    // a group of its own, so `kill_tree` reaches its children
-    #[cfg(not(windows))]
-    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
-    let mut child =
-        cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| RunEnd::Spawn(e.to_string()))?;
-    let (tx, rx) = mpsc::channel::<String>();
-    let pipes: Vec<Box<dyn Read + Send>> = [
-        child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
-        child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    for pipe in pipes {
-        let tx = tx.clone();
-        std::thread::spawn(move || {
-            crate::procs::tail_lines(pipe, 0, &move |l: &str| {
-                let _ = tx.send(l.to_string());
-            });
-        });
-    }
-    drop(tx);
-    let mut exited: Option<(std::process::ExitStatus, Instant)> = None;
-    loop {
-        match rx.recv_timeout(Duration::from_millis(50)) {
-            Ok(line) => on_line(&line),
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                if exited.is_some() {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-        }
-        match exited {
-            None => {
-                if cancel.load(Ordering::SeqCst) {
-                    kill_tree(&mut child);
-                    return Err(RunEnd::Cancelled);
-                }
-                match child.try_wait() {
-                    Ok(Some(st)) => exited = Some((st, Instant::now())),
-                    Ok(None) => {}
-                    Err(e) => {
-                        kill_tree(&mut child);
-                        return Err(RunEnd::Spawn(e.to_string()));
-                    }
-                }
-            }
-            Some((_, at)) if at.elapsed() > Duration::from_secs(2) => break,
-            Some(_) => {}
-        }
-    }
-    let (status, _) = exited.expect("loop ends only after the exit");
-    if status.success() {
-        Ok(())
-    } else {
-        Err(RunEnd::Code(status.code()))
-    }
 }
 
 // ---------------------------------------------------------------- copy
@@ -896,16 +815,8 @@ fn join_rel(base: &Path, rel: &str) -> PathBuf {
 
 /// The local time as `yyyy-MM-dd HH:mm`, as the old script wrote it.
 pub(crate) fn local_now() -> String {
-    #[cfg(windows)]
-    {
-        let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-        format!("{:04}-{:02}-{:02} {:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute)
-    }
-    #[cfg(not(windows))]
-    {
-        let [y, mo, d, h, mi, _] = crate::linux::local_time();
-        format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}")
-    }
+    let [y, mo, d, h, mi, _] = crate::common::local_time();
+    format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}")
 }
 
 const SHADERS: &str = "bin/shader-replace";

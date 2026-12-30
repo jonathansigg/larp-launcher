@@ -1,0 +1,16 @@
+/// A WebView2 window whose page calls Blood (docs/blood-migration.md, gate 1).
+Package {
+    name: "webview"
+    version: "0.1.0"
+    entry: "webview.main"
+    windows: Windows { icon: "icon.ico", description: "Blood and WebView2, a test window" }
+    ffi: Ffi {
+        symbols: ["wv_*"]
+        windows: Link {
+            c_sources: ["webview.c"]
+            lib_dirs: ["lib"]
+            libs: ["WebView2LoaderStatic", "user32", "ole32", "advapi32"]
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
+    }
+}

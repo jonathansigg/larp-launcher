@@ -2,6 +2,7 @@ use super::*;
 use crate::aifix::tests::{all, hw};
 use crate::perf::{Evidence, Finding, SetValue, Suggestion, Summary};
 use crate::recommend::{merge_adapted, Rec};
+use crate::stores::Store;
 
 fn basis(driver: &str, larp: &str) -> Basis {
     Basis { driver: driver.into(), larp: larp.into() }
